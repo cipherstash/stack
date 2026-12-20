@@ -1,24 +1,25 @@
 /**
- * Framework-native shape for the CipherStash SDK that the cipherstash
+ * The framework-native shape of the CipherStash SDK that the cipherstash
  * extension wraps.
  *
- * The first-attempt SDK (see `reference/cipherstash/stack/...`) is rich
- * and Prisma-adapter shaped. The framework-native shape consumed by the
- * codec runtime, the bulk-encrypt middleware, and `decryptAll` is
- * intentionally smaller — three async methods that each map cleanly to
- * one CipherStash bulk-call shape:
+ * The first-attempt SDK has a large interface, shaped for a Prisma adapter.
+ * The framework-native shape is smaller on purpose. The codec runtime, the
+ * bulk-encrypt middleware, and `decryptAll` use it. The shape has three
+ * async methods. Each maps to one kind of CipherStash call:
  *
- *   - `decrypt`     — single-cell read used by `EncryptedString#decrypt()`
- *                     when the user opts out of bulk decryption.
- *   - `bulkEncrypt` — write-side coalesced encrypt; the bulk-encrypt
- *                     middleware calls this from `beforeEncode`.
- *   - `bulkDecrypt` — read-side coalesced decrypt; `decryptAll` calls
- *                     this from a recursive walker.
+ *   - `decrypt`: reads a single cell. `EncryptedString#decrypt()` uses it
+ *     when the user opts out of bulk decryption.
+ *   - `bulkEncrypt`: encrypts the values of a write in one call. The
+ *     bulk-encrypt middleware calls it from `beforeEncode`.
+ *   - `bulkDecrypt`: decrypts the values of a read in one call.
+ *     `decryptAll` calls it from a recursive walker.
  *
- * Each method accepts an optional `AbortSignal`. Cancellation is forwarded
- * directly to the SDK (the per-execute `MiddlewareContext.signal` from
- * the middleware-param-transform seam, or the caller-supplied signal on
- * `decrypt({signal})`).
+ * Each method accepts an optional `AbortSignal` and passes it directly to
+ * the SDK. The signal comes from one of two places:
+ *
+ *   - the per-execute `MiddlewareContext.signal`, at the point where the
+ *     middleware rewrites params
+ *   - the signal the caller passes to `decrypt({signal})`
  */
 
 /**

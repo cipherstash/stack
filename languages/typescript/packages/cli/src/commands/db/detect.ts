@@ -135,12 +135,13 @@ export function detectDrizzle(cwd: string): boolean {
 }
 
 /**
- * Which Prisma the project is on, as far as this CLI cares:
+ * Which Prisma the project uses. This CLI distinguishes two:
  *
  *   - `'prisma8'`: Prisma 8.
- *   - `'preview'`: Prisma Next, the preview Prisma 8 grew out of (0.17 and
- *     earlier). It has a `prisma-next` command and none of Prisma 8's, so a
- *     caller must not hand it `prisma db migrate` or `prisma contract emit`.
+ *   - `'preview'`: Prisma Next, the preview that came before Prisma 8 (0.17
+ *     and earlier). Prisma Next has a `prisma-next` command and none of the
+ *     Prisma 8 commands. A caller must not print `prisma db migrate` or
+ *     `prisma contract emit` for a preview project.
  */
 export type PrismaProjectKind = 'prisma8' | 'preview'
 
@@ -150,17 +151,17 @@ const PRISMA_CONFIG_EXTENSIONS = ['ts', 'js', 'mjs', 'cjs', 'mts', 'cts']
  * Say which Prisma the project uses, or `false` for neither.
  *
  * A `prisma.config.*` at the cwd that imports or calls `definePrismaConfig`
- * settles it as Prisma 8. The file name alone says nothing: Prisma 7 reads a
- * `prisma.config.ts` too, and a Prisma 7 project has none of the migration
- * machinery the Prisma 8 path relies on. Nor does the name in a comment or a
- * string, so those are left out of the search.
+ * means Prisma 8. The file name alone does not: Prisma 7 also reads a
+ * `prisma.config.ts`. A Prisma 7 project has none of the migration tools that
+ * the Prisma 8 path needs. `definePrismaConfig` in a comment or a string does
+ * not count either, so the search skips comments and strings.
  *
- * Without that file, what a preview left behind makes it a preview project: a
- * `prisma-next.config.*`, the `prisma-next` bin shim, the `@prisma-next/cli`
- * scope, or an `@prisma/orm-*` package pinned to a 0.x version (0.17 already
- * published under that scope).
+ * Without that file, any sign of a preview install means a preview project.
+ * The signs are a `prisma-next.config.*`, a dependency on `prisma-next` or
+ * on `@prisma-next/cli`, or an `@prisma/orm-*` package pinned to a 0.x
+ * version. The 0.17 preview was already published under `@prisma/orm-*`.
  *
- * Otherwise a dependency on an `@prisma/orm-*` package or on
+ * Otherwise, a dependency on an `@prisma/orm-*` package or on
  * `@cipherstash/stack-prisma` is read as Prisma 8.
  */
 export function detectPrismaProject(cwd: string): PrismaProjectKind | false {
@@ -220,8 +221,8 @@ export function detectPrismaNext(cwd: string): boolean {
 
 /**
  * True for a version range whose first number is 0, such as `0.17.0` or
- * `^0.17.0`. A range with no number in it (`workspace:*`, `catalog:`) says
- * nothing and is not one.
+ * `^0.17.0`. A range with no number in it, such as `workspace:*` or
+ * `catalog:`, gives no version, so the result is false.
  */
 function isZeroMajorRange(range: unknown): boolean {
   if (typeof range !== 'string') return false
@@ -240,11 +241,12 @@ function definesPrisma8Config(path: string): boolean {
 }
 
 /**
- * Blank out comments and the contents of string literals, so a search of
- * what is left finds identifiers the code uses and not ones it mentions.
- * This is a scanner, not a parser: a template literal is treated as one
- * string up to its closing backtick, and a regex literal is not recognised.
- * Either can only hide text from the search, never add any.
+ * Blank out comments and the contents of string literals. A search of what
+ * is left then finds the identifiers the code uses, not the ones it mentions.
+ *
+ * The scanner is not a parser. A template literal counts as one string up to
+ * its closing backtick. A regex literal is not recognised. Either can only
+ * hide text from the search, never add any.
  */
 export function stripCommentsAndStrings(source: string): string {
   let out = ''

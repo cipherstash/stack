@@ -1,7 +1,8 @@
 /**
- * The data types the extension registers: one per EQL v3 domain, named by
- * the text Postgres reports for it, and refusing every value a contract could
- * store for an encrypted column.
+ * The data types the extension registers. There is one for each domain of
+ * EQL (Encrypt Query Language) v3. The name of each is the text Postgres
+ * reports for the domain. Each refuses every value a contract could store
+ * for an encrypted column.
  */
 
 import {
@@ -49,11 +50,11 @@ describe('EQL v3 data types', () => {
   })
 
   it('matches the column Postgres reports for a domain', () => {
-    // What introspection gives for a column of the domain while `public` is
-    // on the search path. `kind: 'domain'` is why these types cannot be
-    // matched by a list of texts: Prisma resolves a type that has a kind
-    // only through a data type claiming the whole kind, and no type here
-    // does. The schema check falls back to comparing catalog texts.
+    // `reported` is what introspection gives for a column of the domain
+    // while `public` is on the search path. Because of `kind: 'domain'`, a
+    // list of texts cannot match these types. Prisma resolves a type that
+    // has a kind only through a data type that claims the whole kind. No
+    // type here claims one. The schema check compares catalog texts instead.
     for (const [codecId, meta] of V3_DOMAIN_META_BY_CODEC_ID) {
       const type = v3DataTypeForCodecId(codecId)
       const reported: ReportedSqlType = {

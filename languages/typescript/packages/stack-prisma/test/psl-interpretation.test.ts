@@ -1,14 +1,17 @@
 /**
- * The argument-less `cipherstash.<Domain>()` constructors, from a
+ * Tests the argument-less `cipherstash.<Domain>()` constructors, from a
  * `schema.prisma` to the emitted `contract.json`.
  *
- * Runs `prisma contract emit`'s own code path (Prisma's published control
- * client and `defineConfig`), so the assertions are about what a user finds
- * in the file, not about the descriptor template metadata.
+ * The tests run the code path of `prisma contract emit`: Prisma's published
+ * control client and `defineConfig`. The assertions are therefore about
+ * what a user finds in the file, not about the descriptor template metadata.
  *
- * Pinned behaviour: a constructor emits its domain's codec id, data type and
- * STATIC `{ castAs, capabilities }` params; `?` makes the column nullable;
- * and a constructor given arguments is rejected.
+ * The tests fix this behaviour:
+ *
+ *   - A constructor emits its domain's codec id, its data type, and static
+ *     `{ castAs, capabilities }` params.
+ *   - `?` makes the column nullable.
+ *   - The emit rejects a constructor that is given arguments.
  */
 
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'

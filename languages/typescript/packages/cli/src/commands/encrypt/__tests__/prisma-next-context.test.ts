@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Prisma 8 projects have no hand-authored encryption client file — the
-// schema lives in the emitted contract.json. `loadEncryptionContext`
-// must derive the v3 schemas from the contract (mirroring the runtime's
-// `cipherstashFromStack`) instead of hard-failing on the missing file, and
-// `backfillCommand` must create `cipherstash.cs_migrations` itself because the
-// Prisma 8 EQL install path never runs `stash eql install`.
+// A Prisma 8 project has no hand-written encryption client file. The schema
+// is in the emitted `contract.json`. `loadEncryptionContext` must not fail on
+// the missing file. Instead, it must derive the v3 schemas from the contract,
+// as the runtime's `cipherstashFromStack` does.
+//
+// `backfillCommand` must create `cipherstash.cs_migrations` itself, because
+// the Prisma 8 EQL install path never runs `stash eql install`.
 
 const fsMocks = vi.hoisted(() => ({
   existsSync: vi.fn((_p: string) => false),
@@ -182,8 +183,9 @@ describe('loadEncryptionContext — Prisma 8 contract derivation', () => {
     consoleError.mockRestore()
   })
 
-  // A project still on the Prisma Next preview has no `prisma` command. It
-  // must be handed the command its install has, as it was before Prisma 8.
+  // A project still on the Prisma Next preview has no `prisma` command. The
+  // message must name the command that the project's install has, as the
+  // message did before Prisma 8.
   it('names `prisma-next contract emit` for a project still on the preview', async () => {
     detectPrismaProjectMock.mockReturnValue('preview')
     const exit = spyExit()

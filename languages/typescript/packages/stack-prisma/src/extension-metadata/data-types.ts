@@ -1,38 +1,42 @@
 /**
- * The Postgres data types this extension owns: one per EQL v3 storage
- * domain, derived from the catalog (never hand-listed).
+ * The Postgres data types this extension owns: one for each storage domain
+ * of EQL (Encrypt Query Language) v3. The list is derived from the catalog,
+ * never written by hand.
  *
  * A contract column stores the id of its data type, and everything that
  * writes or recognises the column's SQL type reads the declaration here.
  *
  * ## The name
  *
- * Every v3 type is a Postgres DOMAIN, created in `public`. Prisma reads a
- * column's reported type by kind first: a domain, enum, composite or range
- * is matched only by a data type that claims the whole kind, and the texts a
- * data type lists are never consulted for it. One extension cannot claim
- * every domain in a database, so each type here is named by its catalog text
- * instead (`nameIsCatalogText`, Prisma's ADR 273): `render` gives the name,
- * a migration writes it as given, and the schema check compares it with the
- * text the database reports, exactly.
+ * Every v3 type is a Postgres domain, created in `public`. Prisma reads a
+ * column's reported type by kind first. Only a data type that claims the
+ * whole kind matches a domain, enum, composite, or range. Prisma never
+ * consults the texts a data type lists for such a type.
+ *
+ * One extension cannot claim every domain in a database. So the name of
+ * each type here is its catalog text instead (`nameIsCatalogText`, Prisma's
+ * architecture decision record (ADR) 273). `render` gives the name. A
+ * migration writes it as given. The schema check compares it, exactly, with
+ * the text the database reports.
  *
  * That text is the bare domain name, `eql_v3_text_search`, with no schema:
  *
- *   - It is what Postgres prints for a domain while `public` is on the
- *     `search_path`, and the only text Prisma 8.0.0-rc.28, the oldest
- *     release this package supports, compares with.
- *     `public.eql_v3_text_search` would never match there. Checked on
- *     8.0.0-rc.29 too: the bare name matches there as well.
- *   - It is also what the Prisma Next 0.17 releases of this package wrote
- *     in `CREATE TABLE`, so a migration planned then and one planned now
- *     agree.
+ *   - Postgres prints the bare name for a domain while `public` is on the
+ *     `search_path`. Prisma 8.0.0-rc.28, the oldest release this package
+ *     supports, compares with no other text, so
+ *     `public.eql_v3_text_search` would never match there. The bare name
+ *     was checked on 8.0.0-rc.29 too, and matches there.
+ *   - The Prisma Next 0.17 releases of this package also wrote the bare
+ *     name in `CREATE TABLE`, so a migration planned then and one planned
+ *     now agree.
  *
  * So `public` must be on the `search_path` of the connection Prisma migrates
  * and checks with, as it is by default and on Supabase. Prisma 8.0.0-rc.29
  * and later also report the name with its schema and match a text that names
- * one whatever the `search_path`. Once this package's floor is such a
- * release, `render` can return `public.<name>` and drop the requirement; the
- * name is not stored in a contract, so that changes no hash.
+ * one whatever the `search_path`. Once the oldest release this package
+ * supports is one of those, `render` can return `public.<name>` and drop the
+ * requirement. The name is not stored in a contract, so that changes no
+ * hash.
  *
  * Prisma sends a parameter of such a type without a cast, and Postgres
  * parses it with the column's own input function. The query operators bind
@@ -43,13 +47,13 @@
  *
  * A data type also reads the values a contract stores for its columns:
  * literal defaults and enum members. An encrypted column can have neither.
- * A plaintext literal would put the value in `contract.json` and in the
- * database in the clear, and a ciphertext can only be made at run time with
- * the workspace's keys. So `read` refuses every value, and its error does
- * not repeat the value it was given.
+ * A plaintext literal would put the value unencrypted in `contract.json`
+ * and in the database. A ciphertext can only be made at run time, with the
+ * workspace's keys. So `read` refuses every value, and its error does not
+ * repeat the value it was given.
  *
- * Envelope-free and SDK-free, like the rest of `extension-metadata/`: the
- * control plane loads this module.
+ * Like the rest of `extension-metadata/`, this module imports neither the
+ * envelope nor the SDK, because the control plane loads it.
  */
 
 import {
@@ -60,9 +64,9 @@ import { structuredError } from '@prisma/orm-framework/utils/structured-error'
 import { V3_DOMAIN_META_BY_CODEC_ID, type V3DomainMeta } from '../v3/catalog'
 
 /**
- * `eql_v3_text_search` → `cipherstash/eql-v3-text-search`. A data type id
- * allows lower-case letters, digits and hyphens only, so the domain's
- * underscores become hyphens.
+ * Turns `eql_v3_text_search` into `cipherstash/eql-v3-text-search`. A data
+ * type id allows only lower-case letters, digits, and hyphens, so each `_`
+ * in the domain name becomes a hyphen.
  */
 export function toV3DataTypeId(bareDomain: string): string {
   return `cipherstash/${bareDomain.replaceAll('_', '-')}`

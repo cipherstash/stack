@@ -98,10 +98,11 @@ function firstExecuteSql(ops: unknown): string {
 /**
  * A descriptor migration with its metadata as `migration.json` stores it.
  *
- * Prisma 8 keeps `formatVersion` out of the in-memory metadata: it describes
- * the file, not the migration, and `computeMigrationHash` leaves it out. The
- * disk writer puts it back. So the descriptor's metadata is the committed
- * file minus that one field, and this adds it for the comparison.
+ * Prisma 8 keeps `formatVersion` out of the in-memory metadata, because the
+ * field describes the file, not the migration. `computeMigrationHash` leaves
+ * the field out, and the disk writer puts it back. The descriptor's metadata
+ * is therefore the committed file without that one field. This function adds
+ * the field for the comparison.
  */
 function descriptorMigration(dirName: string) {
   const migration = cipherstashDescriptor.contractSpace?.migrations.find(
@@ -392,9 +393,9 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
   })
 
   it('materialises the descriptor package and verifies it on read', async () => {
-    // Round-trip property: the exact package Prisma receives from the
-    // descriptor must survive its own disk writer, and the bytes read back
-    // must still have the hash the package names.
+    // Prisma's disk writer must write the package unchanged, exactly as
+    // Prisma receives it from the descriptor. The bytes read back must still
+    // have the hash the package names.
     const v3Baseline = descriptorMigration(
       CIPHERSTASH_V3_BASELINE_MIGRATION_NAME,
     )

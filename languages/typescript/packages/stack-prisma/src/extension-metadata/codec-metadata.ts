@@ -1,23 +1,24 @@
 /**
- * SDK-free codecs used in pack-meta (`cipherstashPackMeta.types.codecTypes
- * .codecDescriptors`). Pack-meta consumers only read codec *metadata*
- * (`codecId`, `dataType`, `traits`, `renderOutputType`) at contract emit
- * and migration planning time; they never convert a value.
+ * SDK-free codecs used in pack-meta
+ * (`cipherstashPackMeta.types.codecTypes.codecDescriptors`). Pack-meta
+ * consumers only read codec metadata (`codecId`, `dataType`, `traits`,
+ * `renderOutputType`), at contract emit and migration planning time.
+ * Those consumers never convert a value.
  *
- * The SDK-bound runtime codecs live in `../v3/codec-runtime-v3`; they are
- * resolved through the runtime descriptor's `codecDescriptors` instead of
- * through the pack-meta set here.
+ * The SDK-bound runtime codecs are in `../v3/codec-runtime-v3`. Those
+ * codecs are resolved through the runtime descriptor's `codecDescriptors`,
+ * not through the pack-meta set here.
  *
- * Keeping the SDK-free metadata in its own module, and *not* importing the
- * runtime envelope classes, preserves the control vs runtime split.
- * Control-plane consumers (`exports/control.ts`, `exports/pack.ts`) pull
- * this file but never touch the envelope, the SDK interface, or the
- * bulk-encrypt middleware. The bundling-isolation test pins this property
- * by checking that the control entry's chunk graph does not transitively
- * load an envelope module.
+ * This module contains only the SDK-free metadata and does not import the
+ * runtime envelope classes. That keeps the control plane separate from the
+ * runtime. Control-plane consumers (`exports/control.ts`,
+ * `exports/pack.ts`) import this file, but never load the envelope, the SDK
+ * interface, or the bulk-encrypt middleware. The bundling-isolation test
+ * checks that the control entry's chunk graph does not load an envelope
+ * module through any chain of imports.
  *
- * Every conversion throws with a clear hint, so wiring the metadata codec
- * into a real runtime path by accident surfaces immediately.
+ * Every conversion throws with a clear hint. So if the metadata codec is
+ * used in a real runtime path by accident, the mistake shows immediately.
  */
 
 import {
@@ -67,9 +68,9 @@ class CipherstashCodecMetadata extends CodecImpl<
 }
 
 /** All 40 v3 SDK-free target descriptors, in catalog order: the pack-meta
- * `types.codecTypes.codecDescriptors` set. DERIVED from the catalog (never
- * hand-listed) so pack-meta can never drift from what the runtime
- * registers. */
+ * `types.codecTypes.codecDescriptors` set. The set is derived from the
+ * catalog, never listed by hand, so pack-meta cannot differ from what the
+ * runtime registers. */
 export const cipherstashV3CodecDescriptors: readonly CipherstashV3CodecDescriptor[] =
   [...V3_DOMAIN_META_BY_CODEC_ID.entries()].map(
     ([codecId, meta]) =>

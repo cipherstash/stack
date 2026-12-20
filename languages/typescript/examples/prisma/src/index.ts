@@ -1,39 +1,43 @@
 /**
- * @cipherstash/stack-prisma example — end-to-end demo (EQL v3).
+ * `@cipherstash/stack-prisma` example: an end-to-end demo of EQL (Encrypt
+ * Query Language) v3.
  *
- * Exercises one v3 domain per plaintext family, plus the
- * trait-dispatched predicate operators and the encrypted ORDER BY
- * helpers, against a real Postgres + EQL v3 database.
+ * The demo runs against a real Postgres database with EQL v3 installed.
+ * The demo uses one v3 domain for each plaintext family, the
+ * trait-dispatched predicate operators, and the encrypted `ORDER BY`
+ * helpers.
  *
- * The bulk-encrypt middleware groups every plaintext placeholder into
- * the minimum number of SDK crossings per query: row payloads go
- * through one storage `bulkEncrypt` per `(table, column)` group, and
- * operator operands are minted as ciphertext-free QUERY TERMS via
- * `encryptQuery` (batched per flavour). `decryptAll(rows)` mirrors the
- * read side with one `bulkDecrypt` call per `(table, column)` group
- * across the result set.
+ * The bulk-encrypt middleware groups the plaintext placeholders of a
+ * query, so the query makes the minimum number of SDK calls. Row payloads
+ * go through one storage `bulkEncrypt` call for each `(table, column)`
+ * group. `encryptQuery` turns operator operands into query terms that
+ * contain no ciphertext, in one batch for each query type. On the read
+ * side, `decryptAll(rows)` makes one `bulkDecrypt` call for each
+ * `(table, column)` group in the result set.
  *
- * Column surface (the constructor IS the capability set in v3):
+ * In v3, the constructor of a column sets its capabilities. The columns
+ * are:
  *
- *   - email         eql_v3_text_search — eq/range/free-text + ORDER BY
- *   - salary        eql_v3_double_ord  — eq + range + ORDER BY
- *   - accountId     eql_v3_bigint_ord  — eq + range + ORDER BY
- *   - birthday      eql_v3_date_ord    — eq + range + ORDER BY
- *   - emailVerified eql_v3_boolean     — STORAGE-ONLY (no operators)
- *   - preferences   eql_v3_json_search        — eqlJsonContains (@>)
+ *   - `email`: `eql_v3_text_search`. Equality, range, free text, and
+ *     `ORDER BY`.
+ *   - `salary`: `eql_v3_double_ord`. Equality, range, and `ORDER BY`.
+ *   - `accountId`: `eql_v3_bigint_ord`. Equality, range, and `ORDER BY`.
+ *   - `birthday`: `eql_v3_date_ord`. Equality, range, and `ORDER BY`.
+ *   - `emailVerified`: `eql_v3_boolean`. Storage only, with no operators.
+ *   - `preferences`: `eql_v3_json_search`. `eqlJsonContains` (`@>`).
  *
  * Prerequisites:
  *
  *   1. A Postgres database with the EQL v3 bundle installed. The
- *      extension contributes its own contract space at
- *      `migrations/cipherstash/` which installs the EQL bundle
- *      (the v3 baseline plus versioned EQL upgrades) alongside the application schema —
+ *      extension adds its own contract space at `migrations/cipherstash/`.
+ *      That space installs the EQL bundle beside the application schema:
+ *      the v3 baseline and the versioned EQL upgrades.
  *      `pnpm migration:apply` runs it for you.
- *   2. A CipherStash workspace + ZeroKMS credentials. Run
- *      `stash auth login` once, or populate `CS_WORKSPACE_CRN`,
- *      `CS_CLIENT_ID`, `CS_CLIENT_KEY`, and `CS_CLIENT_ACCESS_KEY`
- *      in `.env` (see `.env.example`).
- *   3. `DATABASE_URL` in `.env` pointing at the database from (1).
+ *   2. A CipherStash workspace and ZeroKMS credentials. Run
+ *      `stash auth login` once, or set `CS_WORKSPACE_CRN`,
+ *      `CS_CLIENT_ID`, `CS_CLIENT_KEY`, and `CS_CLIENT_ACCESS_KEY` in
+ *      `.env` (see `.env.example`).
+ *   3. `DATABASE_URL` in `.env`, set to the database from step 1.
  */
 
 import 'dotenv/config'

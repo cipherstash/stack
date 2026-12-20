@@ -1,17 +1,19 @@
 /**
  * Prisma config for the `@cipherstash/stack-prisma` package itself.
  *
- * The extension package is treated as a self-contained "project" for
- * the CLI: `prisma contract emit` writes `src/contract.{json,d.ts}`
- * (colocated with the `src/contract.prisma` source); the migration
- * self-emit script (`pnpm tsx migrations/<dirName>/migration.ts`) writes
- * `migrations/<dirName>/{ops,migration}.json` from the hand-edited
- * `migration.ts` subclass of a NEW migration. Never re-emit one that has
- * been published.
+ * The CLI treats the extension package as a self-contained project:
  *
- * This config is **maintainer-only** — application authors who consume
- * this package do not need it. Their own `prisma.config.ts` registers the
- * extension via `extensions: [cipherstash]`; the descriptor at
+ *   - `prisma contract emit` writes `src/contract.{json,d.ts}`, beside the
+ *     `src/contract.prisma` source.
+ *   - The migration self-emit script
+ *     (`pnpm tsx migrations/<dirName>/migration.ts`) writes
+ *     `migrations/<dirName>/{ops,migration}.json`. The script's input is
+ *     the hand-edited `migration.ts` subclass of a new migration. Never
+ *     re-emit a migration that has been published.
+ *
+ * Only maintainers need this config. Application authors who consume this
+ * package do not. An application's own `prisma.config.ts` registers the
+ * extension with `extensions: [cipherstash]`. The descriptor at
  * `src/exports/control.ts` JSON-imports the on-disk artefacts emitted here.
  */
 

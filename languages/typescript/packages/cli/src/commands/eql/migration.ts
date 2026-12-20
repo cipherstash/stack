@@ -84,8 +84,9 @@ export interface EqlMigrationOptions {
   /** Emit a Drizzle custom migration. */
   drizzle?: boolean
   /**
-   * Rejected with a pointer — Prisma 8 installs EQL through its own
-   * migration framework, so there is nothing for this command to emit.
+   * Rejected with an error that names the commands to run instead. Prisma 8
+   * installs EQL through its own migration framework, so this command has
+   * nothing to emit.
    */
   prisma?: boolean
   /**
@@ -174,29 +175,29 @@ export function buildEqlV3MigrationSql(opts: { supabase: boolean }): string {
 }
 
 /**
- * `stash eql migration` — generate an EQL v3 install migration for the target
- * ORM or platform, rather than running SQL directly against the database
- * (that's `stash eql install`). Migration-first is the preferred path: the
- * install lands in the project's migration history and ships to every
- * environment through that project's own migrate step.
+ * `stash eql migration` generates an EQL v3 install migration for the target
+ * ORM or platform. `stash eql install` runs the SQL directly against the
+ * database instead. Prefer the migration: the install is recorded in the
+ * project's migration history, and the project's own migrate step applies it
+ * to every environment.
  *
- * Two emitters, one SQL body ({@link buildEqlV3MigrationSql}):
+ * Two emitters write one SQL body ({@link buildEqlV3MigrationSql}):
  *
- * - `--drizzle` scaffolds through drizzle-kit so the migration is journaled;
- * - `--supabase` (alone) writes into `supabase/migrations/`, which is what
- *   makes the install survive `supabase db reset` — a reset drops the database
- *   and replays that directory, so a direct install is wiped by it.
+ * - `--drizzle` scaffolds through drizzle-kit, so the migration is journaled.
+ * - `--supabase` alone writes into `supabase/migrations/`, so the install
+ *   survives `supabase db reset`. A reset drops the database and replays
+ *   that directory, so it removes a direct install.
  *
- * `--supabase` alongside `--drizzle` is NOT a second target: it's the grants
- * modifier for a Supabase-hosted Drizzle project. Only a bare `--supabase`
- * selects the Supabase emitter.
+ * `--supabase` with `--drizzle` is not a second target. With `--drizzle`,
+ * `--supabase` is the grants modifier for a Supabase-hosted Drizzle project.
+ * Only a bare `--supabase` selects the Supabase emitter.
  *
- * v3 only — there is no `--eql-version` here. the Prisma integration never shipped v2, and
- * the Drizzle v3 surface is the documented one.
+ * The command has no `--eql-version`, because it emits v3 only. The Prisma
+ * integration never released v2. For Drizzle, the documented API is v3.
  *
- * Validation exits throw {@link CliExit} rather than `process.exit` so the
- * telemetry `finally` in `main.ts` still runs (and the branches stay unit
- * testable).
+ * Validation exits throw {@link CliExit} rather than calling `process.exit`,
+ * so the telemetry `finally` in `main.ts` still runs. The branches also stay
+ * unit testable.
  */
 export async function eqlMigrationCommand(
   options: EqlMigrationOptions,
@@ -207,10 +208,11 @@ export async function eqlMigrationCommand(
   }
 
   if (options.prisma) {
-    // Prisma 8 does not need an emitted install migration: its extension
-    // pack contributes the `migrations/cipherstash/` contract space, which
-    // installs the EQL bundle through Prisma 8's own migration framework.
-    // The flag exists only to route people who try it to that mechanism.
+    // Prisma 8 does not need an emitted install migration. The Prisma 8
+    // extension pack contributes the `migrations/cipherstash/` contract space.
+    // The contract space installs the EQL bundle through Prisma 8's own
+    // migration framework. The flag exists only to direct people who try it
+    // to that mechanism.
     p.log.error(messages.eql.migrationPrismaNotNeeded)
     throw new CliExit(1)
   }

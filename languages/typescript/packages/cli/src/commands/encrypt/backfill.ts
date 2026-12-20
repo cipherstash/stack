@@ -148,16 +148,17 @@ export async function backfillCommand(options: BackfillCommandOptions) {
       throw error
     }
 
-    // `stash eql install` normally creates `cipherstash.cs_migrations`, but
-    // not every integration runs it — Prisma 8 installs EQL through its
-    // own migration graph, which doesn't carry the tracking schema. The DDL
-    // is CREATE IF NOT EXISTS throughout, so this is a no-op everywhere else.
+    // `stash eql install` normally creates `cipherstash.cs_migrations`. Not
+    // every integration runs that command. Prisma 8 installs EQL through its
+    // own migration graph, and that graph has no tracking schema. The schema
+    // statements (DDL) all use `CREATE IF NOT EXISTS`, so they change nothing
+    // everywhere else.
     //
-    // Rethrown as a config error: this is a known prerequisite with a known
-    // fix (usually CREATE privileges), and the generic handler below would
-    // reduce it to "Backfill failed" — the opaque message this whole pass
-    // exists to remove (#819 review). The DDL touches no row data, so its
-    // message is safe to surface verbatim.
+    // A failure is rethrown as a config error, because the tracking schema
+    // is a known prerequisite with a known fix, usually `CREATE` privileges.
+    // The generic handler below would reduce the failure to "Backfill failed",
+    // the opaque message that this pass exists to remove (#819 review). The
+    // DDL uses no row data, so its error message is safe to print verbatim.
     try {
       await installMigrationsSchema(db)
     } catch (error) {

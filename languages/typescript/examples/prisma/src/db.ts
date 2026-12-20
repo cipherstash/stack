@@ -1,14 +1,14 @@
 /**
- * Wire the Prisma 8 Postgres runtime with the cipherstash EQL v3
- * extension in one call.
+ * Set up the Prisma 8 Postgres runtime with the cipherstash extension
+ * for EQL (Encrypt Query Language) v3, in one call.
  *
  * `cipherstashFromStack({ contractJson })` derives the v3 encryption
- * schemas from the contract (one `public.eql_v3_*` domain per column),
- * constructs the `@cipherstash/stack` encryption client against
- * your `CS_*` env vars or local profile, builds the SDK adapter, and
- * returns ready-to-spread arrays for `extensions` and `middleware`.
- * Override `schemasV3` only if you have additional tables the contract
- * does not model.
+ * schemas from the contract, with one `public.eql_v3_*` domain for each
+ * column. The call then builds the `@cipherstash/stack` encryption client
+ * from your `CS_*` environment variables or your local profile, and the
+ * SDK adapter. The call returns arrays that you can spread into
+ * `extensions` and `middleware`. Override `schemasV3` only if you have
+ * tables that the contract does not model.
  */
 
 import 'dotenv/config'

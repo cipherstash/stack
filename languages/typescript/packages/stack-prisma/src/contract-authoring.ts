@@ -1,37 +1,42 @@
 /**
- * Authoring contributions for the cipherstash extension.
+ * This module defines what the cipherstash extension adds to contract
+ * authoring.
  *
  * ## v3: one concrete constructor per exposed domain
  *
- * Every exposed v3 domain (the catalog minus the authoring-unexposed
- * `*_ord_ore` variants) gets exactly one argument-less PSL constructor,
- * derived 1:1 from `EXPOSED_DOMAIN_ENTRIES`:
+ * Every exposed v3 domain gets exactly one constructor in PSL (Prisma
+ * Schema Language), and the constructor takes no arguments. Authoring
+ * does not expose the `*_ord_ore` variants, so the exposed domains are the
+ * catalog without them. Each constructor is derived from one entry of
+ * `EXPOSED_DOMAIN_ENTRIES`. For example, `cipherstash.TextSearch` gives:
  *
- *   `cipherstash.TextSearch` → codec
- *   `cipherstash/eql-v3/eql_v3_text_search@1`, static
- *   `typeParams: { castAs, capabilities }`. The column's SQL type,
- *   `public.eql_v3_text_search`, follows from the codec's data type (see
- *   `./extension-metadata/data-types`).
+ *   - the codec `cipherstash/eql-v3/eql_v3_text_search@1`
+ *   - a static `typeParams: { castAs, capabilities }`
  *
- * There are NO options: the constructor IS the capability set. The name is
- * the mechanical PascalCase `<Stem><Suffix>` transform of the bare domain with
- * its `eql_v3_` prefix stripped (`eql_v3_bigint_ord` → `BigIntOrd`);
- * the codec id keeps the registry key VERBATIM (never name-transformed).
+ * The column's SQL type, `public.eql_v3_text_search`, follows from the
+ * codec's data type (see `./extension-metadata/data-types`).
+ *
+ * A constructor has no options, because the choice of constructor fixes the
+ * capability set. The constructor name comes from the bare domain by a
+ * fixed rule: remove the `eql_v3_` prefix, then write the rest in
+ * PascalCase as `<Stem><Suffix>`. For example, `eql_v3_bigint_ord` becomes
+ * `BigIntOrd`. The codec id keeps the registry key unchanged. No naming
+ * rule is applied to it.
  *
  * ### Static typeParams
  *
  * `AuthoringStorageTypeTemplate.typeParams` is
- * `Record<string, AuthoringTemplateValue>`, and `AuthoringTemplateValue`
- * admits plain literals, arrays, and nested plain objects alongside
- * `AuthoringArgRef` nodes. `resolveAuthoringTemplateValue` deep-walks
- * objects and passes every non-`{ kind: 'arg' }` leaf through verbatim, so
- * the static `{ castAs, capabilities }` block below lowers to itself — no
- * `{ kind: 'literal' }` wrapper exists or is needed.
+ * `Record<string, AuthoringTemplateValue>`. `AuthoringTemplateValue` allows
+ * plain literals, arrays, and nested plain objects, as well as
+ * `AuthoringArgRef` nodes. `resolveAuthoringTemplateValue` walks every
+ * level of an object and returns each leaf unchanged, unless the leaf is
+ * `{ kind: 'arg' }`. So the static `{ castAs, capabilities }` block below
+ * lowers to itself. No `{ kind: 'literal' }` wrapper exists or is needed.
  *
- * The same descriptors lower a PSL field-type expression and the matching TS
- * factory (see `./exports/column-types`) to an identical
- * `ColumnTypeDescriptor`, so PSL- and TS-authored contracts emit
- * byte-identical `contract.json`.
+ * The same descriptors lower a PSL field-type expression and the matching
+ * TypeScript factory (see `./exports/column-types`). Both lower to an
+ * identical `ColumnTypeDescriptor`. So a contract authored in PSL and one
+ * authored in TypeScript emit byte-identical `contract.json`.
  */
 
 import type { QueryCapabilities } from '@cipherstash/stack/eql/v3'
@@ -44,7 +49,7 @@ import { EXPOSED_DOMAIN_ENTRIES, type V3DomainMeta } from './v3/catalog'
 // The stem of a bare domain maps to a JS-friendly display label; the suffix
 // after the first `_` names the capability tier. `bigint` deliberately renders
 // as `BigInt` (capital I) while `smallint` stays `Smallint` — this table is the
-// single source for both PSL (`Encrypted…`) and TS (`encrypted…`) names.
+// single source for both PSL (`TextSearch`) and TS (`textSearch`) names.
 const STEM_LABEL: Record<string, string> = {
   text: 'Text',
   integer: 'Integer',

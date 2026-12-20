@@ -1,29 +1,31 @@
 /**
- * The v3 runtime extension descriptor —
- * `createCipherstashV3RuntimeDescriptor({ sdk })`, exported from
- * `../exports/runtime.ts` as the package's only runtime descriptor.
+ * The v3 runtime extension descriptor:
+ * `createCipherstashV3RuntimeDescriptor({ sdk })`. `../exports/runtime.ts`
+ * exports it as the package's only runtime descriptor.
  *
- * Composes the SDK-bound v3 codec descriptors (Task 4, one per catalog
- * domain) and the v3 query operations (Task 6) into a single
- * `SqlRuntimeExtensionDescriptor<'postgres'>`.
+ * The function combines two things into a single
+ * `SqlRuntimeExtensionDescriptor<'postgres'>`:
  *
- * ## Descriptor id = the PACK id (`cipherstash`), version = v3's own
+ *   - the SDK-bound v3 codec descriptors, one for each catalog domain
+ *   - the v3 query operations
  *
- * The runtime asserts every extension pack the contract declares has a
- * runtime descriptor with a MATCHING ID
- * (`assertExecutionStackContractRequirements` in sql-runtime's
- * `sql-context.ts`). The contract is emitted by the cipherstash control
- * descriptor, whose pack id is `CIPHERSTASH_SPACE_ID`
- * (`'cipherstash'`) — so the v3 runtime descriptor must present that id
- * too, or `postgres({...})` rejects the contract at startup
- * with `RUNTIME.MISSING_EXTENSION_PACK`. The descriptor's VERSION
- * carries v3's own identity (`CIPHERSTASH_V3_EXTENSION_VERSION`), and
- * every registered method wears the `eql*` prefix (pinned in
- * `test/v3/operator-gating-v3.test.ts`).
+ * ## The pack's id (`cipherstash`) and v3's own version
  *
- * The v3 bulk-encrypt middleware ships separately
- * (`bulkEncryptMiddlewareV3(sdk)`) because
- * `SqlRuntimeExtensionDescriptor` does not own a middleware slot.
+ * The runtime asserts that every extension pack the contract declares has a
+ * runtime descriptor with a matching id. The check is
+ * `assertExecutionStackContractRequirements` in sql-runtime's
+ * `sql-context.ts`. The cipherstash control descriptor emits the contract,
+ * and its pack id is `CIPHERSTASH_SPACE_ID` (`'cipherstash'`). So the v3
+ * runtime descriptor must have that id too. Otherwise `postgres({...})`
+ * rejects the contract at startup with `RUNTIME.MISSING_EXTENSION_PACK`.
+ *
+ * The descriptor's version is v3's own
+ * (`CIPHERSTASH_V3_EXTENSION_VERSION`). Every registered method has the
+ * `eql*` prefix. `test/v3/operator-gating-v3.test.ts` checks the prefix.
+ *
+ * The v3 bulk-encrypt middleware is separate
+ * (`bulkEncryptMiddlewareV3(sdk)`), because
+ * `SqlRuntimeExtensionDescriptor` has no place for a middleware.
  */
 
 import type { SqlRuntimeExtensionDescriptor } from '@prisma/orm-family-sql/runtime'
@@ -57,8 +59,8 @@ export function createCipherstashV3RuntimeDescriptor(
     // The PACK id, not CIPHERSTASH_V3_SPACE_ID — see the module header.
     id: CIPHERSTASH_SPACE_ID,
     version: CIPHERSTASH_V3_EXTENSION_VERSION,
-    // The types the codecs below name; the runtime refuses a codec whose
-    // data type no component registers.
+    // The types that the codecs below name. The runtime refuses a codec
+    // whose data type no component registers.
     dataTypes: cipherstashV3DataTypes,
     familyId: 'sql' as const,
     targetId: 'postgres' as const,

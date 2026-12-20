@@ -1,7 +1,8 @@
 /**
  * One-call setup for `@cipherstash/stack-prisma` against the
- * `@cipherstash/stack` EQL v3 client. `@cipherstash/stack-prisma` is EQL
- * v3 only; this is the sole `cipherstashFromStack` entry point.
+ * `@cipherstash/stack` client for EQL (Encrypt Query Language) v3.
+ * `@cipherstash/stack-prisma` supports only EQL v3, so this is the only
+ * `cipherstashFromStack` entry point.
  *
  *   const cipherstash = await cipherstashFromStack({ contractJson })
  *
@@ -11,17 +12,19 @@
  *     middleware:  cipherstash.middleware,
  *   })
  *
- * A v3 client is v3-only: a contract carrying a v2 cipherstash codec id
- * is the WRONG entry point (mixed v2+v3 columns in one client are
- * unsupported this release) and is a hard error rather than a silently
- * ignored column.
+ * A v3 client handles only v3. This release does not support v2 and v3
+ * columns in one client. So this function is the wrong entry point for a
+ * contract that has a v2 cipherstash codec id. The function throws for such
+ * a contract, and does not silently ignore the column.
  *
- * Override semantics: a user-supplied `schemasV3` array is allowed to
- * add tables the contract doesn't model. For tables the contract
- * **does** declare, the override must agree on EXACT domain identity
- * per column (`integer_ord` ≠ `integer_ord_ore` even though both are
- * `cast_as: number`) — divergence throws at setup so ZeroKMS can't end
- * up minting query terms the installed domain's CHECK rejects.
+ * A caller can pass a `schemasV3` array to override the derived schemas.
+ * The array can add tables that the contract does not model. For a table
+ * the contract does declare, each column must have exactly the same domain
+ * as in the contract. For example, `integer_ord` and `integer_ord_ore` are
+ * different domains, although both are `cast_as: number`.
+ *
+ * A difference throws at setup. Otherwise ZeroKMS could create query terms
+ * that the installed domain's `CHECK` rejects.
  */
 
 import type { AnyV3Table } from '@cipherstash/stack/eql/v3'

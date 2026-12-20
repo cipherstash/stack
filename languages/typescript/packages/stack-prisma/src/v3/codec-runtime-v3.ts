@@ -1,20 +1,22 @@
 /**
- * v3 runtime codecs — one parameterized codec descriptor per catalog
- * domain, derived from `V3_DOMAIN_META_BY_CODEC_ID` (never hand-listed).
+ * Runtime codecs for EQL (Encrypt Query Language) v3: one parameterized
+ * codec descriptor for each catalog domain. The descriptors are derived
+ * from `V3_DOMAIN_META_BY_CODEC_ID`, never listed by hand.
  *
  *   - **Wire**: plain JSONB (`./wire-v3`), never the v2
  *     `eql_v2_encrypted` composite literal.
  *   - **Data type**: each descriptor names its concrete
  *     `public.eql_v3_*` domain (`../extension-metadata/data-types`).
- *   - **Traits**: derived per-domain from the catalog's query
- *     capabilities via `v3TraitsForCapabilities` — the capability set is
- *     intrinsic to the domain, not a per-column authoring option.
+ *   - **Traits**: `v3TraitsForCapabilities` derives the traits of each
+ *     domain from its query capabilities in the catalog. The capability
+ *     set is part of the domain, not an option an author sets on a column.
  *
- * Params shape matches the static `typeParams` block that v3 authoring
- * emits (`contract-authoring.ts`): `{ castAs, capabilities }`. The codec
- * runtime is stateless across params (`toWire` reads ciphertext from the
- * handle; `fromWire` constructs the per-castAs envelope), so the factory
- * returns one shared codec per domain, mirroring pgvector.
+ * The params are `{ castAs, capabilities }`, the same as the static
+ * `typeParams` block that v3 authoring emits (`contract-authoring.ts`). The
+ * codec runtime keeps no state that depends on the params. `toWire` reads
+ * the ciphertext from the handle, and `fromWire` constructs the envelope
+ * for the `castAs`. So the factory returns one shared codec for each
+ * domain, as pgvector does.
  */
 
 import type { SqlCodecCallContext } from '@prisma/orm-family-sql/relational-core/ast'
@@ -78,23 +80,25 @@ function fromInternalForCastAs(castAs: V3CastAs): FromInternal {
 }
 
 /**
- * The `(table, column)` routing key an EQL v3 payload carries in its own
- * `i` identifier (wire shape `{"t": "...", "c": "..."}`) — a required key
- * on every v3 domain, enforced by each `public.eql_v3_*` domain CHECK.
+ * Returns the `(table, column)` routing key from the `i` identifier of an
+ * EQL v3 payload. The wire shape of `i` is `{"t": "...", "c": "..."}`.
+ * Every v3 domain requires `i`: the `CHECK` constraint of each
+ * `public.eql_v3_*` domain enforces it.
  *
- * This is the AUTHORITATIVE routing source, not a fallback for when the
- * query context is missing. ZeroKMS commits the cell's key to this
- * identifier, so a payload relocated to a different column cannot
- * decrypt — the identifier is what that guarantee is built on. Reading
- * routing from the value is therefore exactly as trustworthy as reading
- * it from the query that projected the value, and it is available on
- * paths where no column context exists at all: aggregates, computed
- * projections, and relation includes, whose JSON cells may arrive without
- * a `SqlColumnRef`.
+ * The identifier is the authoritative source of routing, not a fallback
+ * for a missing query context. ZeroKMS commits the key of the cell to this
+ * identifier, so a payload moved to a different column cannot be
+ * decrypted. That guarantee depends on the identifier. So routing read
+ * from the value is exactly as trustworthy as routing read from the query
+ * that projected the value.
  *
- * Returns `undefined` for a payload that carries no usable identifier —
- * a malformed or non-v3 document — so callers can fall back or raise a
- * diagnostic of their own.
+ * The identifier is also available where no column context exists:
+ * aggregates, computed projections, and relation includes. The JSON cells
+ * of a relation include may arrive without a `SqlColumnRef`.
+ *
+ * Returns `undefined` when the payload has no usable identifier, because
+ * the document is malformed or is not v3. The caller can then fall back or
+ * raise a diagnostic of its own.
  */
 function routingKeyFromPayload(
   payload: unknown,
@@ -137,11 +141,12 @@ export class CipherstashV3CellCodec<
   }
 
   async toWire(value: E, _ctx: SqlCodecCallContext): Promise<unknown> {
-    // The v3 bulk-encrypt middleware runs in `beforeEncode`, before the
-    // runtime encodes anything, and has already replaced the param with the
-    // JSONB text: pass a pre-serialised string through. An envelope that
-    // still carries its ciphertext (decoded from a `SELECT`, or encrypted by
-    // an earlier statement) is serialised from that.
+    // Pass a string through unchanged: it is already serialised. The v3
+    // bulk-encrypt middleware runs in `beforeEncode`, before the runtime
+    // encodes anything, and has replaced the param with the JSONB text.
+    // An envelope can still contain its ciphertext, when a `SELECT` decoded
+    // the envelope or an earlier statement encrypted it. Serialise that
+    // envelope from the ciphertext.
     if (typeof value === 'string') {
       return value
     }
@@ -152,12 +157,12 @@ export class CipherstashV3CellCodec<
     if (handle.ciphertext !== undefined) {
       return v3ToDriver(handle.ciphertext)
     }
-    // An envelope with no ciphertext has no wire form, and nothing runs
-    // after this to give it one. Returning it would hand the driver the
-    // envelope's opaque `toJSON` placeholder: Postgres refuses that with a
-    // domain error that names neither the cause nor the fix, and a content
-    // hash taken over it would be the same for every plaintext. So throw
-    // here, and say which of the two causes it is.
+    // Throw here, and say which of the two causes applies. An envelope
+    // with no ciphertext has no wire form, and no later step creates one.
+    // If this method returned the envelope, the driver would get its opaque
+    // `toJSON` placeholder. Postgres refuses that placeholder with a domain
+    // error that names neither the cause nor the fix. A content hash of the
+    // placeholder would also be the same for every plaintext.
     const details = {
       codecId: this.descriptor.codecId,
       envelopeRouting: { table: handle.table, column: handle.column },
@@ -202,10 +207,11 @@ export class CipherstashV3CellCodec<
   }
 
   /**
-   * Build the read-side envelope from a cell: the JSONB value of an
-   * ordinary row, or the payload document of a relation `include()`, which
-   * arrives already parsed inside the parent's JSON and possibly with no
-   * `SqlColumnRef` attached. The payload's own `i` identifier routes both.
+   * Builds the envelope for a cell read from the database. The cell is the
+   * JSONB value of an ordinary row, or the payload document of a relation
+   * `include()`. That document arrives already parsed inside the JSON of
+   * the parent, possibly with no `SqlColumnRef`. For both kinds of cell,
+   * the `i` identifier of the payload gives the routing key.
    */
   async fromWire(wire: unknown, ctx: SqlCodecCallContext): Promise<E> {
     const payload = v3FromDriver(wire as string | object | null | undefined)
@@ -289,17 +295,18 @@ export class CipherstashV3CellCodec<
   }
 
   /**
-   * The framework asks for this to store a value in a contract: a literal
-   * default or an enum member. An encrypted column can have neither, so the
-   * data type refuses every value. The envelope is deliberately not passed
-   * on, so neither its plaintext nor its ciphertext can reach an error.
+   * The framework calls this method to store a value in a contract: a
+   * literal default or an enum member. An encrypted column can have
+   * neither, so the data type refuses every value. This method deliberately
+   * does not pass the envelope on, so neither its plaintext nor its
+   * ciphertext can be included in an error.
    */
   toDataTypeValue(_value: E): DataTypeValue {
     return this.dataTypeValueOf(null)
   }
 
-  /** Unreachable while the data type refuses every stored value: no
-   * `DataTypeValue` of this type can be constructed. */
+  /** This method is unreachable while the data type refuses every stored
+   * value: no `DataTypeValue` of this type can be constructed. */
   fromDataTypeValue(_value: DataTypeValue): E {
     throw runtimeError(
       'RUNTIME.DECODE_FAILED',

@@ -190,9 +190,10 @@ describe('installEqlStep', () => {
 
   describe('Prisma 8 (`--prisma`)', () => {
     it('skips `stash eql install` when the provider is `prisma` (framework installs the bundle)', async () => {
-      // `--prisma` sets provider.name === 'prisma'. Prisma 8 installs the EQL
-      // bundle via `prisma db migrate`, so init must NOT run its own install —
-      // that would duplicate the install and race the framework's journal.
+      // The state has the `prisma-next` integration. The step recognises a
+      // Prisma run by that. Prisma 8 installs the EQL bundle with
+      // `prisma db migrate`, so init must not run its own install. A
+      // duplicate install would race with the framework's journal.
       const prismaProvider = { name: 'prisma' } as unknown as InitProvider
 
       const result = await installEqlStep.run(
@@ -207,8 +208,8 @@ describe('installEqlStep', () => {
     })
 
     it('tells a project still on Prisma Next to upgrade before `prisma db migrate`', async () => {
-      // The preview has no `prisma db migrate`. Reporting the skip as a
-      // success and naming that command would send it to a dead end.
+      // The preview has no `prisma db migrate`. If init reported the skip as
+      // a success and named that command, the user could not run it.
       vi.mocked(detectPrismaProject).mockReturnValueOnce('preview')
 
       const result = await installEqlStep.run(
@@ -603,9 +604,9 @@ describe('installEqlStep', () => {
     })
 
     it('keeps the Prisma skip when `--prisma` is combined with another flag', async () => {
-      // `--prisma --supabase` joins to 'prisma-supabase', which is not
-      // 'prisma', so the skip fell through and init ran a duplicate install
-      // that races `prisma db migrate`'s journal.
+      // `--prisma --supabase` joins to 'prisma-supabase', not 'prisma'. The
+      // skip therefore did not apply. Init ran a duplicate install that races
+      // with the journal of `prisma db migrate`.
       const prismaSupabase = {
         name: 'prisma-supabase',
         selected: ['supabase', 'prisma'],

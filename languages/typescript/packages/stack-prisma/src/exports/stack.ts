@@ -1,19 +1,24 @@
 /**
- * `@cipherstash/stack-prisma/stack` — one-call setup for the
- * `@cipherstash/stack` SDK against a Prisma 8 contract (EQL v3).
+ * `@cipherstash/stack-prisma/stack`: one-call setup for the
+ * `@cipherstash/stack` SDK against a Prisma 8 contract, for EQL (Encrypt
+ * Query Language) v3.
  *
- * Most consumers want {@link cipherstashFromStack}: it derives the v3
- * encryption schemas from your contract, constructs the
- * `@cipherstash/stack` `Encryption` client from your `CS_*` env vars or
- * local profile, builds the SDK adapter, and returns ready-to-spread
- * `extensions` / `middleware` for `postgres({...})`. The
- * remaining exports are the primitives it composes, for advanced users
- * who need to interpose custom logic (custom keyset, multi-tenant
- * routing).
+ * Most consumers need only {@link cipherstashFromStack}. The function:
  *
- * This subpath imports `@cipherstash/stack` directly. Consumers who
- * implement `CipherstashSdk` against a different SDK should use
- * `./runtime` instead and pay no `@cipherstash/stack` bundle cost.
+ *   - derives the v3 encryption schemas from your contract
+ *   - constructs the `@cipherstash/stack` `Encryption` client from your
+ *     `CS_*` environment variables or local profile
+ *   - builds the SDK adapter
+ *   - returns `extensions` and `middleware`, ready to spread into
+ *     `postgres({...})`
+ *
+ * The remaining exports are the parts the function is built from. Use them
+ * if you need to add your own logic, such as a custom keyset or
+ * multi-tenant routing.
+ *
+ * This subpath imports `@cipherstash/stack` directly. If you implement
+ * `CipherstashSdk` against a different SDK, use `./runtime` instead. Your
+ * bundle then does not include `@cipherstash/stack`.
  */
 
 export type {

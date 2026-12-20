@@ -1,12 +1,12 @@
 /**
- * Shared scaffolding for the `operator-lowering-v3*.test.ts` files.
+ * Shared helpers for the `operator-lowering-v3*.test.ts` files.
  *
- *   - **Runtime pack**: the real runtime descriptor the package ships,
- *     `createCipherstashV3RuntimeDescriptor`.
- *   - **Contract columns**: each v3 column carries the data type of its
- *     codec plus the `{ castAs, capabilities }` typeParams block v3
- *     authoring emits — derived from the catalog so the fixture cannot
- *     drift from the GA domain registry.
+ *   - **Runtime pack**: the runtime descriptor this package publishes,
+ *     `createCipherstashV3RuntimeDescriptor`, not a stand-in.
+ *   - **Contract columns**: each v3 column has the data type of its
+ *     codec and the `{ castAs, capabilities }` `typeParams` block that
+ *     v3 authoring emits. Both come from the catalog, so the fixture
+ *     cannot differ from the general availability (GA) domain registry.
  */
 
 import type { SqlOperationEntry } from '@prisma/orm-family-sql/operations'
@@ -68,9 +68,9 @@ export function validatePostgresContract(contract: unknown): PostgresContract {
 }
 
 /**
- * Build a contract column entry for a v3 codec id, deriving `dataType`
- * and the `{ castAs, capabilities }` typeParams block from the catalog so the fixture is always truthful to
- * the GA registry.
+ * Build a contract column entry for a v3 codec id. `dataType` and the
+ * `{ castAs, capabilities }` `typeParams` block come from the catalog,
+ * so the fixture always matches the GA registry.
  */
 function v3Column(codecId: string) {
   const meta = V3_DOMAIN_META_BY_CODEC_ID.get(codecId)
@@ -175,9 +175,9 @@ export function assembleV3ExecutionContext(
 }
 
 /**
- * The operation names a context registered. rc.28 answers through
- * `entries()` and later releases through `byName`; this package supports
- * both.
+ * The operation names that a context registered. Prisma 8.0.0-rc.28
+ * lists them through `entries()`. Later releases list them through
+ * `byName`. This package supports both.
  */
 export function registeredOperationNames(context: {
   readonly queryOperations: object

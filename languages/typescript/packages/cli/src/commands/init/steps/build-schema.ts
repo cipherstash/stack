@@ -30,10 +30,9 @@ function detectIntegration(
   cwd: string,
   databaseUrl: string | undefined,
 ): Integration {
-  // Prisma 8 is checked first: a project can use Prisma 8 on top
-  // of a Supabase-hosted database, in which case both signals fire but
-  // the migration framework belongs to Prisma 8 and that's what
-  // drives the install path.
+  // Check Prisma 8 first. A project can use Prisma 8 with a Supabase-hosted
+  // database, and then both signals match. In that project, the migration
+  // framework is Prisma 8's. The migration framework decides the install path.
   if (detectPrismaNext(cwd)) return 'prisma-next'
   if (detectDrizzle(cwd)) return 'drizzle'
   if (detectSupabase(databaseUrl)) return 'supabase'
@@ -72,11 +71,10 @@ export const buildSchemaStep: InitStep = {
     const clientFilePath = DEFAULT_CLIENT_PATH
     const resolvedPath = resolve(cwd, clientFilePath)
 
-    // Prisma 8 derives the stack-side schema from `contract.json`
-    // via `cipherstashFromStack({ contractJson })` at runtime — there
-    // is no hand-written `src/encryption/index.ts` to scaffold. Skip
-    // the placeholder step and let the framework drive the schema
-    // surface.
+    // At runtime, Prisma 8 derives the stack-side schema from `contract.json`
+    // with `cipherstashFromStack({ contractJson })`. No hand-written
+    // `src/encryption/index.ts` exists to scaffold. Skip the placeholder step,
+    // because the framework provides the schema.
     if (integration === 'prisma-next') {
       p.log.success(
         'Skipping encryption-client scaffold — Prisma 8 derives schemas from contract.json via `cipherstashFromStack({ contractJson })`.',

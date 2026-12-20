@@ -1,31 +1,31 @@
 /**
- * A shipped skill must not name a package that no longer exists.
+ * A published skill must not name a package that no longer exists.
  *
- * `skills/*` are published artefacts: `languages/typescript/packages/cli/tsup.config.ts` copies them
- * into the `stash` tarball and `installSkills()` copies them into a customer's
- * `.claude/skills/`. A code sample there is not compiled by anything — not by
- * `tsc`, not by Biome, not by any suite in this repo — so an import naming a
- * retired scope reads exactly like a working one until a customer pastes it and
+ * `skills/*` are published artefacts.
+ * `languages/typescript/packages/cli/tsup.config.ts` copies them into the
+ * `stash` tarball, and `installSkills()` copies them into a customer's
+ * `.claude/skills/`. Nothing compiles a code sample in a skill: not `tsc`,
+ * not Biome, and not any suite in this repo. An import that names a retired
+ * scope therefore looks like a working one, until a customer pastes it and
  * gets `ERR_MODULE_NOT_FOUND`.
  *
- * THIS IS NOT HYPOTHETICAL. Prisma Next 0.17 retired the whole `@prisma-next/*`
- * scope in favour of `@prisma/orm-*`. The upgrade landed with
- * `skills/stash-prisma/SKILL.md` rewritten for the new names — and a later merge
- * reintroduced a section, written against the old surface on a branch cut before
- * the upgrade, carrying `rawSql` imported from `@prisma-next/postgres/migration`.
- * Two package names in one line, neither resolvable, in the file whose entire job
- * is telling a customer what to type. Everything was green.
+ * The defect has happened: Prisma Next 0.17 retired the whole `@prisma-next/*`
+ * scope and replaced it with `@prisma/orm-*`. The upgrade rewrote
+ * `skills/stash-prisma/SKILL.md` for the new names. A later merge brought
+ * back a section, from a branch cut before the upgrade, that imported
+ * `rawSql` from `@prisma-next/postgres/migration`. Neither package name on
+ * that line resolves. Every check passed.
  *
- * WHY THE RULE IS "SCOPE, NOT PACKAGE". `@prisma-next/*` — the scope wildcard —
- * stays allowed, because a skill sometimes has to SAY the scope is retired, and
- * `skills/stash-prisma` does exactly that. What is banned is a concrete member of
- * it, `@prisma-next/<something>`, which can only ever be an import. That keeps the
- * check sharp enough to have caught the real defect while permitting the sentence
- * that warns about it.
+ * The rule bans a package, not the scope. The scope wildcard
+ * `@prisma-next/*` stays allowed, because a skill sometimes has to say that
+ * the scope is retired. `skills/stash-prisma` does that. A concrete member
+ * of the scope, `@prisma-next/<something>`, is banned, because it can only
+ * be an import. The check therefore catches the real defect and still
+ * permits the sentence that warns about it.
  *
- * The bare names `prisma-next` and `prisma-next.config.ts` are untouched by any of
- * this: Prisma 8 replaced both, and the skill has to name them to say so. The
- * pattern is anchored on the leading `@`.
+ * The check ignores the bare names `prisma-next` and
+ * `prisma-next.config.ts`, because the pattern requires the leading `@`.
+ * Prisma 8 replaced both, and the skill has to name them to say so.
  */
 
 import { readdirSync, readFileSync } from 'node:fs'

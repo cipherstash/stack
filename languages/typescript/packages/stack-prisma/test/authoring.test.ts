@@ -1,20 +1,22 @@
 /**
- * Pack-meta authoring contributions for the cipherstash extension.
+ * Tests what the pack metadata of the cipherstash extension contributes to
+ * authoring.
  *
- * Pinned behaviour:
- *   - Every exposed v3 domain (the catalog minus `*_ord_ore`) gets exactly
- *     one concrete, argument-less `typeConstructor` whose name is the
- *     mechanical `Encrypted<Stem><Suffix>` transform of the bare domain
- *     (`eql_v3_text_search` → `TextSearch`). The output carries the
- *     domain's STATIC codec id and a static
- *     `{ castAs, capabilities }` typeParams block — no options, no
- *     `AuthoringArgRef` nodes.
- *   - `EncryptedString` (unqualified) does not exist — v3 text columns use
- *     the `Text*` family. `Json` (unqualified) is now the
- *     v3 `eql_v3_json_search` domain.
+ * The tests fix this behaviour:
+ *   - Every exposed v3 domain has exactly one concrete `typeConstructor`
+ *     that takes no arguments. The exposed domains are the catalog without
+ *     `*_ord_ore`. The constructor's name is the mechanical
+ *     `<Stem><Suffix>` form of the bare domain, with no `Encrypted`
+ *     prefix: `eql_v3_text_search` becomes `TextSearch`.
+ *   - The output has the domain's static codec id and a static
+ *     `{ castAs, capabilities }` `typeParams` block. The output has no
+ *     options and no `AuthoringArgRef` nodes.
+ *   - `EncryptedString` (unqualified) does not exist. Text columns in v3
+ *     use the `Text*` family. `Json` (unqualified) is now the v3
+ *     `eql_v3_json_search` domain.
  *
- * Full PSL→ColumnTypeDescriptor lowering is exercised in
- * `test/psl-interpretation*.test.ts`.
+ * `test/psl-interpretation*.test.ts` tests the full lowering from the
+ * Prisma schema language (PSL) to a `ColumnTypeDescriptor`.
  */
 
 import { describe, expect, it } from 'vitest'

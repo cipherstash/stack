@@ -1,19 +1,20 @@
 /**
- * Behavioural tests for the v3 cell codec + per-domain runtime
- * descriptors.
+ * Behavioural tests for the v3 cell codec and the runtime descriptor of
+ * each domain.
  *
- * Pins:
- *   - one descriptor per catalog domain, keyed by the GA codec id
- *     (`cipherstash/eql-v3/eql_v3_*@1`) with the concrete
- *     `public.eql_v3_*` domain as its data type — NOT the shared
- *     v2 `eql_v2_encrypted` composite;
- *   - traits derived from the domain's query capabilities
- *     (`v3TraitsForCapabilities`), including `cipherstash:searchable-json`
- *     for the json domain;
- *   - per-castAs envelope rendering (`EncryptedNumber` for number
- *     domains, `EncryptedBigInt` for bigint, `EncryptedJson` for json);
- *   - toWire/fromWire over the plain-JSONB v3 wire, never the v2
- *     composite literal.
+ * The tests check:
+ *   - There is one descriptor for each catalog domain, keyed by the
+ *     general availability (GA) codec id, `cipherstash/eql-v3/eql_v3_*@1`.
+ *     The descriptor's data type is the concrete `public.eql_v3_*`
+ *     domain, not the shared v2 `eql_v2_encrypted` composite.
+ *   - The traits come from the domain's query capabilities
+ *     (`v3TraitsForCapabilities`). The traits include
+ *     `cipherstash:searchable-json` for the json domain.
+ *   - The rendered envelope depends on `castAs`: `EncryptedNumber` for
+ *     number domains, `EncryptedBigInt` for bigint, and `EncryptedJson`
+ *     for json.
+ *   - `toWire` and `fromWire` use the plain JSONB wire format of v3, never
+ *     the v2 composite literal.
  */
 
 import { renderSqlTypeName } from '@prisma/orm-family-sql/contract/data-type'
@@ -99,8 +100,9 @@ describe('createV3CodecDescriptors — descriptor metadata', () => {
 
   it('renderOutputType maps castAs to the envelope class name', () => {
     const ds = createV3CodecDescriptors(emptySdk())
-    // Called detached, as Prisma's emitter calls it: it stores the method
-    // off the descriptor and invokes it with no `this`.
+    // `render` calls the method detached, as Prisma's emitter does. The
+    // emitter stores the method from the descriptor and invokes it with no
+    // `this`.
     const render = (codecId: string) => {
       const renderOutputType = ds.find(
         (d) => d.codecId === codecId,
@@ -175,11 +177,12 @@ describe('CipherstashV3CellCodec — toWire (plain JSONB)', () => {
 
   it('throws when an unencrypted envelope arrives although the middleware exists', async () => {
     const sdk = emptySdk()
-    // The middleware runs in `beforeEncode`, before `toWire`, and leaves a
-    // string behind. An envelope with no ciphertext here means it did not
-    // run for this statement: left out of `postgres({ middleware })`, or a
-    // caller that encodes without middleware, as `planContentHash` does.
-    // Returning the envelope would send its `toJSON` placeholder.
+    // The middleware runs in `beforeEncode`, before `toWire`, and replaces
+    // the envelope with a string. An envelope with no ciphertext here means
+    // the middleware did not run for this statement. Either it was left out
+    // of `postgres({ middleware })`, or the caller encodes without
+    // middleware, as `planContentHash` does. Returning the envelope would
+    // send its `toJSON` placeholder.
     bulkEncryptMiddlewareV3(sdk)
     const codec = codecFor(
       createV3CodecDescriptors(sdk),
@@ -388,9 +391,9 @@ describe('CipherstashV3CellCodec — fromWire', () => {
 
 describe('CipherstashV3CellCodec — relation includes', () => {
   it('builds a fully-routed envelope from a parsed payload document', async () => {
-    // The relation-`include()` path: the cell arrives already parsed inside
-    // the parent row's JSON, with no column context. The payload's `i`
-    // supplies the routing key and the codec already closes over the SDK.
+    // On the relation `include()` path, the cell arrives already parsed,
+    // inside the parent row's JSON, with no column context. The payload's
+    // `i` supplies the routing key. The codec already closes over the SDK.
     const sdk = emptySdk()
     const codec = codecFor(
       createV3CodecDescriptors(sdk),

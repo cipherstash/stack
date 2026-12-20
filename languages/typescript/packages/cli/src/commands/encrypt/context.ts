@@ -50,10 +50,10 @@ export async function loadEncryptionContext(): Promise<EncryptionContext> {
   const resolvedPath = path.resolve(process.cwd(), stashConfig.client)
 
   if (!fs.existsSync(resolvedPath)) {
-    // Prisma 8 projects have no hand-authored encryption client — the
-    // schema lives in the emitted contract.json and the runtime derives it
-    // via `cipherstashFromStack`. Mirror that derivation here so the encrypt
-    // commands work without asking users to author a bridge file.
+    // A Prisma 8 project has no hand-written encryption client. The schema
+    // is in the emitted `contract.json`, and the runtime derives it with
+    // `cipherstashFromStack`. Derive it the same way here, so the encrypt
+    // commands work without users writing a bridge file.
     const derived = await tryLoadPrismaNextContext(stashConfig)
     if (derived) return derived
 
@@ -162,10 +162,10 @@ export async function loadEncryptionContext(): Promise<EncryptionContext> {
 }
 
 /**
- * Well-known locations for a Prisma 8 emitted contract, relative to the
- * project root. `prisma contract emit` writes `contract.json` next to
- * the authored contract, which the scaffolds place under `src/prisma/` or
- * `prisma/`.
+ * The usual locations of a contract emitted by Prisma 8, relative to the
+ * project root. `prisma contract emit` writes `contract.json` next to the
+ * authored contract. The scaffolds place the authored contract under
+ * `src/prisma/` or `prisma/`.
  */
 const PRISMA_NEXT_CONTRACT_CANDIDATES = [
   'src/prisma/contract.json',
@@ -174,27 +174,27 @@ const PRISMA_NEXT_CONTRACT_CANDIDATES = [
 ]
 
 /**
- * Derive an `EncryptionContext` for a Prisma 8 project — the fallback
- * used when the configured encrypt client file does not exist.
+ * Derive an `EncryptionContext` for a Prisma project: Prisma 8, or the Prisma
+ * Next preview. `loadEncryptionContext` uses this fallback when the configured
+ * encrypt client file does not exist.
  *
- * Prisma 8 integrations deliberately have no client file: encrypted
- * columns are declared in the PSL contract, and the runtime adapter derives
- * the v3 schemas from the emitted `contract.json` (`deriveStackSchemasV3`)
- * before constructing the same `Encryption` client this function builds.
- * Reusing that derivation keeps the CLI's view of the schema identical to
- * the application's.
+ * A Prisma integration has no client file, by design. The Prisma Schema
+ * Language (PSL) contract declares the encrypted columns. The runtime adapter
+ * derives the v3 schemas from the emitted `contract.json` with
+ * `deriveStackSchemasV3`, then constructs the same `Encryption` client that
+ * this function builds. Using the same derivation gives the CLI the same
+ * schema as the application.
  *
- * Returns `undefined` when the project doesn't look like Prisma 8, so
- * the caller can fall through to its existing missing-client error. Inside
- * a detected Prisma 8 project, failures are hard errors (exit 1) with
- * the specific missing piece named — falling through to "client file not
- * found" from here would point users at a file they are not supposed to
- * author.
+ * Returns `undefined` when the project uses neither, so the caller can
+ * report its existing missing-client error. In a detected Prisma project, a
+ * failure is a hard error (exit 1) that names the missing piece.
+ * A "client file not found" error there would point users at a file they are
+ * not supposed to write.
  *
- * Both `@cipherstash/stack-prisma` and `@cipherstash/stack` are resolved
- * from the *user's* project (via jiti anchored at their package.json), not
- * from the CLI's own dependency tree, so the derived schemas and client
- * always match the versions the application runs.
+ * `@cipherstash/stack-prisma` and `@cipherstash/stack` are both resolved from
+ * the user's project, by jiti anchored at their `package.json`. Neither is
+ * resolved from the CLI's own dependency tree, so the derived schemas and the
+ * client always match the versions the application runs.
  */
 async function tryLoadPrismaNextContext(
   stashConfig: ResolvedStashConfig,
@@ -202,8 +202,8 @@ async function tryLoadPrismaNextContext(
   const cwd = process.cwd()
   const prismaKind = detectPrismaProject(cwd)
   if (prismaKind === false) return undefined
-  // A project still on the Prisma Next preview has `prisma-next`, not
-  // `prisma`: name the command its install really has.
+  // A project still on the Prisma Next preview has the `prisma-next` command,
+  // not `prisma`. Name the command that the project has installed.
   const prismaName = prismaKind === 'preview' ? 'Prisma Next' : 'Prisma 8'
   const emitCommand =
     prismaKind === 'preview'

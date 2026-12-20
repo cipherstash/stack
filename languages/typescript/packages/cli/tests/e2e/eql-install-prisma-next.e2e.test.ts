@@ -6,10 +6,11 @@ import { messages } from '../../src/messages.js'
 import { runPiped } from '../helpers/spawn-piped.js'
 
 /**
- * `stash eql install` must refuse in a Prisma 8 project (Prisma 8 owns
- * EQL installation via its own migration ledger). The guard fires before any
- * database I/O, so this needs no DB — and proves the wiring end-to-end (the
- * pure guard is unit-tested separately).
+ * `stash eql install` must refuse to run in a Prisma 8 project, because
+ * Prisma 8 installs EQL through its own migration ledger. The guard runs
+ * before any database I/O, so this test needs no database. The test proves,
+ * end to end, that the command calls the guard. A unit test covers the pure
+ * guard separately.
  */
 describe('stash eql install — Prisma 8 guard', () => {
   let dir: string

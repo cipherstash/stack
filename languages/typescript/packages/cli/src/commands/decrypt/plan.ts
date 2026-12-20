@@ -47,36 +47,39 @@ export interface DecryptPlanOptions {
 }
 
 /**
- * CLI handler for `stash decrypt plan` — step one of moving encrypted columns
- * back to plaintext.
+ * CLI handler for `stash decrypt plan`, the first step of moving encrypted
+ * columns back to plaintext.
  *
- * Without `--table` it mirrors `stash encrypt plan`: a read-only list of every
- * EQL v3 column in the current schema, the plaintext twin each would reverse
- * into (type mapped back from its domain), where its reverse lifecycle stands,
- * and the next command to run.
+ * Without `--table`, the command prints a read-only list, as
+ * `stash encrypt plan` does. The list has every EQL v3 column in the current
+ * schema. Each entry shows the plaintext twin the column would reverse into,
+ * with the type mapped back from its domain. Each entry also shows how far
+ * the reverse lifecycle has progressed, and the next command to run.
  *
- * With `--table` it produces the change that ADDS the plaintext twins:
+ * With `--table`, the command produces the change that adds the plaintext
+ * twins:
  *
- * - **Drizzle** — the schema lines to add, for `drizzle-kit generate` to turn
- *   into a migration. Deliberately not a `--custom` migration: a hand-written
- *   ADD COLUMN never reaches drizzle-kit's snapshot, so the next `generate`
- *   after the schema edit would emit the same ADD COLUMN again and fail at
- *   migrate time with "column already exists".
- * - **Everything else** — a reviewed `.sql` migration (`ADD COLUMN IF NOT
- *   EXISTS`), written but not applied, exactly as `stash encrypt drop`
- *   delivers its migration. Prisma 8 projects also get the contract change
- *   to make.
+ * - **Drizzle**: the schema lines to add. `drizzle-kit generate` turns them
+ *   into a migration. A `--custom` migration is deliberately not used.
+ *   drizzle-kit's snapshot never records a hand-written `ADD COLUMN`. The
+ *   next `generate` after the schema edit would emit the same `ADD COLUMN`.
+ *   The migrate step would then fail with "column already exists".
+ * - **Everything else**: a reviewed `.sql` migration, written but not
+ *   applied, exactly as `stash encrypt drop` delivers its migration. The
+ *   migration uses `ADD COLUMN IF NOT EXISTS`. Prisma 8 and Prisma Next
+ *   preview projects also get the contract change to make.
  *
- * Twins are added NULLABLE: existing rows have no plaintext until
- * `stash decrypt backfill` fills them. Restore a NOT NULL afterwards if the
- * original column had one.
+ * Twins are added nullable, because existing rows have no plaintext until
+ * `stash decrypt backfill` fills them. If the original column had a
+ * `NOT NULL`, restore it afterwards.
  *
- * A twin that already exists is checked the way `decrypt backfill`'s first
- * run checks it: when it is the source of a forward encryption that was never
- * dropped ({@link openForwardMigrationMessage}), or holds values
- * (`ColumnMigration.existingTwinValues`), plan warns with the same text the backfill
- * refuses with. Plan writes nothing for such a twin, so it warns rather than
- * fails.
+ * Plan checks a twin that already exists the way the first run of
+ * `decrypt backfill` checks it. Plan warns when the twin is the source of a
+ * forward encryption that was never dropped
+ * ({@link openForwardMigrationMessage}). Plan also warns when the twin
+ * contains values (`ColumnMigration.existingTwinValues`). The warning has the
+ * same text as the backfill's refusal. Plan writes nothing for such a twin,
+ * so it warns rather than fails.
  */
 export async function decryptPlanCommand(options: DecryptPlanOptions = {}) {
   p.intro(runnerCommand(detectPackageManager(), 'stash decrypt plan'))

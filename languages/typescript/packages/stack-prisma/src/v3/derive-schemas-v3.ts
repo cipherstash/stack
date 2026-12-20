@@ -2,20 +2,26 @@
  * Derive `@cipherstash/stack/eql/v3` schemas from a Prisma contract.
  *
  * `contract.json` already declares every encrypted column the framework
- * knows about: its physical table name (after `@map(...)` collapsing),
- * its physical column name, and its v3 codec id
- * (`cipherstash/eql-v3/eql_v3_*@1`). `deriveStackSchemasV3` walks the
- * `storage.namespaces.<ns>.entries.table` envelope and returns one v3
- * `EncryptedTable` per table with at least one v3-codec'd column, ready
- * to pass to `Encryption({ schemas })`.
+ * works with. For each column it gives three things:
  *
- * The concrete column factory is selected by codec id via the catalog's
- * `V3_FACTORY_BY_CODEC_ID` (the `(codec id) ⟺ (public.* domain)`
- * bijection), never by `typeParams` flags — a v3 domain's capabilities
- * are intrinsic to the domain, not per-column authoring options. The
- * derived column keeps its concrete class (`EncryptedTextSearchColumn`,
- * `EncryptedIntegerOrdColumn`, …), so exact domain identity survives
- * into override validation (`assertV3SchemasAgree`).
+ *   - the physical table name, after `@map(...)` is applied
+ *   - the physical column name
+ *   - the v3 codec id (`cipherstash/eql-v3/eql_v3_*@1`)
+ *
+ * `deriveStackSchemasV3` reads the `storage.namespaces.<ns>.entries.table`
+ * envelope. The function returns one v3 `EncryptedTable` for each table
+ * that has at least one column with a v3 codec. The result is ready to pass
+ * to `Encryption({ schemas })`.
+ *
+ * The codec id selects the concrete column factory, through the catalog's
+ * `V3_FACTORY_BY_CODEC_ID`. That map is a one-to-one pairing of codec ids
+ * and `public.*` domains. `typeParams` flags never select the factory,
+ * because a v3 domain's capabilities belong to the domain. An author cannot
+ * set them for each column.
+ *
+ * The derived column keeps its concrete class (`EncryptedTextSearchColumn`,
+ * `EncryptedIntegerOrdColumn`, …). So the exact domain is still available
+ * to override validation (`assertV3SchemasAgree`).
  */
 
 import {
@@ -37,10 +43,10 @@ interface V3TableView {
 }
 
 /**
- * Structural shape of the subset of `contract.json` this derivation
- * reads — the `storage.namespaces.<ns>.entries.table` envelope. Declared structurally (vs
- * importing the framework type) so the derivation has no
- * `@prisma/orm-*` import-edge and is callable against a raw
+ * The part of `contract.json` that this derivation reads: the
+ * `storage.namespaces.<ns>.entries.table` envelope. The shape is declared
+ * here instead of importing the framework type. That way the derivation
+ * imports nothing from `@prisma/orm-*`. A caller can also pass it a raw
  * JSON-typed import.
  */
 export interface V3ContractShape {
@@ -102,10 +108,10 @@ export function v3ContractColumnEntries(
 }
 
 /**
- * Derive an array of v3 `EncryptedTable` builders from a Prisma
- * contract. Returns an empty array when no v3 cipherstash columns are
- * present; callers must still pass at least one table to
- * `Encryption({ schemas })`, which requires a non-empty array.
+ * Derive an array of v3 `EncryptedTable` builders from a Prisma contract.
+ * Returns an empty array when the contract has no v3 cipherstash columns.
+ * `Encryption({ schemas })` requires a non-empty array, so callers must
+ * still pass it at least one table.
  */
 export function deriveStackSchemasV3(
   contractJson: V3ContractShape,

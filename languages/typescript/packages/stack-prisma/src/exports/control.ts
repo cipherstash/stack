@@ -1,28 +1,29 @@
 /**
  * Control-plane descriptor for the CipherStash extension.
  *
- * **Contract-space package layout.** The extension's contract +
- * migrations are emitted by the same pipeline application authors use:
+ * The package follows the contract-space layout. The pipeline that
+ * application authors use also emits the extension's contract and
+ * migrations:
  *
- *   `prisma contract emit` → `<package>/src/contract.{json,d.ts}`
- *   `prisma migration plan` → `<package>/migrations/<dir>/...`
+ *   - `prisma contract emit` writes `<package>/src/contract.{json,d.ts}`.
+ *   - `prisma migration plan` writes `<package>/migrations/<dir>/...`.
  *
- * The descriptor wires those JSON artefacts via JSON-import declarations
- * so they flow through the consuming application's module resolver
- * without filesystem assumptions, and synthesises the canonical
+ * The descriptor imports those JSON artefacts with JSON-import declarations.
+ * So the consuming application's module resolver finds them, and nothing
+ * here assumes a filesystem layout. From them the descriptor builds the
+ * canonical
  * {@link import('@prisma/orm-framework/components/control').MigrationPackage}
- * shape for the framework's runner / verifier to consume.
+ * shape for the framework's runner and verifier.
  *
- * Wired surfaces:
+ * The descriptor sets `contractSpace.{contractJson,migrations,headRef}` from
+ * the on-disk artefacts that `build:contract-space` emits.
  *
- *   - `contractSpace.{contractJson,migrations,headRef}` — sourced from
- *     the on-disk artefacts emitted by `build:contract-space`.
  * There are no codec control hooks. A column's SQL type comes from its
- * codec's data type (`../extension-metadata/data-types`), and the v3 domains
- * carry their own index metadata, so adding or dropping an encrypted column
- * needs no search-config operation.
+ * codec's data type (`../extension-metadata/data-types`). The v3 domains
+ * include their own index metadata. So adding or dropping an encrypted
+ * column needs no search-config operation.
  *
- * @see docs/architecture docs/adrs/ADR 212 - Contract spaces.md
+ * @see `docs/architecture docs/adrs/ADR 212 - Contract spaces.md`
  *   (contract-space package layout convention).
  */
 
@@ -84,9 +85,10 @@ import { cipherstashPackMeta } from '../extension-metadata/descriptor-meta'
 
 /**
  * One bundled migration. Every migration of this space ends at the same
- * contract, because the EQL bundle adds no contract storage, so they share
- * the one snapshot. Prisma 8.0.0-rc.29 and later store that end contract in
- * the database; earlier releases ignore the field.
+ * contract, because the EQL (Encrypt Query Language) bundle adds no contract
+ * storage. So the migrations share the one snapshot. Prisma 8.0.0-rc.29 and
+ * later store that end contract in the database. Earlier releases ignore
+ * the field.
  */
 function bundledMigration(dirName: string, metadata: unknown, ops: unknown) {
   return { dirName, metadata, ops, endContractJson }
@@ -96,19 +98,22 @@ const cipherstashContractSpace = contractSpaceFromJson<Contract<SqlStorage>>({
   spaceId: CIPHERSTASH_SPACE_ID,
   contractJson,
   migrations: [
-    // The v3 bundle baseline is the genesis migration — the package is EQL
-    // v3 only. It is an invariant-only edge (`from: null` → the
-    // empty-storage hash; the bundle creates `public.eql_v3_*` domains +
-    // `eql_v3.*` functions but no contract-space storage).
+    // The v3 bundle baseline is the first migration, because the package
+    // supports only EQL v3. The baseline is an invariant-only edge: it goes
+    // from `from: null` to the empty-storage hash. The bundle creates
+    // `public.eql_v3_*` domains and `eql_v3.*` functions, but no
+    // contract-space storage.
     //
-    // The committed artefacts are wired VERBATIM — the install SQL is
-    // baked into `ops.json` at emit time, digest-verified against the
-    // pinned `@cipherstash/eql` release (see
-    // `../migration/eql-bundle-v3.ts`). No transformation happens here,
-    // so the descriptor's migration identity is byte-identical to the
-    // committed artefact, to the copy the CLI seed phase materialises
-    // into a consumer's `migrations/cipherstash/`, and to what
-    // `verifyMigrationHash` re-checks on every disk read.
+    // The descriptor uses the committed artefacts unchanged. At emit time,
+    // the install SQL is written into `ops.json`, with its digest verified
+    // against the pinned `@cipherstash/eql` release (see
+    // `../migration/eql-bundle-v3.ts`). So the descriptor's migration
+    // identity is byte-identical to three things:
+    //
+    //   - the committed artefact
+    //   - the copy that the CLI seed phase writes into a consumer's
+    //     `migrations/cipherstash/`
+    //   - what `verifyMigrationHash` checks again on every disk read
     bundledMigration(
       CIPHERSTASH_V3_BASELINE_MIGRATION_NAME,
       v3BaselineMetadata,
@@ -153,9 +158,9 @@ const cipherstashContractSpace = contractSpaceFromJson<Contract<SqlStorage>>({
 
 const cipherstashExtensionDescriptor: SqlControlExtensionDescriptor<'postgres'> =
   {
-    // Spread pack-meta first so it contributes `kind` / `id` / `familyId`
-    // / `targetId` / `version` / `authoring` / `dataTypes` / `types` — then
-    // add the contract space on top.
+    // Spread the pack metadata first, so it supplies `kind`, `id`,
+    // `familyId`, `targetId`, `version`, `authoring`, `dataTypes`, and
+    // `types`. Then add the contract space.
     ...cipherstashPackMeta,
     contractSpace: cipherstashContractSpace,
     create: () => ({

@@ -1,17 +1,22 @@
 /**
- * TS contract factories for cipherstash-encrypted columns.
+ * TypeScript contract factories for cipherstash-encrypted columns.
  *
  * ## v3: one factory per exposed domain
  *
- * Counterparts to the argument-less PSL constructors
- * `cipherstash.Encrypted<Stem><Suffix>()` registered in
- * `../contract-authoring`. Each factory returns the domain's concrete
- * descriptor — static codec id and a static `{ castAs, capabilities }`
- * typeParams block; the column's `public.eql_v3_*` type follows from the
- * codec — identical to what its PSL
- * counterpart lowers to, so PSL- and TS-authored contracts emit
- * byte-identical `contract.json`. There are NO options: the factory IS the
- * capability set (`textSearch` vs `text`, and so on).
+ * Each factory matches one constructor in PSL (Prisma Schema Language). The
+ * PSL constructors take no arguments and have names of the form
+ * `cipherstash.<Stem><Suffix>()`, such as `cipherstash.TextSearch()`.
+ * `../contract-authoring` registers them.
+ *
+ * Each factory returns the domain's concrete descriptor: a static codec id
+ * and a static `{ castAs, capabilities }` typeParams block. The column's
+ * `public.eql_v3_*` type follows from the codec. The PSL constructor lowers
+ * to an identical descriptor. So a contract authored in PSL and one
+ * authored in TypeScript emit byte-identical `contract.json`.
+ *
+ * A factory has no options, because the choice of factory fixes the
+ * capability set. For example, `textSearch` and `text` are two capability
+ * sets.
  */
 
 // `stripDomainSchema` is adapter-seam surface (`adapter-kit`), same import
@@ -43,13 +48,16 @@ type CapabilitiesFromGetter<C> = C extends { getQueryCapabilities(): infer T }
 type StripPublic<T extends string> = T extends `public.${infer D}` ? D : never
 
 /**
- * Literal-preserving authoring descriptor, generic over the concrete stack
- * column `C`. `codecId` and `capabilities` are the domain's
- * LITERAL types (not `string` / `unknown`), so two domains' factories are
- * mutually non-assignable — this is the type spine (design "Type Discipline").
- * `castAs` is the one field the stack widens (`build(): ColumnSchema`), which
- * is harmless: `codecId` already discriminates every domain. Pinned by the
- * type-level tests in `test/v3/column-types.test-d.ts`.
+ * An authoring descriptor that keeps literal types, generic over the
+ * concrete stack column `C`. `codecId` and `capabilities` have the domain's
+ * literal types, not `string` and `unknown`. So the factories of two domains
+ * are not assignable to each other. The typing is based on this rule
+ * (design: "Type Discipline").
+ *
+ * `castAs` is the one field the stack widens (`build(): ColumnSchema`). The
+ * widening does no harm, because `codecId` already distinguishes every
+ * domain. The type-level tests in `test/v3/column-types.test-d.ts` check
+ * these types.
  */
 export interface V3ColumnDescriptor<C extends AnyEncryptedV3Column> {
   readonly codecId: `cipherstash/eql-v3/${StripPublic<EqlTypeFromGetter<C>>}@1`

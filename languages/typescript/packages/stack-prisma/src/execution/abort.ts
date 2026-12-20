@@ -1,46 +1,50 @@
 /**
- * Cipherstash-internal `RUNTIME.ABORTED` phase wrapping.
+ * `RUNTIME.ABORTED` errors tagged with cipherstash's own phases.
  *
- * The framework`s `runtimeAborted(phase)` (`@prisma/orm-framework/
- * components/runtime`) constructs the canonical `RUNTIME.ABORTED`
- * envelope (`code === 'RUNTIME.ABORTED'`, `category === 'RUNTIME'`,
- * `details.phase`, `cause`) but its `phase` parameter is typed as
- * the framework`s `RuntimeAbortedPhase` union — `encode`, `decode`,
- * `stream`, `beforeEncode`, `onRow` in Prisma 8. Those
- * tags describe phases of `runtime.execute()` itself (see ADR 207`s
- * "Where the runtime observes abort" table); cipherstash`s async
- * observation points sit one layer outside the framework runtime:
+ * The framework's `runtimeAborted(phase)`
+ * (`@prisma/orm-framework/components/runtime`) builds the canonical
+ * `RUNTIME.ABORTED` envelope: `code === 'RUNTIME.ABORTED'`,
+ * `category === 'RUNTIME'`, `details.phase`, and `cause`. The `phase`
+ * parameter is typed as the framework's `RuntimeAbortedPhase` union. In
+ * Prisma 8 that union is `encode`, `decode`, `stream`, `beforeEncode`, and
+ * `onRow`.
  *
- *   - `bulk-encrypt`  — the bulk-encrypt middleware`s SDK round-trip
- *     inside `beforeEncode`. Conceptually a sub-phase of the
- *     framework`s `beforeEncode`, but tag-wise distinct so callers
- *     can attribute the abort to the cipherstash SDK call rather
- *     than to a generic middleware step.
- *   - `decrypt`       — the single-cell `EncryptedString#decrypt()`
- *     SDK call, invoked by the application after the framework
- *     returns the row. Not inside any framework phase.
- *   - `decrypt-all`   — the `decryptAll` walker`s `bulkDecrypt` calls,
- *     invoked by the application after the framework returns the
- *     row set. Not inside any framework phase.
+ * Those tags name phases of `runtime.execute()` itself. See the table
+ * "Where the runtime observes abort" in architecture decision record (ADR)
+ * 207. Cipherstash observes an abort at three points of its own
+ * asynchronous work. None is a phase of the framework runtime:
  *
- * Rather than widen the framework union (which would conflate
- * extension-specific tags with the framework`s own attribution
- * sites), this module reuses the framework`s `runtimeError(...)`
- * envelope builder directly — the *envelope shape* (the
- * `RuntimeErrorEnvelope` interface, the `code` slot, the `category`
- * slot, the `details.phase` slot, the `cause` field) is unchanged;
- * only the set of legal `phase` string values grows. ADR 027`s
- * envelope contract is preserved bit-for-bit.
+ *   - `bulk-encrypt`: the bulk-encrypt middleware's SDK call inside
+ *     `beforeEncode`. The call is part of the framework's `beforeEncode`
+ *     phase. A separate tag lets a caller attribute the abort to the
+ *     cipherstash SDK call, not to a generic middleware step.
+ *   - `decrypt`: the single-cell `EncryptedString#decrypt()` SDK call. The
+ *     application makes this call after the framework returns the row, so
+ *     the call is not inside any framework phase.
+ *   - `decrypt-all`: the `bulkDecrypt` calls of the `decryptAll` walker.
+ *     The application makes them after the framework returns the row set,
+ *     so they are not inside any framework phase.
  *
- * The `raceCipherstashAbort` helper mirrors framework
- * `raceAgainstAbort` so cipherstash`s SDK-call sites get the same
- * "return promptly even when the SDK ignores the signal" behaviour
- * (the cooperative-cancellation model from ADR 207). Identity-
- * checked sentinel rejection distinguishes abort-source from a
- * codec-thrown envelope, matching the framework`s pattern. We
- * duplicate the logic (rather than passing a cast tag to the
- * framework helper) to keep the cipherstash `phase` strings
- * cipherstash-internal — no widening of the framework union.
+ * This module does not widen the framework union. Widening would mix
+ * extension-specific tags with the tags for the framework's own phases.
+ * Instead the module calls the framework's `runtimeError(...)` envelope
+ * builder directly.
+ *
+ * The envelope shape is unchanged: the `RuntimeErrorEnvelope` interface,
+ * and the `code`, `category`, `details.phase`, and `cause` fields. Only the
+ * set of legal `phase` strings grows. So the envelope contract of ADR 027
+ * is kept exactly.
+ *
+ * `raceCipherstashAbort` copies the framework's `raceAgainstAbort`. So a
+ * cipherstash SDK call site also returns promptly when the SDK ignores the
+ * signal. That is the cooperative-cancellation model from ADR 207. The
+ * helper rejects with a sentinel object and checks for it by identity, as
+ * the framework does. That check separates an abort from an envelope that
+ * a codec threw.
+ *
+ * The logic is duplicated here. The alternative was to pass a cast tag to
+ * the framework helper. Duplicating keeps the cipherstash `phase` strings
+ * inside cipherstash, and the framework union is not widened.
  */
 
 import type { RuntimeErrorEnvelope } from '@prisma/orm-framework/components/runtime'

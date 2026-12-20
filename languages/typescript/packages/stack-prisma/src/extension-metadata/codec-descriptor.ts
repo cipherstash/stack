@@ -1,13 +1,16 @@
 /**
- * The Postgres codec descriptor every EQL v3 codec registers through.
+ * The Postgres codec descriptor that every EQL (Encrypt Query Language) v3
+ * codec registers through.
  *
- * Both planes use it: `./codec-metadata` builds the SDK-free set the
- * contract emitter and the migration planner read, and
+ * Both planes use this descriptor. `./codec-metadata` builds the SDK-free
+ * set that the contract emitter and the migration planner read.
  * `../v3/codec-runtime-v3` builds the SDK-bound set that encrypts and
- * decrypts. They differ only in the codec their factory returns, so traits,
- * data type, parameters and JSON projection cannot drift between them.
+ * decrypts. The two sets differ only in the codec their factory returns.
+ * So traits, data type, parameters, and JSON projection cannot differ
+ * between them.
  *
- * Envelope-free and SDK-free: the control plane loads this module.
+ * This module imports neither the envelope nor the SDK, because the control
+ * plane loads it.
  */
 
 import type { ProjectionExpr } from '@prisma/orm-family-sql/relational-core/ast'
@@ -23,13 +26,13 @@ import { v3TraitsForCapabilities } from './constants-v3'
 import { v3DataTypeForCodecId } from './data-types'
 
 /**
- * Per-domain params emitted by v3 authoring as a static `typeParams`
- * block. Purely descriptive: the codec ignores them, because the domain
- * already fixes the capability set.
+ * The params that v3 authoring emits for each domain, as a static
+ * `typeParams` block. The params only describe the domain. The codec
+ * ignores them, because the domain already fixes the capability set.
  *
- * They are the codec's own keys and not parameters of the data type. A data
- * type's parameters are the ones its SQL name is written with, and an EQL v3
- * domain's name takes none.
+ * The params are the codec's own keys and not parameters of the data type.
+ * A data type's parameters are the ones its SQL name is written with, and an
+ * EQL v3 domain's name takes none.
  */
 export interface CipherstashV3CodecParams {
   readonly castAs: string
@@ -54,11 +57,11 @@ export class CipherstashV3CodecDescriptor extends PostgresCodecDescriptor<Cipher
   override readonly dataType
   /**
    * `CodecDescriptor.traits` is typed against the framework's closed
-   * `CodecTrait` union; the cipherstash traits live in the
-   * extension-private `cipherstash:` namespace so trait-gated framework
-   * built-ins (e.g. `eq` → SQL `=`) can never attach to encrypted columns.
-   * The framework treats traits as opaque strings at run time, so the
-   * assertion is a type-level adapter only.
+   * `CodecTrait` union. The cipherstash traits use the extension's private
+   * `cipherstash:` namespace. So a framework built-in that a trait enables
+   * can never attach to an encrypted column. One such built-in is `eq`,
+   * rendered as SQL `=`. The framework treats traits as opaque strings at
+   * run time, so the type assertion affects type checking only.
    */
   override readonly traits: readonly CodecTrait[]
   override readonly paramsSchema = cipherstashV3ParamsSchema
@@ -100,11 +103,11 @@ export class CipherstashV3CodecDescriptor extends PostgresCodecDescriptor<Cipher
   }
 
   /**
-   * The identity: a v3 column is a Postgres domain over `jsonb` whose stored
-   * value IS the serialised EQL payload, so the target's native JSON
-   * conversion already yields it verbatim. Decrypting inside the database is
-   * impossible by design, so the ciphertext document is the only honest
-   * projection.
+   * The identity projection. A v3 column is a Postgres domain over `jsonb`
+   * whose stored value is the serialised EQL payload. So the target's native
+   * JSON conversion already returns that payload unchanged. Decrypting
+   * inside the database is impossible by design, so the projection can only
+   * be the ciphertext document.
    */
   protected override jsonProjection(
     expression: ProjectionExpr,

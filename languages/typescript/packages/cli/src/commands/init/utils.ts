@@ -339,13 +339,16 @@ export function generateClientFromSchemas(
     case 'postgresql':
       return generateGenericFromSchemas(schemas)
     case 'prisma-next':
-      // `schema build` doesn't scaffold a Prisma 8 client — that integration
-      // uses its own per-domain constructors (`cipherstash.TextSearch()` …) and
-      // a migration-based flow, not the `types.*` client this emits. It never
-      // reaches here (schema/build.ts only produces 'supabase' | 'postgresql'),
-      // but fail loudly rather than writing an `undefined` client if it ever
-      // does. Naming every case also keeps the switch exhaustive, so a new
-      // Integration can't silently fall through to `undefined` again.
+      // `schema build` does not scaffold a Prisma 8 client. The Prisma 8
+      // integration uses its own per-domain constructors, such as
+      // `cipherstash.TextSearch()`, and a migration-based flow. Prisma 8 does
+      // not use the `types.*` client that this function emits.
+      //
+      // 'prisma-next' never reaches this case, because `schema/build.ts` only
+      // produces 'supabase' or 'postgresql'. If it ever does, throw rather
+      // than write an `undefined` client. Naming every case also keeps the
+      // switch exhaustive, so a new `Integration` cannot fall through to
+      // `undefined` silently again.
       throw new Error(
         '`stash schema build` does not generate a Prisma 8 client; use `stash plan` → `stash impl` instead.',
       )

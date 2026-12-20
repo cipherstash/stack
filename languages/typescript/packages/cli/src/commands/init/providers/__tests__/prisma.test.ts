@@ -9,9 +9,9 @@ describe('createPrismaProvider', () => {
   const provider = createPrismaProvider()
 
   it('reports the `prisma` referrer name (consistent with --supabase/--drizzle)', () => {
-    // The flag is `--prisma`; `provider.name` is what init records as the
-    // referrer and what build-schema/install-eql branch on to force the
-    // Prisma 8 integration.
+    // The flag is `--prisma`. `provider.name` is what init records as the
+    // referrer. `build-schema` and `install-eql` do not read the name. They
+    // read `provider.selected` to choose the Prisma 8 integration.
     expect(provider.name).toBe('prisma')
   })
 
@@ -48,8 +48,8 @@ describe('createPrismaProvider', () => {
 
   it('points at prisma migration plan + apply rather than stash eql install', () => {
     const steps = provider.getNextSteps({}, 'pnpm')
-    // The whole story hinges on this: Prisma 8 users never run
-    // `stash eql install` — the framework handles the EQL bundle.
+    // The Prisma guidance depends on this check. Prisma 8 users never run
+    // `stash eql install`, because the framework handles the EQL bundle.
     for (const step of steps) {
       expect(step).not.toMatch(/stash eql install/)
     }
@@ -58,8 +58,8 @@ describe('createPrismaProvider', () => {
     expect(planApply).toContain('prisma db migrate')
   })
 
-  // A downloaded `prisma` carries its own copy of the ORM packages, and the
-  // CLI refuses to run beside the project's (`CLI.SECOND_PACKAGE_COPY`).
+  // A downloaded `prisma` has its own copy of the ORM packages. The CLI
+  // refuses to run beside the project's copy (`CLI.SECOND_PACKAGE_COPY`).
   it.each([
     ['npm', 'npx --no-install prisma'],
     ['pnpm', 'pnpm exec prisma'],

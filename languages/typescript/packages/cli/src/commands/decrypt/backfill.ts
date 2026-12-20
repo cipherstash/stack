@@ -116,9 +116,9 @@ export async function decryptBackfillCommand(
   const chunkSize = options.chunkSize ?? DEFAULT_DECRYPT_CHUNK_SIZE
 
   const stashConfig = await loadStashConfig()
-  // The same client loading `encrypt backfill` does — the user's encryption
-  // client file, or the Prisma 8 contract — so decryption runs as exactly
-  // the credentials and keyset the application resolves.
+  // Load the client the way `encrypt backfill` does: from the user's
+  // encryption client file, or from the Prisma 8 contract. Decryption then
+  // uses exactly the credentials and keyset that the application resolves.
   const ctx = await loadEncryptionContext()
 
   const pool = new pg.Pool({
