@@ -303,9 +303,11 @@ The upgrade rebuilds ordinary indexes only. The upgrade stops before it changes 
 
 ### When `prisma db migrate` stops with `out of shared memory`
 
-Each EQL upgrade holds about 6,500 locks until `prisma db migrate` commits. A PostgreSQL server with default settings has enough lock memory for one EQL upgrade. A database on EQL `3.0.4` applies three upgrades in one run, and a database on `3.0.5` applies two. PostgreSQL then stops the run with `out of shared memory`, and the database is unchanged.
+The EQL 3.1.0 upgrade holds about 10,800 locks until `prisma db migrate` commits. PostgreSQL with default settings reserves memory for 6,400 locks, and it can use spare shared memory for more. In our test, an idle PostgreSQL 16 server with default settings completed one EQL upgrade. A busy server can stop the run with `out of shared memory`. The database is then unchanged.
 
-Set `max_locks_per_transaction` to `256` in the PostgreSQL configuration, restart PostgreSQL, and run `prisma db migrate` again. The default value is `64`.
+A database on EQL `3.0.4` applies three upgrades in one run. That run takes about 30,000 locks. A database on `3.0.5` applies two upgrades. That run takes about 20,400 locks. Default settings do not have enough lock memory for either run.
+
+Set `max_locks_per_transaction` to `512` in the PostgreSQL configuration, restart PostgreSQL, and run `prisma db migrate` again. The default value is `64`. PostgreSQL reserves memory for `max_locks_per_transaction` multiplied by `max_connections` locks. With 100 connections, `512` gives room for 51,200 locks.
 
 ## Keeping `migrations/cipherstash/` current
 

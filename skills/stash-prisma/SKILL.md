@@ -503,15 +503,18 @@ Three things to plan for:
   database. The error starts with `cipherstash: the EQL upgrade stopped before
   it changed the database` and lists each object. Drop each listed object, run
   `prisma db migrate` again, and then create the object again.
-- **A database more than one EQL version behind needs more lock memory.** Each
-  EQL upgrade holds about 6,500 locks until the run commits, and PostgreSQL
-  with default settings can hold the locks of one. A database on EQL `3.0.4`
-  applies three upgrades in one run and a database on `3.0.5` applies two, so
-  PostgreSQL stops the run with `out of shared memory` and changes nothing.
-  Set `max_locks_per_transaction` to `256` (the default is `64`), restart
-  PostgreSQL, and run `prisma db migrate` again. The upgrades before EQL 3.1.0
-  also do not rebuild indexes: see "Upgrading from Prisma Next 0.17" above for
-  the extra step.
+- **The upgrade needs lock memory.** The EQL 3.1.0 upgrade holds about 10,800
+  locks until the run commits. PostgreSQL with default settings reserves
+  memory for 6,400 locks and can use spare shared memory for more. An idle
+  server with default settings completed one upgrade in our test, but a busy
+  server can stop the run with `out of shared memory`. A database on EQL
+  `3.0.4` applies three upgrades in one run (about 30,000 locks), and a
+  database on `3.0.5` applies two (about 20,400). Default settings do not
+  have enough lock memory for either. PostgreSQL changes nothing when it
+  stops the run. Set `max_locks_per_transaction` to `512` (the default is
+  `64`), restart PostgreSQL, and run `prisma db migrate` again. The upgrades
+  before EQL 3.1.0 also do not rebuild indexes: see "Upgrading from Prisma
+  Next 0.17" above for the extra step.
 
 See `stash-indexing` § "When to Create Indexes During an Encryption Rollout"
 for the `EXPLAIN` check that confirms an index is used.

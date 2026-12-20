@@ -358,8 +358,9 @@ integrity checker rejects it.
 
 ### The install SQL is baked at emit and digest-verified — NOT injected
 
-Each migration's `ops.json` embeds the full ~2.6 MB EQL install SQL. The
-self-emit script reads it from the installed `@cipherstash/eql` via
+Each migration's `ops.json` embeds the full EQL install SQL (~3.5 MB at
+eql-3.1.0). The self-emit script reads it from the installed
+`@cipherstash/eql` via
 `readVerifiedInstallSql()` (`src/migration/eql-bundle-v3.ts`), which refuses
 any bytes whose sha256 does not match the release manifest's
 `installSqlSha256`. The descriptor (`control.ts`) then wires the committed
@@ -436,7 +437,7 @@ edge can record them. Tests find the bundle step by its content
 database with indexes, and against one with a view. That suite needs
 `DATABASE_URL` and is not part of CI. Its three-edge walk from eql-3.0.4 needs
 `max_locks_per_transaction` above the default: three installs in one
-transaction hold about 19,500 locks.
+transaction hold about 30,000 locks. The suite passes at `512`.
 
 **An EQL bump's migration lands BEFORE the bump.** The Version Packages PR
 moves `@cipherstash/eql`, and its CI runs the lockstep test, so the migration
