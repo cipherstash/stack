@@ -152,15 +152,54 @@ fn codec(error: impl std::error::Error + Send + Sync + 'static) -> Error {
 }
 
 impl Identifier {
-    /// Validate the table and column used for writes and equality probes.
+    /// The most bytes that a PostgreSQL table or column name can have.
+    ///
+    /// PostgreSQL cuts a longer name to this length, and gives no error. So
+    /// two long names that begin with the same 63 bytes would name one
+    /// column, but be two different contexts.
+    pub const MAX_NAME_BYTES: usize = 63;
+
+    /// The identifier of `column` in `table`, for writes and queries.
+    ///
+    /// ```
+    /// use eql_bindings::encryption::IdentifierError;
+    /// use eql_bindings::Identifier;
+    ///
+    /// let email = Identifier::for_column("users", "email")?;
+    /// assert_eq!(email.into_inner().c, "email");
+    ///
+    /// // A name longer than 63 bytes would be cut by PostgreSQL.
+    /// let long = "a".repeat(64);
+    /// assert_eq!(
+    ///     Identifier::for_column("users", long),
+    ///     Err(IdentifierError::ColumnTooLong { bytes: 64 })
+    /// );
+    /// # Ok::<(), IdentifierError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// An [`IdentifierError`] when the table or the column name is empty,
+    /// or longer than [`MAX_NAME_BYTES`](Self::MAX_NAME_BYTES). The length
+    /// is counted in bytes of UTF-8, as PostgreSQL counts it, not in
+    /// characters.
     pub fn for_column(
         table: impl Into<String>,
         column: impl Into<String>,
-    ) -> Result<NonEmpty<Self>, stack_encrypt::EmptyError> {
-        NonEmpty::new(Self {
-            t: table.into(),
-            c: column.into(),
-        })
+    ) -> Result<NonEmpty<Self>, IdentifierError> {
+        let (t, c) = (table.into(), column.into());
+        match (t.len(), c.len()) {
+            (0, _) => Err(IdentifierError::EmptyTable),
+            (_, 0) => Err(IdentifierError::EmptyColumn),
+            (bytes, _) if bytes > Self::MAX_NAME_BYTES => {
+                Err(IdentifierError::TableTooLong { bytes })
+            }
+            (_, bytes) if bytes > Self::MAX_NAME_BYTES => {
+                Err(IdentifierError::ColumnTooLong { bytes })
+            }
+            _ => Ok(NonEmpty::new(Self { t, c })
+                .expect("neither name is empty, so the identifier is not empty")),
+        }
     }
 
     /// The column a two-segment label names, table then column, or `None`
@@ -173,9 +212,43 @@ impl Identifier {
         else {
             return None;
         };
-        // A label segment is plain, so never empty.
+        // A label segment is never empty. A segment longer than a
+        // PostgreSQL name names no column.
         Self::for_column(table, column).ok()
     }
+}
+
+/// Why [`Identifier::for_column`] refused a table or a column name.
+///
+/// The message names the name that is refused, and its length in bytes. It
+/// does not quote the name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum IdentifierError {
+    /// The table name is empty.
+    #[error("the table name is empty")]
+    EmptyTable,
+    /// The column name is empty.
+    #[error("the column name is empty")]
+    EmptyColumn,
+    /// The table name is longer than PostgreSQL's limit of 63 bytes.
+    #[error(
+        "the table name is {bytes} bytes long. PostgreSQL cuts a name longer than 63 bytes, \
+         with no error"
+    )]
+    TableTooLong {
+        /// The length of the table name, in bytes of UTF-8.
+        bytes: usize,
+    },
+    /// The column name is longer than PostgreSQL's limit of 63 bytes.
+    #[error(
+        "the column name is {bytes} bytes long. PostgreSQL cuts a name longer than 63 bytes, \
+         with no error"
+    )]
+    ColumnTooLong {
+        /// The length of the column name, in bytes of UTF-8.
+        bytes: usize,
+    },
 }
 
 impl MaybeEmpty for Identifier {
@@ -230,6 +303,9 @@ impl<'a> IntoContext<'a> for &'a Identifier {
 ///
 /// With no scope and no binding, the field writes the terms that the type
 /// writes on its own under `Identifier::for_column("members", "email")`.
+///
+/// A scope or a field name that [`Identifier::for_column`] refuses, such as
+/// one longer than 63 bytes, gives no column.
 impl ContextFromField for Identifier {
     fn from_field(own: &ContextPiece<'_>) -> Option<NonEmpty<Self>> {
         let ContextPiece::List(parts) = own else {
@@ -578,6 +654,92 @@ mod tests {
         Identifier {
             t: t.into(),
             c: c.into(),
+        }
+    }
+
+    mod given_a_table_and_a_column {
+        use super::*;
+
+        /// A name of `bytes` bytes.
+        fn name(bytes: usize) -> String {
+            "a".repeat(bytes)
+        }
+
+        #[test]
+        fn takes_a_table_name_of_63_bytes() {
+            let column = Identifier::for_column(name(63), "email").map(NonEmpty::into_inner);
+
+            assert_eq!(column, Ok(id(&name(63), "email")));
+        }
+
+        #[test]
+        fn takes_a_column_name_of_63_bytes() {
+            let column = Identifier::for_column("users", name(63)).map(NonEmpty::into_inner);
+
+            assert_eq!(column, Ok(id("users", &name(63))));
+        }
+
+        #[test]
+        fn refuses_a_table_name_of_64_bytes() {
+            assert_eq!(
+                Identifier::for_column(name(64), "email"),
+                Err(IdentifierError::TableTooLong { bytes: 64 })
+            );
+        }
+
+        #[test]
+        fn refuses_a_column_name_of_64_bytes() {
+            assert_eq!(
+                Identifier::for_column("users", name(64)),
+                Err(IdentifierError::ColumnTooLong { bytes: 64 })
+            );
+        }
+
+        #[test]
+        fn counts_bytes_and_not_characters() {
+            // `é` is two bytes in UTF-8. So 32 of them are 64 bytes, but
+            // only 32 characters.
+            let accents = "é".repeat(32);
+
+            assert_eq!(
+                Identifier::for_column("users", accents),
+                Err(IdentifierError::ColumnTooLong { bytes: 64 })
+            );
+        }
+
+        #[test]
+        fn refuses_an_empty_table_name() {
+            assert_eq!(
+                Identifier::for_column("", "email"),
+                Err(IdentifierError::EmptyTable)
+            );
+        }
+
+        #[test]
+        fn refuses_an_empty_column_name() {
+            assert_eq!(
+                Identifier::for_column("users", ""),
+                Err(IdentifierError::EmptyColumn)
+            );
+        }
+
+        #[test]
+        fn names_the_rule_in_the_message() {
+            let refused = Identifier::for_column("users", name(64))
+                .expect_err("a column name of 64 bytes should be refused");
+
+            assert_eq!(
+                refused.to_string(),
+                "the column name is 64 bytes long. PostgreSQL cuts a name longer than 63 bytes, \
+                 with no error"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_whose_column_is_too_long_to_be_a_column() {
+            let label = Label::new(["users".to_owned(), name(64)]).unwrap();
+
+            assert_eq!(Identifier::column_of(&label), None);
         }
     }
 

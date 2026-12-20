@@ -375,8 +375,8 @@ impl<S, I: Index<S>, Q, D: Indexes<S>> Index<S> for TwinIndex<I, Q, D> {
 }
 
 /// Refuse a label no EQL query value can record: one that names no column
-/// (it must be two segments, table then column). Before any term is
-/// derived.
+/// (it must be two segments, table then column, each a name of at most 63
+/// bytes). Before any term is derived.
 ///
 /// A scope the query carries is not refused. The twin stores the column
 /// alone, and so does a value a record stored under that scope: the scope
@@ -405,6 +405,7 @@ fn check_column(label: &Label) -> Result<(), Error> {
 pub enum QueryLabelError {
     /// The label names no column: an EQL query value stores the
     /// [`Identifier`] it queries, a two-segment label, table then column.
+    /// Each segment is a name of at most 63 bytes, PostgreSQL's limit.
     /// The data path refuses the same label as `TargetError::Context`.
     NotAColumn {
         /// The label, rendered. Never shown: not in the message or `Debug`.
@@ -419,7 +420,7 @@ impl fmt::Display for QueryLabelError {
         match self {
             Self::NotAColumn { .. } => f.write_str(
                 "the query's label is not an EQL column identifier: expected two segments, table \
-                 and column",
+                 and column, each at most 63 bytes",
             ),
         }
     }
@@ -697,7 +698,7 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "the query's label is not an EQL column identifier: expected two segments, table and \
-             column"
+             column, each at most 63 bytes"
         );
         assert_eq!(format!("{refusal:?}"), "NotAColumn { label: <redacted> }");
     }

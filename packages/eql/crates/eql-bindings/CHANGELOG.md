@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `Identifier::for_column` refuses a name longer than 63
+  bytes** (#2133). PostgreSQL cuts a table or column name longer than 63
+  bytes, with no error. So two long names that begin with the same 63
+  bytes would be one column, but two different contexts.
+  - `for_column` returns the new `encryption::IdentifierError` in place
+    of `stack_encrypt::EmptyError`. Its variants say which name is
+    refused, and why: `EmptyTable`, `EmptyColumn`, `TableTooLong`, and
+    `ColumnTooLong`. The length is counted in bytes of UTF-8, not in
+    characters.
+  - `Identifier::MAX_NAME_BYTES` is the limit, 63.
+  - A label whose table or column is longer than 63 bytes names no
+    column. `TargetError::Context` and `QueryLabelError::NotAColumn`
+    refuse it, and their messages now end `each at most 63 bytes`.
+  - A record field whose scope or name is longer than 63 bytes gives no
+    column either.
+
 - **Two column refusals no longer show the field's label** (#1999). A
   label is an encryption context. The message of
   `encryption::targets::TargetError::Context` now starts

@@ -381,6 +381,12 @@ descriptor is `<table>/<column>`, two parts, the same context and descriptor as
 a two-segment `stack_encrypt::Label`. A table or column containing `/` is
 escaped in the descriptor rather than read as two names.
 
+`Identifier::for_column` refuses a table or column name that is empty, or
+longer than 63 bytes. PostgreSQL cuts a longer name to 63 bytes, with no
+error. So two long names that begin with the same 63 bytes would be one
+column, but two different contexts. The length is counted in bytes of
+UTF-8, not in characters. The error is `encryption::IdentifierError`.
+
 ### Querying an EQL v4 field from Rust
 
 A typed query starts from a field of a derived record. The record derive
