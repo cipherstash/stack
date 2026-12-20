@@ -1,5 +1,7 @@
 //! [`OwnedFrame`]: a [`Buffer`] that holds exactly one frame.
 
+use core::marker::PhantomData;
+
 use vitaminc_protected::{Buffer, Controlled, OpaqueDebug};
 use zeroize::Zeroize;
 
@@ -11,7 +13,7 @@ use crate::decrypt::{DecodeError, Decrypt};
 use crate::leaf::tags;
 use crate::leaf::{self, typed_null_len};
 use crate::plaintext::{
-    AnySink, Encrypt, EncryptNull, FixedType, Logical, MapSink, Physical, SeqSink, Sink,
+    AnySink, Encrypt, EncryptNull, Error, FixedType, Logical, MapSink, Physical, SeqSink, Sink,
     SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 
@@ -141,10 +143,7 @@ impl EncryptNull for OwnedFrame {}
 impl Decrypt for OwnedFrame {
     type Sink = OwnedFrameSink;
     fn sink() -> OwnedFrameSink {
-        OwnedFrameSink {
-            buffer: Buffer::new(),
-            depth: 0,
-        }
+        OwnedFrameSink::new()
     }
 }
 
@@ -173,47 +172,72 @@ impl From<FrameWriteError> for DecodeError {
 }
 
 // =============================================================================
-// Opening into a frame
+// Writing into a frame
 // =============================================================================
 
-/// The [`Decrypt`] sink of an [`OwnedFrame`]: writes the opened value into
-/// one buffer, the frame's. A container's children are written into the
-/// same buffer as they are opened, so nothing is copied after it is
-/// written.
-pub struct OwnedFrameSink {
+/// The sink that writes a value into one buffer, the frame's, and returns
+/// the frame. A container's children are written into the same buffer as
+/// they are walked, so nothing is copied after it is written.
+///
+/// It is the [`Decrypt`] sink of an [`OwnedFrame`]: a ciphertext opens
+/// into it. With the error type `E` of another walk, it keeps the frame of
+/// the value that the walk gives it, such as a passthrough.
+///
+/// `E` is the error it reports, [`DecodeError`] unless a walk that it is
+/// part of reports its own. A frame writer's refusal reaches `E` through
+/// `From`, as for a [`FrameWriter`].
+pub struct OwnedFrameSink<E = DecodeError> {
     /// The passthrough tags that are already written, if any.
     buffer: Buffer,
     /// The depth of the next node.
     depth: usize,
+    error: PhantomData<fn() -> E>,
 }
 
-/// A container an [`OwnedFrameSink`] is opening: a sequence or a map
+impl<E> OwnedFrameSink<E> {
+    /// A sink for a whole value, at the top of its frame.
+    pub fn new() -> Self {
+        Self {
+            buffer: Buffer::new(),
+            depth: 0,
+            error: PhantomData,
+        }
+    }
+}
+
+impl<E> Default for OwnedFrameSink<E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A container an [`OwnedFrameSink`] is writing: a sequence or a map
 /// written in place into the frame's buffer, which it owns until it ends.
 /// A map refuses a repeated key, without naming it.
-pub struct OwnedFrameContainer(Container<Buffer, DecodeError>);
+pub struct OwnedFrameContainer<E = DecodeError>(Container<Buffer, E>);
 
 /// The frame in `buffer`, which a writer has finished writing: checked
 /// once more, so a source that opened a container and never ended it is
 /// refused rather than kept.
-fn finished(buffer: Buffer) -> Result<OwnedFrame, DecodeError> {
+fn finished<E: From<FrameWriteError>>(buffer: Buffer) -> Result<OwnedFrame, E> {
     OwnedFrame::from_buffer(buffer).map_err(|_| FrameWriteError::Unfinished.into())
 }
 
-impl OwnedFrameSink {
+impl<E: Error + From<FrameWriteError>> OwnedFrameSink<E> {
     /// Write one node after the tags that are already in the buffer.
     fn node(
         mut self,
-        write: impl FnOnce(FrameWriter<'_, DecodeError>) -> Result<(), DecodeError>,
-    ) -> Result<OwnedFrame, DecodeError> {
+        write: impl FnOnce(FrameWriter<'_, E>) -> Result<(), E>,
+    ) -> Result<OwnedFrame, E> {
         write(FrameWriter::reporting(&mut self.buffer, self.depth))?;
         finished(self.buffer)
     }
 }
 
 /// It builds a frame of any shape, so it is its own checked sink.
-impl Sink for OwnedFrameSink {
+impl<E: Error + From<FrameWriteError>> Sink for OwnedFrameSink<E> {
     type Ok = OwnedFrame;
-    type Error = DecodeError;
+    type Error = E;
     type Checked = Self;
 
     fn checked(self) -> Self {
@@ -221,44 +245,44 @@ impl Sink for OwnedFrameSink {
     }
 }
 
-impl TakesScalar for OwnedFrameSink {
-    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<OwnedFrame, DecodeError> {
+impl<E: Error + From<FrameWriteError>> TakesScalar for OwnedFrameSink<E> {
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<OwnedFrame, E> {
         self.node(|writer| writer.scalar(ty, value))
     }
 }
 
-impl TakesNull for OwnedFrameSink {
-    fn null(self) -> Result<OwnedFrame, DecodeError> {
+impl<E: Error + From<FrameWriteError>> TakesNull for OwnedFrameSink<E> {
+    fn null(self) -> Result<OwnedFrame, E> {
         self.node(|writer| writer.null())
     }
 
-    fn typed_null(self, ty: FixedType) -> Result<OwnedFrame, DecodeError> {
+    fn typed_null(self, ty: FixedType) -> Result<OwnedFrame, E> {
         self.node(|writer| writer.typed_null(ty))
     }
 }
 
-impl TakesSeq for OwnedFrameSink {
-    type Seq = OwnedFrameContainer;
+impl<E: Error + From<FrameWriteError>> TakesSeq for OwnedFrameSink<E> {
+    type Seq = OwnedFrameContainer<E>;
 
-    fn seq(self, len: Option<usize>) -> Result<OwnedFrameContainer, DecodeError> {
+    fn seq(self, len: Option<usize>) -> Result<OwnedFrameContainer<E>, E> {
         Container::open(self.buffer, ARRAY, self.depth, len).map(OwnedFrameContainer)
     }
 }
 
-impl TakesMap for OwnedFrameSink {
-    type Map = OwnedFrameContainer;
+impl<E: Error + From<FrameWriteError>> TakesMap for OwnedFrameSink<E> {
+    type Map = OwnedFrameContainer<E>;
 
-    fn map(self, len: Option<usize>) -> Result<OwnedFrameContainer, DecodeError> {
+    fn map(self, len: Option<usize>) -> Result<OwnedFrameContainer<E>, E> {
         Container::open(self.buffer, OBJECT, self.depth, len).map(OwnedFrameContainer)
     }
 }
 
 /// The subtree is written after the passthrough tag, one level deeper, into
 /// the same buffer.
-impl TakesPassthrough for OwnedFrameSink {
+impl<E: Error + From<FrameWriteError>> TakesPassthrough for OwnedFrameSink<E> {
     type Passthrough = Self;
 
-    fn passthrough(mut self) -> Result<Self, DecodeError> {
+    fn passthrough(mut self) -> Result<Self, E> {
         if self.depth > super::MAX_DEPTH {
             return Err(FrameWriteError::TooDeep.into());
         }
@@ -268,36 +292,36 @@ impl TakesPassthrough for OwnedFrameSink {
     }
 }
 
-impl SeqSink for OwnedFrameContainer {
+impl<E: Error + From<FrameWriteError>> SeqSink for OwnedFrameContainer<E> {
     type Ok = OwnedFrame;
-    type Error = DecodeError;
+    type Error = E;
     type Element<'s>
-        = FrameWriter<'s, DecodeError>
+        = FrameWriter<'s, E>
     where
         Self: 's;
 
-    fn element(&mut self) -> Result<FrameWriter<'_, DecodeError>, DecodeError> {
+    fn element(&mut self) -> Result<FrameWriter<'_, E>, E> {
         self.0.element()
     }
 
-    fn end(self) -> Result<OwnedFrame, DecodeError> {
+    fn end(self) -> Result<OwnedFrame, E> {
         finished(self.0.end()?)
     }
 }
 
-impl MapSink for OwnedFrameContainer {
+impl<E: Error + From<FrameWriteError>> MapSink for OwnedFrameContainer<E> {
     type Ok = OwnedFrame;
-    type Error = DecodeError;
+    type Error = E;
     type Entry<'s>
-        = FrameWriter<'s, DecodeError>
+        = FrameWriter<'s, E>
     where
         Self: 's;
 
-    fn entry(&mut self, key: &str) -> Result<FrameWriter<'_, DecodeError>, DecodeError> {
+    fn entry(&mut self, key: &str) -> Result<FrameWriter<'_, E>, E> {
         self.0.entry(key)
     }
 
-    fn end(self) -> Result<OwnedFrame, DecodeError> {
+    fn end(self) -> Result<OwnedFrame, E> {
         finished(self.0.end()?)
     }
 }
