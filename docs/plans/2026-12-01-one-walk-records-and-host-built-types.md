@@ -375,7 +375,8 @@ question of step 1.4. [A declaration](#a-declaration) and
     ciphertext field stores a copy of the label. A passthrough field has
     no context, so it stores no copy. To decrypt, the record compares the
     copies before any key is requested. Two values are refused with
-    `Error::ContextMismatch`. A label of a field's own is not compared.
+    `Error::ContextMismatch`. A labelled partition or bind that one field
+    declares is not compared, because only that field stores it.
   - A record with one ciphertext field has one copy, so it has nothing to
     compare. A field moved into it opens, unless the caller calls
     `expect(..)` or the label has its value in the declaration. A field

@@ -696,8 +696,8 @@ where
 #[doc(hidden)]
 pub trait RecordFields {
     /// What this record declares, in the order of the declaration. A field
-    /// in the clear has no context. A label of a field's own is not a
-    /// label of the record.
+    /// in the clear has no context. A labelled partition or bind that one
+    /// field declares is not a label of the record.
     fn declared(&self) -> DeclaredRecord;
 }
 

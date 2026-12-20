@@ -139,8 +139,9 @@ pub struct Record;
 ///
 /// The check has limits:
 ///
-/// - A label of a field's own is not compared. Two fields can each have a
-///   labelled bind of their own, with two values.
+/// - A labelled partition or bind that one field declares is not
+///   compared. Only that field stores it. So two fields can each declare a
+///   labelled bind, with two values.
 /// - A record with one ciphertext field has one copy, so it has nothing to
 ///   compare. A field moved into it opens. For a `given` label, only
 ///   [`expect`](crate::decrypt::DecryptCall::expect) refuses that field.

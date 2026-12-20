@@ -11,14 +11,59 @@ use crate::{CipherText, ContextPiece, Error, PassthroughFrame, StackCipherText};
 /// record. [`RecordFields::declared`](super::field::RecordFields::declared)
 /// reads it from the declaration.
 ///
-/// It is public only because a method of `RecordFields` returns it. This
-/// module is private, so no code outside this crate can name it.
+/// `DeclaredRecord` is `pub` because a method of the public trait
+/// `RecordFields` returns it. The module `declared` is private. So code
+/// outside this crate cannot name `DeclaredRecord`.
 pub struct DeclaredRecord {
     /// Each field, in the order of the declaration.
     fields: Vec<DeclaredField>,
-    /// The key of each partition and each bind of the record that is a
-    /// label, in the order of the declaration. A label of a field's own is
-    /// not here, because it is not the same for every field.
+    /// The key of each label of the record, in the order of the
+    /// declaration.
+    ///
+    /// A label of the record is a labelled partition or a labelled bind
+    /// that the record declares before its first field. The record gives
+    /// that partition or bind to every field. So each ciphertext field
+    /// stores a copy of the label, and decryption compares the copies.
+    ///
+    /// A labelled partition or bind that one field declares is not here.
+    /// That label belongs to the field alone. Another field can declare a
+    /// label with the same key and another value. A labelled path is not
+    /// here either, because the path of each field ends with its own
+    /// segment.
+    ///
+    /// Here, `label_keys` is `["tenant_id"]` for `on_the_record`, and empty
+    /// for `on_each_field`:
+    ///
+    /// ```
+    /// use stack_encrypt::context::{label, TenantId, UniqueId};
+    /// use stack_encrypt::encrypt::{ciphertext, record};
+    /// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+    /// use stack_encrypt::segment;
+    ///
+    /// // The record declares the label. Both fields store a copy, and the
+    /// // copies must be equal:
+    /// // `{email: {c, tenant_id: 42}, name: {c, tenant_id: 42}}`.
+    /// let on_the_record = record()
+    ///     .path(segment!("users"))
+    ///     .partition(label(TenantId(42u64)))
+    ///     .field("email", ciphertext().path(segment!("email")))
+    ///     .field("name", ciphertext().path(segment!("name")));
+    ///
+    /// // Each field declares a label of its own, with another value. The two
+    /// // values are not compared:
+    /// // `{email: {c, unique_id: 1}, name: {c, unique_id: 2}}`.
+    /// let on_each_field = record()
+    ///     .path(segment!("users"))
+    ///     .field(
+    ///         "email",
+    ///         ciphertext().path(segment!("email")).bind(label(UniqueId(1u64))),
+    ///     )
+    ///     .field(
+    ///         "name",
+    ///         ciphertext().path(segment!("name")).bind(label(UniqueId(2u64))),
+    ///     );
+    /// # let _ = (on_the_record, on_each_field);
+    /// ```
     label_keys: Vec<&'static str>,
 }
 
@@ -102,8 +147,8 @@ impl DeclaredRecord {
     /// A partition or a bind of a record is the partition or the bind of
     /// every field. So each ciphertext field stores a copy of each label of
     /// the record. A field that is a `sequence()` stores a copy in each
-    /// element. A field in the clear stores none. A label of a field's own
-    /// is not compared.
+    /// element. A field in the clear stores none. A label that one field
+    /// declares is not compared: see the field `label_keys`.
     ///
     /// The copies are compared as values, not as bytes. A copy whose bytes
     /// are not the value of a label is left out. The field that reads that
