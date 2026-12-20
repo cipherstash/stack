@@ -305,3 +305,80 @@ or the derive fails with E0446 ("private type in public interface"). A type
 that should stay unreachable from outside can be declared `pub` inside a
 private module; it is then visible enough for the derive and still not
 nameable by other crates.
+
+The `Encrypt` derive has the same rule for a newtype. Its impl of
+`Transparent` names the inner type, as the associated type `Inner`. So the
+inner type of a newtype has to be at least as visible as the newtype. A
+`pub` newtype over a private type fails with E0446:
+
+```rust,compile_fail,E0446
+use recipher_aead::Encrypt;
+
+#[derive(Encrypt)]
+struct Digits(String);
+
+#[derive(Encrypt)]
+pub struct Pin(Digits);
+
+fn main() {}
+```
+
+Declare the inner type `pub` inside a private module. Other crates still
+cannot name it:
+
+```rust
+mod digits {
+    #[derive(recipher_aead::Encrypt)]
+    pub struct Digits(pub(crate) String);
+}
+
+#[derive(recipher_aead::Encrypt)]
+pub struct Pin(digits::Digits);
+
+fn main() {}
+```
+
+A newtype that cannot make its inner type that visible does not derive
+`Encrypt`. Its author writes `Encrypt` by hand, and the trait of its shape
+too.
+
+## A newtype over an `Option`
+
+A newtype has the shape of its inner type, with one exception. A newtype
+over an `Option`, such as `struct Nickname(Option<String>)`, is not a
+`ScalarOrNull`, although `Option<String>` is one. So code that takes a
+scalar or a null does not take it. The sink of `ciphertext()` in Stack
+Encrypt is one such sink.
+
+```rust,compile_fail,E0277
+use recipher_aead::{Encrypt, ScalarOrNull};
+
+#[derive(Encrypt)]
+struct Nickname(Option<String>);
+
+fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+
+fn main() {
+    seals_a_scalar_or_a_null(Nickname(Some(String::from("ada"))));
+}
+```
+
+Rust cannot tell a blanket impl of `ScalarOrNull` for such a newtype apart
+from the impl for every `Scalar`. So `recipher-aead` has no such impl.
+Write the `Option` outside the newtype: `Option<Nickname>`, with
+`struct Nickname(String)`. That value walks as the same value, so it is
+stored as the same value.
+
+```rust
+use recipher_aead::{Encrypt, ScalarOrNull};
+
+#[derive(Encrypt)]
+struct Nickname(String);
+
+fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+
+fn main() {
+    seals_a_scalar_or_a_null(Some(Nickname(String::from("ada"))));
+    seals_a_scalar_or_a_null(None::<Nickname>);
+}
+```

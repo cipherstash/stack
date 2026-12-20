@@ -39,11 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     does not refuse it. The opened value has no entry for a missing field.
     The type that the caller names decides what a missing field means. A
     struct with `#[derive(Decrypt)]` gets `None` for a missing field of an
-    `Option` type, and refuses any other missing field with
-    `Error::OpenedType`. A stored record with no field opens to an
-    empty map, and requests no key. Before #2125, a record refused a stored
-    record that lacked a field, with the reason `field_missing`. No
-    released version had that rule.
+    `Option` type. A newtype reads a missing field as its inner type
+    does, so `struct Nickname(Option<String>)` gets `Nickname(None)`. The
+    struct refuses any other missing field with `Error::OpenedType`. A
+    stored record with no field opens to an empty map, and requests no
+    key. Before #2125, a record refused a stored record that lacked a
+    field, with the reason `field_missing`. No released version had that
+    rule.
   - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
     declaration from data, and a declaration in Rust is written as the
     same data. A declaration with no lossless form as data is refused with
@@ -177,17 +179,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     goes for `impl DecryptionDeclaration` and `Decrypts<T>`.
   - The value of each field of a record is not checked by the compiler.
     The sink of the field's declaration checks it when the code runs.
-  - `#[derive(Encrypt)]` on a newtype, such as `struct Email(String)`,
-    writes an impl of `Encrypt` only. So `ciphertext()` does not encrypt a
-    derived newtype, though `ciphertext()` decrypts into one. Give
-    `ciphertext()` the field inside the newtype, or implement
-    `recipher_aead::Scalar` for the newtype by hand.
+  - A newtype that derives `Encrypt` has the shape of its inner type. The
+    next entry says how.
   - No stored byte changes for a value whose `Scalar::visit_scalar` walks
     as its `Encrypt::visit` does. `ciphertext()` now walks a value
     through `ScalarOrNull::visit_scalar_or_null`. That method calls
     `visit_scalar`. Before, `ciphertext()` called `visit`. Every type in
     this repository walks the same way through both methods. A `Scalar`
     impl written by hand must do the same, as the docs of `Scalar` say.
+
+- **Breaking: a newtype that derives `Encrypt` has the shape of its
+  inner type (#2012).** The derive writes an impl of
+  `recipher_aead::Transparent` for every newtype. That impl names the
+  inner type. The blanket impls of `recipher-aead` over `Transparent`
+  give the newtype the shape of its inner type, and no other. The
+  developer writes the derive and nothing else.
+  - `ciphertext()` encrypts `struct Email(String)`, an `Option<Email>`, a
+    borrow of one, and a `Protected<Email>`. `sequence()` encrypts
+    `struct Tags(Vec<String>)`. A record encrypts a newtype over a struct.
+    A newtype over a newtype, and a newtype with a type parameter, have
+    the shape of the type inside.
+  - `ciphertext()` does not encrypt a newtype over an `Option`, such as
+    `struct Nickname(Option<String>)`. Rust cannot tell a blanket impl of
+    `ScalarOrNull` for such a newtype apart from the impl for every
+    `Scalar`. Write the `Option` outside the newtype: `Option<Nickname>`,
+    with `struct Nickname(String)`. That value is stored as the same
+    value. Before the change in the entry above, `ciphertext()` took such
+    a newtype, as it took a value of any shape. A field of a record and
+    `passthrough()` still take it, and `ciphertext()` still decrypts into
+    it. The error of `ciphertext()` says to put the `Option` outside.
+  - `keyset.encrypt(Email(..))` compiles when `Email` also implements
+    `Zeroize`. `keyset.encrypt(Tags(..))` is still refused when the
+    program compiles.
+  - `keyset.encrypt` and `keyset.encrypt_with_context` refuse a type in
+    the terms of Stack Encrypt. The error says that the type "cannot be
+    encrypted into one `SealedValue`", and that one `SealedValue`
+    encrypts one owned value that can be wiped. The notes of the error
+    give the conditions, and what to use for a sequence, a struct, an
+    `Option`, or a whole `Serialize` value. Before, the error named the
+    bound of Vitamin C that failed, such as "`&Vec<String>: Scalar` is
+    not satisfied".
+  - A declaration refuses a newtype whose inner type has another shape.
+    The error names the newtype: "`Ciphertext` does not encrypt a
+    `Tags`".
+  - A hand-written impl of `recipher_aead::Scalar`, `EncryptSeq`, or
+    `EncryptMap` for a newtype that derives `Encrypt` can conflict with
+    the blanket impl of the same trait (E0119). The compiler reports the
+    conflict when the inner type has that shape, or when the inner type
+    comes from another crate, such as `Vec<String>`. Change your code
+    only when the compiler reports E0119:
+    - When the inner type has that shape, delete the hand-written impl.
+    - When it does not, stop deriving `Encrypt` for the type, and write
+      `Encrypt` by hand too.
+
+    A hand-written impl that still compiles needs no change.
+  - A `pub` newtype over a private type no longer compiles (E0446).
+    Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when
+    `Digits` was private. The impl of `Transparent` names the inner type
+    now. Declare the inner type `pub` inside a private module, or write
+    `Encrypt` by hand. The changelog of `recipher-derive` has the
+    details.
+  - No stored byte changes. A newtype walks as its inner value.
 
 - **Breaking: `ciphertext()` seals one scalar, wherever it is.** A
   ciphertext takes one scalar or a null, and no other shape. Before, a

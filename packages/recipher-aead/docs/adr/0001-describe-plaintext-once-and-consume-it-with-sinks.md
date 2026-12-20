@@ -1,5 +1,7 @@
 ---
 status: accepted
+amended:
+  - 2026-12-18, a derived newtype states the type that it wraps, in `Transparent`
 ---
 
 # Describe plaintext once and consume it with sinks
@@ -8,6 +10,13 @@ status: accepted
 > source trait is called `Plaintext` here, as it was in the code at the time
 > of writing; it shipped as `Encrypt` (cipherstash/vitaminc#456), and `Plaintext` is its interim
 > name. See [Names](#9-names).
+>
+> **Amended 2026-12-18**, by #2127. A newtype that derives `Encrypt` has
+> the shape of the type that it wraps, through the trait `Transparent`. A
+> shape impl of this crate for a generic borrow, `Box<T>`, or `Pin<T>`
+> goes through `Transparent` too. The rest of the decision stands. The
+> section [A newtype states the type that it wraps](#amended-2026-12-18-2127-a-newtype-states-the-type-that-it-wraps)
+> has what changed, and why.
 
 When this was decided, Stack Encrypt was unreleased, so vitaminc's
 encryption data model was still open to change. This decision replaced the
@@ -1277,3 +1286,75 @@ on both sides adds `LeafTypeAad` on top (section 3).
   `ValueKind`, which shipped in the 0.3 to 0.5 crates, are removed in a
   breaking release. No CipherStash product that depends on them has
   shipped. The `Encrypt` name is reused for the new source trait (cipherstash/vitaminc#449).
+
+## Amended 2026-12-18 (#2127): a newtype states the type that it wraps
+
+A newtype such as `struct Email(String)` walks as the value inside it.
+Section 5 says that a newtype is transparent. A caller that takes one
+scalar bounds on `Scalar`, and a newtype needs that impl too. The
+derive cannot see the shape of the type inside.
+
+The first design wrote six impls for each newtype: `Scalar`,
+`EncryptSeq`, and `EncryptMap`, for the type and for a borrow of it. Each
+impl had a bound on the type inside, in the form `for<'a> String:
+Scalar`, so that only the impl of the right shape applied. That design
+was replaced before it was released.
+
+### The trait now
+
+The derive writes one trait for a newtype, and for a borrow of it. The
+trait names the type inside once:
+
+```rust
+pub trait Transparent: Encrypt {
+    type Inner;
+    #[doc(hidden)]
+    fn __with_inner<R>(self, walk: impl FnOnce(Self::Inner) -> R) -> R;
+}
+
+impl<T> Scalar for T
+where
+    T: Transparent,
+    T::Inner: Scalar,
+{
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.__with_inner(|inner| inner.visit_scalar(sink))
+    }
+}
+
+// The same blanket impl for `EncryptSeq` and for `EncryptMap`.
+```
+
+`serde` works the same way. `serde` has one trait, `Serialize`. For
+`#[serde(transparent)]`, the derive writes that impl to call the impl of
+the one field. The type of the field then decides the shape. Here, the
+derive names the type of the field once, and the blanket impls give the
+trait of its shape.
+
+The method of `Transparent` is hidden. Only the derive, and this crate,
+implement the trait. A hand-written impl could give a value that differs
+from the value that `visit` walks. A seal is not possible: the derive
+writes the impl in the crate of the newtype, and code written by hand
+names the same paths.
+
+### The rule for a generic borrow, `Box`, and `Pin`
+
+Beside the blanket impls, this crate cannot write a shape impl for a
+generic type that the compiler treats as fundamental. Those types are
+`&T`, `&mut T`, `Box<T>`, and `Pin<T>`. A crate downstream may implement
+`Transparent` for `Box<Local>`. Two impls of `Scalar` would then apply
+to it. The compiler refuses the pair (E0119).
+
+So a shape impl for such a type goes through `Transparent`. `&&T` is the
+one such impl today. It was `impl Scalar for &&T`. It is now
+`impl Transparent for &&T`, with `&T` as `Inner`. The blanket impls make
+`&&T` a `Scalar`, an `EncryptSeq`, or an `EncryptMap`, as `&T` is.
+
+An impl for a concrete type, such as `impl Scalar for &str`, is not
+affected. A crate downstream cannot implement `Transparent` for `&str`.
+
+### What did not change
+
+The stored bytes did not change. A newtype is stored as the value inside
+it, as before. `Scalar`, `EncryptSeq`, and `EncryptMap` stay open: a type
+that does not derive `Encrypt` implements them by hand.

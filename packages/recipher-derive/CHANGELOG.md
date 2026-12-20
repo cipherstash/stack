@@ -11,16 +11,74 @@
 - **Breaking:** the derives write code for the `Sink` traits of `recipher-aead`, which are split by shape.
   - `#[derive(Encrypt)]` on a struct with fields also writes `EncryptMap`, for the type and for a borrow of it. The walk is in `visit_map`, which takes a sink that takes a map only, and `visit` calls it.
   - `#[derive(Encrypt)]` on a fieldless enum also writes `Scalar`, in the same way. If you wrote `impl Scalar` for such an enum by hand, remove it.
-  - A newtype gets `Encrypt` alone. It has the shape of its inner type, which the derive cannot see.
+  - A newtype gets the trait of the shape of its inner type. The next entry says how.
   - A passthrough field is lent to the sink that the entry sink's `passthrough` returns.
   - `#[derive(Decrypt)]` writes a sink that takes a map only. Its `Checked` refuses every other shape by the name of the struct, as before.
   - The ciphertext of a derived type does not change.
 
+- **Breaking:** `#[derive(Encrypt)]` on a newtype writes `recipher_aead::Transparent`, for the type and for a borrow of it (#2012).
+  A newtype has the shape of its inner type.
+  The impl names the inner type once: `impl Transparent for Email { type Inner = String; .. }`, and `impl Transparent for &Email { type Inner = &String; .. }`.
+  The derive writes no impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype. The blanket impls of `recipher-aead` over `Transparent` give the newtype the shape of its inner type.
+  So `struct Email(String)` is a `Scalar`, `struct Tags(Vec<String>)` is an `EncryptSeq`, and a newtype over a struct is an `EncryptMap`, with no other code.
+  - A newtype over an `Option`, such as `struct Nickname(Option<String>)`, is not a `ScalarOrNull`, although `Option<String>` is one.
+    Rust cannot tell a blanket impl of `ScalarOrNull` for such a newtype apart from the impl for every `Scalar`. So `recipher-aead` has no such impl.
+    Write the `Option` outside the newtype: `Option<Nickname>`, with `struct Nickname(String)`. That value is stored as the same value.
+    `docs/attributes.md` shows both forms.
+  - A hand-written impl of `Scalar`, `EncryptSeq`, or `EncryptMap` for a newtype that derives `Encrypt` can conflict with the blanket impl of the same trait (E0119).
+    The compiler reports the conflict when the inner type has that shape.
+    It also reports the conflict when the inner type comes from another crate, such as `Vec<String>`. Rust assumes that a later version of `recipher-aead` could give that type the shape.
+    Change your code only when the compiler reports E0119:
+    - When the inner type has that shape, delete the hand-written impl. The newtype has the trait through `Transparent`.
+    - When the inner type does not have that shape, stop deriving `Encrypt` for the newtype, and write `Encrypt` by hand too.
+
+    A hand-written impl that still compiles needs no change. One example is `impl Scalar` for a newtype over a struct of your own crate that is not a `Scalar`.
+  - A `pub` newtype over a private type no longer compiles (E0446).
+    Before, `#[derive(Encrypt)] pub struct Pin(Digits)` compiled when `Digits` was private.
+    Now the impl of `Transparent` names `Digits` as `Inner`, and a public impl cannot name a private type.
+    So the inner type has to be at least as visible as the newtype. A field type of a struct that derives `Decrypt` already has the same rule.
+    Declare the inner type `pub` inside a private module. Other crates still cannot name it.
+    Or write `Encrypt` by hand in place of the derive. `docs/attributes.md` shows both.
+  - The by-value method of `Transparent` moves the field out and passes it to the walk, as `visit` does. A field with `#[aead(take)]` is taken with `mem::take`, so a newtype with a `Drop` impl is dropped holding an empty value.
+    The newtype is dropped after the walk of the value, as after `visit`. So a `Drop` impl that panics runs after the walk has taken the value. The taken value is not dropped unwiped while the stack unwinds.
+  - A newtype with a type parameter bounds the parameter as `Encrypt` does. A newtype over a newtype has the shape of the innermost type.
+  - Only the impl for the newtype writes the field's type. The impl for a borrow names the inner type through that impl: `type Inner = &'r <Email as Transparent>::Inner`.
+    So the impl for a borrow of a newtype with a type parameter has the bounds of both impls. `&Wrapper<T>` has the shape of `&T` only when `Wrapper<T>` implements `Encrypt`.
+  - A newtype that names itself, such as `struct Forest(Vec<Forest>)` or `struct Forest(Vec<Self>)`, gets the same impls.
+  - A field type that passes `Self` to a macro, such as `struct Handle(text!(Self))`, reaches the macro as written.
+  - The ciphertext of a derived newtype does not change.
+
 ### Changed
 
-- `#[derive(Decrypt)]` on a struct gives `None` for a missing field of an `Option` type (#2126). Before, the derived code refused every missing field with `DecodeError::MissingField`, a field of an `Option` type included. Any other missing field is still refused.
+- `#[derive(Decrypt)]` on a struct gives `None` for a missing field of an `Option` type (#2126). Before, the derived code refused every missing field with `DecodeError::MissingField`, a field of an `Option` type included. A missing field of another type is still refused. The next entry says how a newtype reads one.
   The derived code asks the type of the field, through the hidden method `Decrypt::missing_field` of `recipher-aead`. It does not read the spelling of the type. So an alias of `Option`, a full path of it, and a type parameter that is an `Option` each give `None`.
   A database query can select some of the columns of a row. A field of an `Option` type takes a column that the query did not select. Which entries a stored map has is not authenticated, so a missing field is a matter of shape, not of tampering.
+- `#[derive(Decrypt)]` on a newtype reads a missing field as its inner type does (#2012).
+  So a missing field of `struct Nickname(Option<String>)` is `Nickname(None)`, as a missing `Option<String>` field is `None`.
+  A newtype over that newtype reads a missing field in the same way: a missing `DisplayName(Nickname)` is `DisplayName(Nickname(None))`.
+  Before, the derived code refused such a field with `DecodeError::MissingField`.
+  A newtype refuses a missing field only when its inner type refuses one, as `struct Email(String)` does.
+
+### Fixes
+
+- A type now compiles with either derive when it uses one of the names of the generic parameters that the derived code declares (#2127).
+  In 0.10.0, `#[derive(Encrypt)]` declared the type parameter `__S` on each walk method. It declared the lifetime `'__r` on the impls for a borrow.
+  The `Decrypt` derive declared the lifetime `'__s` on the entry sink of a struct.
+  So `struct Wrapper<__S>(__S)`, `struct Label<'__r>(&'__r str)`, and a struct with a lifetime `'__s` that derives `Decrypt` did not compile (E0403, E0496).
+
+  Now each of those parameters has a name that the type does not use: in its generics, in its field types, or as its name.
+  The name is `__S`, or `__S` with the first free number after it, such as `__S1`.
+  A type alias named `__S` in a field type counts as a use, and so does a raw identifier such as `r#__S`.
+  The path of `#[aead(crate = "..")]` counts too. In 0.10.0, `use recipher_aead as __S;` with `#[aead(crate = "__S")]` did not compile, because `__S::plaintext::AnySink` named the type parameter.
+
+- A type now compiles with either derive when a const parameter of the type has the name of a binding in the derived code (#2127).
+  In 0.10.0, the derived code bound `__sink`, `__map`, `__entry`, and `__err` in its walks, and `__key`, `__value`, `__ty`, and `__int` in the code of `Decrypt`.
+  A const parameter of the same name took the place of the binding. So `struct Chunk<const __key: usize>([u8; __key])` with `#[derive(Decrypt)]` did not compile (E0308, E0530).
+  The new `__walk` of `Transparent` had the same fault.
+
+  Now each binding has a name that the type does not use, by the rule for the generic parameters above.
+  A constant that a field type names counts as a use too, such as `__err` in `[u8; __err]`.
+  A constant in scope that the type does not name can still take the place of a binding. Its name would start with `__` and be in lower case. The naming lints of Rust warn about such a name.
 
 ## [0.10.0] - 2026-11-19
 

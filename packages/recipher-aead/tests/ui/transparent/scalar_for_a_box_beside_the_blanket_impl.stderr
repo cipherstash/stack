@@ -1,0 +1,13 @@
+error[E0119]: conflicting implementations of trait `Scalar` for type `Box<_>`
+  --> tests/ui/transparent/scalar_for_a_box_beside_the_blanket_impl.rs:25:1
+   |
+18 | / impl<T> Scalar for T
+19 | | where
+20 | |     T: Transparent,
+21 | |     T::Inner: Scalar,
+   | |_____________________- first implementation here
+...
+25 |   impl<T: Scalar> Scalar for Box<T> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conflicting implementation for `Box<_>`
+   |
+   = note: downstream crates may implement trait `Transparent` for type `std::boxed::Box<_>`

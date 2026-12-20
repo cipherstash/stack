@@ -54,6 +54,13 @@ pub(crate) mod sealed {
 /// A type of your own meets them if its borrow implements `Scalar` and the
 /// type implements `Zeroize`.
 ///
+/// A newtype that derives [`Encrypt`](crate::Encrypt) over a scalar, such
+/// as `struct Email(String)`, meets the first condition with no other code.
+/// The derive writes an impl of `Transparent`, and `recipher-aead` gives
+/// the newtype the impl of `Scalar` from it. A newtype over a sequence, such
+/// as `struct Tags(Vec<String>)`, is not a `Scalar`. So `keyset.encrypt`
+/// does not compile for it.
+///
 /// [`OpaqueBlob<T>`](crate::OpaqueBlob) is an `OpaqueEncode` type too. It
 /// encodes a whole `Serialize` value as one storage blob first.
 ///
@@ -107,6 +114,24 @@ pub(crate) mod sealed {
 /// # }
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(example()).unwrap();
 /// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be encrypted into one `SealedValue`",
+    label = "one `SealedValue` encrypts one owned value that can be wiped",
+    note = "one value is a scalar, such as a `String`, a `bool`, a float, a `Vec<u8>`, or a \
+            fixed-width integer other than `u8`. A newtype that derives `Encrypt` over a scalar \
+            is one value too. The docs of `OpaqueEncode` list every type that is accepted.",
+    note = "the type must also implement `Zeroize`, so that the value can be wiped after it is \
+            encrypted. A borrow, such as a `&str`, does not implement `Zeroize`. Pass the owned \
+            value, such as a `String`.",
+    note = "the type must also be `Send` and `'static`. A `'static` type borrows no data.",
+    note = "to encrypt each element of a `Vec` into its own `SealedValue`, use `EncryptInto`.",
+    note = "to encrypt a value that is not one scalar, use a declaration from \
+            `stack_encrypt::encrypt`. `sequence().each(..)` encrypts a sequence, such as a `Vec`. \
+            `record()` encrypts a struct with named fields. `ciphertext()` encrypts an `Option` \
+            of one scalar.",
+    note = "to encrypt a whole `Serialize` value into one `SealedValue`, wrap it in \
+            `OpaqueBlob<T>`. `T` must also implement `Zeroize`."
+)]
 pub trait OpaqueEncode: sealed::Encode + Zeroize + Send + 'static {}
 
 /// A plaintext type that one opaque [`SealedValue`] decrypts to.
@@ -243,6 +268,11 @@ where
         crate::target::core::encrypt_opaque(self, cipher, context).try_map(SealedValue::from_tree)
     }
 }
+// `do_not_recommend` makes the compiler report a refused type against
+// `OpaqueEncode`. The message of `OpaqueEncode` says what one `SealedValue`
+// encrypts, and what to use instead. Without the attribute, the compiler
+// reports the bound below that failed, in Vitamin C's terms.
+#[diagnostic::do_not_recommend]
 impl<S> OpaqueEncode for S
 where
     S: Zeroize + Send + 'static,

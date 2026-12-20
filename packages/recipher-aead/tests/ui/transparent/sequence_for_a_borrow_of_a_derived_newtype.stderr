@@ -1,0 +1,9 @@
+error[E0119]: conflicting implementations of trait `EncryptSeq` for type `&Tags`
+  --> tests/ui/transparent/sequence_for_a_borrow_of_a_derived_newtype.rs:11:1
+   |
+11 | impl<'a> EncryptSeq for &'a Tags {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `recipher_aead`:
+           - impl<T> EncryptSeq for T
+             where T: Transparent, <T as Transparent>::Inner: EncryptSeq, <T as Transparent>::Inner: ?Sized;

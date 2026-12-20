@@ -6,6 +6,11 @@
 //! type and for a borrow of it. The walk is in the method of that trait,
 //! and `visit` calls it.
 //!
+//! A newtype has the shape of its inner type. A newtype gets an impl of
+//! `Transparent`, for the type and for a borrow of it, and no shape trait.
+//! The impl names the inner type. The blanket impls of `recipher-aead` over
+//! `Transparent` give the newtype the shape of that type.
+//!
 //! The by-value walk moves each field out and walks it; when the sink or a field refuses part way, the fields not yet
 //! reached are walked into a discarding sink first, so every owned leaf
 //! among them wraps itself and is wiped rather than dropped bare, as a bare
@@ -19,6 +24,7 @@ use syn::{parse_quote, DeriveInput, Result};
 
 use crate::{
     attrs::ContainerAttrs,
+    names::Names,
     shape::{FieldInfo, Shape, VariantInfo},
 };
 
@@ -27,6 +33,15 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let krate = &attrs.krate;
     let shape = Shape::parse(&input)?;
     let name = &input.ident;
+    // The parameters that the derive writes: the sink of each walk, and the
+    // lifetime of the impls for a borrow. Each has a name that the input
+    // does not use (`names`).
+    let names = Names::of(&input, krate);
+    let sink = names.ident("__S");
+    let r = names.lifetime("__r");
+    // The names that the walks bind. The input does not use them either.
+    let bindings = Bindings::of(&names);
+    let sink_arg = &bindings.sink;
 
     // Bound every type parameter, serde-style: a field of type `Vec<T>` then
     // picks up `Vec<T>: Encrypt` from the blanket impl in `recipher_aead`.
@@ -45,7 +60,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
-    // The by-reference impl, for `&'__r Name<..>`: every type parameter can
+    // The by-reference impl, for `&'__r Name<..>` (`r` is `'__r` unless
+    // the input uses that name): every type parameter can
     // be walked by reference (`EncryptRef`), which is what a field of `T`,
     // `Vec<T>` or `Option<T>` walked by reference needs. No lifetime is
     // bounded on `'__r`: `&'__r Name<'a>` being well formed already says
@@ -64,7 +80,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .make_where_clause()
         .predicates
         .extend(ref_predicates);
-    ref_generics.params.insert(0, parse_quote!('__r));
+    ref_generics.params.insert(0, parse_quote!(#r));
     let (ref_impl_generics, _, ref_where_clause) = ref_generics.split_for_impl();
 
     // `take` writes an empty value back into `self`, so the receiver has to
@@ -77,18 +93,25 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     };
 
     let (body, ref_body) = match &shape {
-        Shape::Newtype(field) => (newtype_body(krate, field), newtype_ref_body(krate, field)),
-        Shape::Map(fields) => (map_body(krate, fields), map_ref_body(krate, fields)),
-        Shape::Empty => (empty_body(krate), empty_body(krate)),
+        Shape::Newtype(field) => (
+            newtype_body(krate, field, &bindings),
+            newtype_ref_body(krate, field, &bindings),
+        ),
+        Shape::Map(fields) => (
+            map_body(krate, fields, &bindings),
+            map_ref_body(krate, fields, &bindings),
+        ),
+        Shape::Empty => (empty_body(krate, &bindings), empty_body(krate, &bindings)),
         Shape::Enum(variants) => {
-            let body = enum_body(krate, name, variants);
+            let body = enum_body(krate, name, variants, &bindings);
             (body.clone(), body)
         }
     };
 
     // The trait of the type's shape, its method, and the trait of the sink
-    // that the method takes. A newtype is transparent: it has the shape of
-    // its inner type, which the derive cannot see, so it has none here.
+    // that the method takes. A newtype has the shape of its inner type. The
+    // derive cannot see that shape. So `newtype_transparent` writes an
+    // impl of `Transparent` for a newtype. A newtype gets no shape trait.
     let plaintext = quote!(#krate::plaintext);
     let shape_trait = match &shape {
         Shape::Newtype(_) => None,
@@ -122,19 +145,19 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #depth
                 #null_type
 
-                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
-                    #shape_trait::#method(self, __sink)
+                    #shape_trait::#method(self, #sink_arg)
                 }
             }
 
             #[automatically_derived]
             impl #impl_generics #shape_trait for #name #ty_generics #where_clause {
-                fn #method<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn #method<#sink>(#receiver, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #takes,
+                    #sink: #takes,
                 {
                     #visit_check
                     #body
@@ -142,23 +165,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
 
             #[automatically_derived]
-            impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
+            impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
                 #ref_null_type
 
-                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
-                    #shape_trait::#method(self, __sink)
+                    #shape_trait::#method(self, #sink_arg)
                 }
             }
 
             #[automatically_derived]
-            impl #ref_impl_generics #shape_trait for &'__r #name #ty_generics #ref_where_clause {
-                fn #method<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+            impl #ref_impl_generics #shape_trait for &#r #name #ty_generics #ref_where_clause {
+                fn #method<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #takes,
+                    #sink: #takes,
                 {
                     #visit_check
                     #ref_body
@@ -171,9 +194,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 #depth
                 #null_type
 
-                fn visit<__S>(#receiver, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(#receiver, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
                     #visit_check
                     #body
@@ -181,13 +204,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
 
             #[automatically_derived]
-            impl #ref_impl_generics #krate::Encrypt for &'__r #name #ty_generics #ref_where_clause {
+            impl #ref_impl_generics #krate::Encrypt for &#r #name #ty_generics #ref_where_clause {
                 #ref_depth
                 #ref_null_type
 
-                fn visit<__S>(self, __sink: __S) -> ::core::result::Result<__S::Ok, __S::Error>
+                fn visit<#sink>(self, #sink_arg: #sink) -> ::core::result::Result<#sink::Ok, #sink::Error>
                 where
-                    __S: #plaintext::AnySink,
+                    #sink: #plaintext::AnySink,
                 {
                     #visit_check
                     #ref_body
@@ -196,11 +219,176 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         },
     };
 
+    // A newtype has the shape of its inner type. The derive cannot see
+    // that shape. So it writes an impl of `Transparent`. The impl names the
+    // inner type, and `recipher-aead` gives the shape from that.
+    let newtype_transparent = match &shape {
+        Shape::Newtype(field) => newtype_transparent(
+            krate,
+            &input,
+            NewtypeImpl {
+                generics: &generics,
+                ref_generics: &ref_generics,
+                r: &r,
+                ret: &names.ident("__R"),
+                walk: &bindings.walk,
+                field,
+                receiver: &receiver,
+                visit_check: &visit_check,
+            },
+        ),
+        Shape::Map(_) | Shape::Empty | Shape::Enum(_) => TokenStream::new(),
+    };
+
     Ok(quote! {
         #impls
 
+        #newtype_transparent
+
         #item_check
     })
+}
+
+/// The names that the walks bind: the parameters of their functions and
+/// closures, and their `let` and `match` bindings. Each is the base name
+/// below, unless the input uses that name (`Names::ident`).
+struct Bindings {
+    /// The sink that a walk takes: `__sink`.
+    sink: syn::Ident,
+    /// The walk that `__with_inner` takes: `__walk`.
+    walk: syn::Ident,
+    /// The map sink of a struct: `__map`.
+    map: syn::Ident,
+    /// The sink of one entry of the map: `__entry`.
+    entry: syn::Ident,
+    /// The sink of a passthrough field: `__passthrough`.
+    passthrough: syn::Ident,
+    /// The error of a sink that refuses: `__err`.
+    err: syn::Ident,
+}
+
+impl Bindings {
+    fn of(names: &Names) -> Self {
+        Self {
+            sink: names.ident("__sink"),
+            walk: names.ident("__walk"),
+            map: names.ident("__map"),
+            entry: names.ident("__entry"),
+            passthrough: names.ident("__passthrough"),
+            err: names.ident("__err"),
+        }
+    }
+}
+
+/// What the impls of `Transparent` for a newtype are written from.
+struct NewtypeImpl<'a> {
+    /// The generics of the by-value impl, with the bounds of the derive.
+    generics: &'a syn::Generics,
+    /// The generics of the by-reference impl, with `r` first.
+    ref_generics: &'a syn::Generics,
+    /// The lifetime of the impl for a borrow: `'__r`, unless the input
+    /// uses that name.
+    r: &'a syn::Lifetime,
+    /// The type parameter of `__with_inner`: `__R`, unless the input uses
+    /// that name.
+    ret: &'a syn::Ident,
+    /// The parameter of `__with_inner` that takes the walk: `__walk`,
+    /// unless the input uses that name.
+    walk: &'a syn::Ident,
+    /// The one field of the newtype.
+    field: &'a FieldInfo,
+    /// `self`, or `mut self` when the field is taken.
+    receiver: &'a TokenStream,
+    /// The depth check of a generic type, or nothing.
+    visit_check: &'a TokenStream,
+}
+
+/// The impls of `Transparent` for a newtype, for the type and for a borrow
+/// of it.
+///
+/// The impl for the newtype names the type inside it once, as `Inner`.
+/// `recipher-aead` has a blanket impl of `Scalar`, `EncryptSeq`, and
+/// `EncryptMap` over `Transparent`. Each blanket impl has a bound on
+/// `Inner`. So the newtype has the shape of the type inside, and no other,
+/// and the derive writes no impl of a shape trait.
+///
+/// The by-value method moves the value out as the derived `visit` does:
+/// `take` swaps it for its default. The method passes the value to the walk,
+/// and drops the newtype after the walk returns, as `visit` does. So a
+/// `Drop` impl that panics cannot drop a taken value before the walk
+/// takes it. The by-reference method lends the field.
+///
+/// The closure of each method takes `Self::Inner`, as the trait does. So
+/// no type of the input is written inside the scope of the parameter
+/// `ret`.
+///
+/// Only the by-value impl writes the field's type. There, `Self` is the
+/// newtype, as in the field. In the impl for a borrow, `Self` is the
+/// borrow. So the impl for a borrow names the inner type through the
+/// by-value impl, and has the bounds of the by-value impl too.
+fn newtype_transparent(
+    krate: &syn::Path,
+    input: &DeriveInput,
+    parts: NewtypeImpl<'_>,
+) -> TokenStream {
+    let NewtypeImpl {
+        generics,
+        ref_generics,
+        r,
+        ret,
+        walk,
+        field,
+        receiver,
+        visit_check,
+    } = parts;
+    let name = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+    let newtype = quote!(#name #ty_generics);
+    // The bounds of both impls. A where clause of `Name: Transparent`
+    // would hide the value of `Inner` that the by-value impl gives.
+    let mut ref_generics = ref_generics.clone();
+    ref_generics.make_where_clause().predicates.extend(
+        generics
+            .type_params()
+            .filter(|param| !param.bounds.is_empty())
+            .map(|param| -> syn::WherePredicate {
+                let ident = &param.ident;
+                let bounds = &param.bounds;
+                parse_quote!(#ident: #bounds)
+            }),
+    );
+    let (ref_impl_generics, _, ref_where_clause) = ref_generics.split_for_impl();
+    let inner = &field.ty;
+    let value = value(field);
+    let member = &field.member;
+
+    quote! {
+        #[automatically_derived]
+        impl #impl_generics #krate::Transparent for #name #ty_generics #where_clause {
+            type Inner = #inner;
+
+            fn __with_inner<#ret>(
+                #receiver,
+                #walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
+            ) -> #ret {
+                #visit_check
+                #walk(#value)
+            }
+        }
+
+        #[automatically_derived]
+        impl #ref_impl_generics #krate::Transparent for &#r #name #ty_generics #ref_where_clause {
+            type Inner = &#r <#newtype as #krate::Transparent>::Inner;
+
+            fn __with_inner<#ret>(
+                self,
+                #walk: impl ::core::ops::FnOnce(Self::Inner) -> #ret,
+            ) -> #ret {
+                #visit_check
+                #walk(&self.#member)
+            }
+        }
+    }
 }
 
 /// The `DEPTH` constants for both impls, and the check that the type fits
@@ -435,17 +623,19 @@ fn value(field: &FieldInfo) -> TokenStream {
 
 /// A newtype adds nothing to the ciphertext — it describes itself exactly
 /// as its inner value, so wrapping a type is not a wire-breaking change.
-fn newtype_body(krate: &syn::Path, field: &FieldInfo) -> TokenStream {
+fn newtype_body(krate: &syn::Path, field: &FieldInfo, bindings: &Bindings) -> TokenStream {
     let value = value(field);
+    let sink = &bindings.sink;
     quote! {
-        #krate::Encrypt::visit(#value, __sink)
+        #krate::Encrypt::visit(#value, #sink)
     }
 }
 
-fn newtype_ref_body(krate: &syn::Path, field: &FieldInfo) -> TokenStream {
+fn newtype_ref_body(krate: &syn::Path, field: &FieldInfo, bindings: &Bindings) -> TokenStream {
     let member = &field.member;
+    let sink = &bindings.sink;
     quote! {
-        #krate::EncryptRef::visit_ref(&self.#member, __sink)
+        #krate::EncryptRef::visit_ref(&self.#member, #sink)
     }
 }
 
@@ -453,7 +643,15 @@ fn newtype_ref_body(krate: &syn::Path, field: &FieldInfo) -> TokenStream {
 /// arrives; if the sink refuses at any point, the fields not yet moved are
 /// discarded through their own walk first, which wipes each owned leaf,
 /// rather than dropped bare with `self`.
-fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
+fn map_body(krate: &syn::Path, fields: &[FieldInfo], bindings: &Bindings) -> TokenStream {
+    let Bindings {
+        sink,
+        map,
+        entry,
+        passthrough,
+        err,
+        ..
+    } = bindings;
     let stored: Vec<&FieldInfo> = fields.iter().filter(|field| field.stored()).collect();
     let len = stored.len();
     // The fields from `from` on, discarded. A passthrough field is
@@ -483,24 +681,24 @@ fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
             // move nor `take`, even on a type that implements `Drop`.
             let member = &field.member;
             quote!(::core::result::Result::and_then(
-                #krate::plaintext::TakesPassthrough::passthrough(__entry),
-                |__passthrough| #krate::EncryptRef::visit_ref(&self.#member, __passthrough),
+                #krate::plaintext::TakesPassthrough::passthrough(#entry),
+                |#passthrough| #krate::EncryptRef::visit_ref(&self.#member, #passthrough),
             ))
         } else {
             let value = value(field);
-            quote!(#krate::Encrypt::visit(#value, __entry))
+            quote!(#krate::Encrypt::visit(#value, #entry))
         };
         quote! {
-            let __entry = match #krate::MapSink::entry(&mut __map, #key) {
-                ::core::result::Result::Ok(__entry) => __entry,
-                ::core::result::Result::Err(__err) => {
+            let #entry = match #krate::MapSink::entry(&mut #map, #key) {
+                ::core::result::Result::Ok(#entry) => #entry,
+                ::core::result::Result::Err(#err) => {
                     #on_entry_failure
-                    return ::core::result::Result::Err(__err);
+                    return ::core::result::Result::Err(#err);
                 }
             };
-            if let ::core::result::Result::Err(__err) = #visit {
+            if let ::core::result::Result::Err(#err) = #visit {
                 #on_visit_failure
-                return ::core::result::Result::Err(__err);
+                return ::core::result::Result::Err(#err);
             }
         }
     });
@@ -509,20 +707,21 @@ fn map_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
         // The encrypting sink binds each field's key into the AAD its value
         // is sealed against (`Context::for_map_entry`), so a stored field
         // cannot be renamed or moved to another key undetected.
-        let mut __map = match #krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(#len)) {
-            ::core::result::Result::Ok(__map) => __map,
-            ::core::result::Result::Err(__err) => {
+        let mut #map = match #krate::plaintext::TakesMap::map(#sink, ::core::option::Option::Some(#len)) {
+            ::core::result::Result::Ok(#map) => #map,
+            ::core::result::Result::Err(#err) => {
                 #open
-                return ::core::result::Result::Err(__err);
+                return ::core::result::Result::Err(#err);
             }
         };
         #(#entries)*
-        #krate::MapSink::end(__map)
+        #krate::MapSink::end(#map)
     }
 }
 
 /// The by-reference walk: nothing is moved, so nothing needs discarding.
-fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
+fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo], bindings: &Bindings) -> TokenStream {
+    let Bindings { sink, map, .. } = bindings;
     let stored: Vec<&FieldInfo> = fields.iter().filter(|field| field.stored()).collect();
     let len = stored.len();
     let entries = stored.iter().map(|field| {
@@ -533,29 +732,30 @@ fn map_ref_body(krate: &syn::Path, fields: &[FieldInfo]) -> TokenStream {
                 #krate::EncryptRef::visit_ref(
                     &self.#member,
                     #krate::plaintext::TakesPassthrough::passthrough(
-                        #krate::MapSink::entry(&mut __map, #key)?,
+                        #krate::MapSink::entry(&mut #map, #key)?,
                     )?,
                 )?;
             }
         } else {
             quote! {
-                #krate::EncryptRef::visit_ref(&self.#member, #krate::MapSink::entry(&mut __map, #key)?)?;
+                #krate::EncryptRef::visit_ref(&self.#member, #krate::MapSink::entry(&mut #map, #key)?)?;
             }
         }
     });
     quote! {
-        let mut __map = #krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(#len))?;
+        let mut #map = #krate::plaintext::TakesMap::map(#sink, ::core::option::Option::Some(#len))?;
         #(#entries)*
-        #krate::MapSink::end(__map)
+        #krate::MapSink::end(#map)
     }
 }
 
 /// No fields: an empty map, which the encrypting sink seals as the
 /// authenticated empty-map marker, so even a field-less struct binds its
 /// AAD.
-fn empty_body(krate: &syn::Path) -> TokenStream {
+fn empty_body(krate: &syn::Path, bindings: &Bindings) -> TokenStream {
+    let sink = &bindings.sink;
     quote! {
-        #krate::MapSink::end(#krate::plaintext::TakesMap::map(__sink, ::core::option::Option::Some(0))?)
+        #krate::MapSink::end(#krate::plaintext::TakesMap::map(#sink, ::core::option::Option::Some(0))?)
     }
 }
 
@@ -563,13 +763,19 @@ fn empty_body(krate: &syn::Path) -> TokenStream {
 /// `u32`. Fixed width, so every variant seals to a leaf of the same length
 /// and the ciphertext's size gives nothing away. It is sealed and
 /// authenticated like any other leaf.
-fn enum_body(krate: &syn::Path, name: &syn::Ident, variants: &[VariantInfo]) -> TokenStream {
+fn enum_body(
+    krate: &syn::Path,
+    name: &syn::Ident,
+    variants: &[VariantInfo],
+    bindings: &Bindings,
+) -> TokenStream {
+    let sink = &bindings.sink;
     let arms = variants.iter().map(|variant| {
         let ident = &variant.ident;
         let discriminant = variant.discriminant;
         quote! {
             #name::#ident => #krate::plaintext::TakesScalar::scalar(
-                __sink,
+                #sink,
                 ::core::option::Option::None,
                 #krate::Physical::Int(#krate::Int::U32(#discriminant)),
             ),
@@ -663,8 +869,7 @@ mod tests {
     /// takes a sink that takes a map and nothing else, and its `visit`
     /// calls that method. The same holds by reference. A fieldless enum is
     /// one scalar, so it has `Scalar` in the same way. A newtype has the
-    /// shape of its inner type, which the derive cannot see, so it has
-    /// `Encrypt` alone.
+    /// shape of its inner type, through `Transparent`: see the tests below.
     #[rustfmt::skip]
     #[test]
     fn a_type_with_a_shape_writes_the_trait_of_that_shape() {
@@ -701,13 +906,261 @@ mod tests {
         let delegates = quote!(#scalar::visit_scalar(self, __sink)).to_string();
         assert_eq!(out.matches(&delegates).count(), 2, "{out}");
         assert_lacks(&out, quote!(EncryptMap));
+    }
 
+    /// A newtype names its inner type once, in its impl of `Transparent`.
+    /// The impl for a borrow names the inner type through that impl. The
+    /// by-value method moves the field out, and the by-reference method
+    /// lends it. The derive writes
+    /// no shape trait for a newtype: `recipher-aead` has a blanket impl of
+    /// each over `Transparent`.
+    #[rustfmt::skip]
+    #[test]
+    fn a_newtype_names_its_inner_type_once() {
         let out = expand(parse_quote!(
-            struct Wrapper(String);
+            struct Email(String);
         ));
-        assert_lacks(&out, quote!(EncryptMap));
+
+        assert_contains(
+            &out,
+            quote!(impl ::recipher_aead::Transparent for Email {
+                type Inner = String;
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+                ) -> __R { __walk(self.0) }
+            }),
+        );
+        assert_contains(
+            &out,
+            quote!(impl<'__r> ::recipher_aead::Transparent for &'__r Email {
+                type Inner = &'__r <Email as ::recipher_aead::Transparent>::Inner;
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+                ) -> __R { __walk(&self.0) }
+            }),
+        );
+        assert_lacks(&out, quote!(&'__r String));
         assert_lacks(&out, quote!(::recipher_aead::Scalar));
         assert_lacks(&out, quote!(EncryptSeq));
+        assert_lacks(&out, quote!(EncryptMap));
+        assert_lacks(&out, quote!(for<));
+    }
+
+    /// A newtype with a type parameter bounds the parameter as `Encrypt`
+    /// does, and names the parameter as its inner type. The impl for a
+    /// borrow has the bounds of both impls. The bound on the inner type is
+    /// on the blanket impls in `recipher-aead`.
+    #[rustfmt::skip]
+    #[test]
+    fn a_generic_newtype_names_its_parameter_as_its_inner_type() {
+        let out = expand(parse_quote!(
+            struct Wrapper<T>(T);
+        ));
+
+        assert_contains(
+            &out,
+            quote!(impl<T: ::recipher_aead::Encrypt> ::recipher_aead::Transparent for Wrapper<T>),
+        );
+        assert_contains(&out, quote!(type Inner = T;));
+        assert_contains(
+            &out,
+            quote!(impl<'__r, T> ::recipher_aead::Transparent for &'__r Wrapper<T>
+                where
+                    T: ::recipher_aead::EncryptRef,
+                    T: ::recipher_aead::Encrypt),
+        );
+        assert_contains(
+            &out,
+            quote!(type Inner = &'__r <Wrapper<T> as ::recipher_aead::Transparent>::Inner;),
+        );
+    }
+
+    /// Each parameter that the derive writes has a name that the input
+    /// does not use. The parameters are `__S` for the sink of `visit`,
+    /// `__R` for `__with_inner`, and `'__r` for the impls for a borrow. A parameter
+    /// of the input with the same name would be declared twice. A type
+    /// alias of the same name in a field type would name the derive's
+    /// parameter.
+    #[rustfmt::skip]
+    #[test]
+    fn each_parameter_that_the_derive_writes_has_a_name_the_input_does_not_use() {
+        let out = expand(parse_quote!(
+            struct Wrapper<'__r, __S, __R>(&'__r (__S, __R));
+        ));
+        assert_contains(
+            &out,
+            quote!(fn visit<__S1>(self, __sink: __S1) -> ::core::result::Result<__S1::Ok, __S1::Error>
+                where __S1: ::recipher_aead::plaintext::AnySink,),
+        );
+        assert_contains(
+            &out,
+            quote!(impl<'__r1, '__r, __S, __R> ::recipher_aead::Transparent for &'__r1 Wrapper<'__r, __S, __R>),
+        );
+        assert_contains(
+            &out,
+            quote!(type Inner = &'__r1 <Wrapper<'__r, __S, __R> as ::recipher_aead::Transparent>::Inner;),
+        );
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R1>(
+                self,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R1,
+            ) -> __R1),
+        );
+        assert_lacks(&out, quote!(fn visit<__S>));
+        assert_lacks(&out, quote!(fn __with_inner<__R>));
+
+        // A const parameter takes its name too.
+        let out = expand(parse_quote!(
+            struct Pair<__R, const __R1: usize>([__R; __R1]);
+        ));
+        assert_contains(&out, quote!(fn __with_inner<__R2>));
+
+        // A type alias in the field type takes its name.
+        let out = expand(parse_quote!(
+            struct Aliased(__R);
+        ));
+        assert_contains(&out, quote!(fn __with_inner<__R1>));
+
+        // A raw identifier takes the name without its `r#`.
+        let out = expand(parse_quote!(
+            struct Raw<r#__S, r#__R>((r#__S, r#__R));
+        ));
+        assert_contains(&out, quote!(fn __with_inner<__R1>));
+        assert_contains(&out, quote!(fn visit<__S1>));
+
+        // A struct with fields takes the names in its shape trait too.
+        let out = expand(parse_quote!(
+            struct Row<__S> { value: __S }
+        ));
+        assert_contains(&out, quote!(fn visit_map<__S1>));
+    }
+
+    /// Each name that a walk binds has a name that the input does not use:
+    /// `__sink`, `__walk`, `__map`, `__entry`, `__passthrough`, and
+    /// `__err`. A const parameter of the input with the same name would
+    /// take the place of the binding.
+    #[rustfmt::skip]
+    #[test]
+    fn each_name_that_a_walk_binds_has_a_name_the_input_does_not_use() {
+        let out = expand(parse_quote!(
+            struct Bytes<const __walk: usize, const __sink: usize>([u8; __walk]);
+        ));
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R>(
+                self,
+                __walk1: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+            ) -> __R),
+        );
+        assert_contains(&out, quote!(__walk1(self.0)));
+        assert_contains(&out, quote!(fn visit<__S>(self, __sink1: __S)));
+        assert_lacks(&out, quote!(__walk: impl));
+        assert_lacks(&out, quote!(__sink: __S));
+
+        let out = expand(parse_quote!(
+            struct Row<const __map: usize, const __entry: usize, const __passthrough: usize, const __err: usize> {
+                body: [u8; __map],
+                #[aead(passthrough)]
+                kind: String,
+            }
+        ));
+        assert_contains(&out, quote!(let mut __map1 = match));
+        assert_contains(&out, quote!(let __entry1 = match ::recipher_aead::MapSink::entry(&mut __map1, "body")));
+        assert_contains(&out, quote!(::core::result::Result::Err(__err1) =>));
+        assert_contains(&out, quote!(|__passthrough1| ::recipher_aead::EncryptRef::visit_ref(&self.kind, __passthrough1)));
+        assert_lacks(&out, quote!(let mut __map =));
+        assert_lacks(&out, quote!(Err(__err)));
+
+        // An enum binds the sink too.
+        let out = expand(parse_quote!(
+            enum Level<const __sink: usize> { Low, High }
+        ));
+        assert_contains(&out, quote!(fn visit_scalar<__S>(self, __sink1: __S)));
+    }
+
+    /// A taken field leaves `self` with `mem::take` in `__with_inner`, as
+    /// it does in `visit`. The borrowed form takes nothing.
+    #[rustfmt::skip]
+    #[test]
+    fn a_newtype_with_a_taken_field_takes_it_in_with_inner() {
+        let out = expand(parse_quote!(
+            struct Token(#[aead(take)] String);
+        ));
+
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R>(
+                mut self,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+            ) -> __R { __walk(::core::mem::take(&mut self.0)) }),
+        );
+        assert_contains(
+            &out,
+            quote!(fn __with_inner<__R>(
+                self,
+                __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+            ) -> __R { __walk(&self.0) }),
+        );
+    }
+
+    /// A field type with `Self` in it is written as it is, in the impl for
+    /// the newtype only. There, `Self` is the newtype, as in the field. In
+    /// the impl for a borrow, `Self` is the borrow, so that impl does not
+    /// write the field type. A macro in the field type gets its arguments
+    /// as written.
+    #[rustfmt::skip]
+    #[test]
+    fn a_field_type_with_self_is_written_as_it_is_in_the_impl_for_the_newtype_only() {
+        let out = expand(parse_quote!(
+            struct Nested(Vec<Self>);
+        ));
+
+        assert_contains(&out, quote!(type Inner = Vec<Self>;));
+        assert_contains(
+            &out,
+            quote!(type Inner = &'__r <Nested as ::recipher_aead::Transparent>::Inner;),
+        );
+        assert_lacks(&out, quote!(Vec<Nested>));
+
+        let out = expand(parse_quote!(
+            struct Handle(text!(Self));
+        ));
+        assert_contains(&out, quote!(type Inner = text!(Self);));
+        assert_lacks(&out, quote!(text!(Handle)));
+    }
+
+    /// A newtype with a lifetime of its own keeps it in its inner type.
+    /// The impl for a borrow adds `'__r` in front of it.
+    #[rustfmt::skip]
+    #[test]
+    fn a_newtype_with_a_lifetime_keeps_it_in_its_inner_type() {
+        let out = expand(parse_quote!(
+            struct Label<'a>(&'a str);
+        ));
+
+        assert_contains(
+            &out,
+            quote!(impl<'a> ::recipher_aead::Transparent for Label<'a> {
+                type Inner = &'a str;
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+                ) -> __R { __walk(self.0) }
+            }),
+        );
+        assert_contains(
+            &out,
+            quote!(impl<'__r, 'a> ::recipher_aead::Transparent for &'__r Label<'a> {
+                type Inner = &'__r <Label<'a> as ::recipher_aead::Transparent>::Inner;
+                fn __with_inner<__R>(
+                    self,
+                    __walk: impl ::core::ops::FnOnce(Self::Inner) -> __R,
+                ) -> __R { __walk(&self.0) }
+            }),
+        );
     }
 
     /// The by-reference impl walks the same entries without moving anything;

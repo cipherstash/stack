@@ -417,6 +417,69 @@ fn a_missing_field_of_another_type_is_refused() {
     );
 }
 
+/// A nickname that may be absent: a newtype over an `Option`.
+#[derive(Decrypt, Debug, PartialEq)]
+struct MaybeNickname(Option<String>);
+
+/// A newtype over a newtype over an `Option`.
+#[derive(Decrypt, Debug, PartialEq)]
+struct DisplayName(MaybeNickname);
+
+/// A handle that is always present: a newtype over a `String`.
+#[derive(Decrypt, Debug, PartialEq)]
+struct Handle(String);
+
+#[derive(Decrypt, Debug, PartialEq)]
+struct Member {
+    email: String,
+    nickname: MaybeNickname,
+    display: DisplayName,
+}
+
+#[derive(Decrypt, Debug, PartialEq)]
+struct Login {
+    email: String,
+    handle: Handle,
+}
+
+/// A newtype has the shape of its inner type, a missing field included. A
+/// missing field of a newtype over an `Option` is `None`, as a missing
+/// field of the `Option` is. So is a newtype over that newtype.
+#[test]
+fn a_missing_field_of_a_newtype_over_an_option_is_none() {
+    let mut only_email = BTreeMap::new();
+    only_email.insert("email", "ada@example.com");
+
+    let member: Member = round_trip(only_email)
+        .expect("a map with `email` alone should decode when every other field wraps an `Option`");
+
+    assert_eq!(
+        member,
+        Member {
+            email: "ada@example.com".into(),
+            nickname: MaybeNickname(None),
+            display: DisplayName(MaybeNickname(None)),
+        },
+        "each missing field of a newtype over an `Option` should be the newtype of `None`"
+    );
+}
+
+/// A missing field of a newtype over any other type is refused by its
+/// name, as a missing field of the inner type is.
+#[test]
+fn a_missing_field_of_a_newtype_over_another_type_is_refused() {
+    let mut only_email = BTreeMap::new();
+    only_email.insert("email", "ada@example.com");
+
+    assert!(
+        matches!(
+            refusal(round_trip::<Login>(only_email)),
+            DecodeError::MissingField("handle")
+        ),
+        "a missing field of a newtype over a `String` should be refused by its name"
+    );
+}
+
 #[test]
 fn a_field_of_the_wrong_kind_is_refused_by_the_fields_name() {
     let mut wrong = BTreeMap::new();

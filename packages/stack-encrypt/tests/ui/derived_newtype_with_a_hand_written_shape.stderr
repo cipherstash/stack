@@ -1,0 +1,9 @@
+error[E0119]: conflicting implementations of trait `recipher_aead::Scalar` for type `Email`
+  --> tests/ui/derived_newtype_with_a_hand_written_shape.rs:16:1
+   |
+16 | impl Scalar for Email {
+   | ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: conflicting implementation in crate `recipher_aead`:
+           - impl<T> recipher_aead::Scalar for T
+             where T: Transparent, <T as Transparent>::Inner: recipher_aead::Scalar, <T as Transparent>::Inner: ?Sized;

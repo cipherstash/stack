@@ -1,0 +1,10 @@
+error[E0446]: private type `Digits` in public interface
+  --> tests/ui/derive/sink_newtype_over_a_private_type.rs:11:10
+   |
+ 9 | struct Digits(String);
+   | ------------- `Digits` declared as private
+10 |
+11 | #[derive(Encrypt)]
+   |          ^^^^^^^ can't leak private type
+   |
+   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
