@@ -288,6 +288,31 @@ If you emitted or planned before signing, delete
 `migrations/cipherstash/refs/head.json` from version control, sign, and carry on
 from step 5.
 
+**If you index encrypted columns** (an `@@index` over an `eql_v3.*` function),
+two things change:
+
+- In step 3, an index expression becomes a `sql` literal:
+  `expression: "eql_v3.eq_term(email)"` is now
+  ``expression: sql`eql_v3.eq_term(email)` ``. Prisma refuses the quoted form
+  with `PSL_VALUE_TYPE_INCOMPATIBLE` and prints the literal to write.
+- Step 7 fails as written. The EQL upgrade drops those indexes, Prisma checks
+  the database against your contract after it migrates, finds them missing and
+  rolls the run back with `MIGRATION.SCHEMA_VERIFY_FAILED`. Nothing has changed
+  when that happens. Between steps 6 and 7, open the `migration.ts` that step 6
+  wrote and make its `operations` return one `this.createIndex({...})` for each
+  of those indexes. Copy each call unchanged from the migration that first
+  created the index, so that it keeps its name. Then run the file with Node, as
+  Prisma prints, to rewrite `ops.json`:
+
+  ```bash
+  node migrations/app/<the-directory-step-6-wrote>/migration.ts
+  ```
+
+  Prisma applies the EQL upgrade before your migration, so step 7 then upgrades
+  EQL and rebuilds the indexes in one run.
+
+For every EQL upgrade after this one, see "Indexing encrypted columns" below.
+
 Encrypted values are not touched: the column domains, the payload format and the
 `eql*` operators are the same. Rows written by 1.2.x read and query the same
 after the upgrade.
@@ -359,7 +384,7 @@ Two things are specific to Prisma 8:
 The adapter emits the encrypted query operators, but **no index DDL** — without
 functional indexes over the `eql_v3.*` extractors, every encrypted predicate
 sequential-scans. `@@index` takes an `expression`
-argument, so the indexes are declared in `schema.prisma` next to the columns
+argument, written as a `sql` literal, so the indexes are declared in `schema.prisma` next to the columns
 they serve and ride the same `prisma migration plan` / `prisma db migrate` flow as everything else. Never run index DDL out-of-band.
 
 One index per capability the column's domain carries:
@@ -369,32 +394,35 @@ model User {
   // ... fields, including the encrypted columns ...
 
   // cipherstash.TextEq / TextSearch: equality
-  @@index(expression: "eql_v3.eq_term(email)", name: "users_email_eq", type: "btree")
+  @@index(expression: sql`eql_v3.eq_term(email)`, name: "users_email_eq", type: "btree")
   // cipherstash.*Ord / TextSearch: ordering + range (on numeric/date/timestamp
   // _ord domains this one index serves = too; TextOrd needs the eq_term index
   // above as well)
-  @@index(expression: "eql_v3.ord_term(created_at)", name: "users_created_at_ord", type: "btree")
+  @@index(expression: sql`eql_v3.ord_term(created_at)`, name: "users_created_at_ord", type: "btree")
   // cipherstash.TextMatch / TextSearch: free-text match
-  @@index(expression: "eql_v3.match_term(bio)", name: "users_bio_match", type: "gin")
+  @@index(expression: sql`eql_v3.match_term(bio)`, name: "users_bio_match", type: "gin")
   // cipherstash.Json: containment
-  @@index(expression: "(eql_v3.to_ste_vec_query(profile)::jsonb) jsonb_path_ops", name: "users_profile_json", type: "gin")
+  @@index(expression: sql`(eql_v3.to_ste_vec_query(profile)::jsonb) jsonb_path_ops`, name: "users_profile_json", type: "gin")
 }
 ```
 
 Three rules the interpreter enforces: an `@@index` takes exactly one of a
 fields list or an `expression`; an expression index **requires `name` or
 `map`** (no default name can be derived from an expression); and an `options`
-argument requires `type`. The expression string is the entire element list
+argument requires `type`. A quoted string in place of the `sql` literal is
+refused with `PSL_VALUE_TYPE_INCOMPATIBLE`, and the message prints the literal
+to write. The expression is the entire element list
 between the parens of `CREATE INDEX`, inserted verbatim — which is why the
 Json recipe carries its own parens and the `jsonb_path_ops` opclass. TS-authored
-contracts have the same surface: `index({ expression, name })` alongside the
+contracts have the same surface: ``index({ expression: sql`…`, name })`` alongside the
 column factories — and there, passing `type` makes `options` required (use
 `options: {}` when you have none).
 
 `name:` is a logical name, not the physical one: the index is created as
 `<name>_<8-hex content hash>` (`users_email_eq` lands as e.g.
 `users_email_eq_1a2b3c4d`), so when verifying with `EXPLAIN` or querying
-`pg_indexes`, match on the prefix rather than the exact string. `map:` pins
+`pg_indexes`, match on the prefix rather than the exact string. Changing
+`name:` renames the index (`ALTER INDEX … RENAME`); it does not rebuild it. `map:` pins
 the exact physical name instead — but the planner emits a drift warning
 whenever `map:` is combined with an expression body, so prefer `name:` and
 prefix-matching unless you must adopt an index that already exists under a
@@ -438,21 +466,60 @@ predicates written as raw SQL rather than through the `cipherstash:*`
 operators — operand casts to `eql_v3.query_*`, per-driver parameter binding —
 see the `stash-postgres` skill.
 
-**An EQL upgrade drops every index above, and `prisma db migrate` will not
-put them back.** Installing a new bundle begins with `DROP SCHEMA IF EXISTS
-eql_v3 CASCADE`, which cascade-drops every functional index over an `eql_v3.*`
-extractor — the PSL expression indexes and any `rawSql` index DDL alike.
-Encrypted columns and their data survive and queries keep working — they just
-silently sequential-scan again, so nothing errors and nothing warns.
+**An EQL upgrade drops every index above, and Prisma refuses the upgrade
+because of it.** Installing a new bundle begins with `DROP SCHEMA IF EXISTS
+eql_v3 CASCADE`, which drops every index over an `eql_v3.*` function. Prisma
+checks the database against the contract after it applies migrations, finds the
+declared indexes missing, and rolls the whole run back:
 
-Recovery is a **new** migration, because an applied one is never replayed: a
-PSL expression index has to change its `name:` (the physical name carries a
-content hash of the expression, so re-declaring the same index under the same
-logical name plans no work), and a `rawSql` recovery operation needs a new op
-`id` re-issuing the `CREATE INDEX` statements with its own `ANALYZE`. See
+```
+[MIGRATION.SCHEMA_VERIFY_FAILED] Database schema does not satisfy contract
+  why: The schema check after apply found: missing:
+       database/public/users/index:users_email_eq_adef23ad. The failed apply
+       changed nothing.
+```
+
+The database keeps the EQL version and the indexes it had, so nothing is lost,
+and nothing is upgraded either. To get an EQL upgrade through, take the indexes
+out of the contract for the length of it:
+
+1. **Before you upgrade `@cipherstash/stack-prisma`**, remove the `@@index`
+   lines over `eql_v3.*` from `schema.prisma`, then drop the indexes on every
+   database:
+
+   ```bash
+   prisma contract emit
+   prisma migration plan --name drop_eql_indexes
+   prisma db migrate
+   ```
+
+   Encrypted queries keep working and sequential-scan until step 2 is done.
+2. Upgrade the package, put the `@@index` lines back, and migrate:
+
+   ```bash
+   prisma contract emit       # also copies the EQL upgrade into migrations/cipherstash/
+   prisma migration plan --name add_eql_indexes
+   prisma db migrate
+   ```
+
+   Prisma applies the extension's migrations before yours, so this one run
+   upgrades EQL and then builds the indexes on it. `prisma db verify` passes
+   afterwards.
+
+Two things that look like they should work do not. Changing an index's `name:`
+plans a rename, and the rename fails its own check because the index is already
+gone when it runs (`MIGRATION.PRECHECK_FAILED`). A hand-written migration that
+changes nothing in the contract is refused (`MIGRATION.NO_CHANGES`, or
+`MIGRATION.CONTRACT_SPACE_VIOLATION` when given `--from`).
+
+An index created by a `rawSql` operation is not in the contract, so Prisma does
+not miss it: the EQL upgrade goes through and the index is silently gone, with
+queries sequential-scanning again. Declare an index with `@@index` wherever PSL
+can express it. For one it cannot, re-issue the `CREATE INDEX`, under a new
+operation `id` and with its own `ANALYZE`, in the migration step 2 plans. See
 `stash-indexing` § "When to Create Indexes During an Encryption Rollout" for
-the mechanism and the `EXPLAIN` check that confirms the indexes are back.
-Capturing and restoring them automatically is tracked in
+the `EXPLAIN` check that confirms an index is used. Having the upgrade put the
+indexes back itself is tracked in
 [cipherstash/stack#918](https://github.com/cipherstash/stack/issues/918).
 
 ## Writing and reading encrypted values

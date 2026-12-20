@@ -121,6 +121,47 @@ If you emitted or planned before signing, delete
 `migrations/cipherstash/refs/head.json` from version control, sign, and carry on
 from step 5.
 
+**If you index encrypted columns** (an `@@index` over an `eql_v3.*` function),
+two things change:
+
+- In step 3, an index expression becomes a `sql` literal:
+  `expression: "eql_v3.eq_term(email)"` is now
+  ``expression: sql`eql_v3.eq_term(email)` ``. Prisma refuses the quoted form
+  with `PSL_VALUE_TYPE_INCOMPATIBLE` and prints the literal to write.
+- Step 7 fails as written. The EQL upgrade drops those indexes, Prisma checks
+  the database against your contract after it migrates, finds them missing and
+  rolls the run back with `MIGRATION.SCHEMA_VERIFY_FAILED`. Nothing has changed
+  when that happens. Between steps 6 and 7, open the `migration.ts` that step 6
+  wrote and make its `operations` return one `this.createIndex({...})` for each
+  of those indexes. Copy each call unchanged from the migration that first
+  created the index, so that it keeps its name. Then run the file with Node, as
+  Prisma prints, to rewrite `ops.json`:
+
+  ```bash
+  node migrations/app/<the-directory-step-6-wrote>/migration.ts
+  ```
+
+  Prisma applies the EQL upgrade before your migration, so step 7 then upgrades
+  EQL and rebuilds the indexes in one run.
+
+Every later EQL upgrade is refused the same way while those indexes are in the
+contract. Take them out before it and put them back after it:
+
+1. Before you upgrade this package, remove the `@@index` lines over `eql_v3.*`
+   from `schema.prisma`, then run `prisma contract emit`,
+   `prisma migration plan --name drop_eql_indexes` and `prisma db migrate` on
+   every database. Encrypted queries keep working and sequential-scan until
+   step 2 is done.
+2. Upgrade the package, put the `@@index` lines back, and run
+   `prisma contract emit`, `prisma migration plan --name add_eql_indexes` and
+   `prisma db migrate`. That one run upgrades EQL and then builds the indexes.
+
+Changing an index's `name:` does not rebuild it (Prisma plans a rename, which
+fails because the index is gone), and Prisma refuses a hand-written migration
+that changes nothing in the contract. Having the upgrade put the indexes back
+itself is tracked in
+[cipherstash/stack#918](https://github.com/cipherstash/stack/issues/918).
+
 Encrypted values are not touched: the column domains, the payload format and the
 `eql*` operators are the same. Rows written by 1.2.x read and query the same
 after the upgrade.
@@ -307,7 +348,7 @@ plaintext and keys never reach CipherStash, and every decryption is logged for a
 
 ## Contributing
 
-See [`DEVELOPING.md`](https://github.com/cipherstash/stack/blob/main/languages/typescript/packages/stack-prisma/DEVELOPING.md) for the source layout, two-pass codec encode + middleware rewrite lifecycle, physical-column-name routing, the `bigint → Number` SDK boundary, and other runtime-side details.
+See [`DEVELOPING.md`](https://github.com/cipherstash/stack/blob/main/languages/typescript/packages/stack-prisma/DEVELOPING.md) for the source layout, the write-path lifecycle (the middleware encrypts, then the codec passes the result through), physical-column-name routing, the `bigint → Number` SDK boundary, and other runtime-side details.
 
 ## References
 
