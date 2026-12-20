@@ -314,10 +314,21 @@ pub trait Scalar: Encrypt {
 /// A scalar, or no value: a `T` or an `Option<T>`, for a `T` that is a
 /// [`Scalar`].
 ///
-/// Every impl of `ScalarOrNull` is in this crate, and no other type needs
-/// one. Every [`Scalar`] has an impl. So does an `Option` of a scalar, by
-/// value or by reference, and a `Protected` or a `ProtectedRef` of such an
-/// `Option`. A `None` walks as the null that an `Option<T>` always walks
+/// Every [`Scalar`] has an impl. So does an `Option<T>` of a scalar `T`.
+/// These have an impl too:
+///
+/// - a borrowed `Option<T>`;
+/// - a `Protected` or a `ProtectedRef` of an `Option<T>`, or a borrow of
+///   either.
+///
+/// Each of these walks `T` by reference. So each needs `T: EncryptRef` and
+/// `&T: Scalar`, and a `Protected` needs `T: Zeroize` too. An enum that
+/// derives `Encrypt` meets the first two. A derived newtype meets them only
+/// when a borrow of its inner type is a `Scalar`. A borrow of each scalar
+/// of this crate is one. So an owned `Option<T>` can be a `ScalarOrNull`
+/// when a borrowed one is not.
+///
+/// A `None` walks as the null that an `Option<T>` always walks
 /// as: a typed null when `T` has a [`NULL_TYPE`](Encrypt::NULL_TYPE), and a
 /// plain null otherwise.
 ///
@@ -339,10 +350,84 @@ pub trait Scalar: Encrypt {
 /// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
 /// seals_a_scalar_or_a_null(vec![1i32, 2, 3]);
 /// ```
-pub trait ScalarOrNull: Encrypt {
+///
+/// # The trait is sealed
+///
+/// Only this crate implements `ScalarOrNull`. An impl in another crate
+/// does not compile. A type of another crate that is one scalar implements
+/// [`Scalar`]. The impls of this crate then make the type a `ScalarOrNull`,
+/// and make an `Option` of the type a `ScalarOrNull` too. So a value is a
+/// scalar or a null in one way only.
+///
+/// ```
+/// use recipher_aead::{Encrypt, ScalarOrNull};
+///
+/// #[derive(Encrypt)]
+/// struct Email(String);
+///
+/// fn seals_a_scalar_or_a_null<V: ScalarOrNull>(_: V) {}
+///
+/// seals_a_scalar_or_a_null(Email(String::from("ada@example.com")));
+/// seals_a_scalar_or_a_null(None::<Email>);
+/// ```
+///
+/// An impl of `ScalarOrNull` for a type of another crate is refused:
+///
+/// ```compile_fail,E0277
+/// use recipher_aead::plaintext::{AnySink, TakesNull, TakesScalar};
+/// use recipher_aead::{Encrypt, ScalarOrNull};
+///
+/// struct Reading(Option<u32>);
+///
+/// impl Encrypt for Reading {
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         self.0.visit(sink)
+///     }
+/// }
+///
+/// // The compiler refuses this impl: `ScalarOrNull` is sealed.
+/// impl ScalarOrNull for Reading {
+///     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(
+///         self,
+///         sink: S,
+///     ) -> Result<S::Ok, S::Error> {
+///         self.0.visit_scalar_or_null(sink)
+///     }
+/// }
+/// ```
+///
+/// A type with an `Option` of a scalar inside, such as `Reading` above, has
+/// no impl. An impl of [`Scalar`] for it does not help: `visit_scalar`
+/// cannot write the typed null that an `Option<u32>` writes for a `None`.
+/// Pass the `Option<u32>` inside it instead. Or derive `Encrypt` on
+/// `struct Reading(u32)`, and pass an `Option<Reading>`. Both walk as the
+/// same value.
+pub trait ScalarOrNull: Encrypt + sealed::Sealed {
     /// Describe `self` to a sink that takes a scalar and a null, consuming
     /// it.
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+mod sealed {
+    /// Stops code outside this crate from implementing
+    /// [`ScalarOrNull`](super::ScalarOrNull).
+    ///
+    /// `Sealed` is a supertrait of `ScalarOrNull`. Code outside this crate
+    /// cannot name `Sealed`, so that code cannot implement it. Each impl of
+    /// `Sealed` is beside the impl of `ScalarOrNull` for the same type, with
+    /// the same bounds. So the compiler refuses an impl of `ScalarOrNull`
+    /// in another crate.
+    #[diagnostic::on_unimplemented(
+        message = "`ScalarOrNull` cannot be implemented for `{Self}`",
+        label = "`ScalarOrNull` is implemented only in `recipher-aead`",
+        note = "a `Scalar` is a `ScalarOrNull`, and so is an `Option` of a `Scalar`. No other \
+                impl is accepted.",
+        note = "a type that is one scalar implements `Scalar`. It is then a `ScalarOrNull`, with \
+                no other code.",
+        note = "for a type with an `Option` of a scalar inside, pass that `Option` instead. Or \
+                derive `Encrypt` on a newtype of the scalar, and pass an `Option` of the newtype."
+    )]
+    pub trait Sealed {}
 }
 
 /// A value that is a map: a struct with named fields, or a map of strings
@@ -721,8 +806,11 @@ impl SourceError {
 ///
 /// A value's method for one shape, such as [`Scalar::visit_scalar`], takes
 /// a sink of that shape. So it cannot be called with a sink that does not
-/// take the shape: the call does not compile. A sink has no method that
-/// only refuses.
+/// take the shape: the call does not compile. A sink of one shape
+/// implements the trait of that shape only. [`Checked`] refuses the other
+/// shapes for it, with one exception. [`ScalarOnly`] passes an untyped null
+/// to the sink as the scalar `(None, Physical::Null)`. A sink that reads
+/// that value takes the null. `ScalarOnly` refuses a typed null.
 ///
 /// Where a shape is known only when the code runs, a sink of one shape
 /// becomes a sink of any shape with [`checked`](Sink::checked). The sink of
@@ -900,19 +988,41 @@ pub trait TakesScalar: Sink {
 /// A sink that takes a null.
 ///
 /// A null is a shape of its own, apart from a scalar. So the sink of an
-/// `Option<T>` target takes a null whatever `T` is, and does not claim to
-/// take a scalar.
+/// `Option<T>` target does not claim to take a scalar. The sink reads an
+/// untyped null as `None`, whatever `T` is. A typed null takes one of two
+/// paths:
+///
+/// - When `T` reads values of that type
+///   ([`Decrypt::reads_null`](crate::Decrypt::reads_null)), the sink reads
+///   the typed null as `None`.
+/// - Otherwise the sink hands the typed null to the checked sink of `T`.
+///   That sink may build a `T` from it, and the result is `Some` of the
+///   `T`. So `Option<OwnedFrame>` reads it as `Some` of a frame. Or that
+///   sink refuses it. The sink of `String` refuses a typed null of `i64`.
+///   So `Option<String>` refuses it too.
 ///
 /// ```
 /// use recipher_aead::plaintext::TakesNull;
-/// use recipher_aead::{DecodeError, Decrypt, ScalarOrNull};
+/// use recipher_aead::{DecodeError, Decrypt, OwnedFrame, ScalarOrNull};
 ///
-/// // The sink of an `Option` takes a null.
+/// // The sink of an `Option` takes an untyped null.
 /// assert_eq!(Option::<String>::sink().null()?, None);
 ///
 /// // A `None` of an `i64` walks as a typed null. The sink of an
 /// // `Option<i64>` reads the typed null back as `None`.
 /// assert_eq!(None::<i64>.visit_scalar_or_null(Option::<i64>::sink())?, None);
+///
+/// // An `OwnedFrame` does not read values of `i64`. So its sink takes the
+/// // typed null, and the `Option` wraps the frame in `Some`.
+/// let frame = None::<i64>.visit_scalar_or_null(Option::<OwnedFrame>::sink())?;
+/// assert!(frame.is_some(), "the frame should hold the typed null");
+///
+/// // A `String` does not read values of `i64` either. Its sink refuses the
+/// // typed null, and so the sink of `Option<String>` refuses it.
+/// assert!(
+///     None::<i64>.visit_scalar_or_null(Option::<String>::sink()).is_err(),
+///     "the sink of a String should refuse a typed null of i64",
+/// );
 /// # Ok::<(), DecodeError>(())
 /// ```
 pub trait TakesNull: Sink {

@@ -1,6 +1,7 @@
 ---
 status: accepted
 amended:
+  - 2026-12-18, the trait `Sink` is split by shape, and `ScalarOrNull` is sealed
   - 2026-12-18, a derived newtype states the type that it wraps, in `Transparent`
 ---
 
@@ -10,6 +11,11 @@ amended:
 > source trait is called `Plaintext` here, as it was in the code at the time
 > of writing; it shipped as `Encrypt` (cipherstash/vitaminc#456), and `Plaintext` is its interim
 > name. See [Names](#9-names).
+>
+> **Amended 2026-12-18**, by #2114 and #2128. The one trait `Sink` that
+> section 1 shows is split, one trait for each shape. A value whose shape
+> is fixed has a trait for that shape. The rest of the decision stands. The
+> last section has what changed, and why.
 >
 > **Amended 2026-12-18**, by #2127. A newtype that derives `Encrypt` has
 > the shape of the type that it wraps, through the trait `Transparent`. A
@@ -1358,3 +1364,169 @@ affected. A crate downstream cannot implement `Transparent` for `&str`.
 The stored bytes did not change. A newtype is stored as the value inside
 it, as before. `Scalar`, `EncryptSeq`, and `EncryptMap` stay open: a type
 that does not derive `Encrypt` implements them by hand.
+
+## Amended 2026-12-18 (#2114, #2128)
+
+Section 1 shows one trait, `Sink`, with a method for every shape. That was
+the design until December 2026. This amendment records what replaced it.
+Section 1 keeps the old text, so the record shows what was decided first.
+
+### What was wrong with one trait
+
+Every sink had every method. So a sink that takes one shape had a method
+for each of the other shapes, and each of those methods only refused. The
+compiler could not refuse a value of the wrong shape. Code that gave a
+sequence to a sink of one scalar compiled, and the sink refused the
+sequence when the code ran. A reader of a sink could not tell from its
+traits which shapes it takes.
+
+### The traits now
+
+`Sink` is the base. It says what a sink returns, and nothing about the
+shapes that it takes. A trait for each shape is beside it:
+
+```rust
+pub trait Sink: Sized {
+    type Ok;
+    type Error: Error;
+    /// This sink, as a sink that takes every shape. It refuses, when the
+    /// code runs, each shape that this sink does not take.
+    type Checked: AnySink<Ok = Self::Ok, Error = Self::Error>;
+    fn checked(self) -> Self::Checked;
+}
+
+pub trait TakesScalar: Sink {
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Self::Ok, Self::Error>;
+}
+
+pub trait TakesNull: Sink {
+    fn null(self) -> Result<Self::Ok, Self::Error>;
+    fn typed_null(self, ty: FixedType) -> Result<Self::Ok, Self::Error>;
+}
+
+pub trait TakesSeq: Sink {
+    type Seq: SeqSink<Ok = Self::Ok, Error = Self::Error>;
+    fn seq(self, len: Option<usize>) -> Result<Self::Seq, Self::Error>;
+}
+
+pub trait TakesMap: Sink {
+    type Map: MapSink<Ok = Self::Ok, Error = Self::Error>;
+    fn map(self, len: Option<usize>) -> Result<Self::Map, Self::Error>;
+}
+
+pub trait TakesPassthrough: Sink {
+    /// The sink that the subtree is walked into.
+    type Passthrough: AnySink<Ok = Self::Ok, Error = Self::Error>;
+    fn passthrough(self) -> Result<Self::Passthrough, Self::Error>;
+}
+
+/// All five shapes. This is what `Sink` was.
+pub trait AnySink: TakesScalar + TakesNull + TakesSeq + TakesMap + TakesPassthrough {}
+```
+
+Three things differ from section 1 apart from the split:
+
+- **A null is a shape of its own.** `TakesNull` has `null` and `typed_null`.
+  The sink of an `Option` takes an untyped null, from `null`, whatever the
+  type in the `Option`. A source can still give that null as the scalar
+  `(None, Physical::Null)`: the two mean the same. A typed null, from
+  `typed_null`, is different. The sink of an `Option` reads it as `None`
+  only when the type in the `Option` reads values of that type. Otherwise
+  the sink hands it to the checked sink of the type in the `Option`. That
+  sink may take it: `Option<OwnedFrame>` reads it as `Some` of a frame.
+  Or that sink refuses it: `Option<String>` refuses a typed null of `i32`,
+  because the sink of `String` does.
+- **`passthrough` takes no value.** It returns a sink, and the source walks
+  the subtree into that sink, like any other child.
+- **The sink of an element or of an entry is an `AnySink`.** The compiler
+  does not know the shape of each child. So a container hands each child to
+  `checked()` of the sink that builds the child.
+
+`Checked<S, M>` makes a sink of one shape into an `AnySink`. It passes the
+shape that the sink takes to the sink, and refuses every other shape when
+the code runs. The marker `M` names what the sink takes: `ScalarOnly`,
+`ScalarOrNullOnly`, `SeqOnly`, `MapOnly`, or `PassthroughOnly`. The
+refusal is `Error::wrong_shape`, or an error of the sink's own, given to
+`Checked::refusing`. So a sink of one shape implements one trait, and the
+refusals of the other shapes are written once, in `Checked`.
+
+`ScalarOnly` passes one shape that the sink does not take: an untyped null.
+It hands the null to the sink as the scalar `(None, Physical::Null)`, as
+the first point above allows. A sink that reads that value takes the null.
+A sink that does not read it refuses it as a scalar. `ScalarOnly` refuses a
+typed null.
+
+A value whose shape is fixed has the trait of that shape. Its method takes
+a sink of that shape and nothing else:
+
+```rust
+pub trait Encrypt {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+pub trait Scalar: Encrypt {
+    fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+pub trait ScalarOrNull: Encrypt + sealed::Sealed {
+    fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+pub trait EncryptMap: Encrypt {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+
+pub trait EncryptSeq: Encrypt {
+    fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error>;
+}
+```
+
+The compiler checks the body of `visit_scalar` against a sink whose only
+method of a shape is `scalar`. So an impl of `Scalar` cannot call `map` on
+it. Two things are left to the code that runs:
+
+- Every sink has `checked()`. An impl of `Scalar` can call it, and open a
+  map through the `AnySink` that it returns. A sink of one shape refuses
+  the map, through `Checked`. A sink that takes every shape, such as the
+  frame writer, takes it.
+- The compiler does not check that `visit` calls the method of the shape.
+  `#[derive(Encrypt)]` writes that call for a struct and an enum. A
+  derived newtype takes both methods from its inner type, through
+  `Transparent`. So a newtype has any difference that its inner type has.
+  Only a hand-written impl can make the two differ.
+
+Some values have a shape known only when the code runs: an `Option` of a
+struct, a frame, or a host value. Such a value has `Encrypt` only. A
+caller walks it into `sink.checked()`.
+
+### `ScalarOrNull` is sealed
+
+`ScalarOrNull` is a `Scalar`, or an `Option` of one. Only this crate
+implements it, through a private supertrait.
+
+A type of another crate that is one scalar implements `Scalar`. That type
+is then a `ScalarOrNull`, with no other code. An impl of `ScalarOrNull` in
+another crate would be a second way to say that a value is a scalar or a
+null. The two ways could disagree.
+
+`Scalar`, `EncryptMap`, and `EncryptSeq` stay open: a type of another
+crate implements them by hand when it does not derive `Encrypt`.
+
+### What did not change
+
+Sections 2 to 9 stand. Containers are still push-style, and `Tee` still
+forwards one walk to two sinks. The stored bytes, the frame, and the
+conformance corpus did not change.
+
+A sink that takes a set of shapes that no marker of `Checked` names still
+has a method that only refuses for each other shape. Such a sink is its own
+`Checked`. Three sinks are of this kind:
+
+- The sink that reads the value of a label in `stack-encrypt` takes a
+  scalar and a sequence. The scalar is text, bytes, or an integer. The
+  sink refuses a null, a map, and a passthrough. So a label has no null
+  value. The sink's `null` hands the null to `scalar`, and `scalar`
+  refuses it.
+- The sink of a host value in `stack-guest-abi`, and the sink of JSON
+  text in the TypeScript value bridge, take every shape except a
+  passthrough.
