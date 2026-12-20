@@ -28,11 +28,12 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::stage_any_shape;
+use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
 use crate::encrypt::{
     passthrough, Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    Passthrough, PathLabelling, WalkError,
+    Passthrough, PathLabelling,
 };
+use crate::error::refusal;
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration that is read from data.
@@ -78,7 +79,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
 /// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
-/// | The walk stages the value for the one operation | The staged value has a place for each operation, and the walk fills one | The data says its operation only when the program runs |
+/// | The walk stages the value for the one operation | The walk stages the value for the operation that the data says. The fold checks that the staged value is of that operation | The data says its operation only when the program runs |
 /// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the width of an integer: 8, 16, 32, 64 or 128 bits. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
 /// | A partition or a bind that is not a label takes a type of the caller's own | The data takes text, bytes, an integer, or a list of those. A declaration whose value has a part with no form as data, such as the unit context `()` in a tuple, is refused when it is written | A frame and JSON have no form for such a part |
 ///
@@ -213,21 +214,22 @@ impl Declaration for DynamicDeclaration {
 /// The steps of the operation that the data says.
 ///
 /// The operation is known only when the program runs. So the staged value
-/// has a place for each operation, and the walk fills one of them.
+/// is the staged value of one operation or the other. The sink is the sink
+/// of the operation that the data says.
 impl EncryptFold for DynamicDeclaration {
-    type StagedPlaintext = (
+    type StagedPlaintext = Either<
         <DynamicCiphertext as EncryptFold>::StagedPlaintext,
         <Passthrough as EncryptFold>::StagedPlaintext,
-    );
+    >;
     type Sink<'s> = Either<
         <DynamicCiphertext as EncryptFold>::Sink<'s>,
         <Passthrough as EncryptFold>::Sink<'s>,
     >;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
+    fn sink(&self) -> Self::Sink<'_> {
         match self {
-            Self::Ciphertext(data) => Either::Left(data.sink(&mut staged.0)),
-            Self::Passthrough => Either::Right(EncryptFold::sink(&Passthrough, &mut staged.1)),
+            Self::Ciphertext(data) => Either::Left(data.sink()),
+            Self::Passthrough => Either::Right(EncryptFold::sink(&Passthrough)),
         }
     }
 
@@ -240,9 +242,18 @@ impl EncryptFold for DynamicDeclaration {
     where
         K: 'static,
     {
-        match self {
-            Self::Ciphertext(data) => data.fold_encrypt(staged.0, cipher, outer),
-            Self::Passthrough => passthrough().fold_encrypt(staged.1, cipher, outer),
+        match (self, staged) {
+            (Self::Ciphertext(data), Either::Left(staged)) => {
+                data.fold_encrypt(staged, cipher, outer)
+            }
+            (Self::Passthrough, Either::Right(staged)) => {
+                passthrough().fold_encrypt(staged, cipher, outer)
+            }
+            // The sink of the same data stages the value, so the operation
+            // of the data and of the staged value agree. A staged value of
+            // the other operation is a bug of this crate. It is refused as
+            // an internal error. Nothing is sealed.
+            _ => Pending::failed(cipher, refusal::Error::Internal.into_crate()),
         }
     }
 }
@@ -290,8 +301,8 @@ impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        stage_any_shape(self, value, staged)
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+        stage_any_shape(self, value)
     }
 }
 

@@ -1,17 +1,19 @@
 //! The [`passthrough()`] operation.
 
+use recipher_aead::frame::OwnedFrameSink;
 use recipher_aead::plaintext::EncryptRef;
-use recipher_aead::{Decrypt, Encrypt, EncryptSink, FrameWriter, Node, OwnedFrame, Plaintext};
+use recipher_aead::{Decrypt, Encrypt, EncryptSink, Node, OwnedFrame, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
 };
 use crate::error::refusal::{self, Reason};
-use crate::{Buffer, Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText, Unspecified};
+use crate::{Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText, Unspecified};
 
 /// Keep the value in the clear. [`passthrough()`] returns it.
 #[derive(Clone, Copy)]
@@ -36,15 +38,6 @@ pub fn passthrough() -> Passthrough {
     Passthrough
 }
 
-/// What [`Passthrough`] stages: the bytes of the value's frame.
-pub struct PassthroughStaged(Buffer);
-
-impl Default for PassthroughStaged {
-    fn default() -> Self {
-        Self(Buffer::new())
-    }
-}
-
 impl PrivateTrait for Passthrough {}
 
 impl Declaration for Passthrough {
@@ -60,12 +53,14 @@ impl Declaration for Passthrough {
     }
 }
 
+/// A passthrough stages the frame of the value. The sink writes the frame
+/// and checks it, so the fold has a whole frame.
 impl EncryptFold for Passthrough {
-    type StagedPlaintext = PassthroughStaged;
-    type Sink<'s> = FrameWriter<'s, WalkError>;
+    type StagedPlaintext = OwnedFrame;
+    type Sink<'s> = OwnedFrameSink<WalkError>;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        FrameWriter::reporting(&mut staged.0, 0)
+    fn sink(&self) -> OwnedFrameSink<WalkError> {
+        OwnedFrameSink::new()
     }
 
     fn fold_encrypt<'a, K>(
@@ -77,13 +72,8 @@ impl EncryptFold for Passthrough {
     where
         K: 'static,
     {
-        // `from_buffer` refuses bytes that are not one whole frame, such as
-        // the bytes of a walk that wrote nothing.
-        let output = OwnedFrame::from_buffer(staged.0)
-            .map(|frame| PassthroughFrame(frame.frame().as_bytes().to_vec()))
-            .map(outputs::passthrough)
-            .map_err(|_| Error::Aead);
-        Pending::ready(cipher, output)
+        let frame = PassthroughFrame(staged.frame().as_bytes().to_vec());
+        Pending::ready(cipher, Ok(outputs::passthrough(frame)))
     }
 }
 
@@ -99,8 +89,8 @@ impl<V> Encrypts<V> for Passthrough
 where
     V: Encrypt,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit(self.sink(staged)).map(drop)
+    fn stage(&self, value: V) -> Result<OwnedFrame, WalkRefusal> {
+        value.visit(self.sink()).map_err(WalkRefusal::of)
     }
 }
 
@@ -169,9 +159,9 @@ mod tests {
     /// The value 7, kept in the clear under `outer`.
     async fn keep(cipher: &StackCipher<FakeDataKeySource>, outer: OuterContext) -> StackCipherText {
         let declaration = passthrough();
-        let mut staged = PassthroughStaged::default();
-        let walked = 7u64.visit(declaration.sink(&mut staged)).is_ok();
-        assert!(walked, "the walk should take the value");
+        let staged = 7u64
+            .visit(declaration.sink())
+            .expect("the walk should take the value");
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), outer)
             .await
@@ -225,29 +215,6 @@ mod tests {
                 entries(kept),
                 [("passthrough".to_owned(), Some(frame_of_seven()))],
                 "a context should not change a value in the clear"
-            );
-        }
-    }
-
-    mod given_no_walked_value {
-        use super::*;
-
-        #[tokio::test]
-        async fn refuses_to_finish() {
-            let cipher = cipher().await;
-
-            let refused = passthrough()
-                .fold_encrypt(
-                    PassthroughStaged::default(),
-                    &cipher.default_keyset(),
-                    OuterContext::empty(),
-                )
-                .await
-                .err();
-
-            assert!(
-                matches!(refused, Some(Error::Aead)),
-                "expected `Error::Aead`, got: {refused:?}"
             );
         }
     }

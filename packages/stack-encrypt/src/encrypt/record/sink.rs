@@ -3,7 +3,7 @@
 use recipher_aead::plaintext::{Checked, MapOnly, MapSink, Path, Sink, Step, TakesMap};
 use recipher_aead::{EncryptError, Refusal, Unencryptable};
 
-use crate::encrypt::record::field::RecordEncryptFold;
+use crate::encrypt::record::field::{FieldNotStaged, RecordEncryptFold};
 use crate::encrypt::WalkError;
 
 /// The error of a walk that a record refuses for `reason`. `key` is the
@@ -14,7 +14,8 @@ fn refused(reason: Unencryptable, key: Option<&str>) -> WalkError {
 }
 
 /// The sink of a record. The value must be a map. Each entry of the map
-/// is walked into the sink of the field of that name.
+/// is walked into the sink of the field of that name. The sink returns
+/// what the sink of each field returned.
 ///
 /// The walk fails when:
 ///
@@ -27,15 +28,14 @@ where
     R: RecordEncryptFold,
 {
     record: &'s R,
-    staged: &'s mut R::Staged,
 }
 
 impl<'s, R> RecordSink<'s, R>
 where
     R: RecordEncryptFold,
 {
-    pub(super) fn new(record: &'s R, staged: &'s mut R::Staged) -> Self {
-        Self { record, staged }
+    pub(super) fn new(record: &'s R) -> Self {
+        Self { record }
     }
 }
 
@@ -45,7 +45,7 @@ impl<'s, R> Sink for RecordSink<'s, R>
 where
     R: RecordEncryptFold,
 {
-    type Ok = ();
+    type Ok = R::Staged;
     type Error = WalkError;
     type Checked = Checked<Self, MapOnly>;
 
@@ -63,25 +63,26 @@ where
     fn map(self, _: Option<usize>) -> Result<RecordMap<'s, R>, WalkError> {
         Ok(RecordMap {
             record: self.record,
-            staged: self.staged,
+            slots: R::Slots::default(),
         })
     }
 }
 
-/// The entries of a record. See [`RecordSink`].
+/// The entries of a record. It has a place for each field, and the sink
+/// of each entry writes into the place of its field. See [`RecordSink`].
 pub struct RecordMap<'s, R>
 where
     R: RecordEncryptFold,
 {
     record: &'s R,
-    staged: &'s mut R::Staged,
+    slots: R::Slots,
 }
 
 impl<R> MapSink for RecordMap<'_, R>
 where
     R: RecordEncryptFold,
 {
-    type Ok = ();
+    type Ok = R::Staged;
     type Error = WalkError;
     type Entry<'e>
         = R::Entry<'e>
@@ -90,15 +91,21 @@ where
 
     fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, WalkError> {
         self.record
-            .entry(self.staged, key)
+            .entry(&mut self.slots, key)
             .map_err(|reason| refused(reason, Some(key)))
     }
 
-    fn end(self) -> Result<(), WalkError> {
-        match self.record.missing(self.staged) {
-            Some(field) => Err(refused(Unencryptable::MissingKey, Some(field))),
-            None => Ok(()),
-        }
+    /// What the sink of each field returned.
+    ///
+    /// # Errors
+    ///
+    /// `MissingKey`, with the name of the first field that has nothing
+    /// staged: the map had no entry for it, or the source dropped the sink
+    /// of its entry before the sink finished.
+    fn end(self) -> Result<R::Staged, WalkError> {
+        self.record
+            .staged(self.slots)
+            .map_err(FieldNotStaged::into_walk_error)
     }
 }
 
@@ -142,8 +149,7 @@ mod tests {
         let user = record()
             .path(segment!("users"))
             .field("tags", sequence().each(ciphertext().path(segment!("tags"))));
-        let mut staged = Default::default();
-        match value.visit(EncryptFold::sink(&user, &mut staged).checked()) {
+        match value.visit(EncryptFold::sink(&user).checked()) {
             Err(EncryptError::Shape(refusal)) => {
                 Some((refusal.reason(), refusal.path().steps().to_vec()))
             }
@@ -157,8 +163,7 @@ mod tests {
         let user = record()
             .path(segment!("users"))
             .field("email", ciphertext().path(segment!("email")));
-        let mut staged = Default::default();
-        match value.visit(EncryptFold::sink(&user, &mut staged).checked()) {
+        match value.visit(EncryptFold::sink(&user).checked()) {
             Err(EncryptError::Shape(refusal)) => {
                 Some((refusal.reason(), refusal.path().steps().to_vec()))
             }

@@ -200,6 +200,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the sink of a declaration returns what it staged.**
+  `EncryptFold::sink` takes only the declaration, and its `Ok` is the
+  staged plaintext. `Encrypts::stage` takes the value and returns what it
+  staged. `EncryptFold::StagedPlaintext` has no `Default`, so the fold
+  has no value for a declaration that the walk did not reach.
+  - A record and a sequence have a place for each field or element, and
+    the sink of each child writes into its place with
+    `recipher_aead::plaintext::IntoSlot`.
+  - A value that drops the sink of a child before the sink finishes is
+    refused by the walk. Before, the fold refused it with `Error::Aead`.
+    - In a sequence the refusal is `Reason::Unframeable`. When the
+      sequence is the value of the call, the refusal is in the row of that
+      element. A sequence in an element of that sequence gives the row of
+      the outer element.
+    - A sequence in a field of a record gives no field and no row. No
+      refusal from inside such a sequence names either, as for an element
+      that is not a scalar.
+    - In a record the refusal is `Reason::FieldMissing`, and names the
+      field.
+  - `EncryptFold::StagedPlaintext` of `passthrough()` is `OwnedFrame`.
+    The sink of a passthrough is `OwnedFrameSink<WalkError>`.
+  - `EncryptFold` no longer has the hidden method `row_in_progress`. The
+    row of a refused batch comes with the refusal of the walk.
+
 - **Breaking: a value that the caller gives cannot be empty, by its
   type.** A `given` partition or bind takes the bound that a value in the
   declaration has, `IntoNonEmpty`: an integer, or a `NonEmpty` value. An

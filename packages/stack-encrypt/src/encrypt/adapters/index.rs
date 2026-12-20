@@ -9,10 +9,10 @@ use crate::cipher::CipherRef;
 use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
-use crate::encrypt::traits::stage_any_shape;
+use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, Partition,
-    PartitionDeclaration, Path, PathDeclaration, PathLabelling, WalkError,
+    PartitionDeclaration, Path, PathDeclaration, PathLabelling,
 };
 use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes};
 use crate::target::IndexSpec;
@@ -193,8 +193,8 @@ where
     where
         Self: 's;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        Tee(self.0.sink(&mut staged.0), self.1.sink(&mut staged.1))
+    fn sink(&self) -> Self::Sink<'_> {
+        Tee(self.0.sink(), self.1.sink())
     }
 
     fn fold_encrypt<'a, K>(
@@ -226,8 +226,8 @@ where
     I: Encrypts<V> + IndexDeclaration,
     V: Encrypt,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        stage_any_shape(self, value, staged)
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+        stage_any_shape(self, value)
     }
 }
 

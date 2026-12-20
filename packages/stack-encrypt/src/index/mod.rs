@@ -520,6 +520,21 @@ impl crate::ErrorPayload for TermBytesError {
 }
 
 impl TermError {
+    /// The refusal of the equality index in `error`: text that the index
+    /// cannot normalize. `None` when `error` is any other error.
+    ///
+    /// The sink of `recipher-normalize` reports the refusal as the source
+    /// of a walk error.
+    pub(crate) fn of_normalize(error: &crate::encrypt::WalkError) -> Option<Self> {
+        match error {
+            recipher_aead::EncryptError::Source(source) => source
+                .inner()
+                .downcast_ref::<recipher_normalize::TermError>()
+                .map(|term| Self::Normalize(term.error())),
+            _ => None,
+        }
+    }
+
     pub(crate) fn from_prf<E>(err: PrfError<E>) -> Self
     where
         E: std::error::Error + Send + Sync + 'static,

@@ -6,9 +6,8 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoBind, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::{
-    Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
-};
+use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with a bind. See [`Declaration::bind`].
@@ -62,8 +61,8 @@ where
     where
         Self: 's;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        self.0.sink(staged)
+    fn sink(&self) -> Self::Sink<'_> {
+        self.0.sink()
     }
 
     fn fold_encrypt<'a, K>(
@@ -88,8 +87,8 @@ where
     B: IntoBind,
     B::Given<A::GivenBinds>: AtMostFour,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        self.0.stage(value, staged)
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+        self.0.stage(value)
     }
 }
 

@@ -13,10 +13,10 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::stage_any_shape;
+use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
 use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
-    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, WalkError,
+    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling,
 };
 use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 
@@ -169,8 +169,8 @@ impl EncryptFold for DynamicCiphertext {
     type StagedPlaintext = <Ciphertext as EncryptFold>::StagedPlaintext;
     type Sink<'s> = <Ciphertext as EncryptFold>::Sink<'s>;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        EncryptFold::sink(&Ciphertext, staged)
+    fn sink(&self) -> Self::Sink<'_> {
+        EncryptFold::sink(&Ciphertext)
     }
 
     fn fold_encrypt<'a, K>(
@@ -229,8 +229,8 @@ impl<V> Encrypts<V> for DynamicCiphertext
 where
     V: Encrypt,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        stage_any_shape(self, value, staged)
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+        stage_any_shape(self, value)
     }
 }
 

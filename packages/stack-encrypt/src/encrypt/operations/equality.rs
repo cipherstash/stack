@@ -3,13 +3,14 @@
 use recipher_aead::plaintext::{
     Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
 };
-use recipher_aead::{EncryptError, ScalarOrNull};
+use recipher_aead::ScalarOrNull;
 use recipher_normalize::{Normalized, Terms};
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::not_a_scalar;
+use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, WalkError,
@@ -47,8 +48,9 @@ use crate::{EmptyError, Error, KeysetCipher, Pending, StackCipherText};
 /// term equals the term that the same context stores beside a ciphertext.
 ///
 /// The value is one scalar, or a null, as a
-/// [`ciphertext()`](crate::encrypt::ciphertext) takes. A value with no
-/// equality term, such as a boolean, is refused with
+/// [`ciphertext()`](crate::encrypt::ciphertext) takes. Every null is
+/// sealed, so a null of any type is given a term: the term of a null. A
+/// value with no equality term, such as a boolean, is refused with
 /// [`TermError::NoEqualityTerm`]. Text with a code point that Unicode 16
 /// does not assign is refused with [`TermError::Normalize`]. No key is
 /// requested for a refused value.
@@ -76,53 +78,53 @@ impl<Segment> PathLabelling<Segment> for Equality {}
 impl<P> PartitionDeclaration for Path<Equality, P> where P: IntoPath {}
 
 /// What the walk stages for an equality term.
-#[derive(Default)]
-pub struct EqualityStaged {
+///
+/// Only the sink of an equality term makes one.
+pub struct EqualityStaged(TermStaged);
+
+/// What the walk gave an equality term.
+enum TermStaged {
     /// The normalized scalar of each term that the walk gave. One, for a
     /// value that has an equality term. The bytes of each are wiped when
     /// they are dropped.
-    terms: Vec<recipher_normalize::Term>,
+    Terms(Vec<recipher_normalize::Term>),
     /// Why the index refused the value: text that it cannot normalize.
-    refused: Option<TermError>,
+    Refused(TermError),
 }
 
-/// The sink of an equality term: one scalar, or a null.
-///
-/// The sink keeps the normalized scalar. A value that the index cannot
-/// normalize does not stop the walk. The sink keeps the reason, and the
-/// fold refuses the value with it before any key is requested. So the
-/// other sink of the walk, such as the sink of a ciphertext, still gets
-/// the value.
-pub struct EqualitySink<'s> {
-    terms: Terms<'s, WalkError>,
-    refused: &'s mut Option<TermError>,
-}
-
-/// Keep in `refused` why the index refused a scalar, when `result` is the
-/// index's own refusal, and go on with the walk. Any other error stops
-/// the walk.
-fn keep(refused: &mut Option<TermError>, result: Result<(), WalkError>) -> Result<(), WalkError> {
-    let normalize = match &result {
-        Err(EncryptError::Source(source)) => source
-            .inner()
-            .downcast_ref::<recipher_normalize::TermError>()
-            .map(|term| TermError::Normalize(term.error())),
-        _ => None,
-    };
-    match normalize {
-        Some(normalize) => {
-            *refused = Some(normalize);
-            Ok(())
+impl EqualityStaged {
+    /// What the sink of `recipher-normalize` writes, when `walk` gives it
+    /// one scalar or one null.
+    ///
+    /// The index's own refusal does not stop the walk. It is kept, and
+    /// the fold refuses the value with it. Any other error stops the walk.
+    fn from_walk(
+        walk: impl FnOnce(Terms<'_, WalkError>) -> Result<(), WalkError>,
+    ) -> Result<Self, WalkError> {
+        let mut terms = Vec::new();
+        match walk(Terms::new(&mut terms)) {
+            Ok(()) => Ok(Self(TermStaged::Terms(terms))),
+            Err(error) => TermError::of_normalize(&error)
+                .map(|refused| Self(TermStaged::Refused(refused)))
+                .ok_or(error),
         }
-        None => result,
     }
 }
+
+/// The sink of an equality term: one scalar, or a null. It returns the
+/// normalized scalar.
+///
+/// A value that the index cannot normalize does not stop the walk. The
+/// sink returns the reason, and the fold refuses the value with it before
+/// any key is requested. So the other sink of the walk, such as the sink
+/// of a ciphertext, still gets the value.
+pub struct EqualitySink;
 
 /// An equality term takes a scalar or a null. `checked()` returns a sink
 /// that refuses every other shape when the code runs, as the sink of a
 /// ciphertext does.
-impl Sink for EqualitySink<'_> {
-    type Ok = ();
+impl Sink for EqualitySink {
+    type Ok = EqualityStaged;
     type Error = WalkError;
     type Checked = Checked<Self, ScalarOrNullOnly>;
 
@@ -131,31 +133,28 @@ impl Sink for EqualitySink<'_> {
     }
 }
 
-impl TakesScalar for EqualitySink<'_> {
-    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), WalkError> {
-        keep(self.refused, self.terms.scalar(ty, value))
+impl TakesScalar for EqualitySink {
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<EqualityStaged, WalkError> {
+        EqualityStaged::from_walk(|terms| terms.scalar(ty, value))
     }
 }
 
-impl TakesNull for EqualitySink<'_> {
-    fn null(self) -> Result<(), WalkError> {
-        keep(self.refused, self.terms.null())
+impl TakesNull for EqualitySink {
+    fn null(self) -> Result<EqualityStaged, WalkError> {
+        EqualityStaged::from_walk(|terms| terms.null())
     }
 
-    fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
-        keep(self.refused, self.terms.typed_null(ty))
+    fn typed_null(self, ty: FixedType) -> Result<EqualityStaged, WalkError> {
+        EqualityStaged::from_walk(|terms| terms.typed_null(ty))
     }
 }
 
 impl EncryptFold for Equality {
     type StagedPlaintext = EqualityStaged;
-    type Sink<'s> = EqualitySink<'s>;
+    type Sink<'s> = EqualitySink;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        EqualitySink {
-            terms: Terms::new(&mut staged.terms),
-            refused: &mut staged.refused,
-        }
+    fn sink(&self) -> EqualitySink {
+        EqualitySink
     }
 
     fn fold_encrypt<'a, K>(
@@ -182,8 +181,10 @@ impl<V> Encrypts<V> for Equality
 where
     V: ScalarOrNull,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit_scalar_or_null(self.sink(staged)).map(drop)
+    fn stage(&self, value: V) -> Result<EqualityStaged, WalkRefusal> {
+        value
+            .visit_scalar_or_null(self.sink())
+            .map_err(WalkRefusal::of)
     }
 }
 
@@ -203,7 +204,6 @@ impl IndexDeclaration for Equality {
     where
         K: 'static,
     {
-        let EqualityStaged { terms, refused } = staged;
         // The context is checked once, before the term of the value. So a
         // declaration is refused for its context whatever its value.
         outer
@@ -214,8 +214,13 @@ impl IndexDeclaration for Equality {
                     .term()
                     .ok_or_else(|| Error::Other(Box::new(EmptyError)))
             })
-            .and_then(|context| refused.map_or(Ok(context), |refused| Err(refused.into())))
-            .and_then(|context| one_term(terms).map(|normalized| (normalized, context)))
+            .and_then(|context| {
+                let terms = match staged.0 {
+                    TermStaged::Terms(terms) => terms,
+                    TermStaged::Refused(refused) => return Err(refused.into()),
+                };
+                one_term(terms).map(|normalized| (normalized, context))
+            })
             .map(|(normalized, context)| {
                 // The view of the call shows the term's context beside the
                 // context of the ciphertext that it is stored with.
@@ -230,8 +235,8 @@ impl IndexDeclaration for Equality {
 
 /// The normalized scalar of the one term of a value: a term at the root.
 /// A value with an equality domain is one scalar, and gives one term. A
-/// null gives the term of a null. A boolean gives no term. The rule is the
-/// one that every other equality term follows (`index::normalized`).
+/// null gives the term of a null. A boolean gives no term. The rule is the one that every other equality
+/// term follows (`index::normalized`).
 fn one_term(mut terms: Vec<recipher_normalize::Term>) -> Result<Normalized, Error> {
     match (terms.pop(), terms.is_empty()) {
         (Some(term), true) if term.path.steps().is_empty() => Ok(term.normalized),
@@ -255,9 +260,9 @@ mod tests {
         value: impl Encrypt,
         outer: OuterContext,
     ) -> Result<EqualityTerm, Error> {
-        let mut staged = EqualityStaged::default();
-        let walked = value.visit(equality().sink(&mut staged).checked()).is_ok();
-        assert!(walked, "the walk should take the value");
+        let staged = value
+            .visit(equality().sink().checked())
+            .expect("the walk should take the value");
         equality()
             .derive_term(staged, &cipher.default_keyset(), &outer)
             .await

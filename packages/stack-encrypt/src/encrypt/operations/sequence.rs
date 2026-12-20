@@ -14,7 +14,11 @@
 //! - A `sequence()` adds nothing to the context. So a `sequence()` is not
 //!   an adapter, as [`path`](crate::encrypt::Declaration::path) is.
 
-use recipher_aead::plaintext::{Checked, Path as PlacePath, SeqOnly, SeqSink, Sink, TakesSeq};
+use std::cell::Cell;
+
+use recipher_aead::plaintext::{
+    Checked, IntoSlot, Path as PlacePath, SeqOnly, SeqSink, Sink, TakesSeq,
+};
 use recipher_aead::{Decrypt, EncryptError, EncryptSeq, Node, Plaintext, Refusal, Unencryptable};
 
 use crate::__private::PrivateTrait;
@@ -22,6 +26,7 @@ use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::{FieldContext, Has, TakesTheBind, TakesThePartition};
+use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{
     outputs, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     FieldDeclaration, IndexDeclaration, Indexed, Partition, Passthrough, Path, PathLabelling,
@@ -379,7 +384,14 @@ fn refused(reason: Unencryptable) -> WalkError {
     EncryptError::Shape(Refusal::new(reason, PlacePath::new(Vec::new())))
 }
 
-/// Receives the value that a `sequence()` encrypts.
+/// The row that the walk of a batch has reached, counted from 0.
+///
+/// A source drops the sink when it refuses a row. So
+/// [`stage`](Encrypts::stage) keeps the count, and the sink only sets it.
+struct RowInProgress(Cell<Option<usize>>);
+
+/// Receives the value that a `sequence()` encrypts. It returns what the
+/// sink of each element returns, in the order of the elements.
 ///
 /// A sink is the object that a value is read into. `SequenceSink` takes a
 /// sequence, and no other shape. Each element goes to the sink of the
@@ -389,7 +401,10 @@ where
     D: EncryptFold,
 {
     each: &'s D,
-    staged: &'s mut Vec<D::StagedPlaintext>,
+    /// `Some` only for the sequence that [`stage`](Encrypts::stage) walks.
+    /// Only that sequence names a row: a sequence inside a field or an
+    /// element of another declaration does not.
+    rows: Option<&'s RowInProgress>,
 }
 
 /// A `sequence()` takes a sequence. `checked()` returns a sink that
@@ -399,7 +414,7 @@ impl<D> Sink for SequenceSink<'_, D>
 where
     D: EncryptFold,
 {
-    type Ok = ();
+    type Ok = Vec<D::StagedPlaintext>;
     type Error = WalkError;
     type Checked = Checked<Self, SeqOnly>;
 
@@ -417,43 +432,86 @@ where
     fn seq(self, _: Option<usize>) -> Result<SequenceElements<'s, D>, WalkError> {
         Ok(SequenceElements {
             each: self.each,
-            staged: self.staged,
+            rows: self.rows,
+            slots: Vec::new(),
         })
     }
 }
 
-/// Receives the elements of the sequence, one at a time. See
+/// Receives the elements of the sequence, one at a time. It has a place for
+/// each element, and the sink of the element writes into it. See
 /// [`SequenceSink`].
 pub struct SequenceElements<'s, D>
 where
     D: EncryptFold,
 {
     each: &'s D,
-    staged: &'s mut Vec<D::StagedPlaintext>,
+    rows: Option<&'s RowInProgress>,
+    /// What the sink of each element returned, in order. `None` for an
+    /// element whose sink has not finished.
+    slots: Vec<Option<D::StagedPlaintext>>,
+}
+
+impl<D> SequenceElements<'_, D>
+where
+    D: EncryptFold,
+{
+    /// Whether the source dropped the sink of the last element before the
+    /// sink finished.
+    fn dropped_the_last(&self) -> bool {
+        matches!(self.slots.last(), Some(None))
+    }
 }
 
 impl<D> SeqSink for SequenceElements<'_, D>
 where
     D: EncryptFold,
 {
-    type Ok = ();
+    type Ok = Vec<D::StagedPlaintext>;
     type Error = WalkError;
+    /// The sink of the element writes into the element's place. A source
+    /// drops what the sink of an element returns, so the place takes it.
     type Element<'e>
-        = <D::Sink<'e> as Sink>::Checked
+        = IntoSlot<<D::Sink<'e> as Sink>::Checked, &'e mut Option<D::StagedPlaintext>>
     where
         Self: 'e;
 
+    /// The sink of the next element.
+    ///
+    /// The compiler does not know the shape of an element. So the
+    /// declaration given to `each(..)` checks the shape when the code
+    /// runs.
+    ///
+    /// # Errors
+    ///
+    /// [`Unencryptable::DroppedChild`] when the source dropped the sink of
+    /// the element before. The row in progress is still that element.
     fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
-        // The compiler does not know the shape of an element. So the
-        // declaration given to `each(..)` checks the shape when the code
-        // runs.
-        self.staged.push(D::StagedPlaintext::default());
-        let place = self.staged.len() - 1;
-        Ok(self.each.sink(&mut self.staged[place]).checked())
+        if self.dropped_the_last() {
+            return Err(refused(Unencryptable::DroppedChild));
+        }
+        if let Some(rows) = self.rows {
+            rows.0.set(Some(self.slots.len()));
+        }
+        self.slots.push(None);
+        let place = self.slots.len() - 1;
+        Ok(IntoSlot::new(
+            self.each.sink().checked(),
+            &mut self.slots[place],
+        ))
     }
 
-    fn end(self) -> Result<(), WalkError> {
-        Ok(())
+    /// What the sink of each element returned, in order.
+    ///
+    /// # Errors
+    ///
+    /// [`Unencryptable::DroppedChild`] when the source dropped the sink of
+    /// the last element before the sink finished.
+    fn end(self) -> Result<Vec<D::StagedPlaintext>, WalkError> {
+        self.slots
+            .into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| refused(Unencryptable::DroppedChild))
     }
 }
 
@@ -469,10 +527,10 @@ where
     where
         Self: 's;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
+    fn sink(&self) -> SequenceSink<'_, D> {
         SequenceSink {
             each: &self.0,
-            staged,
+            rows: None,
         }
     }
 
@@ -502,13 +560,6 @@ where
             .map(|staged| each.clone().fold_encrypt(staged, cipher, outer.clone()));
         Pending::collect(cipher, elements).map(CipherText::Sequence)
     }
-
-    /// The call reads one element at a time, and stops at the first
-    /// element that it refuses. So the row in progress is the last element
-    /// that the call started to read.
-    fn row_in_progress(staged: &Self::StagedPlaintext) -> Option<usize> {
-        staged.len().checked_sub(1)
-    }
 }
 
 /// A `sequence()` can encrypt when the declaration given to `each(..)`
@@ -529,8 +580,19 @@ where
     D: EncryptFold + Clone,
     V: EncryptSeq,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit_seq(self.sink(staged))
+    /// Walk each row, and return what each row staged.
+    ///
+    /// The walk reads one element at a time, and stops at the first element
+    /// that it refuses. A refusal names that element as its row.
+    fn stage(&self, value: V) -> Result<Vec<D::StagedPlaintext>, WalkRefusal> {
+        let rows = RowInProgress(Cell::new(None));
+        let sink = SequenceSink {
+            each: &self.0,
+            rows: Some(&rows),
+        };
+        value
+            .visit_seq(sink)
+            .map_err(|error| WalkRefusal::of(error).in_row(rows.0.get()))
     }
 }
 
@@ -679,8 +741,7 @@ mod tests {
     /// ciphertext.
     fn refusal_of(value: impl Encrypt) -> Option<(Unencryptable, Vec<Step>)> {
         let tags = sequence().each(ciphertext().path(segment!("tags")));
-        let mut staged = Vec::new();
-        match value.visit(EncryptFold::sink(&tags, &mut staged).checked()) {
+        match value.visit(EncryptFold::sink(&tags).checked()) {
             Err(EncryptError::Shape(refusal)) => {
                 Some((refusal.reason(), refusal.path().steps().to_vec()))
             }
@@ -691,9 +752,10 @@ mod tests {
     /// How many elements the `sequence()` keeps after it reads `value`.
     fn staged_by(value: impl Encrypt) -> Option<usize> {
         let values = sequence().each(passthrough());
-        let mut staged = Vec::new();
-        let walked = value.visit(EncryptFold::sink(&values, &mut staged).checked());
-        walked.is_ok().then_some(staged.len())
+        value
+            .visit(EncryptFold::sink(&values).checked())
+            .ok()
+            .map(|staged| staged.len())
     }
 
     mod given_a_sequence {
@@ -727,35 +789,99 @@ mod tests {
         }
     }
 
+    /// What a source does with the sink of one element.
+    #[derive(Clone, Copy)]
+    enum Odd {
+        /// It drops the sink unwritten.
+        Dropped,
+        /// It gives the sink a sequence.
+        Sequence,
+    }
+
+    /// A sequence of `len` elements. The element at `row` is `odd`. Every
+    /// other element is the value 7.
+    struct Rows {
+        len: usize,
+        row: usize,
+        odd: Odd,
+    }
+
+    impl Encrypt for Rows {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_seq(sink)
+        }
+    }
+
+    impl EncryptSeq for Rows {
+        fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
+            let mut seq = sink.seq(Some(self.len))?;
+            for row in 0..self.len {
+                let element = seq.element()?;
+                match (row == self.row, self.odd) {
+                    (false, _) => 7u64.visit(element).map(drop)?,
+                    (true, Odd::Dropped) => drop(element),
+                    (true, Odd::Sequence) => vec![7u64].visit(element).map(drop)?,
+                }
+            }
+            seq.end()
+        }
+    }
+
+    impl EncryptNull for Rows {}
+
     mod given_a_walk_that_stopped {
         use super::*;
+        use crate::error::refusal::Reason;
+        use crate::Error;
 
-        type Tags = Each<crate::encrypt::Passthrough>;
-
-        /// The row in progress after a `sequence()` reads `value`. The
-        /// `sequence()` takes an element of any shape.
-        fn row_after(value: impl Encrypt) -> Option<usize> {
-            let values = sequence().each(passthrough());
-            let mut staged = Vec::new();
-            let _ = value.visit(EncryptFold::sink(&values, &mut staged).checked());
-            <Tags as EncryptFold>::row_in_progress(&staged)
+        /// The reason and the row of the refusal, when a `sequence()` of
+        /// ciphertexts stages `value`.
+        fn refused(value: impl EncryptSeq) -> Option<(Option<Reason>, Option<usize>)> {
+            let tags = sequence().each(ciphertext().path(segment!("tags")));
+            match tags.stage(value).map_err(WalkRefusal::into_crate) {
+                Err(Error::Input(refusal)) => Some((refusal.reason(), refusal.row())),
+                _ => None,
+            }
         }
 
         #[test]
-        fn is_in_the_last_row_that_it_started() {
+        fn is_in_the_row_of_the_element_that_it_refused() {
+            let rows = Rows {
+                len: 3,
+                row: 2,
+                odd: Odd::Sequence,
+            };
+
             assert_eq!(
-                row_after(vec![1u64, 2, 3]),
-                Some(2),
-                "the third element is the last that the walk started"
+                refused(rows),
+                Some((Some(Reason::NotAScalar), Some(2))),
+                "the third element is not a scalar, and is the row of the refusal"
             );
         }
 
         #[test]
-        fn is_in_no_row_when_it_read_no_element() {
+        fn is_in_the_row_of_an_element_that_the_source_dropped() {
             assert_eq!(
-                row_after(Vec::<u64>::new()),
-                None,
-                "a sequence with no element has no row in progress"
+                refused(Rows {
+                    len: 3,
+                    row: 1,
+                    odd: Odd::Dropped,
+                }),
+                Some((Some(Reason::Unframeable), Some(1))),
+                "the second element was dropped unwritten, and is the row of the refusal"
+            );
+        }
+
+        #[test]
+        fn is_in_the_last_row_when_the_source_dropped_the_last_element() {
+            assert_eq!(
+                refused(Rows {
+                    len: 3,
+                    row: 2,
+                    odd: Odd::Dropped,
+                }),
+                Some((Some(Reason::Unframeable), Some(2))),
+                "the last element was dropped unwritten, and is the row of the refusal"
             );
         }
     }
