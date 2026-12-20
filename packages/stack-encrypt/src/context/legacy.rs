@@ -711,11 +711,6 @@ impl StoredParts {
         self.empty_component |= empty;
         self
     }
-    fn mismatch(stored: &ContextPiece<'static>) -> Error {
-        Error::ContextMismatch {
-            stored: Descriptor::from_piece(stored),
-        }
-    }
     /// Check the caller's `parts` against the stored ones, and build the
     /// context the record opens under: the stored parts, then the caller's
     /// parts that are not stored.
@@ -751,14 +746,14 @@ impl StoredParts {
         };
         match (&self.scope, scope) {
             (Some(stored), Some(passed)) if *stored != passed => {
-                return Err(Self::mismatch(stored))
+                return Err(Error::context_mismatch(stored))
             }
             (Some(_), _) => {}
             (None, passed) => caller.scopes = passed,
         }
         match (&self.bind, bind) {
             (Some(stored), Some(passed)) if *stored != passed => {
-                return Err(Self::mismatch(stored))
+                return Err(Error::context_mismatch(stored))
             }
             (Some(_), _) => {}
             (None, Some(passed)) => caller.bindings.push(passed),
@@ -1020,8 +1015,7 @@ impl<'c, T: MaybeEmpty + PartialEq + IntoContext<'c>> ExpectedContext<T> {
         };
         if let Some(expected) = expected {
             if expected.into_inner() != stored {
-                let stored = Descriptor::from_piece(&stored.into_context());
-                return Err(Error::ContextMismatch { stored });
+                return Err(Error::context_mismatch(&stored.into_context()));
             }
         }
         nonempty(stored)

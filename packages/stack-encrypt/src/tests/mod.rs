@@ -63,8 +63,10 @@ where
 }
 
 /// The sealed value of `encrypted`: the node under `c`.
-pub(crate) fn sealed_node(mut encrypted: StackCipherText) -> StackCipherText {
-    outputs::take_ciphertext(&mut encrypted).expect("a ciphertext should be under `c`")
+pub(crate) fn sealed_node(encrypted: StackCipherText) -> StackCipherText {
+    outputs::split_ciphertext(encrypted)
+        .map(|(sealed, _)| sealed)
+        .expect("a ciphertext should be under `c`")
 }
 
 /// What `declaration` opens from `encrypted` under `outer`, as the value
@@ -72,14 +74,14 @@ pub(crate) fn sealed_node(mut encrypted: StackCipherText) -> StackCipherText {
 pub(crate) async fn open<D>(
     cipher: &StackCipher<FakeDataKeySource>,
     declaration: D,
-    mut encrypted: StackCipherText,
+    encrypted: StackCipherText,
     outer: OuterContext,
 ) -> Result<u64, Error>
 where
     D: DecryptFold,
 {
     let opened = declaration
-        .fold_decrypt(&mut encrypted, cipher.into(), outer.at_decryption())
+        .fold_decrypt(encrypted, cipher.into(), outer.at_decryption())
         .await?;
     walk_opened(opened)
 }

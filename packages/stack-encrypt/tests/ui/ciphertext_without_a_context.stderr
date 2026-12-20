@@ -27,7 +27,7 @@ help: there is a method `fold_decrypt` with a similar name, but with different a
    |
    | /     fn fold_decrypt<'a, K>(
    | |         self,
-   | |         encrypted: &mut StackCipherText,
+   | |         encrypted: StackCipherText,
    | |         cipher: CipherRef<'a, K>,
 ...  |
    | |     where

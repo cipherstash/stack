@@ -118,14 +118,14 @@ impl DecryptFold for Passthrough {
 
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         _: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>
     where
         K: 'a,
     {
-        let read = outputs::take_passthrough(encrypted).and_then(|frame| plaintext_of(&frame));
+        let read = outputs::into_passthrough(encrypted).and_then(|frame| plaintext_of(&frame));
         Pending::ready(cipher, read)
     }
 }
@@ -342,10 +342,10 @@ mod tests {
         #[tokio::test]
         async fn reads_the_same_value_under_any_context() {
             let cipher = cipher().await;
-            let mut encrypted = keep(&cipher, OuterContext::empty()).await;
+            let encrypted = keep(&cipher, OuterContext::empty()).await;
 
             let read = passthrough()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), with_paths(["users"]))
+                .fold_decrypt(encrypted, (&cipher).into(), with_paths(["users"]))
                 .await
                 .and_then(crate::cipher::walk_opened::<u64>);
 
@@ -353,22 +353,6 @@ mod tests {
                 read.ok(),
                 Some(7),
                 "a context should not change a value in the clear"
-            );
-        }
-
-        #[tokio::test]
-        async fn takes_its_output_out_of_the_encrypted_value() {
-            let cipher = cipher().await;
-            let mut encrypted = keep(&cipher, OuterContext::empty()).await;
-
-            let _ = passthrough()
-                .fold_decrypt(&mut encrypted, (&cipher).into(), OuterContext::empty())
-                .await;
-
-            assert_eq!(
-                entries(encrypted),
-                [],
-                "the output under `passthrough` should be taken"
             );
         }
 

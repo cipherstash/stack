@@ -125,7 +125,7 @@ where
 }
 
 /// The first side decrypts. The second side is not opened. Its outputs
-/// stay in the encrypted value. No key is requested for them.
+/// are dropped. No key is requested for them.
 impl<A, B> DecryptFold for Zip<A, B>
 where
     A: DecryptFold,
@@ -136,7 +136,7 @@ where
 
     fn fold_decrypt<'a, K>(
         self,
-        encrypted: &mut StackCipherText,
+        encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
     ) -> Pending<'a, Node<Plaintext>, K>
@@ -348,7 +348,7 @@ mod tests {
         async fn open<A, B>(
             cipher: &StackCipher<FakeDataKeySource>,
             zip: Zip<A, B>,
-            encrypted: &mut StackCipherText,
+            encrypted: StackCipherText,
             outer: OuterContext,
         ) -> Result<u64, Error>
         where
@@ -362,10 +362,10 @@ mod tests {
         #[tokio::test]
         async fn opens_what_the_first_side_opens() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
+            let encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
             let zip = ciphertext().zip(writes_only());
-            let opened = open(&cipher, zip, &mut encrypted, users()).await;
+            let opened = open(&cipher, zip, encrypted, users()).await;
 
             assert_eq!(
                 opened.expect("the first side should open its output"),
@@ -375,29 +375,14 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn leaves_the_outputs_of_the_second_side() {
-            let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
-
-            let zip = ciphertext().zip(writes_only());
-            let _ = open(&cipher, zip, &mut encrypted, users()).await;
-
-            assert_eq!(
-                keys(encrypted),
-                ["passthrough"],
-                "only the first side should take its output"
-            );
-        }
-
-        #[tokio::test]
         async fn does_not_open_the_second_side() {
             let cipher = cipher().await;
             // The encrypted value has one `c`. The first side takes it. A
             // second side that was opened would find no `c`, and refuse.
-            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
+            let encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
             let zip = ciphertext().zip(ciphertext());
-            let opened = open(&cipher, zip, &mut encrypted, users()).await;
+            let opened = open(&cipher, zip, encrypted, users()).await;
 
             assert_eq!(
                 opened.expect("the first side alone should open the one `c`"),
@@ -409,10 +394,10 @@ mod tests {
         #[tokio::test]
         async fn does_not_open_under_another_context() {
             let cipher = cipher().await;
-            let mut encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
+            let encrypted = seal(&cipher, ciphertext().zip(writes_only())).await;
 
             let zip = ciphertext().zip(writes_only());
-            let refused = open(&cipher, zip, &mut encrypted, with_paths(["teams"]))
+            let refused = open(&cipher, zip, encrypted, with_paths(["teams"]))
                 .await
                 .err();
 

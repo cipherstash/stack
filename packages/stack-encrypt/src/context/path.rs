@@ -135,6 +135,7 @@ macro_rules! segment {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encrypt::outputs::StoredLabels;
     use crate::ContextPiece;
 
     mod given_the_text_of_a_labelled_segment {
@@ -179,11 +180,9 @@ mod tests {
 
         #[test]
         fn refuses_an_encrypted_value_with_no_label_at_decryption() {
-            let mut encrypted = recipher_aead::CipherText::Map(Vec::new());
-
             let outer =
                 labelled_segment_preceding("users".into(), OuterContext::empty().at_decryption())
-                    .with_labels_read(&mut encrypted);
+                    .with_labels_read(StoredLabels::from(Vec::new()));
 
             assert!(
                 outer.check().is_err(),

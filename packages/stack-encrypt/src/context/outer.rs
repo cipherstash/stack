@@ -2,9 +2,9 @@
 
 use crate::context::path::PATH;
 use crate::context::{named, value_in, GivenComponents};
-use crate::encrypt::outputs;
+use crate::encrypt::outputs::StoredLabels;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Descriptor, Error, LabelError, StackCipherText};
+use crate::{ContextPiece, Error, LabelError};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -173,7 +173,7 @@ impl OuterContext {
             }
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
             Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into_crate()),
-            Some(Refusal::LabelDiffers(label)) => Err(differs(label)),
+            Some(Refusal::LabelDiffers(label)) => Err(Error::context_mismatch(label)),
         }
     }
 
@@ -271,24 +271,24 @@ impl OuterContext {
         self
     }
 
-    /// This outer context with each label read from `encrypted`: the
-    /// outputs of the ciphertext that calls it. A ciphertext calls it once,
-    /// to decrypt.
+    /// This outer context with each label read from `labels`: the stored
+    /// copies of the labels of the ciphertext that calls it. A ciphertext
+    /// calls it once, to decrypt.
     ///
-    /// Each node of a label is taken out of `encrypted`. A label takes
-    /// the value that was read. The outer context is refused when:
+    /// A label takes the value that was read. The outer context is refused
+    /// when:
     ///
-    /// - `encrypted` lacks a label that the declaration names;
+    /// - `labels` lacks a label that the declaration names;
     /// - a label differs from the value in the declaration;
     /// - a label differs from what the caller expects;
     /// - the label of the path differs from the path of the declaration.
-    pub(crate) fn with_labels_read(mut self, encrypted: &mut StackCipherText) -> Self {
+    pub(crate) fn with_labels_read(mut self, labels: StoredLabels) -> Self {
         let mut refusals = Vec::new();
         let expected = &self.expected;
         let named = self.binds.iter_mut().chain(self.partitions.iter_mut());
         for component in named {
             let Some(key) = component.label else { continue };
-            match read(encrypted, key) {
+            match read(&labels, key) {
                 Ok(value) => {
                     let found = named::pair(key, value);
                     let expected_here = expected
@@ -309,7 +309,7 @@ impl OuterContext {
         }
         let declared = self.path_label();
         if !declared.is_empty() {
-            match read(encrypted, PATH) {
+            match read(&labels, PATH) {
                 Ok(ContextPiece::List(found)) if found == declared => {}
                 Ok(found @ ContextPiece::List(_)) => refusals.push(Refusal::LabelDiffers(found)),
                 Ok(_) => refusals.push(Refusal::NoLabel(Reason::NotLabel)),
@@ -390,17 +390,11 @@ impl OuterContext {
     }
 }
 
-/// The value of the label under `key`, taken out of `encrypted`.
-fn read(encrypted: &mut StackCipherText, key: &str) -> Result<ContextPiece<'static>, Reason> {
-    let frame = outputs::take_label(encrypted, key)?;
-    value_in(&frame).ok_or(Reason::NotLabel)
-}
-
-/// The error for a label that differs. It has the label that was read.
-fn differs(label: &ContextPiece<'static>) -> Error {
-    Error::ContextMismatch {
-        stored: Descriptor::from_piece(label),
-    }
+/// The value of the label under `key` in `labels`.
+fn read(labels: &StoredLabels, key: &str) -> Result<ContextPiece<'static>, Reason> {
+    labels
+        .frame(key)
+        .and_then(|frame| value_in(frame).ok_or(Reason::NotLabel))
 }
 
 /// The components as one context: the first one, and each later one
@@ -437,13 +431,13 @@ mod tests {
         pair(text("unique_id"), text(value))
     }
 
-    /// The outputs of a ciphertext, with a label node for each of `labels`.
-    fn outputs<const N: usize>(labels: [(&str, ContextPiece<'static>); N]) -> StackCipherText {
+    /// The stored labels of a ciphertext: a label node for each of `labels`.
+    fn stored_labels<const N: usize>(labels: [(&str, ContextPiece<'static>); N]) -> StoredLabels {
         let nodes = labels.into_iter().map(|(key, value)| {
             let frame = frame_of(&value).expect("the value should have a frame");
             (key.to_owned(), CipherText::Label(frame))
         });
-        CipherText::Map(nodes.collect())
+        StoredLabels::from(nodes.collect::<Vec<_>>())
     }
 
     /// Whether `outer` is refused with a label that differs.
@@ -826,9 +820,9 @@ mod tests {
 
         #[test]
         fn takes_the_value_of_a_label_with_no_value_in_the_declaration() {
-            let mut encrypted = outputs([("unique_id", text("7"))]);
+            let labels = stored_labels([("unique_id", text("7"))]);
 
-            let outer = labelled_bind(None).with_labels_read(&mut encrypted);
+            let outer = labelled_bind(None).with_labels_read(labels);
 
             assert_eq!(
                 outer.ciphertext(),
@@ -836,18 +830,6 @@ mod tests {
                 "the bind should be the label that was read"
             );
             assert!(outer.check().is_ok(), "nothing should be refused");
-        }
-
-        #[test]
-        fn takes_each_label_node_out_of_the_outputs() {
-            let mut encrypted = outputs([("unique_id", text("7"))]);
-
-            let _ = labelled_bind(None).with_labels_read(&mut encrypted);
-
-            assert!(
-                matches!(&encrypted, CipherText::Map(nodes) if nodes.is_empty()),
-                "the node of the label should be taken out"
-            );
         }
 
         #[test]
@@ -874,18 +856,18 @@ mod tests {
 
         #[test]
         fn passes_a_label_that_is_the_declared_value() {
-            let mut encrypted = outputs([("unique_id", text("7"))]);
+            let labels = stored_labels([("unique_id", text("7"))]);
 
-            let outer = labelled_bind(Some(unique("7"))).with_labels_read(&mut encrypted);
+            let outer = labelled_bind(Some(unique("7"))).with_labels_read(labels);
 
             assert!(outer.check().is_ok(), "an equal label should pass");
         }
 
         #[test]
         fn refuses_a_label_that_differs_from_the_declared_value() {
-            let mut encrypted = outputs([("unique_id", text("8"))]);
+            let labels = stored_labels([("unique_id", text("8"))]);
 
-            let outer = labelled_bind(Some(unique("7"))).with_labels_read(&mut encrypted);
+            let outer = labelled_bind(Some(unique("7"))).with_labels_read(labels);
 
             assert!(
                 differs_from_its_label(&outer),
@@ -895,11 +877,11 @@ mod tests {
 
         #[test]
         fn refuses_a_label_that_differs_from_what_the_caller_expects() {
-            let mut encrypted = outputs([("unique_id", text("8"))]);
+            let labels = stored_labels([("unique_id", text("8"))]);
 
             let outer = labelled_bind(None)
                 .expecting(unique("7"))
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             assert!(
                 differs_from_its_label(&outer),
@@ -911,11 +893,11 @@ mod tests {
         fn passes_an_expectation_of_another_kind() {
             // The caller expects a tenant. The declaration has no
             // labelled partition, so nothing is compared with it.
-            let mut encrypted = outputs([("unique_id", text("7"))]);
+            let labels = stored_labels([("unique_id", text("7"))]);
 
             let outer = labelled_bind(None)
                 .expecting(tenant("acme"))
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             assert!(
                 outer.check().is_ok(),
@@ -925,9 +907,9 @@ mod tests {
 
         #[test]
         fn refuses_outputs_with_no_node_for_the_label() {
-            let mut encrypted = outputs([]);
+            let labels = stored_labels([]);
 
-            let outer = labelled_bind(None).with_labels_read(&mut encrypted);
+            let outer = labelled_bind(None).with_labels_read(labels);
 
             let refused = outer.check();
             assert!(
@@ -938,13 +920,13 @@ mod tests {
 
         #[test]
         fn reads_a_labelled_partition() {
-            let mut encrypted = outputs([("tenant_id", text("acme"))]);
+            let labels = stored_labels([("tenant_id", text("acme"))]);
 
             let outer = OuterContext::empty()
                 .at_decryption()
                 .preceded_by_partition(None, Some("tenant_id"))
                 .preceded_by_path(text("users"))
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             assert_eq!(
                 outer.ciphertext(),
@@ -955,11 +937,11 @@ mod tests {
 
         #[test]
         fn reads_no_label_for_a_declaration_with_none() {
-            let mut encrypted = outputs([]);
+            let labels = stored_labels([]);
 
             let outer = with_paths(["users"])
                 .at_decryption()
-                .with_labels_read(&mut encrypted);
+                .with_labels_read(labels);
 
             assert!(
                 outer.check().is_ok(),
@@ -985,9 +967,9 @@ mod tests {
         #[test]
         fn passes_a_label_that_is_the_declared_path() {
             let label = ContextPiece::List(vec![text("users"), text("email")]);
-            let mut encrypted = outputs([(PATH, label)]);
+            let labels = stored_labels([(PATH, label)]);
 
-            let outer = labelled_path().with_labels_read(&mut encrypted);
+            let outer = labelled_path().with_labels_read(labels);
 
             assert!(outer.check().is_ok(), "an equal path should pass");
         }
@@ -995,9 +977,9 @@ mod tests {
         #[test]
         fn refuses_a_label_with_another_segment() {
             let label = ContextPiece::List(vec![text("teams"), text("email")]);
-            let mut encrypted = outputs([(PATH, label)]);
+            let labels = stored_labels([(PATH, label)]);
 
-            let outer = labelled_path().with_labels_read(&mut encrypted);
+            let outer = labelled_path().with_labels_read(labels);
 
             assert!(
                 differs_from_its_label(&outer),
@@ -1008,9 +990,9 @@ mod tests {
         #[test]
         fn refuses_a_label_with_more_segments() {
             let label = ContextPiece::List(vec![text("org"), text("users"), text("email")]);
-            let mut encrypted = outputs([(PATH, label)]);
+            let labels = stored_labels([(PATH, label)]);
 
-            let outer = labelled_path().with_labels_read(&mut encrypted);
+            let outer = labelled_path().with_labels_read(labels);
 
             assert!(
                 differs_from_its_label(&outer),
@@ -1020,9 +1002,9 @@ mod tests {
 
         #[test]
         fn refuses_a_label_that_is_not_a_list() {
-            let mut encrypted = outputs([(PATH, text("users"))]);
+            let labels = stored_labels([(PATH, text("users"))]);
 
-            let outer = labelled_path().with_labels_read(&mut encrypted);
+            let outer = labelled_path().with_labels_read(labels);
 
             let refused = outer.check();
             assert!(
@@ -1033,9 +1015,9 @@ mod tests {
 
         #[test]
         fn refuses_outputs_with_no_label_of_the_path() {
-            let mut encrypted = outputs([]);
+            let labels = stored_labels([]);
 
-            let outer = labelled_path().with_labels_read(&mut encrypted);
+            let outer = labelled_path().with_labels_read(labels);
 
             assert!(
                 outer.check().is_err(),
@@ -1052,9 +1034,9 @@ mod tests {
                 .with_its_last_path_labelled()
                 .in_record(users);
             let label = ContextPiece::List(vec![text("users"), text("email")]);
-            let mut encrypted = outputs([(PATH, label)]);
+            let labels = stored_labels([(PATH, label)]);
 
-            let outer = field.with_labels_read(&mut encrypted);
+            let outer = field.with_labels_read(labels);
 
             assert!(
                 outer.check().is_ok(),

@@ -293,6 +293,9 @@ date. [A declaration](#a-declaration) has the detail:
   - Replaced on 17 December 2026: the compiler refuses a label whose value
     has no stored form, so `label_kind` goes. A context that is too long
     for a key descriptor is still refused after the walk, until #1566.
+    The check of a label is built, in the pull request of item 5 of the
+    stack in [1.4 One walk: declarations](#14-one-walk-declarations). Not
+    merged yet.
 - The depth of a type, and the type that its null stands for, stay on
   `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
   December 2026 that they are in a trait with no sink.
@@ -356,23 +359,36 @@ question of step 1.4. [A declaration](#a-declaration) and
   - A labelled `TenantId` or `UniqueId` takes an integer, or text or bytes
     that are not empty. A type of the caller's own cannot be the value of
     a label. A partition or a bind that is not a label still takes one.
-  - The name of the trait for this is not chosen.
+  - The name of the trait for this is not chosen. The pull request calls
+    it `LabelValue`, and Dan confirms the name there.
+  - The compiler goes by the type, not by the context of the value. So a
+    type of the caller's own does not compile, even when its context is
+    text, bytes, or an integer. Before, such a label was written, and the
+    value opened. So did a pair, an `Option`, and a `ContextPiece` in a
+    `NonEmpty`. The changelog says what to do.
   - So no public call is refused with `label_kind` after the walk. The
     other refusal after the walk is a context that is too long for a key
     descriptor. That refusal goes with issue #1566.
+  - Built, in the pull request of item 5 of the stack. Not merged yet.
 - **A record refuses a stored record whose copies of one label differ.**
   - When a partition or a bind that is a label is on the record, each
     ciphertext field stores a copy of the label. A passthrough field has
     no context, so it stores no copy. To decrypt, the record compares the
     copies before any key is requested. Two values are refused with
-    `Error::ContextMismatch`. A label of a field's own is not compared.
+    `Error::ContextMismatch`. A labelled partition or bind that one field
+    declares is not compared, because only that field stores it.
   - A record with one ciphertext field has one copy, so it has nothing to
-    compare. A field that the stored record lacks has no copy. Since 18
-    December 2026, a record opens the fields that are there.
+    compare. A field moved into it opens, unless the caller calls
+    `expect(..)` or the label has its value in the declaration. A field
+    that the stored record lacks has no copy. Since 18 December 2026, a
+    record opens the fields that are there.
   - A changed label alone already fails with `Error::Aead`, because the
     AAD differs. The check finds a whole field moved from the record of
     another tenant, when the caller gives no value and calls no
-    `expect(..)`.
+    `expect(..)`. The record must have another copy of the label for
+    that: in another ciphertext field, or in another element of a
+    sequence field.
+  - Built, in the pull request of item 5 of the stack. Not merged yet.
 - **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
   `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
   `RecordDeclaration` is an intentional design: only a record has those
@@ -762,8 +778,19 @@ text or bytes that are not empty. A type of the caller's own cannot be the
 value of a label. A partition or a bind that is not a label still takes
 one.
 
-The name of the trait for this is not chosen. The check is not built:
-today such a value is refused after the walk, with `label_kind`.
+The trait for this is `context::LabelValue`. Dan confirms the name in the
+pull request of item 5 of the stack. The check is built, in that pull
+request, and not merged yet. A labelled `TenantId` or `UniqueId` takes an
+integer, text in a `NonEmpty`, bytes in a `NonEmpty`, an integer in a
+`NonEmpty`, or a `DynamicValue`. So no public call is refused with
+`label_kind` after the walk. `frame_of` keeps the refusal, for an outer
+context that the crate builds itself.
+
+The compiler goes by the type, not by the context of the value. So a type
+of the caller's own does not compile, even when its context is text,
+bytes, or an integer. Before, such a label was written, and the value
+opened. So did a pair, an `Option`, and a `ContextPiece` in a `NonEmpty`.
+Only a label whose context had no form was refused, with `label_kind`.
 
 | | A component that is a label | A component that is not a label |
 |---|---|---|
@@ -790,11 +817,21 @@ today such a value is refused after the walk, with `label_kind`.
   decrypt, the record compares the copies before any key is requested,
   and refuses two values with `Error::ContextMismatch`. A label of a
   field's own is not compared. A record with one ciphertext field has
-  nothing to compare.
-- That check was decided on 17 December 2026. It is not built. A changed
-  label alone already fails with `Error::Aead`, because the AAD differs.
-  The check finds a whole field moved from the record of another tenant,
-  when the caller gives no value and calls no `expect(..)`.
+  nothing to compare. A field moved into it opens, unless the caller
+  calls `expect(..)` or the label has its value in the declaration.
+- That check was decided on 17 December 2026. The check is built, in the
+  pull request of item 5 of the stack, and not merged yet. A changed label
+  alone already fails with `Error::Aead`, because the AAD differs. The
+  check finds a whole field moved from the record of another tenant, when
+  the caller gives no value and calls no `expect(..)`. The record must
+  have another copy of the label for that: in another ciphertext field,
+  or in another element of a sequence field.
+- The check reads each copy that a ciphertext of the record reads: one
+  in each ciphertext field, and one in each element of a field that is a
+  `sequence()`. The copies are compared as values, not as bytes. A copy
+  whose bytes are not a value is left out, and the field that reads it
+  refuses it. A batch, `sequence().each(record()..)`, checks each row
+  alone.
 
 An EQL identifier is a label of a path. The identifier is in the context of
 the query terms. It is also in the output. A table and a column map to a
@@ -1437,8 +1474,10 @@ is requested. They are open, not decided:
 
 Replaced on 17 December 2026: both are decided. The compiler refuses a
 label whose value has no stored form, so no public call is refused with
-`label_kind` after the walk. That check is not built yet. The check of the
-key descriptor stays after the walk until #1566.
+`label_kind` after the walk. That check is built, in the pull request of
+item 5 of the stack in [1.4 One walk: declarations](#14-one-walk-declarations),
+and not merged yet. The check of the key descriptor stays after the walk
+until #1566.
 
 ### A row that comes back in part
 
@@ -2353,7 +2392,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Built, in the pull request of #2125. Not merged yet |
 | 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
 | 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
-| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ | No |
+| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty. The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, and `label_segments.json` keep the rule. So no descriptor changes for a context that is accepted today | No |
 | 7 | A declaration as data takes an integer of every width | No |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
