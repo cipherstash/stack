@@ -274,19 +274,16 @@ impl OuterContext {
     /// - the label of the path differs from the path of the declaration.
     pub(crate) fn with_labels_read(self, labels: StoredLabels) -> Self {
         let path_refusal = self.refusal_of_the_path_label(&labels);
-        let each_read = |components: Vec<Component>| -> (Vec<_>, Vec<_>) {
-            components
-                .into_iter()
-                .map(|component| component.with_its_label_read(&labels, &self.expected))
-                .unzip()
-        };
-        let (binds, bind_refusals) = each_read(self.binds);
-        let (partitions, partition_refusals) = each_read(self.partitions);
-        bind_refusals
+        let (binds, bind_refusal) =
+            Component::each_with_its_label_read(self.binds, &labels, &self.expected);
+        let (partitions, partition_refusal) =
+            Component::each_with_its_label_read(self.partitions, &labels, &self.expected);
+        // The first refusal is kept: the one the outer context already
+        // has, then the binds, then the partitions, then the path.
+        bind_refusal
+            .or(partition_refusal)
+            .or(path_refusal)
             .into_iter()
-            .chain(partition_refusals)
-            .flatten()
-            .chain(path_refusal)
             .fold(
                 Self {
                     binds,
@@ -413,6 +410,26 @@ impl OuterContext {
 }
 
 impl Component {
+    /// Each of `components` with the value of its label read from
+    /// `labels`, in the same order, and the first refusal among them, or
+    /// `None` when none refuses. `expected` has what the caller expects
+    /// each label to be.
+    fn each_with_its_label_read(
+        components: Vec<Self>,
+        labels: &StoredLabels,
+        expected: &[ContextPiece<'static>],
+    ) -> (Vec<Self>, Option<Refusal>) {
+        let len = components.len();
+        components.into_iter().fold(
+            (Vec::with_capacity(len), None),
+            |(mut read, first), component| {
+                let (component, why) = component.with_its_label_read(labels, expected);
+                read.push(component);
+                (read, first.or(why))
+            },
+        )
+    }
+
     /// This component with the value of its label read from `labels`, and
     /// why the label refuses the outer context, or `None` when it does not.
     /// `expected` has what the caller expects each label to be.
@@ -992,6 +1009,67 @@ mod tests {
                 outer.ciphertext(),
                 Some(pair(text("users"), tenant("acme"))),
                 "the partition should be the label that was read"
+            );
+        }
+
+        #[test]
+        fn keeps_the_refusal_of_a_bind_before_the_refusal_of_the_path() {
+            // The bind's label differs, and the label of the path is
+            // missing. The bind is read first, so its refusal is kept.
+            let outer = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_bind(Some(unique("7")), Some("unique_id"))
+                .preceded_by_path(text("users"))
+                .with_its_last_path_labelled();
+            let labels = stored_labels([("unique_id", text("8"))]);
+
+            let outer = outer.with_labels_read(labels);
+
+            let refused = outer.check();
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "the label of the bind should be refused first, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn keeps_the_refusal_of_the_first_bind_that_is_read() {
+            // The label of the first bind differs. The label of the
+            // second is missing. The first refusal is kept.
+            let outer = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_bind(Some(unique("7")), Some("unique_id"))
+                .preceded_by_bind(None, Some("account_id"))
+                .preceded_by_path(text("users"));
+            let labels = stored_labels([("unique_id", text("8"))]);
+
+            let outer = outer.with_labels_read(labels);
+
+            let refused = outer.check();
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "the label of the first bind should be refused first, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn keeps_a_refusal_from_before_the_labels_were_read() {
+            // The record has a partition with no value, so the field is
+            // refused before its labels are read. Its label is missing
+            // too. The refusal from before is kept.
+            let users = with_paths(["users"]).preceded_by_partition(None, None);
+            let field = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_bind(None, Some("unique_id"))
+                .preceded_by_path(text("email"))
+                .in_record(users);
+
+            let outer = field.with_labels_read(stored_labels([]));
+
+            assert!(
+                is_internal(&outer),
+                "the refusal for the missing value should be kept, got: {:?}",
+                outer.check()
             );
         }
 
