@@ -65,6 +65,21 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
+      # mise-action v4 unpacks its Windows download by running `unzip`. The
+      # windows-2025-vs2026 image has no `unzip` on the PATH an action sees,
+      # and the win32 build of the 0.45.0 release failed there on
+      # 21 December 2026. Git for Windows has one, and this step's bash finds
+      # it. Later steps run in that same bash, so its directory is already
+      # first on their PATH.
+      - name: Put unzip on the PATH for mise-action (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        run: |
+          set -euo pipefail
+          unzip_path=$(command -v unzip) || {
+            echo "::error::Git for Windows has no unzip, which mise-action v4 needs"
+            exit 1; }
+          cygpath -w "$(dirname "$unzip_path")" >> "$GITHUB_PATH"
+
       # Rust 1.94.1 from the root mise.toml, the toolchain the crate is tested
       # with. `cache: false` is required here, not a default.
       - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
