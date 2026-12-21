@@ -225,10 +225,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A space inside a segment is allowed. The message of a refusal names
     the rule that the text breaks.
   - The data form of a declaration takes the same segments. The data form
-    refuses text that breaks the rule when the data is read, and the
-    message names the segment by its place and the rule that it breaks.
+    refuses such text when the data is read. The message names the
+    segment by its place and the rule that it breaks.
     The new `context::SegmentError` (with the `dynamic` feature) is that
-    rule.
+    rule. The new `dynamic::PathError` says why a list of segments is not
+    a path: it has no segment, or a segment breaks the rule.
   - The key descriptor does not change. The descriptor prints some text as
     `b64:` and the base64 of the text, for a segment as for any text piece
     of a context. So the path `users`, then `2fa_secret`, has the
@@ -238,10 +239,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - No stored byte changes for a path that was accepted before.
   - A declaration no longer returns `PlanError::ContextLabel`. The older
     plan code still returns it.
-  - `dynamic::NotDynamic::Path` is replaced by `NotDynamic::Segment`,
-    with the place of the segment and its `SegmentError`. `segment!`
-    refuses such text when the program compiles, so only a segment made
-    without the macro gets it.
+  - **Breaking:** `dynamic::NotDynamic::NoPath` is removed.
+    `NotDynamic::Path` now has a `dynamic::PathError` in place of a
+    `LabelError`. Match `NotDynamic::Path(PathError::NoSegment)` where you
+    matched `NotDynamic::NoPath`. `segment!` refuses a segment that breaks
+    the rule when the program compiles, so only a segment made without
+    the macro gets `PathError::Segment`.
   - `Label`, and the `scope` and `identity` attributes of the older
     derive, keep the rule of the key descriptor.
 - **Breaking: a sink has one trait for each shape that it takes.**

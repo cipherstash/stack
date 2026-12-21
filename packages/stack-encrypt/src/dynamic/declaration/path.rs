@@ -22,33 +22,50 @@ use crate::context::{
 pub(super) struct Paths(#[non_sensitive] Vec<String>);
 
 impl TryFrom<Vec<String>> for Paths {
-    type Error = PathsError;
+    type Error = PathError;
 
-    fn try_from(segments: Vec<String>) -> Result<Self, PathsError> {
+    fn try_from(segments: Vec<String>) -> Result<Self, PathError> {
         if segments.is_empty() {
-            return Err(PathsError::NoSegment);
+            return Err(PathError::NoSegment);
         }
         segments
             .iter()
             .enumerate()
             .try_for_each(|(index, segment)| {
-                PathSegment::check(segment).map_err(|why| PathsError::Segment { index, why })
+                PathSegment::check(segment).map_err(|why| PathError::Segment { index, why })
             })?;
         Ok(Self(segments))
     }
 }
 
-/// Why a list of segments is not the paths of a context. serde gives the
-/// message when it refuses the data.
+/// Why a list of segments is not a path.
+///
+/// The data form of a declaration has its path as a list of segments.
+/// The list has one segment or more, and each segment follows the rule of
+/// [`PathSegment`]. This error says which of the two the list breaks:
+///
+/// - When the data is read, serde refuses a list that breaks them, and
+///   gives this message.
+/// - When a declaration in Rust is written as data,
+///   [`NotDynamic::Path`](super::NotDynamic::Path) has this error.
+///
+/// The message names the rule and the place of the segment, never its
+/// text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-pub(super) enum PathsError {
+#[non_exhaustive]
+pub enum PathError {
     /// The list has no segment.
     #[error("a path needs at least one segment")]
     NoSegment,
-    /// A segment breaks the rule of a segment. `index` is its place in
-    /// the list, counting from zero.
+    /// A segment breaks the rule of a segment.
     #[error("segment {index} of the path is refused: {why}")]
-    Segment { index: usize, why: SegmentError },
+    Segment {
+        /// The place of the segment in the list, counting from zero.
+        index: usize,
+        /// The rule that the segment breaks.
+        #[source]
+        why: SegmentError,
+    },
 }
 
 impl From<Paths> for Vec<String> {
@@ -180,7 +197,7 @@ mod tests {
 
             assert_eq!(
                 refused,
-                Some(PathsError::NoSegment),
+                Some(PathError::NoSegment),
                 "a list with no segment should be refused"
             );
         }
@@ -190,7 +207,7 @@ mod tests {
         use super::*;
 
         /// Why the data refuses the path `users`, then `text`.
-        fn refusal(text: &str) -> Option<PathsError> {
+        fn refusal(text: &str) -> Option<PathError> {
             Paths::try_from(vec!["users".to_owned(), text.to_owned()]).err()
         }
 
@@ -198,7 +215,7 @@ mod tests {
         fn refuses_an_empty_segment() {
             assert_eq!(
                 refusal(""),
-                Some(PathsError::Segment {
+                Some(PathError::Segment {
                     index: 1,
                     why: SegmentError::Empty
                 }),
@@ -211,7 +228,7 @@ mod tests {
             for text in ["a\0b", "a\tb", "a\nb", "\0"] {
                 assert_eq!(
                     refusal(text),
-                    Some(PathsError::Segment {
+                    Some(PathError::Segment {
                         index: 1,
                         why: SegmentError::ControlCharacter
                     }),
@@ -225,7 +242,7 @@ mod tests {
             for text in [" name", "name ", " ", "\u{3000}name", "name\u{a0}"] {
                 assert_eq!(
                     refusal(text),
-                    Some(PathsError::Segment {
+                    Some(PathError::Segment {
                         index: 1,
                         why: SegmentError::LeadingOrTrailingWhitespace
                     }),

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
 pub use ciphertext::DynamicCiphertext;
+pub use path::PathError;
 pub use serialize::NotDynamic;
 pub use value::DynamicValue;
 

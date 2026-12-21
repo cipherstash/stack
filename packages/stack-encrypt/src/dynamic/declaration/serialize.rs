@@ -8,8 +8,8 @@
 use serde::ser::Error as _;
 use serde::{Serialize, Serializer};
 
-use super::DynamicDeclaration;
-use crate::context::{OuterContext, SegmentError};
+use super::{DynamicDeclaration, PathError};
+use crate::context::OuterContext;
 use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
 
 /// Why a declaration in Rust has no form as data.
@@ -19,22 +19,12 @@ pub enum NotDynamic {
     /// a value that comes with a call.
     #[error("a declaration with a `given` value has no form as data yet")]
     GivenValue,
-    /// The declaration has a ciphertext with no path.
-    #[error("a ciphertext with no path has no form as data")]
-    NoPath,
-    /// A segment of the path breaks the rule of a segment, so the data
-    /// would not read back. `index` is the place of the segment in the
-    /// path, counting from zero. [`segment!`](crate::segment) refuses such
-    /// text when the program compiles, so only a segment made without the
-    /// macro is refused here.
-    #[error("segment {index} of the path has no form as data: {why}")]
-    Segment {
-        /// The place of the segment in the path, counting from zero.
-        index: usize,
-        /// The rule that the segment breaks.
-        #[source]
-        why: SegmentError,
-    },
+    /// The path of the declaration has no segment, or one of its segments
+    /// breaks the rule of a segment. The data would not read back.
+    /// [`segment!`](crate::segment) refuses such text when the program
+    /// compiles, so only a segment made without the macro is refused here.
+    #[error("the path has no form as data: {0}")]
+    Path(#[source] PathError),
     /// The data has no form for this kind of declaration yet.
     #[error("this kind of declaration has no form as data yet")]
     Kind,
@@ -120,7 +110,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::context::{given, label, TenantId, UniqueId};
+    use crate::context::{given, label, SegmentError, TenantId, UniqueId};
     use crate::encrypt::{ciphertext, passthrough};
     use crate::segment;
 
@@ -240,8 +230,8 @@ mod tests {
             let refused = DynamicDeclaration::from_declaration(ciphertext()).err();
 
             assert!(
-                matches!(refused, Some(NotDynamic::NoPath)),
-                "expected `NotDynamic::NoPath`, got: {refused:?}"
+                matches!(refused, Some(NotDynamic::Path(PathError::NoSegment))),
+                "expected `NotDynamic::Path` with no segment, got: {refused:?}"
             );
         }
 
@@ -257,12 +247,38 @@ mod tests {
             assert!(
                 matches!(
                     refused,
-                    Some(NotDynamic::Segment {
+                    Some(NotDynamic::Path(PathError::Segment {
                         index: 1,
                         why: SegmentError::LeadingOrTrailingWhitespace
-                    })
+                    }))
                 ),
-                "expected `NotDynamic::Segment` for the second segment, got: {refused:?}"
+                "expected `NotDynamic::Path` for the second segment, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn names_the_rule_of_the_path_in_the_message() {
+            let email = crate::context::PathSegment::__checked(crate::nonempty!("email "));
+            let in_rust = ciphertext().path(segment!("users")).path(email);
+            let refusals = [
+                DynamicDeclaration::from_declaration(ciphertext()).err(),
+                DynamicDeclaration::from_declaration(in_rust).err(),
+            ];
+
+            assert_eq!(
+                refusals.map(|refused| refused.map(|refused| refused.to_string())),
+                [
+                    Some(
+                        "the path has no form as data: a path needs at least one segment"
+                            .to_owned()
+                    ),
+                    Some(
+                        "the path has no form as data: segment 1 of the path is refused: \
+                         a path segment begins or ends with whitespace"
+                            .to_owned()
+                    ),
+                ],
+                "the message should name the rule that the path breaks"
             );
         }
 

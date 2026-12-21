@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
 use super::maybe_labelled::MaybeLabelled;
-use super::path::{Paths, PathsError};
+use super::path::Paths;
 use super::value::has_a_form;
 use super::{DynamicDeclaration, DynamicValue, NotDynamic};
 use crate::__private::PrivateTrait;
@@ -98,10 +98,7 @@ impl DynamicCiphertext {
         // Each segment comes from a `PathSegment` or from the data, and
         // both follow the rule of a segment. Only a segment made without
         // `segment!` can break it. Its data would not read back.
-        let path = Paths::try_from(segments).map_err(|why| match why {
-            PathsError::NoSegment => NotDynamic::NoPath,
-            PathsError::Segment { index, why } => NotDynamic::Segment { index, why },
-        })?;
+        let path = Paths::try_from(segments).map_err(NotDynamic::Path)?;
         Ok(Self {
             path: MaybeLabelled::new(path, is_a_label(<Labelled<Paths> as Label>::KEY)),
             partition: partition.map(|partition| {
@@ -673,6 +670,7 @@ mod tests {
 
     mod given_an_outer_context {
         use super::*;
+        use crate::dynamic::PathError;
 
         #[test]
         fn reads_a_label_of_the_outer_context_as_a_label() {
@@ -744,8 +742,8 @@ mod tests {
             let refused = DynamicCiphertext::from_outer(&OuterContext::empty()).err();
 
             assert!(
-                matches!(refused, Some(NotDynamic::NoPath)),
-                "expected `NotDynamic::NoPath`, got: {refused:?}"
+                matches!(refused, Some(NotDynamic::Path(PathError::NoSegment))),
+                "expected `NotDynamic::Path` with no segment, got: {refused:?}"
             );
         }
 
