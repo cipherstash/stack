@@ -1,35 +1,70 @@
 //! One index term for a runtime value.
 //!
-//! The dispatch here is the whole point of the module: which arm a value
-//! takes decides the term's PRF/CLLW *input encoding*, and that encoding is
-//! part of the cross-language contract. An equality term for
-//! `FfiValue::UInt32(34)` must equal the term the typed path derives for
-//! `34u32`, so each variant is handed to the same typed operation a Rust
-//! caller would have named.
+//! A value arrives here as anything that describes itself to vitaminc
+//! ([`Encrypt`]): a transport frame a guest walks in place, a
+//! [`OwnedFrame`] the engine holds, a Rust value. It is walked to the one
+//! scalar it must be, and the term derives there, from the scalar vitaminc
+//! hands the sink, so this module restates none of vitaminc's vocabulary.
+//! The derivation is the typed path's. That makes a term a cross-language
+//! contract: an equality term for a frame that contains `34` is the term
+//! that `34u32` derives as an [`EqualityTerm`](crate::index::EqualityTerm).
+//!
+//! - **Equality** normalizes the scalar with `recipher-normalize` and runs
+//!   the PRF over the result, as the typed path does through that crate's
+//!   `Terms` sink. Every integer width of one number is one term, text is
+//!   compared in Unicode 16 NFC, and a date, timestamp, decimal or uuid has
+//!   a domain of its own. A boolean has none.
+//! - **Match** takes text only, cut in Unicode 16 NFC.
+//! - **ORE, OPE and block ORE** take an integer of 16 bits or wider, a
+//!   float, text, a date, a timestamp or a decimal, each handed to
+//!   clww-ore (ORE, OPE) or ore-rs (block ORE) as the Rust type the typed
+//!   path would have named: an `i16` as an `i16`, a `u128` as a `u128`, a
+//!   date as a [`value::Date`](crate::value::Date). A boolean, a `u8` and an
+//!   `i8` have no order term: over a domain that small (two values, or 256)
+//!   it would tell anyone holding the column which rows are `true`, or rank
+//!   every row among 256.
 //!
 //! # These are the query-probe path
 //!
-//! Same caveat as [`crate::sem`]: a term derived here is bound to the
+//! Same caveat as [`crate::index`]: a term derived here is bound to the
 //! context you pass and to nothing else. Use it to *query*. A term that is
 //! going to be **stored** should come from the record path, where it shares
-//! one context with the ciphertext beside it (ADR-0004).
+//! one context with the ciphertext beside it.
 
-use stack_kms::DataKeySource;
-use vitaminc_aead_value::FfiValue;
-use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
-use zeroize::Zeroizing;
+use std::collections::BTreeSet;
 
-use super::{utf8, Error, Reason, Value};
-use crate::sem::{CllwOpeEncrypt, CllwOreEncrypt, DefaultMatch, MatchOptions, Tokenizer};
-use crate::target::{chosen, CallerContext, ConsumeSource, Encryption, Index, IndexSpec, Pending};
-use crate::{IntoPrfContext, KeysetCipher, NonEmpty};
+use recipher_aead::frame::OwnedFrame;
+use recipher_aead::plaintext::{
+    Checked, Error as SinkError, FixedType, Float, Int, Logical, Physical, ScalarOrNullOnly, Sink,
+    SourceError, TakesNull, TakesScalar,
+};
+use recipher_aead::{EncryptRef, FromScalar};
+use recipher_normalize::{domain_of, normalize, NormalizeError};
+use stack_kms::{DataKeySource, IndexKeySource};
+
+use serde::{Deserialize, Serialize, Serializer};
+
+use super::{Error, Reason};
+use crate::context::CallerContext;
+use crate::index::json::{JsonOptions, JsonPath};
+use crate::index::{
+    ope, order_error, order_pending, ore, ore_block, ore_block_error, target_of, DefaultMatch,
+    MatchOption, MatchOptions, Side, TermError, Tokenizer,
+};
+use crate::target::{chosen, Encryption, Index, IndexSpec, Source, WipeSource};
+use crate::value::{Date, Decimal, Timestamp};
+use crate::Orderable;
+use crate::Pending;
+use crate::{Encrypt, IntoPrfContext, KeysetCipher, NonEmpty};
+use vitaminc_ore::OrderTarget;
 
 /// The runtime half of [`IndexSpec`]: the domain table, and the index's wire
 /// form in a record plan.
 ///
 /// # Wire form
 ///
-/// An index is its key, a string: `"eq"`, `"match"`, `"ore"` or `"ope"`.
+/// An index is its key, a string: `"eq"`, `"match"`, `"ore"`, `"ope"` or
+/// `"ore_block"`.
 /// `"match"` is a match index under the default options
 /// ([`MatchOptions::default`]), so every plan written before options had a
 /// wire form reads as it always did.
@@ -39,18 +74,36 @@ use crate::{IntoPrfContext, KeysetCipher, NonEmpty};
 ///
 /// ```text
 /// { "match": { "tokenizer": "standard" | { "ngram": <length> },
-///              "downcase": <bool>, "k": <int>, "m": <int> } }
+///              "downcase": <bool>, "short_words": <bool>,
+///              "k": <int>, "m": <int> } }
 /// ```
 ///
 /// Every option is optional and defaults to [`MatchOptions::default`]'s
 /// value; an unknown option, an option given twice, or options that fail
 /// the match scheme's bounds (`k` in `3..=16`, `m` a power of two in
-/// `[32, 65536]`, a non-zero n-gram length) are refused. The other three
+/// `[32, 65536]`, a non-zero n-gram length, `short_words` only beside an
+/// n-gram length of at least 3) are refused.
+///
+/// A JSON index is `"json"`, or an object mapping `"json"` to its options:
+///
+/// ```text
+/// { "json": { "sealed_root": <bool>, "ordered": [<path>, …] } }
+/// ```
+///
+/// `sealed_root` defaults to `true` and `ordered` to none
+/// ([`JsonOptions::default`]); each path in `ordered` is text
+/// [`JsonPath::parse`](crate::index::json::JsonPath::parse) takes, such as
+/// `"$.age"` or `"$.orders[*].total"`, and one it refuses, or one that
+/// names an array position (`"$.scores[2]"`), refuses the index. A data plan
+/// reads and writes the JSON index and refuses to run it
+/// ([`Reason::JsonIndexPending`]): the engine's typed path produces a JSON
+/// document, and the binding's half is not written yet. The other four
 /// indexes have no options and no object form.
 ///
-/// [`to_value`](Self::to_value) writes the string whenever the options are
-/// the defaults and the object, with all four options, otherwise, so a
-/// default plan is byte-for-byte what it was before options had a wire form.
+/// Serialized (it is `Serialize`), an index writes the string whenever the
+/// options are the defaults and the object otherwise, with every option but
+/// `short_words`, which it writes only when it is on. So a plan with
+/// default options writes each index as its bare key.
 impl IndexSpec {
     /// The index a bare key names, under default options, or `None` for a
     /// string that is not an index key.
@@ -60,199 +113,356 @@ impl IndexSpec {
             "match" => IndexSpec::Match(MatchOptions::default()),
             "ore" => IndexSpec::Ore,
             "ope" => IndexSpec::Ope,
+            "ore_block" => IndexSpec::OreBlock,
+            "json" => IndexSpec::Json(JsonOptions::default()),
             _ => return None,
         })
     }
 
-    /// Read an index from its wire form (see the [type docs](Self#wire-form)).
+    /// Read an index from its wire form's frame (see the
+    /// [type docs](Self#wire-form)).
     ///
     /// # Errors
     ///
-    /// [`Error::Plan`] ([`Reason::UnknownOutput`]) for a value that is
-    /// neither an index key nor a match options object, or whose options are
-    /// unknown, mistyped or out of bounds; [`Reason::RepeatedKey`] for an
-    /// option given twice. It names no field: the plan parser names it.
-    pub fn from_value(value: &FfiValue) -> Result<Self, Error> {
-        let unknown = || Error::bad_plan(Reason::UnknownOutput);
-        match value {
-            FfiValue::String(s) => Self::parse(utf8(s).ok_or_else(unknown)?).ok_or_else(unknown),
-            FfiValue::Object(entries) => match entries.as_slice() {
-                [(key, FfiValue::Object(options))] if key == "match" => {
-                    Ok(IndexSpec::Match(match_options(options)?))
-                }
-                _ => Err(unknown()),
-            },
-            _ => Err(unknown()),
-        }
+    /// [`Error::Plan`] for a match option that is mistyped, out of bounds,
+    /// or refused beside another option. The reason names the option:
+    /// [`Reason::MatchTokenizer`], [`Reason::MatchDowncase`],
+    /// [`Reason::MatchShortWords`], [`Reason::MatchK`] or
+    /// [`Reason::MatchM`].
+    ///
+    /// [`Error::Plan`] ([`Reason::UnknownOutput`]) in three cases:
+    ///
+    /// - The value is neither an index key nor a match options object.
+    /// - An options object has a key that is not an option.
+    /// - The bytes are not one frame. An option given twice is refused by
+    ///   the frame.
+    ///
+    /// The error names no field: the plan parser names it.
+    pub fn from_frame(frame: vitaminc_protected::ProtectedRef<'_, [u8]>) -> Result<Self, Error> {
+        let wire =
+            recipher_frame::serde::from_slice::<IndexWire>(frame.risky_ref()).map_err(|e| {
+                Error::bad_plan(match_option_reason(e.path()).unwrap_or(Reason::UnknownOutput))
+            })?;
+        IndexSpec::try_from(wire).map_err(Error::bad_plan)
     }
 
-    /// Write this index in its wire form (see the [type docs](Self#wire-form)):
-    /// the key, or for a match index under non-default options, the object
-    /// carrying all four of them. [`from_value`](Self::from_value) reads it
-    /// back to an equal index.
-    pub fn to_value(&self) -> FfiValue {
+    /// Whether the scheme defines this index's term for `value`: whether it
+    /// is one scalar the index takes. Equality takes every scalar vitaminc
+    /// gives an equality domain (an integer, a float, text, bytes, a date,
+    /// timestamp, decimal or uuid, and a null), not a boolean. Match
+    /// takes text. ORE, OPE and block ORE take an integer of 16 bits or
+    /// wider, a float, text, a date, a timestamp or a decimal; not bytes, a
+    /// boolean, an 8-bit integer or a uuid. A match index's options do not
+    /// change what it takes.
+    ///
+    /// This is the one table: [`term`] refuses exactly what it refuses, and
+    /// checking it first is how a binding refuses a bad request at its
+    /// boundary, before a keyset is resolved or anything is derived. It says
+    /// nothing about whether the value's text normalizes; that is found when
+    /// the term is derived.
+    ///
+    /// ```
+    /// use stack_encrypt::target::IndexSpec;
+    ///
+    /// assert!(IndexSpec::Equality.defines(34u32));
+    /// assert!(IndexSpec::Equality.defines(1.5f64));
+    /// assert!(!IndexSpec::Equality.defines(true));
+    /// assert!(!IndexSpec::Ore.defines(true));
+    /// assert!(!IndexSpec::Ope.defines(vec![1u32, 2]));
+    /// ```
+    pub fn defines<P: Encrypt>(&self, value: P) -> bool {
+        value
+            .visit(OneScalar::new(
+                |ty: Option<Logical>, value: Physical<'_>| {
+                    if self.takes(ty, &value) {
+                        Ok(())
+                    } else {
+                        Err(None)
+                    }
+                },
+            ))
+            .is_ok()
+    }
+
+    /// The table [`defines`](Self::defines) reads, over one scalar.
+    pub(super) fn takes(&self, ty: Option<Logical>, value: &Physical<'_>) -> bool {
         match self {
-            IndexSpec::Match(options) if *options != MatchOptions::default() => {
-                let tokenizer = match options.tokenizer {
-                    Tokenizer::Standard => FfiValue::String("standard".into()),
-                    Tokenizer::Ngram { length } => FfiValue::Object(vec![(
-                        "ngram".to_string(),
-                        FfiValue::UInt64(length as u64),
-                    )]),
-                };
-                FfiValue::Object(vec![(
-                    "match".to_string(),
-                    FfiValue::Object(vec![
-                        ("tokenizer".to_string(), tokenizer),
-                        ("downcase".to_string(), FfiValue::Bool(options.downcase)),
-                        ("k".to_string(), FfiValue::UInt64(options.k as u64)),
-                        ("m".to_string(), FfiValue::UInt64(u64::from(options.m))),
-                    ]),
-                )])
-            }
-            _ => FfiValue::String(self.key().into()),
+            // vitaminc's table: a kind with an equality domain, a null's
+            // among them (`vitaminc-normalize` 0.8).
+            IndexSpec::Equality => domain_of(ty, value).is_some(),
+            IndexSpec::Match(_) => ty.is_none() && matches!(value, Physical::Text(_)),
+            IndexSpec::Ore | IndexSpec::Ope | IndexSpec::OreBlock => ordered(ty, value),
+            // A document, not a scalar: the dynamic path has no term for it
+            // yet, and the typed path takes a `serde_json::Value`.
+            IndexSpec::Json(_) => false,
         }
     }
+}
 
-    /// Whether the scheme defines this index's term for `scalar`.
-    ///
-    /// No PRF encoding exists for floats (equality on IEEE-754 values is a
-    /// modelling error) or booleans; match is text-only; the ordering
-    /// schemes take every scalar. This is the one table — [`term`]'s arms
-    /// mirror it and are unreachable for a pair it refuses — and it is
-    /// consulted before any cipher work, so a binding can reject a bad
-    /// request at its boundary without minting anything. A match index's
-    /// options do not change its domain.
-    pub fn supports(&self, scalar: &Scalar) -> bool {
+/// Whether the order indexes (CLLW ORE and OPE, and block ORE) order this
+/// scalar: an integer of 16 bits or wider, a float, text, or a date,
+/// timestamp or decimal in range.
+///
+/// Not a boolean, and not an 8-bit integer: an order term over so small a
+/// domain reveals too much, which rows hold `true`, or each row's rank
+/// among 256 values, which a few known rows resolve to the values. Not
+/// bytes and not a UUID, which no ordering operator compares: an order term
+/// of either answers no query and reveals the order of the rows. Not a
+/// null, `undefined`, or a logical type this build does not know.
+///
+/// This is the one place the order indexes refuse bytes and a UUID.
+fn ordered(ty: Option<Logical>, value: &Physical<'_>) -> bool {
+    match ty {
+        None => match value {
+            Physical::Int(Int::I8(_) | Int::U8(_)) | Physical::Null | Physical::Bool(_) => false,
+            Physical::Int(_) | Physical::Float(_) | Physical::Text(_) => true,
+            Physical::Bytes(_) => false,
+        },
+        Some(Logical::Date) => Date::from_scalar(ty, *value).is_some(),
+        Some(Logical::Timestamp(_)) => Timestamp::from_scalar(ty, *value).is_some(),
+        Some(Logical::Decimal { .. }) => Decimal::from_scalar(ty, *value).is_some(),
+        // A UUID, `undefined`, and every logical type this build does not
+        // order.
+        Some(_) => false,
+    }
+}
+
+/// An index in its wire form: its key, or for a match index under options
+/// other than the defaults, a one-entry object mapping `"match"` to them,
+/// `short_words` only when it is on (see [`IndexSpec`'s docs](IndexSpec#wire-form)).
+impl Serialize for IndexSpec {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Out<'a> {
+            Eq,
+            #[serde(rename = "match")]
+            DefaultMatch,
+            Match(MatchOut),
+            Ore,
+            Ope,
+            #[serde(rename = "ore_block")]
+            OreBlock,
+            #[serde(rename = "json")]
+            DefaultJson,
+            Json(JsonOut<'a>),
+        }
+        #[derive(Serialize)]
+        struct JsonOut<'a> {
+            sealed_root: bool,
+            ordered: &'a BTreeSet<JsonPath>,
+        }
+        #[derive(Serialize)]
+        struct MatchOut {
+            tokenizer: TokenizerOut,
+            downcase: bool,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            short_words: bool,
+            k: u64,
+            m: u64,
+        }
+        #[derive(Serialize)]
+        #[serde(rename_all = "lowercase")]
+        enum TokenizerOut {
+            Standard,
+            Ngram(u64),
+        }
         match self {
-            IndexSpec::Equality => {
-                !matches!(scalar, Scalar::Bool(_) | Scalar::F32(_) | Scalar::F64(_))
-            }
-            IndexSpec::Match(_) => matches!(scalar, Scalar::Text(_)),
-            IndexSpec::Ore | IndexSpec::Ope => true,
+            IndexSpec::Equality => Out::Eq,
+            IndexSpec::Match(options) if *options == MatchOptions::default() => Out::DefaultMatch,
+            IndexSpec::Match(options) => Out::Match(MatchOut {
+                tokenizer: match options.tokenizer {
+                    Tokenizer::Standard => TokenizerOut::Standard,
+                    Tokenizer::Ngram { length } => TokenizerOut::Ngram(length as u64),
+                },
+                downcase: options.downcase,
+                short_words: options.short_words,
+                k: options.k as u64,
+                m: u64::from(options.m),
+            }),
+            IndexSpec::Ore => Out::Ore,
+            IndexSpec::Ope => Out::Ope,
+            IndexSpec::OreBlock => Out::OreBlock,
+            IndexSpec::Json(options) if *options == JsonOptions::default() => Out::DefaultJson,
+            IndexSpec::Json(options) => Out::Json(JsonOut {
+                sealed_root: options.sealed_root,
+                ordered: &options.ordered,
+            }),
         }
+        .serialize(s)
     }
 }
 
-/// The options object of a match index's wire form: each key at most once,
-/// each defaulting, and the whole checked against the scheme's bounds.
-fn match_options(entries: &[(String, FfiValue)]) -> Result<MatchOptions, Error> {
-    let unknown = || Error::bad_plan(Reason::UnknownOutput);
-    let mut options = MatchOptions::default();
-    let mut seen: Vec<&str> = Vec::with_capacity(entries.len());
-    for (key, value) in entries {
-        if seen.contains(&key.as_str()) {
-            return Err(Error::bad_plan(Reason::RepeatedKey));
-        }
-        seen.push(key);
-        match (key.as_str(), value) {
-            ("tokenizer", FfiValue::String(s)) if utf8(s) == Some("standard") => {
-                options.tokenizer = Tokenizer::Standard;
-            }
-            ("tokenizer", FfiValue::Object(tokenizer)) => match tokenizer.as_slice() {
-                [(name, length)] if name == "ngram" => {
-                    options.tokenizer = Tokenizer::Ngram {
-                        length: integer(length)?,
-                    };
-                }
-                _ => return Err(unknown()),
-            },
-            ("downcase", FfiValue::Bool(downcase)) => options.downcase = *downcase,
-            ("k", k) => options.k = integer(k)?,
-            ("m", m) => options.m = integer(m)?,
-            _ => return Err(unknown()),
-        }
-    }
-    if options.validate().is_err() {
-        return Err(unknown());
-    }
-    Ok(options)
+/// An index in its wire form, as serde reads it from a frame (see
+/// [`IndexSpec`'s docs](IndexSpec#wire-form)): a key, or for a match or
+/// JSON index a one-entry object mapping its key to its options. A bare
+/// `"match"`, and `{"match": null}`, are the default match options, and
+/// likewise `"json"`.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum IndexWire {
+    Eq,
+    Match(Option<MatchWire>),
+    Ore,
+    Ope,
+    #[serde(rename = "ore_block")]
+    OreBlock,
+    Json(Option<JsonWire>),
 }
 
-/// A non-negative integer leaf of any width, as the target type, or
-/// [`Error::Plan`] ([`Reason::UnknownOutput`]: it is a match option).
-fn integer<T: TryFrom<u64>>(value: &FfiValue) -> Result<T, Error> {
-    let wide = match value {
-        FfiValue::Int32(v) => u64::try_from(*v).ok(),
-        FfiValue::Int64(v) => u64::try_from(*v).ok(),
-        FfiValue::UInt32(v) => Some(u64::from(*v)),
-        FfiValue::UInt64(v) => Some(*v),
-        _ => None,
-    };
-    wide.and_then(|v| T::try_from(v).ok())
-        .ok_or(Error::bad_plan(Reason::UnknownOutput))
-}
+/// A match index's options are checked here, after the frame is read, so
+/// that a refusal names the option it is about.
+impl TryFrom<IndexWire> for IndexSpec {
+    type Error = Reason;
 
-/// A term-able scalar lifted out of an [`FfiValue`] leaf.
-///
-/// Lifting is a copy, so the value it came from stays movable into the
-/// ciphertext path beside it. The owned text and bytes copies wipe on drop;
-/// the PRF and CLLW layers move them into [`Protected`] internally.
-///
-/// It is plaintext, so its `Debug` is opaque: the variant is named, the
-/// value is masked.
-#[derive(Clone, OpaqueDebug)]
-#[non_exhaustive]
-pub enum Scalar {
-    /// From [`FfiValue::Bool`].
-    Bool(bool),
-    /// From [`FfiValue::Int32`].
-    I32(i32),
-    /// From [`FfiValue::Int64`].
-    I64(i64),
-    /// From [`FfiValue::UInt32`].
-    U32(u32),
-    /// From [`FfiValue::UInt64`].
-    U64(u64),
-    /// From [`FfiValue::Float32`].
-    F32(f32),
-    /// From [`FfiValue::Float64`].
-    F64(f64),
-    /// From [`FfiValue::String`].
-    Text(Zeroizing<String>),
-    /// From [`FfiValue::Bytes`].
-    Bytes(Zeroizing<Vec<u8>>),
-}
-
-impl Scalar {
-    /// Lift the scalar out of a value leaf.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Term`] for a container, null, undefined or passthrough:
-    /// those have no term semantics at all, whatever the kind. `kind` names
-    /// the term the caller was after, for the error only — whether that kind
-    /// is defined for the scalar is [`IndexSpec::supports`].
-    pub fn of(value: &FfiValue, kind: &IndexSpec) -> Result<Self, Error> {
-        Ok(match value {
-            FfiValue::Bool(v) => Scalar::Bool(*v),
-            FfiValue::Int32(v) => Scalar::I32(*v),
-            FfiValue::Int64(v) => Scalar::I64(*v),
-            FfiValue::UInt32(v) => Scalar::U32(*v),
-            FfiValue::UInt64(v) => Scalar::U64(*v),
-            FfiValue::Float32(v) => Scalar::F32(*v),
-            FfiValue::Float64(v) => Scalar::F64(*v),
-            FfiValue::String(s) => Scalar::Text(Zeroizing::new(
-                utf8(s)
-                    .ok_or_else(|| Error::Term {
-                        field: None,
-                        kind: kind.clone(),
-                    })?
-                    .to_string(),
-            )),
-            FfiValue::Bytes(b) => Scalar::Bytes(Zeroizing::new(b.risky_ref().to_vec())),
-            // Containers, nulls and passthroughs have no term semantics.
-            _ => {
-                return Err(Error::Term {
-                    field: None,
-                    kind: kind.clone(),
-                })
-            }
+    fn try_from(index: IndexWire) -> Result<Self, Reason> {
+        Ok(match index {
+            IndexWire::Eq => IndexSpec::Equality,
+            IndexWire::Match(None) => IndexSpec::Match(MatchOptions::default()),
+            IndexWire::Match(Some(options)) => IndexSpec::Match(options.options()?),
+            IndexWire::Ore => IndexSpec::Ore,
+            IndexWire::Ope => IndexSpec::Ope,
+            IndexWire::OreBlock => IndexSpec::OreBlock,
+            IndexWire::Json(options) => IndexSpec::Json(options.map(|o| o.0).unwrap_or_default()),
         })
     }
 }
 
-/// Derive one index term's frozen byte encoding.
+/// The reason for a frame error inside a match index's options. The path's
+/// key after `"match"` names the option. `None` when the path names no
+/// option. An unknown option is not on the path, since serde refuses it at
+/// the options object, so it has no reason here.
+pub(super) fn match_option_reason(path: &[recipher_frame::serde::PathSegment]) -> Option<Reason> {
+    use recipher_frame::serde::PathSegment::Key;
+    let at = path
+        .iter()
+        .position(|segment| matches!(segment, Key(key) if key == "match"))?;
+    match path.get(at + 1)? {
+        Key(key) => match key.as_str() {
+            "tokenizer" => Some(Reason::MatchTokenizer),
+            "downcase" => Some(Reason::MatchDowncase),
+            "short_words" => Some(Reason::MatchShortWords),
+            "k" => Some(Reason::MatchK),
+            "m" => Some(Reason::MatchM),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A JSON index's options object: each option optional, defaulting to
+/// [`JsonOptions::default`]'s, and each ordered path parsed.
+#[derive(Deserialize)]
+#[serde(try_from = "JsonOptionsWire")]
+pub(super) struct JsonWire(pub(super) JsonOptions);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct JsonOptionsWire {
+    sealed_root: bool,
+    ordered: BTreeSet<JsonPath>,
+}
+
+impl Default for JsonOptionsWire {
+    fn default() -> Self {
+        Self {
+            sealed_root: JsonOptions::default().sealed_root,
+            ordered: BTreeSet::new(),
+        }
+    }
+}
+
+/// Each ordered path was parsed as it was read ([`JsonPath`]'s
+/// `Deserialize`); what is left to refuse is a path naming a position,
+/// which no ordering reaches.
+impl TryFrom<JsonOptionsWire> for JsonWire {
+    type Error = crate::index::TermError;
+    fn try_from(wire: JsonOptionsWire) -> Result<Self, Self::Error> {
+        let options = JsonOptions {
+            sealed_root: wire.sealed_root,
+            ordered: wire.ordered,
+        };
+        options.check()?;
+        Ok(JsonWire(options))
+    }
+}
+
+/// A match index's options object as the frame holds it: each option
+/// optional, defaulting to [`MatchOptions::default`]'s. The integers are
+/// read as `u64` and narrowed by [`options`](Self::options). So a value
+/// too wide for the option is refused with the option's reason.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(super) struct MatchWire {
+    tokenizer: TokenizerWire,
+    downcase: bool,
+    short_words: bool,
+    k: u64,
+    m: u64,
+}
+
+impl Default for MatchWire {
+    fn default() -> Self {
+        let MatchOptions {
+            tokenizer,
+            downcase,
+            short_words,
+            k,
+            m,
+        } = MatchOptions::default();
+        Self {
+            tokenizer: match tokenizer {
+                Tokenizer::Standard => TokenizerWire::Standard,
+                Tokenizer::Ngram { length } => TokenizerWire::Ngram(length as u64),
+            },
+            downcase,
+            short_words,
+            k: k as u64,
+            m: u64::from(m),
+        }
+    }
+}
+
+/// `"standard"`, or `{"ngram": <length>}`.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum TokenizerWire {
+    Standard,
+    Ngram(u64),
+}
+
+impl MatchWire {
+    /// The options, checked against the match scheme's bounds, or the
+    /// reason that names the option the scheme refuses.
+    pub(super) fn options(self) -> Result<MatchOptions, Reason> {
+        let options = MatchOptions {
+            tokenizer: match self.tokenizer {
+                TokenizerWire::Standard => Tokenizer::Standard,
+                TokenizerWire::Ngram(length) => Tokenizer::Ngram {
+                    length: usize::try_from(length).map_err(|_| Reason::MatchTokenizer)?,
+                },
+            },
+            downcase: self.downcase,
+            short_words: self.short_words,
+            k: usize::try_from(self.k).map_err(|_| Reason::MatchK)?,
+            m: u32::try_from(self.m).map_err(|_| Reason::MatchM)?,
+        };
+        match options.check() {
+            Ok(_) => Ok(options),
+            Err((MatchOption::Tokenizer, _)) => Err(Reason::MatchTokenizer),
+            Err((MatchOption::ShortWords, _)) => Err(Reason::MatchShortWords),
+            Err((MatchOption::K, _)) => Err(Reason::MatchK),
+            Err((MatchOption::M, _)) => Err(Reason::MatchM),
+        }
+    }
+}
+
+/// Derive one index term's frozen byte encoding, as a query sends it. A
+/// match term keeps the tokens a query keeps. With
+/// [`short_words`](MatchOptions::short_words) on, the value's short words
+/// are tokens only when its whole text is shorter than one n-gram. So the
+/// term of "Mike Ng" is its trigrams alone. The record path stores the word
+/// token beside them.
 ///
 /// # Examples
 ///
@@ -260,60 +470,115 @@ impl Scalar {
 /// derives for the same value under the same context:
 ///
 /// ```
-/// use stack_encrypt::dynamic::{context, term, FfiValue, Scalar};
+/// use stack_encrypt::dynamic::{context, term};
+/// use stack_encrypt::index::EqualityTerm;
 /// use stack_encrypt::target::IndexSpec;
-/// use stack_encrypt::StackCipher;
-/// use stack_encrypt::kms::FakeDataKeySource;
+/// use stack_encrypt::{AsProtectedRef, EncryptInto, StackCipher};
 ///
 /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-/// let cipher = StackCipher::builder()
-///     .kms(FakeDataKeySource::new())
-///     .init()
-///     .await?;
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 /// let keyset = cipher.default_keyset();
 ///
-/// let ctx = context(FfiValue::Array(vec![
-///     FfiValue::String("users".into()),
-///     FfiValue::String("age".into()),
-/// ]))?;
-/// let probe = term(&keyset, Scalar::U32(34), &IndexSpec::Equality, ctx.clone()).await?;
-/// let typed = keyset.equality_term(34u32, ctx).await?;
+/// // `["users", "age"]`, as a binding writes it.
+/// let ctx = context(recipher_frame::serde::to_vec(&("users", "age"))?.as_protected_ref())?;
+/// let probe = term(&keyset, &34u32, &IndexSpec::Equality, ctx.clone()).await?;
+/// let typed: EqualityTerm = 34u32.encrypt_into_with_context(&keyset, ctx).await?;
 /// assert_eq!(probe, typed.into_bytes().to_vec());
-/// # Ok::<(), stack_encrypt::dynamic::Error>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// # }).unwrap();
 /// ```
 ///
-/// The derivation is `scalar_term`'s, the one dispatch from a runtime
-/// scalar to the typed term operation; the record path runs the same
-/// dispatch as an [`Index`] of a [`Value`] field. It is local to the keyset
-/// cipher, so the await settles a pending that has nothing to request.
+/// The record path runs the same derivation as an [`Index`] of a
+/// [`OwnedFrame`] field. It is local to the keyset cipher, so the await
+/// settles a pending that has nothing to request.
 ///
 /// # Errors
 ///
-/// [`Error::Term`] if the scheme defines no such term for the scalar
-/// ([`IndexSpec::supports`] is the table, and checking it first is how a
+/// [`Error::Term`] if the value is not one scalar the index takes
+/// ([`IndexSpec::defines`] is the table, and checking it first is how a
 /// binding turns this into a boundary rejection). [`Error::Cipher`] if the
-/// derivation itself fails.
-pub async fn term<'c, K, D>(
+/// derivation itself fails: text with a code point unassigned in Unicode 16
+/// ([`TermError::Normalize`]), or the one query value the engine refuses,
+/// match text that cuts no token under the index's options
+/// ([`TermError::EmptyTermText`]), whose filter would match every row. That
+/// refusal is the query path's alone; the record path stores such a value
+/// as the empty filter, which no query matches.
+pub async fn term<'c, K, P, D>(
     cipher: &KeysetCipher<'_, K>,
-    scalar: Scalar,
+    value: P,
     kind: &IndexSpec,
     context: NonEmpty<D>,
 ) -> Result<Vec<u8>, Error>
 where
-    K: DataKeySource + Sync + 'static,
+    K: DataKeySource + IndexKeySource + Sync + 'static,
+    P: Encrypt + EncryptRef,
     D: IntoPrfContext<'c>,
 {
-    scalar_term(cipher, scalar, kind, context)?
+    // A value the index does not take is refused as that kind, first. The
+    // checks read the value in place.
+    if !kind.defines(value.lend()) {
+        return Err(Error::Term {
+            field: None,
+            kind: kind.clone(),
+        });
+    }
+    // Then the query refusals, as `query_term` makes them: a probe is a
+    // query, so match text that cuts no token is refused here rather than
+    // derived as the empty filter a stored value keeps. The value is read
+    // as it is, not re-framed, so every scalar `defines` takes is one a
+    // probe takes.
+    prepare_probe(kind, value.lend())?;
+    derive(cipher, value, kind, context, Side::Query)?
         .await
         .map(TermBytes::into_bytes)
         .map_err(Error::Cipher)
 }
 
+/// The query refusals of a probe of `value` through `kind`: the `index`
+/// module's rules, as `query_term` applies them to a field's input.
+///
+/// # Errors
+///
+/// [`Error::Cipher`] with the term error, as `query_term`.
+fn prepare_probe<P: Encrypt>(kind: &IndexSpec, value: P) -> Result<(), Error> {
+    let refused = |error: TermError| Error::Cipher(error.into());
+    let text_rule = |value: P, rule: &dyn Fn(&str) -> Result<(), TermError>| {
+        value
+            .visit(OneScalar::new(
+                |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
+                    (None, Physical::Text(text)) => Ok(rule(text)),
+                    _ => Err(None),
+                },
+            ))
+            // Not one text scalar: nothing to refuse here.
+            .unwrap_or(Ok(()))
+            .map_err(refused)
+    };
+    match kind {
+        IndexSpec::Equality => crate::index::query::equality(value).map_err(refused),
+        IndexSpec::Match(options) => text_rule(value, &|text| {
+            crate::index::query::match_tokens(text, options).map(drop)
+        }),
+        IndexSpec::Ore | IndexSpec::Ope => {
+            text_rule(value, &|text| crate::index::query::order_text(text, false))
+        }
+        IndexSpec::OreBlock => {
+            text_rule(value, &|text| crate::index::query::order_text(text, true))
+        }
+        IndexSpec::Json(_) => Ok(()),
+    }
+}
+
 /// An index term in its frozen byte encoding, as a binding stores and
 /// compares it: the raw 32 PRF bytes of an equality term, a match term's
 /// positions, the raw CLLW bytes of an ORE or OPE term (see
-/// [`sem`](crate::sem)'s byte encodings).
+/// [`index`](crate::index)'s byte encodings).
 ///
 /// The term type of [`IndexSpec`]'s [`Index`] impl: a term derived through
 /// the dynamic path has no Rust term type to be, since the index was named
@@ -341,852 +606,366 @@ impl AsRef<[u8]> for TermBytes {
     }
 }
 
-/// The one dispatch from a runtime scalar to a typed term operation: which
-/// arm a scalar takes decides the term's input encoding, and each arm is
-/// the operation a Rust caller would have named for that type, so the
-/// bytes are the typed path's. Nothing is requested: a term is derived by
-/// the keyset cipher's own PRF, so the pending is ready when it is built.
+/// Walk `value` to its one scalar and derive `kind`'s term there, for
+/// `side` ([`Side`]). A stored value's term and a query's term differ only
+/// for a match index with short words on. Nothing is
+/// requested: a term is derived by the keyset cipher's own PRF, so the
+/// pending is ready when it is built.
 ///
 /// # Errors
 ///
-/// [`Error::Term`] if the scheme defines no such term for the scalar.
-pub(super) fn scalar_term<'a, 'c, K: 'static, D>(
+/// [`Error::Term`] if the value is not one scalar `kind` takes, and
+/// [`Error::Cipher`] for text the index cannot normalize. The query
+/// refusals are not here: a caller that derives a query term has checked
+/// the input first, as [`query_term`](super::query_term) and
+/// [`verify`](super::verify) do, and the record path stores match text with
+/// no token as the empty filter.
+pub(super) fn derive<'a, 'c, K: 'static, P, D>(
     cipher: &'a KeysetCipher<'_, K>,
-    scalar: Scalar,
+    value: P,
     kind: &IndexSpec,
     context: NonEmpty<D>,
+    side: Side,
 ) -> Result<Pending<'a, TermBytes, K>, Error>
+where
+    P: Encrypt,
+    D: IntoPrfContext<'c>,
+{
+    value
+        .visit(OneScalar::new(
+            |ty: Option<Logical>, value: Physical<'_>| {
+                scalar_term(cipher, kind, ty, value, context, side)
+            },
+        ))
+        .map_err(|refused| {
+            refused.0.unwrap_or(Error::Term {
+                field: None,
+                kind: kind.clone(),
+            })
+        })
+}
+
+/// The term of one scalar: [`IndexSpec::takes`] decides whether there is
+/// one, and each arm is the operation a Rust caller would have named for
+/// the scalar's type, so the bytes are the typed path's.
+///
+/// `None` is a scalar the index does not take; the caller names the index.
+fn scalar_term<'a, 'c, K: 'static, D>(
+    cipher: &'a KeysetCipher<'_, K>,
+    kind: &IndexSpec,
+    ty: Option<Logical>,
+    value: Physical<'_>,
+    context: NonEmpty<D>,
+    side: Side,
+) -> Result<Pending<'a, TermBytes, K>, Option<Error>>
 where
     D: IntoPrfContext<'c>,
 {
-    Ok(match kind {
-        IndexSpec::Equality => equality_of(cipher, scalar, context)?,
-        IndexSpec::Match(options) => match_of(cipher, scalar, options, context)?,
-        IndexSpec::Ore => ore_of(cipher, scalar, context),
-        IndexSpec::Ope => ope_of(cipher, scalar, context),
+    if !kind.takes(ty, &value) {
+        return Err(None);
+    }
+    let unnormalized = |error: NormalizeError| Some(Error::Cipher(TermError::from(error).into()));
+    match kind {
+        IndexSpec::Equality => {
+            let normalized = normalize(ty, value).map_err(unnormalized)?;
+            Ok(cipher
+                .equality_term_normalized(normalized, context)
+                .map(|term| TermBytes(term.into_bytes().to_vec())))
+        }
+        IndexSpec::Match(options) => {
+            let Physical::Text(text) = value else {
+                return Err(None);
+            };
+            Ok(cipher
+                .match_terms_under::<DefaultMatch>(text, context, options.clone(), side)
+                .map(|terms| TermBytes(terms.to_bytes())))
+        }
+        IndexSpec::Ore => order_of(cipher, OrderIndex::Ore, ty, value, context).ok_or(None),
+        IndexSpec::Ope => order_of(cipher, OrderIndex::Ope, ty, value, context).ok_or(None),
+        IndexSpec::OreBlock => {
+            order_of(cipher, OrderIndex::OreBlock, ty, value, context).ok_or(None)
+        }
+        // `takes` refused it above: no scalar is a document.
+        IndexSpec::Json(_) => Err(None),
+    }
+}
+
+/// The order index a scalar's term is derived under.
+#[derive(Clone, Copy)]
+enum OrderIndex {
+    Ore,
+    Ope,
+    OreBlock,
+}
+
+/// An order index's term per scalar, each handed to the encryptor as the
+/// Rust type the typed path would have named; `None` for a scalar it does
+/// not order ([`ordered`]).
+///
+/// Text is read where the walk holds it, and not copied: each term makes
+/// the scalar's order encoding first, under `Protected`, so nothing is
+/// freed with the plaintext still in it, in a guest's linear memory, where
+/// the host can read it.
+///
+/// Each scalar is encoded at the target of the Rust type named here
+/// ([`Orderable`]), as on the typed path: text by its case and accent
+/// fold, so `café` precomposed or with a combining accent, and `Café`, tie.
+/// A date, timestamp or decimal is read into its [`value`](crate::value)
+/// type, so it is ordered as one, never as the bare integer it is held as.
+fn order_of<'a, 'c, K: 'static, D>(
+    cipher: &'a KeysetCipher<'_, K>,
+    index: OrderIndex,
+    ty: Option<Logical>,
+    value: Physical<'_>,
+    context: NonEmpty<D>,
+) -> Option<Pending<'a, TermBytes, K>>
+where
+    D: IntoPrfContext<'c>,
+{
+    match ty {
+        None => {}
+        Some(Logical::Date) => {
+            return Some(order(cipher, index, Date::from_scalar(ty, value)?, context))
+        }
+        Some(Logical::Timestamp(_)) => {
+            return Some(order(
+                cipher,
+                index,
+                Timestamp::from_scalar(ty, value)?,
+                context,
+            ))
+        }
+        Some(Logical::Decimal { .. }) => {
+            return Some(order(
+                cipher,
+                index,
+                Decimal::from_scalar(ty, value)?,
+                context,
+            ))
+        }
+        Some(_) => return None,
+    }
+    Some(match value {
+        Physical::Int(Int::I16(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::I32(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::I64(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::I128(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::U16(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::U32(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::U64(v)) => order(cipher, index, v, context),
+        Physical::Int(Int::U128(v)) => order(cipher, index, v, context),
+        Physical::Float(Float::F32(v)) => order(cipher, index, v, context),
+        Physical::Float(Float::F64(v)) => order(cipher, index, v, context),
+        Physical::Text(t) => order(cipher, index, t, context),
+        _ => return None,
     })
 }
 
-fn equality_bytes(term: crate::sem::EqualityTerm) -> TermBytes {
-    TermBytes(term.into_bytes().to_vec())
-}
-
-/// [`IndexSpec::Equality`] per scalar: one PRF block over the value, for
-/// every integer width, text and bytes.
-fn equality_of<'a, 'c, K: 'static, D>(
+/// The term of `value` under `index`, encoded at the target of its own
+/// type ([`Orderable`]).
+fn order<'a, 'c, K: 'static, T, D>(
     cipher: &'a KeysetCipher<'_, K>,
-    scalar: Scalar,
-    context: NonEmpty<D>,
-) -> Result<Pending<'a, TermBytes, K>, Error>
-where
-    D: IntoPrfContext<'c>,
-{
-    let term = match scalar {
-        Scalar::I32(v) => cipher.equality_term(v, context),
-        Scalar::I64(v) => cipher.equality_term(v, context),
-        Scalar::U32(v) => cipher.equality_term(v, context),
-        Scalar::U64(v) => cipher.equality_term(v, context),
-        Scalar::Text(t) => cipher.equality_term(String::clone(&t), context),
-        Scalar::Bytes(b) => cipher.equality_term(Protected::new(Vec::clone(&b)), context),
-        // No PRF encoding is defined for floats (equality on IEEE-754
-        // values is a modelling error) or booleans.
-        Scalar::Bool(_) | Scalar::F32(_) | Scalar::F64(_) => {
-            return Err(Error::Term {
-                field: None,
-                kind: IndexSpec::Equality,
-            })
-        }
-    };
-    Ok(term.map(equality_bytes))
-}
-
-/// [`IndexSpec::Match`] per scalar: text only, under the index's options.
-/// Under the default options the bytes are the typed
-/// `match_terms::<DefaultMatch>`'s; under others, those of a
-/// [`MatchConfig`](crate::sem::MatchConfig) returning the same options.
-fn match_of<'a, 'c, K: 'static, D>(
-    cipher: &'a KeysetCipher<'_, K>,
-    scalar: Scalar,
-    options: &MatchOptions,
-    context: NonEmpty<D>,
-) -> Result<Pending<'a, TermBytes, K>, Error>
-where
-    D: IntoPrfContext<'c>,
-{
-    match scalar {
-        Scalar::Text(t) => Ok(cipher
-            .match_terms_under::<DefaultMatch>(&t, context, options.clone())
-            .map(|terms| TermBytes(terms.to_bytes()))),
-        _ => Err(Error::Term {
-            field: None,
-            kind: IndexSpec::Match(options.clone()),
-        }),
-    }
-}
-
-/// [`IndexSpec::Ore`] per scalar: every scalar has an ORE encoding.
-///
-/// The text and bytes arms hand the encryptor the `Zeroizing` operand
-/// itself, not a bare clone of its contents: the CLLW encryptors take
-/// their value by `'static` ownership (the visitor carries it), so a
-/// cloned-out `String`/`Vec<u8>` would be freed with the plaintext
-/// still in it — in a guest's linear memory, where the host can read
-/// it. Keeping the wrapper costs nothing and saves the copy as well.
-fn ore_of<'a, 'c, K: 'static, D>(
-    cipher: &'a KeysetCipher<'_, K>,
-    scalar: Scalar,
-    context: NonEmpty<D>,
-) -> Pending<'a, TermBytes, K>
-where
-    D: IntoPrfContext<'c>,
-{
-    match scalar {
-        Scalar::Bool(v) => ore(cipher, v, context),
-        Scalar::I32(v) => ore(cipher, v, context),
-        Scalar::I64(v) => ore(cipher, v, context),
-        Scalar::U32(v) => ore(cipher, v, context),
-        Scalar::U64(v) => ore(cipher, v, context),
-        Scalar::F32(v) => ore(cipher, v, context),
-        Scalar::F64(v) => ore(cipher, v, context),
-        Scalar::Text(t) => ore(cipher, t, context),
-        Scalar::Bytes(b) => ore(cipher, b, context),
-    }
-}
-
-/// [`IndexSpec::Ope`] per scalar; see [`ore_of`] for why the text and bytes
-/// arms pass the wrapper.
-fn ope_of<'a, 'c, K: 'static, D>(
-    cipher: &'a KeysetCipher<'_, K>,
-    scalar: Scalar,
-    context: NonEmpty<D>,
-) -> Pending<'a, TermBytes, K>
-where
-    D: IntoPrfContext<'c>,
-{
-    match scalar {
-        Scalar::Bool(v) => ope(cipher, v, context),
-        Scalar::I32(v) => ope(cipher, v, context),
-        Scalar::I64(v) => ope(cipher, v, context),
-        Scalar::U32(v) => ope(cipher, v, context),
-        Scalar::U64(v) => ope(cipher, v, context),
-        Scalar::F32(v) => ope(cipher, v, context),
-        Scalar::F64(v) => ope(cipher, v, context),
-        Scalar::Text(t) => ope(cipher, t, context),
-        Scalar::Bytes(b) => ope(cipher, b, context),
-    }
-}
-
-/// The `AsRef<[u8]>` on the output is what turns the typed CLLW ciphertext
-/// into the frozen raw-bytes encoding.
-fn ore<'a, 'c, K: 'static, T, D>(
-    cipher: &'a KeysetCipher<'_, K>,
+    index: OrderIndex,
     value: T,
     context: NonEmpty<D>,
 ) -> Pending<'a, TermBytes, K>
 where
-    T: CllwOreEncrypt + Send + 'static,
-    T::Output: AsRef<[u8]> + Send + 'static,
+    T: Orderable,
     D: IntoPrfContext<'c>,
 {
-    cipher
-        .ore_term(value, context)
-        .map(|term| TermBytes(term.as_ref().to_vec()))
+    order_at(cipher, index, target_of::<T>(), value, context)
 }
 
-/// See [`ore`].
-fn ope<'a, 'c, K: 'static, T, D>(
+/// The term of `value` under `index`, encoded as `target`. The term's
+/// bytes are its frozen encoding: the raw CLLW ciphertext, or the
+/// serialised block ORE one.
+fn order_at<'a, 'c, K: 'static, V, D>(
     cipher: &'a KeysetCipher<'_, K>,
-    value: T,
+    index: OrderIndex,
+    target: OrderTarget,
+    value: V,
     context: NonEmpty<D>,
 ) -> Pending<'a, TermBytes, K>
 where
-    T: CllwOpeEncrypt + Send + 'static,
-    T::Output: AsRef<[u8]> + Send + 'static,
+    V: Encrypt,
     D: IntoPrfContext<'c>,
 {
-    cipher
-        .ope_term(value, context)
-        .map(|term| TermBytes(term.as_ref().to_vec()))
+    let context = context.into_prf_context().into_owned();
+    match index {
+        OrderIndex::Ore => order_pending(
+            cipher,
+            target,
+            value,
+            context,
+            order_error,
+            |prf, encoding, context| {
+                ore(prf, encoding, context).map(|term| TermBytes(term.as_ref().to_vec()))
+            },
+        ),
+        OrderIndex::Ope => order_pending(
+            cipher,
+            target,
+            value,
+            context,
+            order_error,
+            |prf, encoding, context| {
+                ope(prf, encoding, context).map(|term| TermBytes(term.as_ref().to_vec()))
+            },
+        ),
+        OrderIndex::OreBlock => order_pending(
+            cipher,
+            target,
+            value,
+            context,
+            ore_block_error,
+            |prf, encoding, context| {
+                ore_block(prf, encoding, context).map(|term| TermBytes(term.into_bytes()))
+            },
+        ),
+    }
 }
 
-/// A dynamic error, where an operation's pending can only carry the crate's.
-fn lifted(error: Error) -> crate::Error {
-    crate::Error::Other(Box::new(error))
-}
-
-/// An [`IndexSpec`] is an [`Index`] of a [`Value`]: the index named as data,
-/// over a plaintext whose type is known only when it arrives. Its
-/// `operation` is `scalar_term`'s dispatch — the one step of the dynamic
-/// path that stays dynamic — wrapped as a description, so a field lowered
-/// from data runs through the same `indexed()` and `zip` every other field
-/// does, and its term is a [`TermBytes`]. A Rust chain over `Value` fields
-/// names its indexes this way too (`(IndexSpec::Equality, IndexSpec::Ore)`),
-/// and is then the same declaration as a data plan's.
+/// A sink that takes one scalar and hands it to `F`, and refuses anything
+/// else: a sequence, a map or a passthrough has no term.
 ///
-/// A value the scheme defines no such term for (a container, a float under
-/// equality) fails the description when it runs; a plan lowered from data
-/// refuses it before that, at its boundary ([`IndexSpec::supports`]).
-impl Index<Value> for IndexSpec {
+/// It refuses with [`Refused`], whose `None` is "not a scalar this index
+/// takes" (the caller names the index) and whose `Some` is the error `F`
+/// returned or the walk failed with.
+pub(super) struct OneScalar<F>(F);
+
+impl<F> OneScalar<F> {
+    /// The sink, as a sink of any shape. It refuses a sequence, a map and a
+    /// passthrough when the code runs.
+    pub(super) fn new<T>(f: F) -> Checked<Self, ScalarOrNullOnly>
+    where
+        F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+    {
+        Self(f).checked()
+    }
+}
+
+/// Why a [`OneScalar`] walk stopped. A source that fails, rather than
+/// describing a value, is `None`, as a value with no term is.
+pub(super) struct Refused(pub(super) Option<Error>);
+
+impl SinkError for Refused {
+    fn source(_: SourceError) -> Self {
+        Self(None)
+    }
+}
+
+/// The checked sink refuses a sequence, a map and a passthrough with
+/// `Refused(None)`.
+impl<T, F> Sink for OneScalar<F>
+where
+    F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+{
+    type Ok = T;
+    type Error = Refused;
+    type Checked = Checked<Self, ScalarOrNullOnly>;
+
+    fn checked(self) -> Self::Checked {
+        Checked::refusing(self, |_| Refused(None))
+    }
+}
+
+impl<T, F> TakesScalar for OneScalar<F>
+where
+    F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+{
+    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<T, Refused> {
+        (self.0)(ty, value).map_err(Refused)
+    }
+}
+
+impl<T, F> TakesNull for OneScalar<F>
+where
+    F: FnOnce(Option<Logical>, Physical<'_>) -> Result<T, Option<Error>>,
+{
+    fn null(self) -> Result<T, Refused> {
+        self.scalar(None, Physical::Null)
+    }
+
+    /// A typed null is a null to a term: its type hides its length when
+    /// sealed, which a term does not seal.
+    fn typed_null(self, _: FixedType) -> Result<T, Refused> {
+        self.scalar(None, Physical::Null)
+    }
+}
+
+/// An [`IndexSpec`] is an [`Index`] of an [`OwnedFrame`]: the index named as
+/// data, over a plaintext whose type is known only when it arrives. Its
+/// `operation` is [`term`]'s derivation wrapped as a description, which
+/// walks the frame in place to its one scalar, so a field lowered from data
+/// runs through the same `indexed()` and `zip` every other field does, and
+/// its term is a [`TermBytes`]. Rust code that runs the combinators over a
+/// `OwnedFrame` names its indexes this way too
+/// (`indexed((IndexSpec::Equality, IndexSpec::Ore))`), and is then the same
+/// declaration as a data plan's.
+///
+/// A value the index does not take (a container, a boolean under ORE)
+/// fails the description when it runs, with the dynamic [`Error::Term`]
+/// inside [`crate::Error::Input`]; a plan lowered from data refuses it
+/// before that, at its boundary ([`admits`](super::admits)).
+impl Index<OwnedFrame> for IndexSpec {
     type Term = TermBytes;
     fn spec(&self) -> IndexSpec {
         self.clone()
     }
-    fn operation<'s, K: 'static, M: ConsumeSource<'s, Value>>(
+    fn operation<'s, K: 'static, M: WipeSource<'s, OwnedFrame>>(
         &self,
-    ) -> Encryption<'s, Value, TermBytes, K, CallerContext, M> {
-        let spec = self.clone();
-        chosen(move |source: M::Source, cipher, cx: CallerContext| {
-            let scalar = match Scalar::of(M::view(&source).get(), &spec) {
-                Ok(scalar) => scalar,
-                Err(error) => return Pending::failed(cipher, lifted(error)),
-            };
+    ) -> Encryption<'s, OwnedFrame, TermBytes, K, CallerContext, M> {
+        spec_operation(self.clone(), Side::Stored)
+    }
+    fn query_operation<'s, K: 'static, M: WipeSource<'s, OwnedFrame>>(
+        &self,
+    ) -> Encryption<'s, OwnedFrame, TermBytes, K, CallerContext, M> {
+        spec_operation(self.clone(), Side::Query)
+    }
+}
+
+/// The description that derives `spec`'s term of an [`OwnedFrame`] for
+/// `side`: [`derive`](fn@derive), under the query context.
+fn spec_operation<'s, K: 'static, M: WipeSource<'s, OwnedFrame>>(
+    spec: IndexSpec,
+    side: Side,
+) -> Encryption<'s, OwnedFrame, TermBytes, K, CallerContext, M> {
+    chosen(
+        move |source: Source<'_, OwnedFrame>, cipher, cx: CallerContext| {
+            // A term derives under the query context: the scopes, with no
+            // binding.
+            let (query, stored) = (cx.query(), cx.stored());
             let context = match cx.validated() {
-                Ok(context) => context,
+                Ok(context) => CallerContext::query_nonempty(context),
                 Err(error) => return Pending::failed(cipher, error),
             };
-            match scalar_term(cipher, scalar, &spec, context) {
-                Ok(pending) => pending,
-                Err(error) => Pending::failed(cipher, lifted(error)),
+            match derive(cipher, source.view(), &spec, context, side) {
+                Ok(pending) => pending.under_context(query, stored),
+                Err(error) => Pending::failed(cipher, error.into()),
             }
-        })
-    }
+        },
+    )
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::dynamic::{context, Output};
-    use crate::{nonempty, StackCipher};
-    use stack_kms::FakeDataKeySource;
-
-    async fn cipher() -> StackCipher<FakeDataKeySource> {
-        StackCipher::builder()
-            .kms(FakeDataKeySource::new())
-            .init()
-            .await
-            .expect("build cipher")
-    }
-
-    /// A pair the scheme refuses fails the run of `IndexSpec`'s public
-    /// `Index<Value>` with the dynamic `Error::Term` inside the crate error,
-    /// and requests nothing: the record path refuses such a pair at its
-    /// boundary, a Rust caller running the index directly meets it here.
-    #[tokio::test]
-    async fn a_refused_pair_fails_the_index_when_it_runs() {
-        let cipher = cipher().await;
-        let keyset = cipher.default_keyset();
-        let ctx = || CallerContext::from(nonempty!("users/age"));
-        for (what, value, kind) in [
-            (
-                "a float under equality",
-                FfiValue::Float64(1.5),
-                IndexSpec::Equality,
-            ),
-            (
-                "an integer under match",
-                FfiValue::UInt32(34),
-                default_match(),
-            ),
-            (
-                "a container under ore",
-                FfiValue::Array(vec![FfiValue::UInt32(1)]),
-                IndexSpec::Ore,
-            ),
-        ] {
-            let refused = keyset
-                .run(
-                    Index::<Value>::operation::<FakeDataKeySource, crate::target::Owned>(&kind),
-                    Value::new(value),
-                    ctx(),
-                )
-                .await;
-            match refused {
-                Err(crate::Error::Other(inner)) => assert!(
-                    matches!(
-                        inner.downcast_ref::<Error>(),
-                        Some(Error::Term { kind: refused_kind, .. }) if *refused_kind == kind
-                    ),
-                    "{what}: the lifted error names the index: {inner:?}"
-                ),
-                other => panic!("{what}: expected the lifted Error::Term, got {other:?}"),
-            }
-        }
-    }
-
-    /// A `TermBytes` reads as the typed term's bytes, through every
-    /// accessor: `as_bytes`, `as_ref` and `into_bytes` give the same
-    /// 32 PRF bytes an `EqualityTerm` holds, for a term derived through
-    /// `IndexSpec`'s `Index<Value>`.
-    #[tokio::test]
-    async fn term_bytes_read_as_the_typed_terms_bytes() {
-        let cipher = cipher().await;
-        let keyset = cipher.default_keyset();
-        let typed = keyset
-            .equality_term(34u32, nonempty!("users/age"))
-            .await
-            .expect("typed")
-            .into_bytes()
-            .to_vec();
-        assert_eq!(typed.len(), 32);
-
-        let through_value: TermBytes = keyset
-            .run(
-                Index::<Value>::operation::<FakeDataKeySource, crate::target::Owned>(
-                    &IndexSpec::Equality,
-                ),
-                Value::new(FfiValue::UInt32(34)),
-                CallerContext::from(nonempty!("users/age")),
-            )
-            .await
-            .expect("the dynamic index derives");
-        assert_eq!(through_value.as_bytes(), typed.as_slice());
-        assert_eq!(through_value.as_ref(), typed.as_slice());
-        assert_eq!(through_value.into_bytes(), typed);
-    }
-
-    /// A match index under the default options: what a plan's bare
-    /// `"match"` names.
-    fn default_match() -> IndexSpec {
-        IndexSpec::Match(MatchOptions::default())
-    }
-
-    fn s(value: &str) -> FfiValue {
-        FfiValue::String(value.into())
-    }
-
-    fn bytes(value: &[u8]) -> FfiValue {
-        FfiValue::Bytes(Protected::new(value.to_vec()))
-    }
-
-    /// Every scalar variant, from the leaf it lifts out of.
-    fn every_scalar() -> Vec<(&'static str, FfiValue)> {
-        vec![
-            ("a bool", FfiValue::Bool(true)),
-            ("an i32", FfiValue::Int32(-3)),
-            ("an i64", FfiValue::Int64(-4)),
-            ("a u32", FfiValue::UInt32(34)),
-            ("a u64", FfiValue::UInt64(35)),
-            ("an f32", FfiValue::Float32(1.5)),
-            ("an f64", FfiValue::Float64(2.5)),
-            ("text", s("alice")),
-            ("bytes", bytes(b"ab")),
-        ]
-    }
-
-    mod given_a_scalar_the_scheme_defines_the_term_for {
-        use super::*;
-
-        /// The contract the dispatch exists for: the bytes are the typed
-        /// path's, so a probe from any language finds a Rust-written term.
-        #[tokio::test]
-        async fn derives_the_bytes_the_typed_path_derives() {
-            let cipher = cipher().await;
-            let keyset = cipher.default_keyset();
-            let ctx = context(s("users/x")).expect("context");
-            let ks = &keyset;
-            let dynamic = |value: &FfiValue, kind: IndexSpec| {
-                let scalar = Scalar::of(value, &kind).expect("a scalar");
-                let ctx = ctx.clone();
-                async move { term(ks, scalar, &kind, ctx).await }
-            };
-            let eq = |t: crate::sem::EqualityTerm| t.into_bytes().to_vec();
-
-            // Equality, per PRF-encodable variant.
-            let typed = keyset.equality_term(-3i32, nonempty!("users/x")).await;
-            assert_eq!(
-                dynamic(&FfiValue::Int32(-3), IndexSpec::Equality)
-                    .await
-                    .expect("eq"),
-                eq(typed.expect("typed")),
-                "i32 equality"
-            );
-            let typed = keyset.equality_term(-4i64, nonempty!("users/x")).await;
-            assert_eq!(
-                dynamic(&FfiValue::Int64(-4), IndexSpec::Equality)
-                    .await
-                    .expect("eq"),
-                eq(typed.expect("typed")),
-                "i64 equality"
-            );
-            let typed = keyset.equality_term(34u32, nonempty!("users/x")).await;
-            assert_eq!(
-                dynamic(&FfiValue::UInt32(34), IndexSpec::Equality)
-                    .await
-                    .expect("eq"),
-                eq(typed.expect("typed")),
-                "u32 equality"
-            );
-            let typed = keyset.equality_term(35u64, nonempty!("users/x")).await;
-            assert_eq!(
-                dynamic(&FfiValue::UInt64(35), IndexSpec::Equality)
-                    .await
-                    .expect("eq"),
-                eq(typed.expect("typed")),
-                "u64 equality"
-            );
-            let typed = keyset
-                .equality_term("alice".to_string(), nonempty!("users/x"))
-                .await;
-            assert_eq!(
-                dynamic(&s("alice"), IndexSpec::Equality).await.expect("eq"),
-                eq(typed.expect("typed")),
-                "text equality"
-            );
-            let typed = keyset
-                .equality_term(Protected::new(b"ab".to_vec()), nonempty!("users/x"))
-                .await;
-            assert_eq!(
-                dynamic(&bytes(b"ab"), IndexSpec::Equality)
-                    .await
-                    .expect("eq"),
-                eq(typed.expect("typed")),
-                "bytes equality"
-            );
-
-            // Match, text only.
-            let typed = keyset
-                .match_terms::<DefaultMatch>("alice smith", nonempty!("users/x"))
-                .await
-                .expect("typed");
-            assert_eq!(
-                dynamic(&s("alice smith"), default_match())
-                    .await
-                    .expect("match"),
-                typed.to_bytes(),
-                "text match"
-            );
-
-            // The ordering schemes take every scalar; the typed side is
-            // spelled once per variant because each is its own type.
-            macro_rules! ordered {
-                ($value:expr, $leaf:expr, $label:literal) => {
-                    let typed = keyset.ore_term($value, nonempty!("users/x")).await;
-                    assert_eq!(
-                        dynamic(&$leaf, IndexSpec::Ore).await.expect("ore"),
-                        typed.expect("typed").as_ref().to_vec(),
-                        concat!($label, " ore")
-                    );
-                    let typed = keyset.ope_term($value, nonempty!("users/x")).await;
-                    assert_eq!(
-                        dynamic(&$leaf, IndexSpec::Ope).await.expect("ope"),
-                        typed.expect("typed").as_ref().to_vec(),
-                        concat!($label, " ope")
-                    );
-                };
-            }
-            ordered!(true, FfiValue::Bool(true), "bool");
-            ordered!(-3i32, FfiValue::Int32(-3), "i32");
-            ordered!(-4i64, FfiValue::Int64(-4), "i64");
-            ordered!(34u32, FfiValue::UInt32(34), "u32");
-            ordered!(35u64, FfiValue::UInt64(35), "u64");
-            ordered!(1.5f32, FfiValue::Float32(1.5), "f32");
-            ordered!(2.5f64, FfiValue::Float64(2.5), "f64");
-            ordered!("alice".to_string(), s("alice"), "text");
-            ordered!(b"ab".to_vec(), bytes(b"ab"), "bytes");
-        }
-
-        #[test]
-        fn supports_is_true() {
-            for (label, leaf) in every_scalar() {
-                let scalar = Scalar::of(&leaf, &IndexSpec::Ore).expect("a scalar");
-                assert!(
-                    IndexSpec::Ore.supports(&scalar),
-                    "{label} takes an ore term"
-                );
-                assert!(
-                    IndexSpec::Ope.supports(&scalar),
-                    "{label} takes an ope term"
-                );
-            }
-            for (label, leaf) in every_scalar() {
-                let scalar = Scalar::of(&leaf, &IndexSpec::Equality).expect("a scalar");
-                let prf_encodable = !matches!(
-                    leaf,
-                    FfiValue::Bool(_) | FfiValue::Float32(_) | FfiValue::Float64(_)
-                );
-                assert_eq!(
-                    IndexSpec::Equality.supports(&scalar),
-                    prf_encodable,
-                    "{label} takes an equality term exactly when it has a PRF encoding"
-                );
-                assert_eq!(
-                    default_match().supports(&scalar),
-                    matches!(leaf, FfiValue::String(_)),
-                    "{label} takes a match term exactly when it is text"
-                );
-            }
-        }
-    }
-
-    mod given_a_pair_the_scheme_refuses {
-        use super::*;
-
-        /// The arms of `term` are unreachable for a pair `supports` refuses,
-        /// and they say so with the same error the table would have let a
-        /// binding raise at its boundary.
-        #[tokio::test]
-        async fn term_is_error_term_naming_the_kind() {
-            let cipher = cipher().await;
-            let keyset = cipher.default_keyset();
-            let ctx = context(s("users/x")).expect("context");
-            let refused = [
-                ("a bool", FfiValue::Bool(true), IndexSpec::Equality),
-                ("an f32", FfiValue::Float32(1.5), IndexSpec::Equality),
-                ("an f64", FfiValue::Float64(2.5), IndexSpec::Equality),
-                ("a bool", FfiValue::Bool(true), default_match()),
-                ("a u32", FfiValue::UInt32(34), default_match()),
-                ("bytes", bytes(b"ab"), default_match()),
-            ];
-            for (label, leaf, kind) in refused {
-                let scalar = Scalar::of(&leaf, &kind).expect("a scalar");
-                assert!(
-                    !kind.supports(&scalar),
-                    "{label} must not take a {kind} term"
-                );
-                let result = term(&keyset, scalar, &kind, ctx.clone()).await;
-                assert!(
-                    matches!(&result, Err(Error::Term { kind: k, .. }) if *k == kind),
-                    "{label} asked for a {kind} term must be refused as that kind: {result:?}"
-                );
-            }
-        }
-    }
-
-    mod given_a_value_that_is_not_a_scalar {
-        use super::*;
-
-        #[test]
-        fn lifting_is_error_term_naming_the_kind() {
-            let not_scalars = [
-                ("null", FfiValue::Null),
-                ("undefined", FfiValue::Undefined),
-                ("an array", FfiValue::Array(vec![FfiValue::UInt32(1)])),
-                (
-                    "an object",
-                    FfiValue::Object(vec![("k".to_string(), FfiValue::UInt32(1))]),
-                ),
-                (
-                    "a passthrough",
-                    FfiValue::Passthrough(Box::new(FfiValue::UInt32(1))),
-                ),
-            ];
-            for (label, value) in not_scalars {
-                for kind in [
-                    IndexSpec::Equality,
-                    default_match(),
-                    IndexSpec::Ore,
-                    IndexSpec::Ope,
-                ] {
-                    let result = Scalar::of(&value, &kind);
-                    assert!(
-                        matches!(&result, Err(Error::Term { kind: k, .. }) if *k == kind),
-                        "{label} has no {kind} term: {result:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    mod given_an_index_spec {
-        use super::*;
-
-        fn non_default_match() -> MatchOptions {
-            MatchOptions {
-                tokenizer: crate::sem::Tokenizer::Standard,
-                downcase: false,
-                k: 6,
-                m: 1024,
-            }
-        }
-
-        /// The four keys are wire format: a plan spells each index by
-        /// exactly this string, and the stored record keys its term by it.
-        #[test]
-        fn its_keys_are_the_four_wire_strings() {
-            let cases = [
-                (IndexSpec::Equality, "eq"),
-                (default_match(), "match"),
-                (IndexSpec::Match(non_default_match()), "match"),
-                (IndexSpec::Ore, "ore"),
-                (IndexSpec::Ope, "ope"),
-            ];
-            for (spec, key) in cases {
-                assert_eq!(spec.key(), key, "{spec:?} rides under {key}");
-                assert_eq!(
-                    spec.to_string(),
-                    key,
-                    "the display form is the key, for error messages"
-                );
-            }
-        }
-
-        /// Every index under default options writes as its bare key and
-        /// reads back from it, so a plan written before options had a wire
-        /// form means what it always meant.
-        #[test]
-        fn a_default_index_round_trips_through_its_bare_key() {
-            for spec in [
-                IndexSpec::Equality,
-                default_match(),
-                IndexSpec::Ore,
-                IndexSpec::Ope,
-            ] {
-                let wire = spec.to_value();
-                assert!(
-                    matches!(&wire, FfiValue::String(k) if utf8(k) == Some(spec.key())),
-                    "{spec} writes as its bare key"
-                );
-                assert_eq!(
-                    IndexSpec::from_value(&wire).expect("reads back"),
-                    spec,
-                    "{spec} reads back from its key"
-                );
-                assert_eq!(IndexSpec::parse(spec.key()), Some(spec.clone()));
-                assert_eq!(
-                    Output::parse(spec.key()),
-                    Some(Output::Term(spec.clone())),
-                    "a plan spelling {spec} by its key names that index"
-                );
-            }
-            assert_eq!(IndexSpec::parse("c"), None, "the ciphertext is no index");
-            assert_eq!(IndexSpec::parse("Match"), None, "keys are case-sensitive");
-        }
-
-        /// Non-default match options have a wire form, and it is lossless:
-        /// each option written, each read back.
-        #[test]
-        fn non_default_match_options_round_trip() {
-            let cases = [
-                non_default_match(),
-                MatchOptions {
-                    tokenizer: crate::sem::Tokenizer::Ngram { length: 4 },
-                    ..MatchOptions::default()
-                },
-                MatchOptions {
-                    downcase: false,
-                    ..MatchOptions::default()
-                },
-                MatchOptions {
-                    k: 4,
-                    ..MatchOptions::default()
-                },
-                MatchOptions {
-                    m: 512,
-                    ..MatchOptions::default()
-                },
-            ];
-            for options in cases {
-                let spec = IndexSpec::Match(options.clone());
-                let wire = spec.to_value();
-                assert!(
-                    matches!(&wire, FfiValue::Object(_)),
-                    "{options:?} is not the default, so it writes as an object"
-                );
-                assert_eq!(
-                    IndexSpec::from_value(&wire).expect("reads back"),
-                    spec,
-                    "{options:?} round-trips"
-                );
-            }
-        }
-
-        /// The object form spells each option by name and defaults the
-        /// rest; the exact shape here is what a binding writes.
-        #[test]
-        fn the_object_form_defaults_omitted_options() {
-            let obj = |entries: Vec<(&str, FfiValue)>| {
-                FfiValue::Object(
-                    entries
-                        .into_iter()
-                        .map(|(k, v)| (k.to_string(), v))
-                        .collect(),
-                )
-            };
-            let wire = obj(vec![(
-                "match",
-                obj(vec![
-                    ("tokenizer", obj(vec![("ngram", FfiValue::UInt32(4))])),
-                    ("k", FfiValue::Int64(5)),
-                    ("m", FfiValue::Int32(64)),
-                ]),
-            )]);
-            assert_eq!(
-                IndexSpec::from_value(&wire).expect("reads"),
-                IndexSpec::Match(MatchOptions {
-                    tokenizer: crate::sem::Tokenizer::Ngram { length: 4 },
-                    k: 5,
-                    m: 64,
-                    ..MatchOptions::default()
-                })
-            );
-            let wire = obj(vec![(
-                "match",
-                obj(vec![
-                    ("tokenizer", s("standard")),
-                    ("downcase", FfiValue::Bool(false)),
-                    ("m", FfiValue::UInt64(2048)),
-                ]),
-            )]);
-            assert_eq!(
-                IndexSpec::from_value(&wire).expect("reads"),
-                IndexSpec::Match(MatchOptions {
-                    tokenizer: crate::sem::Tokenizer::Standard,
-                    downcase: false,
-                    m: 2048,
-                    ..MatchOptions::default()
-                })
-            );
-            // An empty options object is the defaults, and reads as the
-            // bare key does.
-            assert_eq!(
-                IndexSpec::from_value(&obj(vec![("match", obj(vec![]))])).expect("reads"),
-                default_match()
-            );
-        }
-
-        #[test]
-        fn a_malformed_wire_form_is_error_plan() {
-            let obj = |entries: Vec<(&str, FfiValue)>| {
-                FfiValue::Object(
-                    entries
-                        .into_iter()
-                        .map(|(k, v)| (k.to_string(), v))
-                        .collect(),
-                )
-            };
-            let opts = |entries: Vec<(&str, FfiValue)>| obj(vec![("match", obj(entries))]);
-            let refused = [
-                ("an unknown key", s("eqq")),
-                ("the ciphertext key", s("c")),
-                ("a number", FfiValue::UInt32(1)),
-                ("an object for eq", obj(vec![("eq", obj(vec![]))])),
-                (
-                    "match options that are not an object",
-                    obj(vec![("match", s("x"))]),
-                ),
-                (
-                    "two entries",
-                    obj(vec![("match", obj(vec![])), ("ore", obj(vec![]))]),
-                ),
-                ("an empty object", obj(vec![])),
-                ("an unknown option", opts(vec![("q", FfiValue::UInt32(1))])),
-                (
-                    "an option twice",
-                    opts(vec![("k", FfiValue::UInt32(4)), ("k", FfiValue::UInt32(5))]),
-                ),
-                (
-                    "an unknown tokenizer",
-                    opts(vec![("tokenizer", s("words"))]),
-                ),
-                (
-                    "a tokenizer object that is not ngram",
-                    opts(vec![(
-                        "tokenizer",
-                        obj(vec![("words", FfiValue::UInt32(3))]),
-                    )]),
-                ),
-                (
-                    "a zero n-gram",
-                    opts(vec![(
-                        "tokenizer",
-                        obj(vec![("ngram", FfiValue::UInt32(0))]),
-                    )]),
-                ),
-                ("a mistyped downcase", opts(vec![("downcase", s("yes"))])),
-                ("a negative k", opts(vec![("k", FfiValue::Int32(-3))])),
-                ("a float k", opts(vec![("k", FfiValue::Float64(3.0))])),
-                ("k out of bounds", opts(vec![("k", FfiValue::UInt32(17))])),
-                (
-                    "m not a power of two",
-                    opts(vec![("m", FfiValue::UInt32(300))]),
-                ),
-                (
-                    "m too wide for u16",
-                    opts(vec![("m", FfiValue::UInt64(1 << 17))]),
-                ),
-            ];
-            for (label, wire) in refused {
-                let error = IndexSpec::from_value(&wire).expect_err(label);
-                let reason = if label == "an option twice" {
-                    Reason::RepeatedKey
-                } else {
-                    Reason::UnknownOutput
-                };
-                assert!(
-                    matches!(error, Error::Plan { field: None, .. }),
-                    "{label}: {error:?}"
-                );
-                assert_eq!(error.reason(), Some(reason), "{label}");
-            }
-        }
-
-        /// A match index's options reach the derivation: the default is the
-        /// typed default's bytes, and other options derive other bytes —
-        /// those of a typed config naming the same options.
-        #[tokio::test]
-        async fn match_options_drive_the_derivation() {
-            struct Wide;
-            impl crate::sem::MatchConfig for Wide {
-                fn options() -> MatchOptions {
-                    MatchOptions {
-                        tokenizer: crate::sem::Tokenizer::Standard,
-                        downcase: false,
-                        k: 6,
-                        m: 1024,
-                    }
-                }
-            }
-            let cipher = cipher().await;
-            let keyset = cipher.default_keyset();
-            let ctx = context(s("users/x")).expect("context");
-            let text = || Scalar::of(&s("Alice Smith"), &default_match()).expect("text");
-            let wide = term(
-                &keyset,
-                text(),
-                &IndexSpec::Match(non_default_match()),
-                ctx.clone(),
-            )
-            .await
-            .expect("wide");
-            let typed = keyset
-                .match_terms::<Wide>("Alice Smith", nonempty!("users/x"))
-                .await
-                .expect("typed");
-            assert_eq!(wide, typed.to_bytes(), "the options are the typed config's");
-            let default = term(&keyset, text(), &default_match(), ctx)
-                .await
-                .expect("default");
-            assert_ne!(wide, default, "other options derive other terms");
-        }
-    }
-
-    mod given_a_scalar_holding_plaintext {
-        use super::*;
-
-        #[test]
-        fn debug_prints_none_of_it() {
-            let rendered = format!(
-                "{:?}",
-                Scalar::of(&s("hunter2"), &IndexSpec::Equality).expect("a scalar")
-            );
-            assert!(
-                !rendered.contains("hunter2"),
-                "a scalar's Debug must not print its plaintext: {rendered}"
-            );
-            assert!(
-                rendered.contains("Text"),
-                "a scalar's Debug names the variant, which is not secret: {rendered}"
-            );
-        }
-    }
-}
+mod tests;
 
 /// The typed side's lowering meets the wire form: an `Index`'s `spec()` is
 /// what a saved plan writes, so its options must survive the trip.
 #[cfg(test)]
 mod wire_form {
     use super::*;
-    use crate::sem::{MatchConfig, Tokenizer};
+    use crate::dynamic::test_frame::Tree;
+    use vitaminc_protected::AsProtectedRef as _;
+
+    fn index_of(value: &Tree) -> Result<IndexSpec, Error> {
+        IndexSpec::from_frame(
+            crate::dynamic::test_frame::frame_of(value)
+                .as_protected_ref()
+                .as_deref(),
+        )
+    }
+    use crate::index::{MatchConfig, Tokenizer};
     use crate::target::{Equality, Index, Match, Ope, Ore};
 
     /// Whole words, case kept: not the default configuration.
@@ -1196,6 +975,7 @@ mod wire_form {
             MatchOptions {
                 tokenizer: Tokenizer::Standard,
                 downcase: false,
+                short_words: false,
                 k: 4,
                 m: 512,
             }
@@ -1206,14 +986,14 @@ mod wire_form {
     fn every_typed_index_round_trips_through_the_wire_form() {
         let specs = [
             Index::<String>::spec(&Equality),
-            Index::<String>::spec(&Match::default()),
+            Index::<String>::spec(&Match),
             Index::<String>::spec(&Match::<Words>::new()),
             Index::<String>::spec(&Ore),
             Index::<String>::spec(&Ope),
         ];
         for spec in specs {
             assert_eq!(
-                IndexSpec::from_value(&spec.to_value()).expect("reads back"),
+                index_of(&crate::dynamic::test_frame::value_of(&spec)).expect("reads back"),
                 spec,
                 "{spec:?} survives the data form"
             );
@@ -1222,10 +1002,10 @@ mod wire_form {
 
     #[test]
     fn a_default_match_index_is_the_bare_match_key() {
-        let spec = Index::<String>::spec(&Match::default());
+        let spec = Index::<String>::spec(&Match);
         assert!(matches!(
-            spec.to_value(),
-            FfiValue::String(key) if super::utf8(&key) == Some("match")
+            crate::dynamic::test_frame::value_of(&spec),
+            Tree::String(key) if key == "match"
         ));
     }
 
@@ -1234,7 +1014,7 @@ mod wire_form {
         let spec = Index::<String>::spec(&Match::<Words>::new());
         assert_eq!(spec, IndexSpec::Match(Words::options()));
         assert!(
-            matches!(spec.to_value(), FfiValue::Object(_)),
+            matches!(crate::dynamic::test_frame::value_of(&spec), Tree::Object(_)),
             "non-default options are written, not dropped"
         );
     }

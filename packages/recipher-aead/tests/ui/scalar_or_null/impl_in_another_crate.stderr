@@ -1,0 +1,39 @@
+error[E0277]: `ScalarOrNull` cannot be implemented for `Reading`
+  --> tests/ui/scalar_or_null/impl_in_another_crate.rs:19:23
+   |
+19 | impl ScalarOrNull for Reading {
+   |                       ^^^^^^^ `ScalarOrNull` is implemented only in `recipher-aead`
+   |
+help: the trait `recipher_aead::Scalar` is not implemented for `Reading`
+  --> tests/ui/scalar_or_null/impl_in_another_crate.rs:9:1
+   |
+ 9 | struct Reading(Option<u32>);
+   | ^^^^^^^^^^^^^^
+   = note: a `Scalar` is a `ScalarOrNull`, and so is an `Option` of a `Scalar`. No other impl is accepted.
+   = note: a type that is one scalar implements `Scalar`. It is then a `ScalarOrNull`, with no other code.
+   = note: for a type with an `Option` of a scalar inside, pass that `Option` instead. Or derive `Encrypt` on a newtype of the scalar, and pass an `Option` of the newtype.
+   = help: the following other types implement trait `recipher_aead::Scalar`:
+             &'a vitaminc_protected::protected::Protected<T>
+             &Raw<'_>
+             &Vec<u8>
+             &[u8; N]
+             &[u8]
+             &bool
+             &f32
+             &f64
+           and $N others
+   = note: required for `Reading` to implement `plaintext::sealed::Sealed`
+note: required by a bound in `ScalarOrNull`
+  --> src/plaintext/mod.rs
+   |
+   | pub trait ScalarOrNull: Encrypt + sealed::Sealed {
+   |                                   ^^^^^^^^^^^^^^ required by this bound in `ScalarOrNull`
+   = note: `ScalarOrNull` is a "sealed trait", because to implement it you also need to implement `recipher_aead::plaintext::sealed::Sealed`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             std::option::Option<T>
+             &'a std::option::Option<T>
+             &'a vitaminc_protected::protected::Protected<std::option::Option<T>>
+             &vitaminc_protected::as_protected_ref::ProtectedRef<'a, std::option::Option<T>>
+             vitaminc_protected::protected::Protected<std::option::Option<T>>
+             vitaminc_protected::as_protected_ref::ProtectedRef<'a, std::option::Option<T>>
+             T

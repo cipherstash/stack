@@ -1,0 +1,72 @@
+[package]
+name = "recipher-aead"
+description = "Authenticated encryption with associated data (AEAD) for structured values: the plaintext data model, the sealed tree and the transport frame."
+documentation = "https://docs.rs/recipher-aead"
+version = "0.10.0"
+repository = "https://github.com/cipherstash/stack"
+authors = ["Dan Draper <dan@cipherstash.com>"]
+edition = "2021"
+homepage = "https://cipherstash.com"
+license = "MIT"
+keywords = ["cryptography", "security"]
+categories = ["cryptography"]
+rust-version = "1.89.0"
+
+[package.metadata.docs.rs]
+features = ["jiff", "rust_decimal", "uuid"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[dependencies]
+recipher-derive = { version = "0.10.0", path = "../recipher-derive" }
+vitaminc-context = "0.10.0"
+vitaminc-protected = "0.10.0"
+
+serde = { version = "1", features = ["derive"] }
+thiserror = "2.0.18"
+zeroize = { version = "1", features = ["derive"] }
+
+# Optional `Encrypt` sources for logical types: a date and a timestamp,
+# a decimal, and a uuid. Each is a few lines over the core model.
+# jiff without its default features: no time-zone database, no system
+# time-zone lookup and no filesystem access, only the civil and instant types.
+# 1.0.1 at least: 1.0.0 can parse an instant below its own minimum
+# (BurntSushi/jiff#714), which has no encoding.
+[dependencies.jiff]
+version = "1.0.1"
+default-features = false
+optional = true
+
+[dependencies.rust_decimal]
+version = "1.41"
+default-features = false
+features = ["std"]
+optional = true
+
+[dependencies.uuid]
+version = "1"
+default-features = false
+optional = true
+
+[features]
+jiff = ["dep:jiff"]
+rust_decimal = ["dep:rust_decimal"]
+uuid = ["dep:uuid"]
+# Not an API. Makes `plaintext::render`, the path notation tests assert
+# against, reachable from sibling crates' tests. Only path-only
+# dev-dependencies turn it on, so no published build has it.
+test-support = []
+
+[dev-dependencies]
+# Only the test that pins `into_aad` and `into_prf_context` to the same
+# bytes needs the PRF crate. The workspace's `[patch.crates-io]` resolves
+# it to the copy in packages/vitaminc-prf. That crate names this one by its
+# old name, which resolves to the thin crate in packages/vitaminc-aead. The
+# thin crate re-exports this one.
+vitaminc-prf = "0.10.0"
+vitaminc-context = { version = "0.10.0", features = ["arbitrary"] }
+quickcheck = "1.1.0"
+quickcheck_macros = "1.2.0"
+# Compile-fail tests for the derive macros' guards — see tests/derive_ui.rs.
+trybuild = "1.0.118"
+serde_json = "1"
+jiff = { version = "1.0.1", default-features = false }

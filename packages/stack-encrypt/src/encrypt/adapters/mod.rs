@@ -1,0 +1,19 @@
+//! The adapters: each takes a declaration and is a declaration.
+//!
+//! Each file has one adapter. It also has the trait that is the bound of
+//! the adapter's method of [`Declaration`](crate::encrypt::Declaration).
+//! The trait says which declarations take the adapter.
+
+mod bind;
+mod index;
+mod partition;
+mod path;
+
+pub use bind::{Bind, BindDeclaration};
+#[doc(hidden)]
+pub use index::{
+    AddIndex, Found, FoundIndex, IndexAnswering, JoinAnswer, NoIndex, OneIndexForEachOperator,
+};
+pub use index::{IndexDeclaration, Indexed, TakesAnIndex};
+pub use partition::{Partition, PartitionDeclaration};
+pub use path::{Path, PathDeclaration, PathLabelling};

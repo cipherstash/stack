@@ -1,10 +1,12 @@
 # Fuzz crate for stack-encrypt's frozen byte decoders.
 #
 # This is a DETACHED crate: the `[workspace]` table at the bottom makes it its
-# own workspace root so the libfuzzer-sys dependency and the nightly-only build
+# own workspace root so the libfuzzer-sys dependency and the cargo-fuzz build
 # never touch the main monorepo workspace. It is not a member of the root
-# workspace (see the root Cargo.toml `members` list). Run via the `fuzz:*`
-# mise tasks, which invoke `cargo +nightly fuzz run`.
+# workspace (see the root Cargo.toml `members` list). Run it through the
+# `fuzz:*` mise tasks. They run `cargo fuzz run --sanitizer none` on the Rust
+# that the root mise.toml pins. A sanitizer needs a nightly: see
+# docs/fuzzing.md.
 [package]
 name = "stack-encrypt-fuzz"
 version = "0.0.0"
@@ -15,15 +17,22 @@ edition = "2021"
 cargo-fuzz = true
 
 [dependencies]
-# `Protected`, for the check_record model's passthrough-of-bytes node: the
+# `Controlled`, to take a passthrough node's frame out of its wrapper: the
 # same line stack-encrypt builds on.
-vitaminc-protected = "0.5.1"
+vitaminc-protected = "0.10.0"
+# The sinks the record harness writes its plans and passthroughs through.
+recipher-aead = { path = "../../recipher-aead", version = "0.10.0" }
 libfuzzer-sys = "0.4"
-# Structure-aware inputs for `check_record` and `plan_build`: the mirror
-# types derive `Arbitrary`, so the fuzzer mutates trees and plans, not bytes.
+# Structure-aware inputs for `check_record`: the mirror types derive
+# `Arbitrary`, so the fuzzer mutates trees and plans, not bytes.
 arbitrary = { version = "1", features = ["derive"] }
 # The fixed leaf the record harness fills its sealed nodes with.
 uuid = "1.8"
+# The JSON index's wire form is JSON: the `json_wire_decode` harness reads it.
+serde_json = "1"
+# The transport codec of a ciphertext tree: the `ciphertext_decode` harness
+# decodes with it, and writes back what it decoded.
+recipher-frame = { path = "../../recipher-frame", version = "0.10.0" }
 
 [dependencies.stack-encrypt]
 path = ".."
@@ -31,7 +40,9 @@ path = ".."
 # reqwest and its TLS stack stay out of the fuzz build.
 default-features = false
 # `dynamic`: the record plan and preflight the `check_record` target drives.
-features = ["dynamic"]
+# `fuzz`: the reader of a label's value, which is crate-private, for the
+# `label_value` and `ciphertext_decode` targets.
+features = ["dynamic", "fuzz"]
 
 [[bin]]
 name = "sealed_value_decode"
@@ -54,12 +65,55 @@ test = false
 doc = false
 bench = false
 
+
 [[bin]]
-name = "plan_build"
-path = "fuzz_targets/plan_build.rs"
+name = "json_wire_decode"
+path = "fuzz_targets/json_wire_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_text"
+path = "fuzz_targets/json_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "label_parse"
+path = "fuzz_targets/label_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ciphertext_decode"
+path = "fuzz_targets/ciphertext_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "label_value"
+path = "fuzz_targets/label_value.rs"
 test = false
 doc = false
 bench = false
 
 [workspace]
 resolver = "2"
+
+# recipher-aead, its sibling crates, recipher-normalize, vitaminc-prf and
+# vitaminc-ore 0.10 are in this repository. They are not published from
+# here yet. Crates from crates.io, and vitaminc-prf and vitaminc-ore, depend
+# on vitaminc-aead 0.10 and vitaminc-normalize 0.10, the old names of
+# recipher-aead and recipher-normalize. These lines point the old names at
+# thin crates in this repository that re-export the renamed crates, and the
+# other two at the copies here, as the root workspace does (see its
+# [patch.crates-io]).
+[patch.crates-io]
+vitaminc-aead = { path = "../../vitaminc-aead" }
+vitaminc-normalize = { path = "../../vitaminc-normalize" }
+vitaminc-prf = { path = "../../vitaminc-prf" }
+vitaminc-ore = { path = "../../vitaminc-ore" }

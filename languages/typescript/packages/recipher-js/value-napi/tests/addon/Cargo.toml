@@ -1,0 +1,42 @@
+[package]
+name = "recipher-value-napi-test-addon"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# `serde-json` is napi-rs's own conversion between a JavaScript value and a
+# `serde_json::Value`. `tests/json.cjs` pins what it does, beside what the
+# bridge does.
+napi = { version = "3", default-features = false, features = ["napi6", "serde-json"] }
+napi-derive = "3"
+serde_json = "1"
+# For a refusal's code. The code is the refusal's diagnostic code.
+miette = "7.5.0"
+recipher-aead = { path = "../../../../../../../packages/recipher-aead", version = "0.10.0", features = ["rust_decimal"] }
+recipher-value-napi = { path = "../.." }
+# Encrypts and decrypts the suites' values. `test-support` is its in-memory
+# key source, `FakeDataKeySource`.
+stack-encrypt = { path = "../../../../../../../packages/stack-encrypt", default-features = false, features = ["test-support"] }
+# `executor::block_on`: the key source answers at once, so each call waits
+# on its own thread.
+futures = { version = "0.3.25", default-features = false, features = ["executor"] }
+vitaminc-protected = "0.10.0"
+
+[build-dependencies]
+napi-build = "2"
+
+# Crates from crates.io depend on vitaminc-aead 0.10, the old name of
+# recipher-aead. This line points them at a thin crate in this repository
+# that re-exports recipher-aead, as the root workspace does (see its
+# [patch.crates-io]).
+[patch.crates-io]
+vitaminc-aead = { path = "../../../../../../../packages/vitaminc-aead" }
+vitaminc-normalize = { path = "../../../../../../../packages/vitaminc-normalize" }
+vitaminc-prf = { path = "../../../../../../../packages/vitaminc-prf" }
+vitaminc-ore = { path = "../../../../../../../packages/vitaminc-ore" }

@@ -1,7 +1,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use stack_encrypt::sem::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
+use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OpeTerm, OreTerm};
 
 // Fuzz the SEM index-term byte decoders: stored terms come back through these
 // before comparison, so the bytes are attacker-controlled and decoding must
@@ -21,21 +21,21 @@ fuzz_target!(|bytes: &[u8]| {
     }
     let _ = MatchTerms::<DefaultMatch>::from_bytes(bytes);
     // One fixed-width and one variable-width CLLW output each for ORE and OPE.
-    if let Ok(term) = OreTerm::<u64>::from_bytes(bytes) {
+    if let Ok(term) = OreTerm::<u64>::from_bytes(bytes.to_vec()) {
         assert_eq!(
             term.as_bytes(),
             bytes,
             "OreTerm<u64> decode is not lossless"
         );
     }
-    if let Ok(term) = OreTerm::<String>::from_bytes(bytes) {
+    if let Ok(term) = OreTerm::<String>::from_bytes(bytes.to_vec()) {
         assert_eq!(
             term.as_bytes(),
             bytes,
             "OreTerm<String> decode is not lossless"
         );
     }
-    if let Ok(term) = OpeTerm::<String>::from_bytes(bytes) {
+    if let Ok(term) = OpeTerm::<String>::from_bytes(bytes.to_vec()) {
         assert_eq!(
             term.as_bytes(),
             bytes,

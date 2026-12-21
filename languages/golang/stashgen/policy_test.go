@@ -104,8 +104,10 @@ func TestGenerateFromAPolicy(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Errorf("generated file differs from %s:\n%s", golden, got)
 	}
-	if !strings.Contains(notices.String(), "pb.Individual prints its sealed fields in the clear") {
-		t.Errorf("notices = %q", notices.String())
+	// pb.Individual is in another package, which -redact refuses, so the
+	// notice does not suggest it.
+	if want := "stashgen: pb.Individual prints its sealed fields in the clear, and stashgen cannot add print methods to a type from another package.\n"; !strings.Contains(notices.String(), want) || strings.Contains(notices.String(), "-redact") {
+		t.Errorf("notices = %q\nwant a line %q", notices.String(), want)
 	}
 	// The policy path and the tag path write the same file for the same
 	// declaration, but for the header comments the tag path cannot know.
@@ -159,7 +161,7 @@ func TestGenerateRefusals(t *testing.T) {
 		{"no context", policy.SourceFunc(individualFacts), policy.ForMessage(struct{}{}, "", base), "ForMessage needs a Context"},
 		{"an index the engine refuses", policy.SourceFunc(individualFacts),
 			individualRules(policy.When(policy.Field("name"), policy.EncryptIndex(policy.Match(policy.IndexOption{Key: "k", Value: "3"})))),
-			"pb.Individual.Name: index match(k=3): a query term uses only the default index options"},
+			"pb.Individual.Name: index match(k=3): stashgen does not write index options"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -1,0 +1,37 @@
+[package]
+name = "vitaminc-prf"
+description = "Structured pseudorandom functions for the VitaminC cryptographic suite."
+documentation = "https://docs.rs/vitaminc-prf"
+version = "0.10.0"
+edition = "2021"
+repository = "https://github.com/cipherstash/stack"
+homepage = "https://cipherstash.com"
+license = "MIT"
+authors = ["Dan Draper <dan@cipherstash.com>"]
+keywords = ["cryptography", "security"]
+categories = ["cryptography"]
+rust-version = "1.89.0"
+# Not published from this repository yet: crates.io serves 0.10.0, which was
+# published from cipherstash/vitaminc. release-plz.toml lists it with
+# `release = false`. Every workspace that resolves it patches crates.io's
+# copy to this one.
+publish = false
+
+[package.metadata.docs.rs]
+features = ["normalize"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[features]
+default = []
+# `PrfValue` for `vitaminc_normalize::Normalized` and `EqualityTerm`: equality
+# terms over the plaintext data model. Off, this crate depends on neither
+# `vitaminc-normalize` nor its Unicode tables.
+normalize = ["dep:vitaminc-normalize", "dep:vitaminc-aead"]
+
+[dependencies]
+vitaminc-normalize = { version = "0.10.0", path = "../vitaminc-normalize", optional = true }
+vitaminc-aead = { version = "0.10.0", path = "../vitaminc-aead", optional = true }
+mutants = "0.0.4"
+thiserror = "2.0.18"
+vitaminc-context = "0.10.0"
+vitaminc-protected = "0.10.0"

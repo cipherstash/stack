@@ -851,6 +851,199 @@ impl AuthError {
     }
 }
 
+impl AuthError {
+    /// Another error equal to this one: the same variant, codes, message,
+    /// help and fields, for an error handed to more than one caller (a
+    /// failed refresh's, say). `AuthError` is not `Clone`, because some
+    /// variants wrap another library's error, so each is rebuilt:
+    ///
+    /// - a transport's error, the source of a [`RequestError`], comes back
+    ///   as its text, cause by cause;
+    /// - an I/O error keeps its kind, and its OS error code if it had one;
+    /// - a profile file's JSON error keeps its kind of error, but not where
+    ///   in the file it was. Its text is never copied: it can quote the
+    ///   file, and a profile file contains a token.
+    pub(crate) fn replay(&self) -> Self {
+        match self {
+            // Variants with a fixed message, and `Custom`, rebuild exactly
+            // from their code and message.
+            Self::AccessDenied(_)
+            | Self::InvalidGrant(_)
+            | Self::InvalidClient(_)
+            | Self::MissingWorkspaceCrn(_)
+            | Self::NotAuthenticated(_)
+            | Self::TokenExpired(_)
+            | Self::AlreadyConsumed(_)
+            | Self::Custom(_) => self.replay_by_code(),
+            Self::Request(e) => RequestError(replay_transport_error(&*e.0)).into(),
+            Self::InvalidUrl(InvalidUrl(e)) => InvalidUrl(*e).into(),
+            Self::Region(UnsupportedRegion(e)) => UnsupportedRegion(replay_region(e)).into(),
+            Self::InvalidCrn(InvalidCrn(e)) => self.replay_crn(e),
+            Self::WorkspaceMismatch(e) => WorkspaceMismatch {
+                expected_workspace: e.expected_workspace,
+                token_workspace: e.token_workspace,
+            }
+            .into(),
+            Self::InvalidWorkspaceId(InvalidWorkspaceId(e)) => match replay_workspace_id(e) {
+                Some(e) => InvalidWorkspaceId(e).into(),
+                None => self.replay_by_code(),
+            },
+            Self::InvalidAccessKey(InvalidAccessKeyError(e)) => {
+                InvalidAccessKeyError(replay_access_key(e)).into()
+            }
+            Self::InvalidToken(InvalidToken(message)) => InvalidToken(message.clone()).into(),
+            Self::UsageLimitExceeded(UsageLimitExceeded(message)) => {
+                UsageLimitExceeded(message.clone()).into()
+            }
+            Self::OrgNotProvisioned(OrgNotProvisioned(message)) => {
+                OrgNotProvisioned(message.clone()).into()
+            }
+            Self::Server(ServerError(message)) => ServerError(message.clone()).into(),
+            Self::Internal(InternalError(message)) => InternalError(message.clone()).into(),
+            Self::Store(StoreError(e)) => match replay_profile_error(e) {
+                Some(e) => StoreError(e).into(),
+                None => self.replay_by_code(),
+            },
+        }
+    }
+
+    /// [`replay`](Self::replay) for an `InvalidCrn` error, which wraps `e`.
+    fn replay_crn(&self, e: &cts_common::InvalidCrn) -> Self {
+        use cts_common::InvalidCrn as C;
+        match e {
+            C::InvalidFormat(input) => InvalidCrn(C::InvalidFormat(input.clone())).into(),
+            C::InvalidRegion(e) => InvalidCrn(C::InvalidRegion(replay_region(e))).into(),
+            C::InvalidWorkspaceId(e) => match replay_workspace_id(e) {
+                Some(e) => InvalidCrn(C::InvalidWorkspaceId(e)).into(),
+                None => self.replay_by_code(),
+            },
+        }
+    }
+
+    /// The error rebuilt from its code, message, and fields, for a wrapped
+    /// error that cannot be rebuilt itself.
+    fn replay_by_code(&self) -> Self {
+        Self::from_error_code(self.error_code(), self.to_string(), &self.payload())
+    }
+}
+
+/// A transport's error, replayed as its text: the error, then each cause.
+#[derive(Debug)]
+struct ReplayedCause {
+    message: String,
+    source: Option<Box<ReplayedCause>>,
+}
+
+impl std::fmt::Display for ReplayedCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ReplayedCause {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source
+            .as_deref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+    }
+}
+
+/// How many causes of a transport's error are replayed, after the error
+/// itself. A chain this long is a loop or a bug.
+const MAX_REPLAYED_CAUSES: usize = 16;
+
+/// The source of a [`RequestError`], rebuilt for [`AuthError::replay`].
+fn replay_transport_error(
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+    #[cfg(not(feature = "http"))]
+    if error.is::<crate::transport::NoTransport>() {
+        return Box::new(crate::transport::NoTransport);
+    }
+    let mut causes = Vec::new();
+    let mut next = error.source();
+    while let Some(cause) = next {
+        if causes.len() == MAX_REPLAYED_CAUSES {
+            break;
+        }
+        causes.push(cause.to_string());
+        next = cause.source();
+    }
+    let source = causes.into_iter().rev().fold(None, |source, message| {
+        Some(Box::new(ReplayedCause { message, source }))
+    });
+    Box::new(ReplayedCause {
+        message: error.to_string(),
+        source,
+    })
+}
+
+fn replay_access_key(error: &access_key::InvalidAccessKey) -> access_key::InvalidAccessKey {
+    use access_key::InvalidAccessKey as K;
+    match error {
+        K::MissingPrefix => K::MissingPrefix,
+        K::MissingDot => K::MissingDot,
+        K::EmptyKeyId => K::EmptyKeyId,
+        K::EmptySecret => K::EmptySecret,
+    }
+}
+
+fn replay_region(error: &cts_common::RegionError) -> cts_common::RegionError {
+    match error {
+        cts_common::RegionError::InvalidRegion(input) => {
+            cts_common::RegionError::InvalidRegion(input.clone())
+        }
+        cts_common::RegionError::InvalidHostFqdn(input) => {
+            cts_common::RegionError::InvalidHostFqdn(input.clone())
+        }
+    }
+}
+
+/// `cts_common::InvalidWorkspaceId` keeps the refused text private, and
+/// shows it after a fixed prefix. Parsing that text again refuses it the
+/// same way. `None` if the prefix has changed, or the text now parses.
+fn replay_workspace_id(
+    error: &cts_common::InvalidWorkspaceId,
+) -> Option<cts_common::InvalidWorkspaceId> {
+    let shown = error.to_string();
+    let input = shown.strip_prefix("Invalid workspace ID: ")?;
+    input.parse::<cts_common::WorkspaceId>().err()
+}
+
+/// A profile error rebuilt for [`AuthError::replay`], or `None` for a
+/// variant added to `stack_profile` since.
+fn replay_profile_error(
+    error: &stack_profile::ProfileError,
+) -> Option<stack_profile::ProfileError> {
+    use stack_profile::ProfileError as P;
+    Some(match error {
+        P::Io(e) => P::Io(match e.raw_os_error() {
+            Some(code) => std::io::Error::from_raw_os_error(code),
+            None => std::io::Error::from(e.kind()),
+        }),
+        P::Json(e) => P::Json(replay_json_error(e)?),
+        P::HomeDirNotFound => P::HomeDirNotFound,
+        P::NotFound { path } => P::NotFound { path: path.clone() },
+        P::InvalidFilename(name) => P::InvalidFilename(name.clone()),
+        P::NoCurrentWorkspace => P::NoCurrentWorkspace,
+        P::InvalidWorkspaceId(id) => P::InvalidWorkspaceId(id.clone()),
+        P::WorkspaceNotFound(id) => P::WorkspaceNotFound(id.clone()),
+        _ => return None,
+    })
+}
+
+/// A JSON error of the same kind as `error`, at no particular position.
+/// `None` only if serde_json stops refusing the two inputs below.
+fn replay_json_error(error: &serde_json::Error) -> Option<serde_json::Error> {
+    use serde_json::error::Category;
+    Some(match error.classify() {
+        Category::Io => serde_json::Error::io(std::io::Error::other("replayed")),
+        Category::Syntax => serde_json::from_str::<serde_json::Value>("!").err()?,
+        Category::Eof => serde_json::from_str::<serde_json::Value>("").err()?,
+        Category::Data => <serde_json::Error as serde::de::Error>::custom("replayed"),
+    })
+}
+
 /// `message.trim()`, or `default` if that's blank — the shared fallback for
 /// the account-refusal codes in [`AuthError::from_error_code`], so an empty
 /// message never produces a blank `Display` and the two codes can't drift
@@ -1653,6 +1846,147 @@ mod tests {
                 "stack_profile::not_found",
             ),
         ]
+    }
+
+    /// Everything a caller can read from an error, for comparing an error
+    /// with its replay: the codes, message, help, fields, how it is
+    /// classified, and the text of each cause.
+    fn readable(error: &AuthError) -> String {
+        use miette::Diagnostic;
+        let mut causes = Vec::new();
+        let mut next = std::error::Error::source(error);
+        while let Some(cause) = next {
+            causes.push(cause.to_string());
+            next = cause.source();
+        }
+        format!(
+            "{} {:?} {error} {:?} {:?} {} {} {} {causes:?}",
+            error.error_code(),
+            error.code().map(|c| c.to_string()),
+            error.help().map(|h| h.to_string()),
+            error.payload(),
+            error.is_retryable(),
+            error.is_credential_rejection(),
+            error.is_account_refusal(),
+        )
+    }
+
+    /// A replayed error reads exactly as the original, for every variant
+    /// and for each kind of profile error a store can fail with.
+    #[test]
+    fn a_replayed_error_reads_as_the_original() {
+        use stack_profile::ProfileError as P;
+        let mut errors: Vec<AuthError> = every_variant().into_iter().map(|row| row.0).collect();
+        errors.extend(
+            [
+                P::Io(std::io::Error::from_raw_os_error(2)),
+                P::Io(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+                P::HomeDirNotFound,
+                P::InvalidFilename("../x".into()),
+                P::NoCurrentWorkspace,
+                P::InvalidWorkspaceId("short".into()),
+                P::WorkspaceNotFound("ZVATKW3VHMFG27DY".into()),
+            ]
+            .map(AuthError::from),
+        );
+        let region = |host: bool| {
+            let input = "nowhere".to_string();
+            if host {
+                cts_common::RegionError::InvalidHostFqdn(input)
+            } else {
+                cts_common::RegionError::InvalidRegion(input)
+            }
+        };
+        let workspace_id = || "short".parse::<cts_common::WorkspaceId>().unwrap_err();
+        for host in [false, true] {
+            errors.push(UnsupportedRegion(region(host)).into());
+            errors.push(InvalidCrn(cts_common::InvalidCrn::InvalidRegion(region(host))).into());
+        }
+        errors.push(InvalidCrn(cts_common::InvalidCrn::InvalidFormat("x".into())).into());
+        errors.push(InvalidCrn(cts_common::InvalidCrn::InvalidWorkspaceId(workspace_id())).into());
+        errors.extend(
+            [
+                access_key::InvalidAccessKey::MissingPrefix,
+                access_key::InvalidAccessKey::MissingDot,
+                access_key::InvalidAccessKey::EmptyKeyId,
+                access_key::InvalidAccessKey::EmptySecret,
+            ]
+            .map(|e| AuthError::from(InvalidAccessKeyError(e))),
+        );
+        for error in errors {
+            assert_eq!(readable(&error.replay()), readable(&error), "{error:?}");
+        }
+    }
+
+    /// A transport error and its causes, `depth` errors in all.
+    #[derive(Debug)]
+    struct Link(usize, Option<Box<Link>>);
+
+    impl std::fmt::Display for Link {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "link {}", self.0)
+        }
+    }
+
+    impl std::error::Error for Link {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.1
+                .as_deref()
+                .map(|link| link as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    fn transport_error(depth: usize) -> AuthError {
+        let chain = (0..depth)
+            .rev()
+            .fold(None, |source, n| Some(Box::new(Link(n, source))));
+        RequestError(chain.unwrap()).into()
+    }
+
+    /// A transport error's causes are replayed in order, as text.
+    #[test]
+    fn a_replayed_transport_error_keeps_its_causes() {
+        let error = transport_error(3);
+        assert_eq!(readable(&error.replay()), readable(&error));
+    }
+
+    /// A chain of causes too long to be real is cut short in a replay.
+    #[test]
+    fn a_replayed_transport_error_keeps_a_bounded_chain() {
+        let replayed = transport_error(40).replay();
+        let mut causes = 0;
+        let mut next = std::error::Error::source(&replayed);
+        while let Some(cause) = next {
+            causes += 1;
+            next = cause.source();
+        }
+        // The transport's error, then the causes kept after it.
+        assert_eq!(causes, 1 + MAX_REPLAYED_CAUSES);
+    }
+
+    /// A profile file's JSON error keeps its kind of error and its code in
+    /// a replay. Its position in the file is not kept.
+    #[test]
+    fn a_replayed_json_error_keeps_its_kind() {
+        use miette::Diagnostic;
+        let parse = |input: &str| {
+            serde_json::from_str::<std::collections::BTreeMap<String, u8>>(input).unwrap_err()
+        };
+        let read_failure = serde_json::Error::io(std::io::Error::other("unreadable"));
+        for json in [parse("{"), parse("!"), parse("[1]"), read_failure] {
+            let category = json.classify();
+            let error = AuthError::from(stack_profile::ProfileError::Json(json));
+            let replayed = error.replay();
+            let AuthError::Store(StoreError(stack_profile::ProfileError::Json(json))) = &replayed
+            else {
+                panic!("not a JSON error: {replayed:?}");
+            };
+            assert_eq!(json.classify(), category);
+            assert_eq!(
+                replayed.code().map(|c| c.to_string()),
+                error.code().map(|c| c.to_string())
+            );
+        }
     }
 
     /// The frozen codes and the miette codes are two names for one error:

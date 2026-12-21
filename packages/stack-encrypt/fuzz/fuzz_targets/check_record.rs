@@ -5,39 +5,67 @@
 //!
 //! This is the walk a binding's decrypt runs before any key is requested:
 //! it decides whether a stored tree fits its plan, and it is the only thing
-//! standing between a tree an attacker rewrote and `decrypt_as`, which
+//! standing between a tree an attacker rewrote and the decrypt, which
 //! opens no AEAD for a passthrough and would hand forged plaintext back as
 //! a successful decrypt. So the input is not bytes but a *structure*: an
 //! `Arbitrary`-derived mirror of a plan value and of a ciphertext tree,
 //! drawn from a small name alphabet so field names, output keys and map
 //! keys collide often, with passthroughs and duplicate keys anywhere.
 //!
-//! Two invariants. Neither `plan_with` nor `check_record` may panic on any
+//! Two invariants. Neither `Plan::from_frame_with` nor `check_record` may panic on any
 //! input. And for a plan that parses, `check_record` accepts the tree
 //! exactly when the model does — the rules from the record docs, written
 //! independently of the walk: one map, or a sequence of maps; every
 //! ciphertext-bearing plan field present exactly once in every row; that
-//! field a map with exactly one `"c"`; and under that `"c"` no passthrough
-//! and no repeated map key at any depth. A target field (one naming an EQL
-//! type) is present exactly once with exactly one `"eql"` node, which is a
-//! passthrough carrying bytes.
+//! field a map with exactly one `"c"`; and under that `"c"` no passthrough,
+//! no term and no repeated map key at any depth. A target field (one naming
+//! an EQL type) is present exactly once with exactly one `"eql"` node, which
+//! is a passthrough carrying bytes.
 //!
 //! Plans parse under a fixed resolver holding one producible type, `TextEq`
 //! over strings, so the target checks in `Plan::new_with` and the `"eql"`
-//! node read in `record_row` run under fuzzing; every other target name is
+//! node read in `encrypted_record` run under fuzzing; every other target name is
 //! refused when the plan is built, as under `NoTargets`.
 
 use std::sync::OnceLock;
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
-use stack_encrypt::dynamic::record::{check_record, plan_with, Plan};
+use recipher_aead::plaintext::{visit_map, AnySink, Physical, Raw};
+use stack_encrypt::dynamic::record::{check_record, Plan};
 use stack_encrypt::dynamic::{
-    FfiValue, Output, TargetDescriptor, TargetError, TargetResolver, ValueKind,
+    frame::{Frame, OwnedFrame},
+    Output, TargetDescriptor, TargetError, TargetOptions, TargetResolver, ValueKind,
 };
-use stack_encrypt::{KeysetCipher, Label, Pending, SealedValue, StackCipher, StackCipherText};
+use stack_encrypt::{
+    Encrypt, EncryptNull, KeysetCipher, Label, PassthroughFrame, Pending, SealedValue, StackCipher,
+    StackCipherText, Term,
+};
 use uuid::Uuid;
-use vitaminc_protected::Protected;
+use vitaminc_protected::{AsProtectedRef as _, Controlled};
+
+/// A value as a binding sends it: its frame. `None` for a value no frame
+/// carries (an object with a key given twice, or one nested too deep),
+/// which a binding could not send either.
+fn frame<T: Encrypt>(value: T) -> Option<OwnedFrame> {
+    OwnedFrame::of(value).ok()
+}
+
+/// An object of `entries`, in order.
+fn object(entries: Vec<(&'static str, OwnedFrame)>) -> Option<OwnedFrame> {
+    frame(Object(entries))
+}
+
+struct Object(Vec<(&'static str, OwnedFrame)>);
+
+impl Encrypt for Object {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        let len = Some(self.0.len());
+        visit_map(sink, len, self.0.iter().map(|(key, value)| (*key, value)))
+    }
+}
+
+impl EncryptNull for Object {}
 
 /// The resolver plans parse under: one producible type, `TextEq` over
 /// strings, and nothing that runs — `check_record` never reaches a cipher.
@@ -50,10 +78,10 @@ impl TargetResolver for Fixed {
             "text",
             "Eq",
             Some(ValueKind::String),
-            "public.eql_v3_text_eq",
+            "public.eql_v4_text_eq",
             vec!["eq".to_string()],
             Some("TextEqQuery".to_string()),
-            Some("eql_v3.query_text_eq".to_string()),
+            Some("eql_v4.query_text_eq".to_string()),
             true,
             None,
         )]
@@ -61,9 +89,11 @@ impl TargetResolver for Fixed {
     fn encrypt<'a, K: 'static>(
         &self,
         _: &str,
+        _: Option<&TargetOptions>,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: FfiValue,
+        _: &stack_encrypt::context::DeclaredContext,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("check_record runs no cipher")
     }
@@ -72,16 +102,19 @@ impl TargetResolver for Fixed {
         _: &str,
         _: &'a StackCipher<K>,
         _: &Label,
+        _: &stack_encrypt::context::DeclaredContext,
         _: &[u8],
-    ) -> Result<Pending<'a, FfiValue, K>, TargetError> {
+    ) -> Result<Pending<'a, OwnedFrame, K>, TargetError> {
         unreachable!("check_record runs no cipher")
     }
     fn query<'a, K: 'static>(
         &self,
         _: &str,
+        _: &stack_encrypt::target::IndexSpec,
         _: &'a KeysetCipher<'_, K>,
         _: &Label,
-        _: FfiValue,
+        _: &stack_encrypt::context::DeclaredContext,
+        _: Frame<'_>,
     ) -> Result<Pending<'a, Vec<u8>, K>, TargetError> {
         unreachable!("check_record runs no cipher")
     }
@@ -139,19 +172,22 @@ enum Ctx {
 }
 
 impl Ctx {
-    fn into_value(self) -> FfiValue {
-        let text = |name: Name| FfiValue::String(name.as_str().into());
+    fn into_value(self) -> Option<OwnedFrame> {
         match self {
-            Ctx::Label(a, b) => FfiValue::Array(vec![text(a), text(b)]),
-            Ctx::Extended(a, b, part) => FfiValue::Array(vec![
-                FfiValue::Array(vec![text(a), text(b)]),
-                FfiValue::UInt32(part),
-            ]),
-            Ctx::Text(name) => text(name),
-            Ctx::I64(v) => FfiValue::Int64(v),
-            Ctx::U32(v) => FfiValue::UInt32(v),
-            Ctx::List(items) => FfiValue::Array(items.into_iter().map(Ctx::into_value).collect()),
-            Ctx::Bool(v) => FfiValue::Bool(v),
+            Ctx::Label(a, b) => frame(vec![a.as_str(), b.as_str()]),
+            Ctx::Extended(a, b, part) => {
+                frame(vec![frame(vec![a.as_str(), b.as_str()])?, frame(part)?])
+            }
+            Ctx::Text(name) => frame(name.as_str()),
+            Ctx::I64(v) => frame(v),
+            Ctx::U32(v) => frame(v),
+            Ctx::List(items) => frame(
+                items
+                    .into_iter()
+                    .map(Ctx::into_value)
+                    .collect::<Option<Vec<_>>>()?,
+            ),
+            Ctx::Bool(v) => frame(v),
         }
     }
 }
@@ -212,27 +248,20 @@ impl Kind {
 }
 
 impl SpecEntry {
-    fn into_entry(self) -> (String, FfiValue) {
-        match self {
-            SpecEntry::Context(ctx) => ("context".to_string(), ctx.into_value()),
+    fn into_entry(self) -> Option<(&'static str, OwnedFrame)> {
+        Some(match self {
+            SpecEntry::Context(ctx) => ("context", ctx.into_value()?),
             SpecEntry::Outputs(names) => (
-                "outputs".to_string(),
-                FfiValue::Array(
-                    names
-                        .into_iter()
-                        .map(|n| FfiValue::String(n.as_str().into()))
-                        .collect(),
-                ),
+                "outputs",
+                frame(names.into_iter().map(Name::as_str).collect::<Vec<_>>())?,
             ),
-            SpecEntry::Target(name) => {
-                ("target".to_string(), FfiValue::String(name.as_str().into()))
-            }
-            SpecEntry::Type(kind) => ("type".to_string(), FfiValue::String(kind.as_str().into())),
-            SpecEntry::ContextWrongShape(v) => ("context".to_string(), FfiValue::UInt32(v)),
-            SpecEntry::OutputsWrongShape(v) => ("outputs".to_string(), FfiValue::UInt32(v)),
-            SpecEntry::TargetWrongShape(v) => ("target".to_string(), FfiValue::UInt32(v)),
-            SpecEntry::Unknown(ctx) => ("bogus".to_string(), ctx.into_value()),
-        }
+            SpecEntry::Target(name) => ("target", frame(name.as_str())?),
+            SpecEntry::Type(kind) => ("type", frame(kind.as_str())?),
+            SpecEntry::ContextWrongShape(v) => ("context", frame(v)?),
+            SpecEntry::OutputsWrongShape(v) => ("outputs", frame(v)?),
+            SpecEntry::TargetWrongShape(v) => ("target", frame(v)?),
+            SpecEntry::Unknown(ctx) => ("bogus", ctx.into_value()?),
+        })
     }
 }
 
@@ -243,32 +272,35 @@ struct PlanSpec {
 }
 
 impl PlanSpec {
-    fn into_value(self) -> FfiValue {
-        FfiValue::Object(
-            self.fields
-                .into_iter()
-                .map(|(name, entries)| {
-                    (
-                        name.as_str().to_string(),
-                        FfiValue::Object(entries.into_iter().map(SpecEntry::into_entry).collect()),
-                    )
-                })
-                .collect(),
-        )
+    fn into_value(self) -> Option<OwnedFrame> {
+        let fields = self
+            .fields
+            .into_iter()
+            .map(|(name, entries)| {
+                let spec = entries
+                    .into_iter()
+                    .map(SpecEntry::into_entry)
+                    .collect::<Option<Vec<_>>>()?;
+                Some((name.as_str(), object(spec)?))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        object(fields)
     }
 }
 
 /// A stored ciphertext tree, with every `CipherText` variant reachable. A
 /// passthrough carries a null or bytes: a target field's `"eql"` node is a
-/// passthrough of bytes, and one of anything else is refused.
+/// passthrough of bytes, and one of anything else is refused. A term node
+/// has fixed bytes. An index output is a term. A term under `"c"` is
+/// refused.
 #[derive(Arbitrary, Debug)]
 enum Tree {
     Single,
-    None,
     EmptySequence,
     EmptyMap,
     Passthrough,
     PassthroughBytes,
+    Term,
     Sequence(Vec<Tree>),
     Map(Vec<(Name, Tree)>),
 }
@@ -284,17 +316,21 @@ fn leaf() -> SealedValue {
     .clone()
 }
 
+/// A value as a passthrough node: its frame, in the clear.
+fn passthrough<T: Encrypt>(value: T) -> StackCipherText {
+    let frame = frame(value).expect("a scalar frames");
+    StackCipherText::Passthrough(PassthroughFrame(frame.into_buffer().risky_unwrap()))
+}
+
 impl Tree {
     fn into_ciphertext(self) -> StackCipherText {
         match self {
             Tree::Single => StackCipherText::Single(leaf()),
-            Tree::None => StackCipherText::None(leaf()),
             Tree::EmptySequence => StackCipherText::EmptySequence(leaf()),
             Tree::EmptyMap => StackCipherText::EmptyMap(leaf()),
-            Tree::Passthrough => StackCipherText::Passthrough(Box::new(FfiValue::Null)),
-            Tree::PassthroughBytes => StackCipherText::Passthrough(Box::new(FfiValue::Bytes(
-                Protected::new(b"{}".to_vec()),
-            ))),
+            Tree::Passthrough => passthrough(Raw(None, Physical::Null)),
+            Tree::PassthroughBytes => passthrough(b"{}"),
+            Tree::Term => StackCipherText::Term(Term::new(vec![0xAB; 32])),
             Tree::Sequence(items) => {
                 StackCipherText::Sequence(items.into_iter().map(Tree::into_ciphertext).collect())
             }
@@ -307,11 +343,11 @@ impl Tree {
         }
     }
 
-    /// A subtree fit to sit under `"c"`: no passthrough, and no map with a
-    /// key given twice, at any depth.
+    /// A subtree fit to sit under `"c"`: no passthrough, no term, and no map
+    /// with a key given twice, at any depth.
     fn is_clean(&self) -> bool {
         match self {
-            Tree::Passthrough | Tree::PassthroughBytes => false,
+            Tree::Passthrough | Tree::PassthroughBytes | Tree::Term => false,
             Tree::Sequence(items) => items.iter().all(Tree::is_clean),
             Tree::Map(entries) => {
                 let unique = entries
@@ -320,7 +356,7 @@ impl Tree {
                     .all(|(at, (name, _))| !entries[..at].iter().any(|(prior, _)| prior == name));
                 unique && entries.iter().all(|(_, node)| node.is_clean())
             }
-            Tree::Single | Tree::None | Tree::EmptySequence | Tree::EmptyMap => true,
+            Tree::Single | Tree::EmptySequence | Tree::EmptyMap => true,
         }
     }
 }
@@ -388,8 +424,8 @@ struct Case {
 
 fuzz_target!(|case: Case| {
     // Replaying one input with this set shows what it decoded to and how it
-    // was judged: `STACK_ENCRYPT_FUZZ_TRACE=1 cargo +nightly fuzz run
-    // check_record <input>`. Off during a campaign.
+    // was judged: `STACK_ENCRYPT_FUZZ_TRACE=1 cargo fuzz run check_record
+    // --sanitizer none <input>`. Off during a campaign.
     let trace = std::env::var_os("STACK_ENCRYPT_FUZZ_TRACE").is_some();
     if trace {
         eprintln!("case: {case:#?}");
@@ -397,7 +433,13 @@ fuzz_target!(|case: Case| {
     let Case { plan: spec, record } = case;
     // The plan parser is fuzzed for panics only: its rules are a separate
     // model, and a plan that does not parse has no record to check.
-    let Ok(plan) = plan_with(spec.into_value(), &Fixed) else {
+    // The plan crosses as a binding sends it, as frame bytes; a spec the
+    // frame cannot carry is no plan.
+    let Some(frame) = spec.into_value() else {
+        return;
+    };
+    let frame = frame.into_buffer();
+    let Ok(plan) = Plan::from_frame_with(frame.as_protected_ref(), &Fixed) else {
         if trace {
             eprintln!("verdict: plan refused");
         }

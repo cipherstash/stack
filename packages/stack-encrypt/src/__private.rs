@@ -1,0 +1,80 @@
+//! What is not part of the API. This module has two things:
+//!
+//! - The names that the code of `#[derive(EncryptTarget)]`,
+//!   `#[derive(DecryptSource)]` and `predicate!` uses. The derive names
+//!   each item here, and nowhere else in this crate. So when an item moves
+//!   to another module, only its line here changes.
+//! - `PrivateTrait`, the trait that only this crate implements. Code
+//!   outside the crate cannot name it.
+
+pub use crate::context::display::type_name;
+pub use crate::context::{
+    AcceptsContext, Bind, CallerContext, CheckedInput, DeclaredContext, DeclaredScopes, NoBind,
+    NoScope, OptionalContext, Parts, RequiredContext, Scope, StoredParts,
+};
+/// The inputs of a `#[stash(context_field)]` record: the context it stores
+/// on encrypt, and the check it runs on decrypt.
+///
+/// `StoredContext` and `ExpectedContext` are not part of the API. Only the
+/// derives and the EQL types name them, and a caller passes a `NonEmpty<T>`
+/// or nothing. They are public only because the derives emit code in other
+/// crates that names them. The definitions are hidden too.
+#[doc(hidden)]
+pub use crate::context::{ExpectedContext, StoredContext};
+pub use crate::field_reference::json::predicate_checks;
+pub use crate::field_reference::json::{
+    ArrayElements, DeclaredPath, DocumentPaths, ElementArray, ElementMember, EqualityPath,
+    JsonPathType, JsonScalarType, OrderedPath,
+};
+pub use crate::field_reference::{Place, QueryField, Root, ScopeInput, Takes, TakesAny};
+pub use crate::index::json::{seal_field, seal_field_owned, JsonOptions, JsonQueries};
+pub use crate::index::TermError;
+pub use crate::target::{
+    check_indexes, passthrough, Borrowed, DecryptField, DecryptSource, Decryptable, Decryption,
+    EncryptTarget, Encryption, IndexSpec, Owned, Zeroize,
+};
+pub use stack_encrypt_derive::segment_with_crate;
+
+pub use crate::{nonempty, Contexts, Error, FieldReference, Protected, SuppliedContext};
+
+pub(crate) use only_this_crate::PrivateTrait;
+
+/// What only this crate can implement.
+///
+/// This module is private. `PrivateTrait` is exported from it to this
+/// crate only. So code outside the crate cannot name the trait, although
+/// the module around this one is public.
+mod only_this_crate {
+    use crate::NonEmpty;
+
+    /// A trait that only this crate implements.
+    ///
+    /// Code outside the crate cannot name this trait. A public trait that
+    /// has it as a supertrait cannot be implemented outside the crate.
+    ///
+    /// A type of this crate implements this trait in its own file.
+    ///
+    /// # The parameter
+    ///
+    /// Most traits use `PrivateTrait` with no parameter. A trait that this
+    /// crate implements for every type of some kind uses a parameter of its
+    /// own, as [`GivenValues`](crate::context::GivenValues) does. An impl
+    /// for every type of some kind also covers the types of other crates.
+    /// With a parameter of its own, that impl gives those types nothing
+    /// that another trait accepts.
+    pub trait PrivateTrait<For = ()> {}
+
+    // The types of other crates that can be a part of a context.
+
+    /// A value that is proven non-empty.
+    impl<T> PrivateTrait for NonEmpty<T> {}
+
+    /// An integer is never empty.
+    macro_rules! integers {
+        ($($integer:ty),*) => {$(
+            impl PrivateTrait for $integer {}
+        )*};
+    }
+
+    integers!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
+}

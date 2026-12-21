@@ -2,7 +2,7 @@
 //
 // A program never imports this package: it calls the functions the generated
 // file writes into its own package (users.Encrypt, users.Decrypt,
-// users.Fields). The generated file names [GeneratedVersion1], builds a
+// users.Fields). The generated file names [GeneratedVersion2], builds a
 // [Declaration] from the struct's tags, hands the library its conversions in
 // a [Generated] value, and prints through [Redacted] and [RedactedLog]. The
 // library lowers the declaration to the data plan the engine reads, sends a
@@ -25,9 +25,14 @@ import (
 // file names, so a file from another version does not compile.
 type generatedVersion uint8
 
-// GeneratedVersion1 is the layout of files that stashgen writes today. Every
-// generated file holds `const _ = gensupport.GeneratedVersion1`.
-const GeneratedVersion1 generatedVersion = 1
+// GeneratedVersion2 is the layout of files that stashgen writes today. Every
+// generated file holds `const _ = gensupport.GeneratedVersion2`.
+//
+// Version 2 seals an opaque struct as a storage blob keyed by its declared
+// field names (the shape struct's `vc` tags). A version 1 file has no such
+// tags, so it would write blobs keyed by Go field names that a regenerated
+// file cannot read; it does not compile against this library.
+const GeneratedVersion2 generatedVersion = 2
 
 // sealed is what a hidden field prints as.
 const sealed = "[sealed]"
@@ -93,23 +98,30 @@ var (
 // NoticeUntagged prints, once for each type, that the unexported fields are
 // neither encrypted nor stored. stashgen printed the same notice when it
 // wrote the file, and the file names the fields in a comment. The tag
-// `stash:"-"` on each field stops all three.
+// `stash:"-"` on each field stops all three. Here the user's program prints
+// it, so it starts with "encrypt:", the SDK's name.
 func NoticeUntagged(typeName string, fields []string) {
 	if len(fields) == 0 {
 		return
 	}
 	notice("untagged:"+typeName, fmt.Sprintf(
-		"stashgen: %s: not encrypted and not stored: the unexported %s. Tag %s `stash:\"-\"` to confirm that.",
+		"encrypt: %s: not encrypted and not stored: the unexported %s. Tag %s `stash:\"-\"` to confirm that.",
 		typeName, fieldList(fields), itOrEach(fields)))
 }
 
 // NoticePrintsPlaintext prints, once for each type, that the type prints its
 // sealed fields in the clear because it has no String and LogValue methods.
-// stashgen printed the same notice when it wrote the file.
+// stashgen printed the same notice when it wrote the file. Here the user's
+// program prints it, so it starts with "encrypt:", the SDK's name.
+//
+// A type from another package has a qualified name, such as "crm.Contact".
+// stashgen -redact refuses such a type, so its notice does not suggest it.
 func NoticePrintsPlaintext(typeName string) {
-	notice("prints:"+typeName, fmt.Sprintf(
-		"stashgen: %s prints its sealed fields in the clear: it has no String or LogValue method. Write them, or run stashgen with -redact.",
-		typeName))
+	advice := ": it has no String or LogValue method. Write them, or run stashgen with -redact."
+	if strings.Contains(typeName, ".") {
+		advice = ", and stashgen cannot add print methods to a type from another package."
+	}
+	notice("prints:"+typeName, "encrypt: "+typeName+" prints its sealed fields in the clear"+advice)
 }
 
 func notice(key, text string) {

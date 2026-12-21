@@ -46,13 +46,13 @@ func TestEachKindCarriesItsDiagnostic(t *testing.T) {
 			return err
 		}, encrypt.ErrAuthentication, "stack_encrypt::aead"},
 		{"match text with no token", func() error {
-			_, err := testusers.Fields.Email.Match(ctx, cipher, "")
+			_, err := testusers.Fields.Email.Matches(ctx, cipher, "")
 			return err
 		}, encrypt.ErrTerm, "stack_encrypt::empty_term_text"},
 		{"a ciphertext that is not a sealed value", func() error {
 			_, err := testusers.Decrypt(ctx, cipher, truncated)
 			return err
-		}, encrypt.ErrEncoding, "stack_encrypt::leaf_truncated"},
+		}, encrypt.ErrEncoding, "stack_encrypt::sealed_truncated"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

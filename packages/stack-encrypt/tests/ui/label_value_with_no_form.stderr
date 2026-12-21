@@ -1,0 +1,235 @@
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:39:26
+   |
+39 |         .partition(label(TenantId(region())));
+   |                          ^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<TenantId<NonEmpty<Region>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:39:10
+   |
+39 |         .partition(label(TenantId(region())));
+   |          ^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<TenantId<NonEmpty<Region>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<TenantId<NonEmpty<Region>>>` to implement `IntoPartition`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:44:26
+   |
+44 |         .partition(label(given::<TenantId<NonEmpty<Region>>>()));
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<Given<TenantId<NonEmpty<Region>>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:44:10
+   |
+44 |         .partition(label(given::<TenantId<NonEmpty<Region>>>()));
+   |          ^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<Given<TenantId<NonEmpty<Region>>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<Given<TenantId<NonEmpty<Region>>>>` to implement `IntoPartition`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:49:21
+   |
+49 |         .bind(label(UniqueId(region())));
+   |                     ^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<UniqueId<NonEmpty<Region>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:49:10
+   |
+49 |         .bind(label(UniqueId(region())));
+   |          ^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<UniqueId<NonEmpty<Region>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<UniqueId<NonEmpty<Region>>>` to implement `IntoBind`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:54:21
+   |
+54 |         .bind(label(given::<UniqueId<NonEmpty<Region>>>()));
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<Given<UniqueId<NonEmpty<Region>>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
+error[E0277]: a label cannot have a value of the type `NonEmpty<Region>`
+  --> tests/ui/label_value_with_no_form.rs:54:10
+   |
+54 |         .bind(label(given::<UniqueId<NonEmpty<Region>>>()));
+   |          ^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `NonEmpty<Region>`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `Labelled<Given<UniqueId<NonEmpty<Region>>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<Given<UniqueId<NonEmpty<Region>>>>` to implement `IntoBind`

@@ -10,6 +10,7 @@ import {
   stripCommentLines,
 } from './lib/mise-tasks.mjs'
 import { REPO_ROOT } from './lib/repo-root.mjs'
+import { includes } from './lib/rust-compiled-files.mjs'
 import { readWorkflow, WORKFLOW_DIR, workflowFiles } from './lib/workflows.mjs'
 
 /**
@@ -206,6 +207,34 @@ describe('a root workflow runs the EQL SQLx suite', () => {
   })
 })
 
+describe('`ci-required` aggregates every job in the EQL workflow', () => {
+  // `ci-required` is the one check meant to gate a merge, and it reads
+  // `needs.*.result`, so a job missing from its `needs:` can fail without
+  // turning it red. Silent when wrong: the failing job still shows in the
+  // checks list, and the aggregate beside it is green. The PostgreSQL half of
+  // the Rust encryption suite left `rust-crates` (which is listed) for a job
+  // of its own and was missing from the list until the review of #1336.
+  const AGGREGATOR = 'ci-required'
+
+  it('lists every other job in its `needs:`', () => {
+    const jobs = readWorkflow(EQL_WORKFLOW)?.jobs ?? {}
+    const names = Object.keys(jobs)
+    // Guards the guard: an empty job map passes the comparison below.
+    expect(names.length).toBeGreaterThan(1)
+    expect(names, `${EQL_WORKFLOW} has no \`${AGGREGATOR}\` job`).toContain(
+      AGGREGATOR,
+    )
+    const needs = [jobs[AGGREGATOR]?.needs ?? []].flat()
+    const missing = names.filter(
+      (name) => name !== AGGREGATOR && !needs.includes(name),
+    )
+    expect(
+      missing,
+      `These jobs in ${EQL_WORKFLOW} are not in \`${AGGREGATOR}\`'s \`needs:\`, so a failure in them leaves the required check green:\n${missing.map((name) => `  ${name}`).join('\n')}`,
+    ).toEqual([])
+  })
+})
+
 describe('the relevance filter still selects the imported tree', () => {
   const wf = readWorkflow(EQL_WORKFLOW)
 
@@ -315,6 +344,20 @@ describe('the relevance filter still selects the imported tree', () => {
     const queue = members.filter((dir) =>
       existsSync(join(REPO_ROOT, dir, 'Cargo.toml')),
     )
+    // The workspace manifest's `[patch.crates-io]` table compiles crates by
+    // path too: the thin crates that keep the old names of recipher-aead and
+    // recipher-normalize. Only the table's lines are read, so a member list
+    // or a lint table cannot add a crate.
+    const root = readFileSync(join(REPO_ROOT, EQL_PREFIX, 'Cargo.toml'), 'utf8')
+    const patch = /^\[patch\.crates-io\]$([^[]*)/m.exec(root)?.[1] ?? ''
+    for (const [, target] of patch.matchAll(
+      /^\s*[A-Za-z0-9_-]+\s*=\s*\{[^}]*\bpath\s*=\s*"([^"]+)"/gm,
+    )) {
+      const depDir = relative(REPO_ROOT, join(REPO_ROOT, EQL_PREFIX, target))
+        .split(sep)
+        .join('/')
+      if (existsSync(join(REPO_ROOT, depDir, 'Cargo.toml'))) queue.push(depDir)
+    }
     const seen = new Set()
     while (queue.length > 0) {
       const dir = queue.shift()
@@ -378,16 +421,29 @@ describe('the relevance filter still selects the imported tree', () => {
   })
 
   it('prefixes every source path with the subtree root', () => {
-    // Three legitimate exceptions, all outside the subtree by nature: the
+    // Legitimate exceptions, all outside the subtree by nature: the
     // workflow's own path, a composite action it `uses:`, and a crate the
     // workspace compiles by path (plus the root manifest it inherits from).
     const external = externalPathDependencies.dirs.map((dir) => `${dir}/**`)
+    // The EQL data-plan suite compiles the shared corpus from outside its
+    // subtree. Keep this exception tied to that actual dependency.
+    const sharedCorpus = 'conformance/stack-encrypt/v1/eql-json-v1.cases.json'
+    const usesSharedCorpus = includes(
+      readFileSync(
+        join(
+          REPO_ROOT,
+          'packages/eql/tests/encryption/tests/json_tree_data_plan.rs',
+        ),
+        'utf8',
+      ),
+    ).some((entry) => entry.literal?.endsWith(`/${sharedCorpus}`))
     const offenders = filterPaths.filter(
       (path) =>
         path !== EQL_WORKFLOW &&
         !path.startsWith(EQL_PREFIX) &&
         !localActionPrefixes.some((prefix) => path.startsWith(prefix)) &&
         !external.includes(path) &&
+        !(usesSharedCorpus && path === 'conformance/stack-encrypt/**') &&
         !(externalPathDependencies.inherits && path === 'Cargo.toml'),
     )
 
@@ -513,7 +569,11 @@ describe('the shared Rust cache is pointed and saved correctly', () => {
     // Held non-empty, so a change to `isEqlJob` cannot empty the check.
     expect(EQL_RUST_CACHE_STEPS.length).toBeGreaterThan(0)
     const wrong = EQL_RUST_CACHE_STEPS.filter(
-      ({ step }) => step?.with?.workspaces !== CARGO_WORKSPACE,
+      ({ step }) =>
+        !String(step?.with?.workspaces ?? '')
+          .split('\n')
+          .map((line) => line.split('->')[0].trim())
+          .includes(CARGO_WORKSPACE),
     ).map((entry) =>
       stepLabel(entry, `workspaces: ${entry.step?.with?.workspaces}`),
     )

@@ -1,0 +1,120 @@
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `User`
+  --> tests/ui/wrong_shape_to_decrypt.rs:26:13
+   |
+26 |     let _ = email().decrypt::<User, _>(encrypted(), cipher);
+   |             ^^^^^^^ this type is built from a shape that the declaration does not hold
+   |
+   = help: the trait `Decrypts<User>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
+   = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
+   = note: `passthrough()` decrypts into any type
+   = help: the following other types implement trait `Decrypts<T>`:
+             DynamicCiphertext
+             DynamicDeclaration
+             Indexed<A, I>
+             Partition<A, P>
+             stack_encrypt::encrypt::Bind<A, B>
+             stack_encrypt::encrypt::Passthrough
+             stack_encrypt::encrypt::Path<A, P>
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<User>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Decrypts<User>`
+note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt<'a, T, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Decrypts<T>,
+   |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`
+
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Option<User>`
+  --> tests/ui/wrong_shape_to_decrypt.rs:29:13
+   |
+29 |     let _ = email().decrypt::<Option<User>, _>(encrypted(), cipher);
+   |             ^^^^^^^ this type is built from a shape that the declaration does not hold
+   |
+   = help: the trait `Decrypts<Option<User>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
+   = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
+   = note: `passthrough()` decrypts into any type
+   = help: the following other types implement trait `Decrypts<T>`:
+             DynamicCiphertext
+             DynamicDeclaration
+             Indexed<A, I>
+             Partition<A, P>
+             stack_encrypt::encrypt::Bind<A, B>
+             stack_encrypt::encrypt::Passthrough
+             stack_encrypt::encrypt::Path<A, P>
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<Option<User>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Decrypts<Option<User>>`
+note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt<'a, T, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Decrypts<T>,
+   |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`
+
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Vec<u64>`
+  --> tests/ui/wrong_shape_to_decrypt.rs:32:13
+   |
+32 |     let _ = email().decrypt::<Vec<u64>, _>(encrypted(), cipher);
+   |             ^^^^^^^ this type is built from a shape that the declaration does not hold
+   |
+   = help: the trait `Decrypts<Vec<u64>>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
+   = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
+   = note: `passthrough()` decrypts into any type
+   = help: the following other types implement trait `Decrypts<T>`:
+             DynamicCiphertext
+             DynamicDeclaration
+             Indexed<A, I>
+             Partition<A, P>
+             stack_encrypt::encrypt::Bind<A, B>
+             stack_encrypt::encrypt::Passthrough
+             stack_encrypt::encrypt::Path<A, P>
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<Vec<u64>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Decrypts<Vec<u64>>`
+note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt<'a, T, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Decrypts<T>,
+   |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`
+
+error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>` does not decrypt into a `std::string::String`
+  --> tests/ui/wrong_shape_to_decrypt.rs:35:13
+   |
+35 |     let _ = users().decrypt::<String, _>(encrypted(), cipher);
+   |             ^^^^^^^ this type is built from a shape that the declaration does not hold
+   |
+   = help: the trait `Decrypts<std::string::String>` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Passthrough>`
+   = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
+   = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
+   = note: `passthrough()` decrypts into any type
+   = help: the following other types implement trait `Decrypts<T>`:
+             DynamicCiphertext
+             DynamicDeclaration
+             Indexed<A, I>
+             Partition<A, P>
+             stack_encrypt::encrypt::Bind<A, B>
+             stack_encrypt::encrypt::Passthrough
+             stack_encrypt::encrypt::Path<A, P>
+note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt<'a, T, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Decrypts<T>,
+   |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`

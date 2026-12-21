@@ -1,25 +1,31 @@
-//! An [`FfiValue`] read as an encryption context. See [`context`](context()).
+//! A context read from a binding's frame. See [`context`](context()).
 
 use std::borrow::Cow;
+use std::fmt;
 
-use vitaminc_aead_value::FfiValue;
-use vitaminc_protected::Controlled;
+use serde::de::{self, DeserializeSeed, Deserializer, SeqAccess, Unexpected, Visitor};
+use serde::Deserialize;
 
+use recipher_aead::frame::{Frame, OwnedFrame};
+use recipher_aead::plaintext::{Encrypt, Logical, Physical};
+
+use super::label::IntoLabel;
+use super::term::OneScalar;
 use super::{Error, Reason};
-use crate::{ContextPiece, NonEmpty};
+use crate::{ContextPiece, Label, LabelError, NonEmpty};
 
-/// A context arrives from a binding as a value and becomes a [`ContextPiece`]
-/// tree: vitaminc's runtime form of a context, and the *identity* of one.
-/// vitaminc's law (pinned there by quickcheck over every built-in context
-/// type) is that a context's two derivations each equal the same derivation
-/// of its parts view:
+/// A context arrives from a binding as a frame and becomes a
+/// [`ContextPiece`] tree: vitaminc's runtime form of a context, and the
+/// *identity* of one. vitaminc's law (pinned there by quickcheck over every
+/// built-in context type) is that a context's two derivations each equal the
+/// same derivation of its parts view:
 ///
 /// ```text
 /// x.into_aad()         == x.into_context().into_aad()
 /// x.into_prf_context() == x.into_context().into_prf_context()
 /// ```
 ///
-/// So a `#[derive(EncryptFrom)]` row sealed with
+/// So a `#[derive(EncryptTarget)]` row sealed with
 /// `encrypt_into_with_context(row, 7u64)`, which binds each field under
 /// `(("users", "age"), 7u64)` — the inferred pair, extended — and a binding
 /// that spells the same context as `[["users", "age"], 7u64]` agree byte for
@@ -35,13 +41,15 @@ use crate::{ContextPiece, NonEmpty};
 /// ```
 ///
 /// A bare string is one text part. An array is a list, and may nest as deep
-/// as the transport codec allows
-/// ([`MAX_DEPTH`](vitaminc_aead_value::transport::MAX_DEPTH) levels, counted
-/// from the root of the encoded value); a deeper value is refused by the
-/// codec before this module sees it. Text and bytes with the same content
-/// are distinct contexts (UTF-8 versus bytes typed leaves) — the same
-/// distinction the Rust types make. Booleans, floats, null, undefined,
-/// objects and passthroughs are not contexts.
+/// as the transport frame allows
+/// ([`MAX_DEPTH`](recipher_aead::frame::MAX_DEPTH) levels, counted
+/// from the root of the frame); a deeper frame is refused before it is
+/// read. Text and bytes with the same content are distinct contexts (UTF-8
+/// versus bytes typed leaves) — the same distinction the Rust types make.
+/// An integer's width is part of its identity, so it is read at the width
+/// the frame carries, and only the four widths above are contexts.
+/// Booleans, floats, null, objects, other integer widths, a scalar with a
+/// logical type and passthroughs are not contexts.
 ///
 /// # Which Rust contexts a list spells
 ///
@@ -70,66 +78,200 @@ use crate::{ContextPiece, NonEmpty};
 /// context:
 ///
 /// ```
-/// use stack_encrypt::dynamic::{context, FfiValue};
-/// use stack_encrypt::{nonempty, IntoAad};
+/// use stack_encrypt::dynamic::context;
+/// use stack_encrypt::{nonempty, AsProtectedRef, IntoAad};
 ///
-/// let parsed = context(FfiValue::Array(vec![
-///     FfiValue::Array(vec![
-///         FfiValue::String("users".into()),
-///         FfiValue::String("age".into()),
-///     ]),
-///     FfiValue::UInt64(7),
-/// ]))?;
+/// // `[["users", "age"], 7u64]`, as a binding writes it.
+/// let frame = recipher_frame::serde::to_vec(&(("users", "age"), 7u64))?;
+/// let parsed = context(frame.as_protected_ref())?;
 /// let typed = nonempty!("users").with("age").with(7u64);
 /// assert_eq!(
 ///     parsed.into_inner().into_aad().as_bytes(),
 ///     typed.into_aad().as_bytes()
 /// );
-/// # Ok::<(), stack_encrypt::dynamic::Error>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Errors
 ///
 /// [`Error::Context`] for anything outside the shape above
-/// ([`Reason::ContextKind`], [`Reason::ContextNotUtf8`]), and for a context
-/// that renders empty ([`Reason::EmptyContext`]). It names no field: the
-/// caller that knows the field names it ([`Error::in_field`]).
-pub fn context(value: FfiValue) -> Result<NonEmpty<ContextPiece<'static>>, Error> {
-    NonEmpty::new(piece_of(value)?).map_err(|_| Error::bad_context(Reason::EmptyContext))
+/// ([`Reason::ContextKind`]), including bytes that are not one frame, and
+/// for a context that renders empty ([`Reason::EmptyContext`]). It names no
+/// field: the caller that knows the field names it ([`Error::in_field`]).
+pub fn context(
+    frame: vitaminc_protected::ProtectedRef<'_, [u8]>,
+) -> Result<NonEmpty<ContextPiece<'static>>, Error> {
+    let Context(piece) = recipher_frame::serde::from_slice(frame.risky_ref())
+        .map_err(|_| Error::bad_context(Reason::ContextKind))?;
+    non_empty(piece)
 }
 
-fn piece_of(value: FfiValue) -> Result<ContextPiece<'static>, Error> {
-    Ok(match value {
-        // Valid UTF-8 by `Utf8String`'s construction invariant; checked
-        // rather than assumed because this is boundary code. The payload
-        // moves out of its `Protected` rather than being copied: a context
-        // is not secret, and the copy would only be wiped and freed.
-        FfiValue::String(s) => ContextPiece::Text(Cow::Owned(
-            String::from_utf8(s.into_inner().risky_unwrap())
-                .map_err(|_| Error::bad_context(Reason::ContextNotUtf8))?,
-        )),
-        FfiValue::Bytes(bytes) => ContextPiece::Bytes(Cow::Owned(bytes.risky_unwrap())),
-        FfiValue::Int32(v) => ContextPiece::I32(v),
-        FfiValue::Int64(v) => ContextPiece::I64(v),
-        FfiValue::UInt32(v) => ContextPiece::U32(v),
-        FfiValue::UInt64(v) => ContextPiece::U64(v),
-        // Nesting depth is bounded by the codec's `MAX_DEPTH` before the
-        // value reaches here.
-        FfiValue::Array(items) => ContextPiece::List(
-            items
-                .into_iter()
-                .map(piece_of)
-                .collect::<Result<Vec<_>, Error>>()?,
-        ),
-        FfiValue::Null
-        | FfiValue::Undefined
-        | FfiValue::Bool(_)
-        | FfiValue::Float32(_)
-        | FfiValue::Float64(_)
-        | FfiValue::Object(_)
-        | FfiValue::Passthrough(_) => return Err(Error::bad_context(Reason::ContextKind)),
-    })
+/// A context tree, proven non-empty by vitaminc's rule.
+pub(super) fn non_empty(
+    piece: ContextPiece<'static>,
+) -> Result<NonEmpty<ContextPiece<'static>>, Error> {
+    NonEmpty::new(piece).map_err(|_| Error::bad_context(Reason::EmptyContext))
 }
+
+/// One context as serde reads it from a frame (see [`context`](context())).
+/// A visitor rather than a derive: an untagged enum would buffer the value
+/// through serde's own content type, which lets a text variant take bytes,
+/// and would read an integer at whichever variant's width it fits first.
+///
+/// The reader takes an integer of 32 or 64 bits only. The data form of a
+/// declaration reads every width with [`ContextReader`] and
+/// [`Widths::Every`].
+pub(super) struct Context(pub(super) ContextPiece<'static>);
+
+impl<'de> Deserialize<'de> for Context {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        ContextReader(Widths::ThirtyTwoAndSixtyFour)
+            .deserialize(d)
+            .map(Context)
+    }
+}
+
+/// The widths of an integer that a [`ContextReader`] takes.
+#[derive(Clone, Copy)]
+pub(super) enum Widths {
+    /// 32 and 64 bits. The context of a dynamic call and the older plan
+    /// take these widths.
+    ThirtyTwoAndSixtyFour,
+    /// 8, 16, 32, 64, and 128 bits. The value of a partition or a bind in
+    /// the data form of a declaration takes these widths.
+    Every,
+}
+
+/// Reads one context, and each context in a list, with the integers of
+/// its [`Widths`].
+#[derive(Clone, Copy)]
+pub(super) struct ContextReader(pub(super) Widths);
+
+impl ContextReader {
+    /// Whether this reader takes an integer of 8, 16, or 128 bits.
+    fn takes_every_width(self) -> bool {
+        matches!(self.0, Widths::Every)
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for ContextReader {
+    type Value = ContextPiece<'static>;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ContextReader {
+    type Value = ContextPiece<'static>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Widths::ThirtyTwoAndSixtyFour => f.write_str(
+                "a context: a string, bytes, an i32, i64, u32 or u64, or a list of contexts",
+            ),
+            Widths::Every => f.write_str(
+                "a context: a string, bytes, an integer of 8, 16, 32, 64, or 128 bits, \
+                 or a list of contexts",
+            ),
+        }
+    }
+
+    fn visit_str<E>(self, text: &str) -> Result<Self::Value, E> {
+        Ok(ContextPiece::Text(Cow::Owned(text.to_owned())))
+    }
+
+    fn visit_bytes<E>(self, bytes: &[u8]) -> Result<Self::Value, E> {
+        Ok(ContextPiece::Bytes(Cow::Owned(bytes.to_vec())))
+    }
+
+    fn visit_i32<E>(self, v: i32) -> Result<Self::Value, E> {
+        Ok(ContextPiece::I32(v))
+    }
+
+    fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(ContextPiece::I64(v))
+    }
+
+    fn visit_u32<E>(self, v: u32) -> Result<Self::Value, E> {
+        Ok(ContextPiece::U32(v))
+    }
+
+    fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(ContextPiece::U64(v))
+    }
+
+    // serde forwards the narrow widths to the 64-bit methods by default,
+    // which would read a `u8` as a `u64` context: a different identity.
+    // So each narrow width is read at its own width, or refused.
+    fn visit_i8<E: de::Error>(self, v: i8) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::I8(v));
+        }
+        Err(E::invalid_type(Unexpected::Signed(v.into()), &self))
+    }
+
+    fn visit_i16<E: de::Error>(self, v: i16) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::I16(v));
+        }
+        Err(E::invalid_type(Unexpected::Signed(v.into()), &self))
+    }
+
+    fn visit_u8<E: de::Error>(self, v: u8) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::U8(v));
+        }
+        Err(E::invalid_type(Unexpected::Unsigned(v.into()), &self))
+    }
+
+    fn visit_u16<E: de::Error>(self, v: u16) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::U16(v));
+        }
+        Err(E::invalid_type(Unexpected::Unsigned(v.into()), &self))
+    }
+
+    // serde refuses 128 bits by default. The older reader gives the
+    // message of serde.
+    fn visit_i128<E: de::Error>(self, v: i128) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::I128(v));
+        }
+        let found = format!("integer `{v}` as i128");
+        Err(E::invalid_type(Unexpected::Other(&found), &self))
+    }
+
+    fn visit_u128<E: de::Error>(self, v: u128) -> Result<Self::Value, E> {
+        if self.takes_every_width() {
+            return Ok(ContextPiece::U128(v));
+        }
+        let found = format!("integer `{v}` as u128");
+        Err(E::invalid_type(Unexpected::Other(&found), &self))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut parts = Vec::with_capacity(reserved(seq.size_hint()));
+        while let Some(part) = seq.next_element_seed(self)? {
+            parts.push(part);
+        }
+        Ok(ContextPiece::List(parts))
+    }
+}
+
+/// How many elements to reserve room for before reading a list or an
+/// object a control frame declares `hint` of. The hint is the count the frame
+/// declares, which nothing has checked against the bytes that follow: a few
+/// bytes can declare four billion elements, which would abort the guest on
+/// allocation. So at most [`RESERVED`] are reserved, and a longer list grows as
+/// it is read.
+pub(super) fn reserved(hint: Option<usize>) -> usize {
+    hint.unwrap_or(0).min(RESERVED)
+}
+
+/// The most elements [`reserved`] reserves room for: more than a context or
+/// a plan holds in practice.
+const RESERVED: usize = 64;
 
 /// A view of a context tree that borrows its text and bytes, so a context
 /// parsed and proven once can be handed to every output of every row without
@@ -160,322 +302,29 @@ pub fn borrowed<'b>(piece: &'b ContextPiece<'_>) -> ContextPiece<'b> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{nonempty, Descriptor, IntoAad, IntoPrfContext};
-    use vitaminc_protected::Protected;
-
-    fn s(value: &str) -> FfiValue {
-        FfiValue::String(value.into())
-    }
-
-    /// `borrowed` is a view, so it must be the same context for every
-    /// variant: one list holding each integer width, each byte-bearing
-    /// piece, and a nested list is its own borrowed view. A variant this
-    /// match forgot would fall to the cloning arm and still compare equal,
-    /// so the test also pins that no payload was copied where a borrow was
-    /// due — the text and bytes come back as `Cow::Borrowed`.
-    #[test]
-    fn a_borrowed_view_is_the_same_context_for_every_piece() {
-        let owned = ContextPiece::List(vec![
-            ContextPiece::Text(Cow::Owned("users/age".to_string())),
-            ContextPiece::Bytes(Cow::Owned(vec![1, 2, 3])),
-            ContextPiece::Encoded(Cow::Owned(vec![4, 5, 6])),
-            ContextPiece::U8(8),
-            ContextPiece::U16(16),
-            ContextPiece::U32(32),
-            ContextPiece::U64(64),
-            ContextPiece::U128(128),
-            ContextPiece::I8(-8),
-            ContextPiece::I16(-16),
-            ContextPiece::I32(-32),
-            ContextPiece::I64(-64),
-            ContextPiece::I128(-128),
-            ContextPiece::List(vec![ContextPiece::Text(Cow::Owned("t".to_string()))]),
-        ]);
-
-        let view = borrowed(&owned);
-        assert_eq!(view, owned, "the view is the same context");
-
-        let ContextPiece::List(parts) = &view else {
-            panic!("the view of a list is a list");
-        };
-        assert!(
-            matches!(&parts[0], ContextPiece::Text(Cow::Borrowed(_))),
-            "text is borrowed, not copied"
-        );
-        assert!(
-            matches!(&parts[1], ContextPiece::Bytes(Cow::Borrowed(_))),
-            "bytes are borrowed, not copied"
-        );
-        assert!(
-            matches!(&parts[2], ContextPiece::Encoded(Cow::Borrowed(_))),
-            "encoded bytes are borrowed, not copied"
-        );
-    }
-
-    #[test]
-    fn a_bare_string_is_the_flat_context() {
-        let parsed = context(s("users/age")).expect("flat context");
-        assert_eq!(
-            parsed.get(),
-            &ContextPiece::Text(Cow::Borrowed("users/age")),
-            "a bare string is one text part, not a one-element list"
-        );
-        assert_eq!(
-            parsed.into_inner().into_aad().as_bytes(),
-            "users/age".into_aad().as_bytes(),
-            "the AAD is the string's own, unframed"
-        );
-    }
-
-    #[test]
-    fn a_list_encodes_as_the_tuple_on_both_sides() {
-        let parsed = context(FfiValue::Array(vec![s("users/age"), FfiValue::UInt64(7)]))
-            .expect("extended context");
-        let tuple = nonempty!("users/age").with(7u64);
-        assert_eq!(
-            parsed.clone().into_inner().into_aad().as_bytes(),
-            tuple.into_aad().as_bytes(),
-            "a two-element list is the pair on the AAD side"
-        );
-        assert_eq!(
-            parsed.into_inner().into_prf_context().as_bytes(),
-            tuple.into_prf_context().as_bytes(),
-            "a two-element list is the pair on the PRF side"
-        );
-    }
-
-    #[test]
-    fn a_list_renders_the_descriptor_the_tuple_does() {
-        let parsed = context(FfiValue::Array(vec![s("users"), s("age")])).expect("a pair");
-        assert_eq!(
-            Descriptor::of(parsed.into_inner()).as_str(),
-            "users/age",
-            "the list renders its parts joined by `/`"
-        );
-        assert_eq!(
-            Descriptor::of(nonempty!("users").with("age")).as_str(),
-            "users/age",
-            "the tuple renders the same descriptor"
-        );
-        let parsed = context(FfiValue::Array(vec![
-            FfiValue::Array(vec![s("users"), s("age")]),
-            FfiValue::UInt64(7),
-        ]))
-        .expect("an extended pair");
-        assert_eq!(
-            Descriptor::of(parsed.into_inner()).as_str(),
-            "(users/age)/7u64"
-        );
-        assert_eq!(
-            Descriptor::of(nonempty!("users").with("age").with(7u64)).as_str(),
-            "(users/age)/7u64",
-            "`with` nests to the left, as the list does"
-        );
-    }
-
-    #[test]
-    fn a_nested_list_encodes_as_the_nested_tuple() {
-        let parsed = context(FfiValue::Array(vec![
-            s("users/age"),
-            FfiValue::Array(vec![s("t"), FfiValue::Int32(-3)]),
-        ]))
-        .expect("nested context");
-        let tuple = ("users/age", ("t", -3i32));
-        assert_eq!(
-            parsed.clone().into_inner().into_aad().as_bytes(),
-            tuple.into_aad().as_bytes(),
-            "a nested list is the nested tuple on the AAD side"
-        );
-        assert_eq!(
-            parsed.into_inner().into_prf_context().as_bytes(),
-            tuple.into_prf_context().as_bytes(),
-            "a nested list is the nested tuple on the PRF side"
-        );
-    }
-
-    /// The borrowed view is the same context as the owned tree.
-    #[test]
-    fn the_borrowed_view_encodes_as_the_owned_tree() {
-        let parsed = context(FfiValue::Array(vec![
-            s("users/age"),
-            FfiValue::Array(vec![
-                FfiValue::Bytes(Protected::new(b"k".to_vec())),
-                FfiValue::Int64(-1),
-            ]),
-        ]))
-        .expect("context");
-        let owned = parsed.clone().into_inner();
-        let view =
-            NonEmpty::new(borrowed(parsed.get())).expect("a non-empty context borrows non-empty");
-        assert_eq!(view.get(), &owned, "the view is a different tree");
-        assert_eq!(
-            view.clone().into_inner().into_aad().as_bytes(),
-            owned.clone().into_aad().as_bytes(),
-            "AAD bytes differ between the borrowed view and the owned tree"
-        );
-        assert_eq!(
-            view.into_inner().into_prf_context().as_bytes(),
-            owned.into_prf_context().as_bytes(),
-            "PRF bytes differ between the borrowed view and the owned tree"
-        );
-    }
-
-    /// `NonEmpty::with` nests to the left, so a `.with().with()` chain is
-    /// the left-nested list; a flat list of three is a different context.
-    #[test]
-    fn a_left_nested_list_is_the_with_chain() {
-        let chain = nonempty!("a").with(7u64).with("eu");
-        let nested = context(FfiValue::Array(vec![
-            FfiValue::Array(vec![s("a"), FfiValue::UInt64(7)]),
-            s("eu"),
-        ]))
-        .expect("nested")
-        .into_inner();
-        let flat = context(FfiValue::Array(vec![s("a"), FfiValue::UInt64(7), s("eu")]))
-            .expect("flat")
-            .into_inner();
-        assert_eq!(
-            nested.clone().into_aad().as_bytes(),
-            chain.into_aad().as_bytes(),
-            "the left-nested list is not the with-chain on the AAD side"
-        );
-        assert_eq!(
-            nested.clone().into_prf_context().as_bytes(),
-            chain.into_prf_context().as_bytes(),
-            "the left-nested list is not the with-chain on the PRF side"
-        );
-        assert_ne!(
-            flat.clone().into_aad().as_bytes(),
-            nested.clone().into_aad().as_bytes(),
-            "a flat three-part list must not collide with the nested pair"
-        );
-        assert_ne!(
-            flat.into_prf_context().as_bytes(),
-            nested.into_prf_context().as_bytes(),
-            "a flat three-part list must not collide with the nested pair"
-        );
-    }
-
-    /// `[x]` is `Some(x)` on the AAD, the descriptor and the PRF side
-    /// (vitaminc 0.4.0 made the `Option` PRF context follow its parts view).
-    #[test]
-    fn a_one_element_list_is_some() {
-        let list = context(FfiValue::Array(vec![FfiValue::UInt64(7)]))
-            .expect("list")
-            .into_inner();
-        let some = Some(7u64);
-        assert_eq!(
-            list.clone().into_aad().as_bytes(),
-            some.into_aad().as_bytes(),
-            "[x] and Some(x) share AAD bytes"
-        );
-        assert_eq!(
-            Descriptor::of(list.clone()).as_str(),
-            Descriptor::of(some).as_str(),
-            "[x] and Some(x) render the same descriptor"
-        );
-        assert_eq!(
-            list.into_prf_context().as_bytes(),
-            some.into_prf_context().as_bytes(),
-            "[x] and Some(x) share the PRF context"
-        );
-    }
-
-    #[test]
-    fn a_one_element_list_is_not_the_bare_part() {
-        let list = context(FfiValue::Array(vec![s("a")])).expect("list");
-        let bare = context(s("a")).expect("bare");
-        assert_ne!(
-            list.clone().into_inner().into_aad().as_bytes(),
-            bare.clone().into_inner().into_aad().as_bytes(),
-            "[x] is PAE-framed and x is not, so their AAD differs"
-        );
-        assert_ne!(
-            list.into_inner().into_prf_context().as_bytes(),
-            bare.into_inner().into_prf_context().as_bytes(),
-            "[x] is PAE-framed and x is not, so their PRF context differs"
-        );
-    }
-
-    /// Text and bytes are typed leaves, so the same content is two contexts
-    /// on both sides (vitaminc 0.5; before it they shared AAD bytes).
-    #[test]
-    fn text_and_bytes_are_distinct_contexts_on_both_sides() {
-        let text = context(s("ab")).expect("text").into_inner();
-        let bytes = context(FfiValue::Bytes(Protected::new(b"ab".to_vec())))
-            .expect("bytes")
-            .into_inner();
-        assert_ne!(
-            text.clone().into_aad().as_bytes(),
-            bytes.clone().into_aad().as_bytes(),
-            "text and bytes of the same content are distinct AAD"
-        );
-        assert_ne!(
-            text.into_prf_context().as_bytes(),
-            bytes.into_prf_context().as_bytes(),
-            "text and bytes are distinct PRF encodings"
-        );
-    }
-
-    #[test]
-    fn emptiness_follows_the_tuple_rule() {
-        for (label, empty) in [
-            ("an empty string", s("")),
-            ("empty bytes", FfiValue::Bytes(Protected::new(Vec::new()))),
-            ("an empty list", FfiValue::Array(vec![])),
-            ("a list of one empty string", FfiValue::Array(vec![s("")])),
-            (
-                "a list of empties",
-                FfiValue::Array(vec![FfiValue::Array(vec![]), s("")]),
-            ),
-        ] {
-            assert!(
-                matches!(context(empty), Err(Error::Context { .. })),
-                "{label} is empty by the tuple rule and must be refused"
-            );
-        }
-        for (label, non_empty) in [
-            ("a zero integer", FfiValue::UInt64(0)),
-            (
-                "an empty string beside an integer",
-                FfiValue::Array(vec![s(""), FfiValue::Int32(0)]),
-            ),
-            (
-                "a nested non-empty list",
-                FfiValue::Array(vec![FfiValue::Array(vec![s("x")])]),
-            ),
-        ] {
-            assert!(
-                context(non_empty).is_ok(),
-                "{label} carries bytes and must be accepted"
-            );
-        }
-    }
-
-    #[test]
-    fn non_context_values_are_encoding_errors() {
-        for (label, bad) in [
-            ("null", FfiValue::Null),
-            ("undefined", FfiValue::Undefined),
-            ("a boolean", FfiValue::Bool(true)),
-            ("a float32", FfiValue::Float32(1.0)),
-            ("a float64", FfiValue::Float64(1.0)),
-            (
-                "an object",
-                FfiValue::Object(vec![("k".to_string(), s("v"))]),
-            ),
-            (
-                "a list with a boolean in it",
-                FfiValue::Array(vec![s("ok"), FfiValue::Bool(false)]),
-            ),
-        ] {
-            assert!(
-                matches!(context(bad), Err(Error::Context { .. })),
-                "{label} is not a context and must be refused"
-            );
-        }
+/// A text value read as a plan's context: what a data plan's
+/// `"context_field"` holds (`"tenants/acme"`), parsed as a label
+/// ([`Label::parse`]). Anything else is [`LabelError::NotText`]. The frame
+/// is read in place: a record's context field is read once per sealed
+/// field, and nothing is copied for it.
+impl IntoLabel for Frame<'_> {
+    fn into_label(self) -> Result<Label, LabelError> {
+        self.visit(OneScalar::new(
+            |ty: Option<Logical>, value: Physical<'_>| match (ty, value) {
+                (None, Physical::Text(text)) => Ok(Label::parse(text)),
+                _ => Err(None),
+            },
+        ))
+        .unwrap_or(Err(LabelError::NotText))
     }
 }
+
+/// An owned frame's text, read as [`Frame`]'s is.
+impl IntoLabel for &OwnedFrame {
+    fn into_label(self) -> Result<Label, LabelError> {
+        self.frame().into_label()
+    }
+}
+
+#[cfg(test)]
+mod tests;

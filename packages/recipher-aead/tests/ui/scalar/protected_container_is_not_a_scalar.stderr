@@ -1,0 +1,97 @@
+error[E0277]: the trait bound `&Protected<Vec<i32>>: recipher_aead::Scalar` is not satisfied
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:13:20
+   |
+13 |     seals_one_leaf(&owned);
+   |     -------------- ^^^^^^ the trait `recipher_aead::Scalar` is not implemented for `&Protected<Vec<i32>>`
+   |     |
+   |     required by a bound introduced by this call
+   |
+help: the following other types implement trait `recipher_aead::Scalar`
+  --> src/plaintext/sources/std.rs
+   |
+   | / impl<T: Zeroize + EncryptRef> Scalar for Protected<T>
+   | | where
+   | |     for<'a> &'a T: Scalar,
+   | |__________________________^ `Protected<T>`
+...
+   | / impl<'a, T: Zeroize + EncryptRef> Scalar for &'a Protected<T>
+   | | where
+   | |     &'a T: Scalar,
+   | |__________________^ `&Protected<T>`
+note: required by a bound in `seals_one_leaf`
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:9:22
+   |
+ 9 | fn seals_one_leaf<S: Scalar>(_: S) {}
+   |                      ^^^^^^ required by this bound in `seals_one_leaf`
+
+error[E0277]: the trait bound `ProtectedRef<'_, Vec<i32>>: recipher_aead::Scalar` is not satisfied
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:14:20
+   |
+14 |     seals_one_leaf(owned.as_protected_ref());
+   |     -------------- ^^^^^^^^^^^^^^^^^^^^^^^^ the trait `recipher_aead::Scalar` is not implemented for `ProtectedRef<'_, Vec<i32>>`
+   |     |
+   |     required by a bound introduced by this call
+   |
+help: the following other types implement trait `recipher_aead::Scalar`
+  --> src/plaintext/sources/std.rs
+   |
+   | / impl<'a, T: ?Sized + EncryptRef> Scalar for ProtectedRef<'a, T>
+   | | where
+   | |     &'a T: Scalar,
+   | |__________________^ `ProtectedRef<'_, T>`
+...
+   | / impl<'a, T: ?Sized + EncryptRef> Scalar for &ProtectedRef<'a, T>
+   | | where
+   | |     &'a T: Scalar,
+   | |__________________^ `&ProtectedRef<'_, T>`
+note: required by a bound in `seals_one_leaf`
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:9:22
+   |
+ 9 | fn seals_one_leaf<S: Scalar>(_: S) {}
+   |                      ^^^^^^ required by this bound in `seals_one_leaf`
+
+error[E0277]: the trait bound `Protected<Vec<i32>>: recipher_aead::Scalar` is not satisfied
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:15:20
+   |
+15 |     seals_one_leaf(owned);
+   |     -------------- ^^^^^ the trait `recipher_aead::Scalar` is not implemented for `Protected<Vec<i32>>`
+   |     |
+   |     required by a bound introduced by this call
+   |
+help: the following other types implement trait `recipher_aead::Scalar`
+  --> src/plaintext/sources/std.rs
+   |
+   | / impl<T: Zeroize + EncryptRef> Scalar for Protected<T>
+   | | where
+   | |     for<'a> &'a T: Scalar,
+   | |__________________________^ `Protected<T>`
+...
+   | / impl<'a, T: Zeroize + EncryptRef> Scalar for &'a Protected<T>
+   | | where
+   | |     &'a T: Scalar,
+   | |__________________^ `&Protected<T>`
+note: required by a bound in `seals_one_leaf`
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:9:22
+   |
+ 9 | fn seals_one_leaf<S: Scalar>(_: S) {}
+   |                      ^^^^^^ required by this bound in `seals_one_leaf`
+
+error[E0277]: the trait bound `&&Vec<i32>: recipher_aead::Scalar` is not satisfied
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:16:20
+   |
+16 |     seals_one_leaf(&&vec![1i32, 2]);
+   |                    ^^^^^^^^^^^^^^^ the trait `recipher_aead::Scalar` is not implemented for `&&Vec<i32>`
+   |
+help: the following other types implement trait `recipher_aead::Scalar`
+  --> src/plaintext/sources/std.rs
+   |
+   | impl Scalar for Vec<u8> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `Vec<u8>`
+...
+   | impl Scalar for &Vec<u8> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ `&Vec<u8>`
+note: required by a bound in `seals_one_leaf`
+  --> tests/ui/scalar/protected_container_is_not_a_scalar.rs:9:22
+   |
+ 9 | fn seals_one_leaf<S: Scalar>(_: S) {}
+   |                      ^^^^^^ required by this bound in `seals_one_leaf`

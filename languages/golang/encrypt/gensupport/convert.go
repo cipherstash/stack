@@ -8,15 +8,30 @@ import (
 	"reflect"
 	"strconv"
 
-	"github.com/cipherstash/vitaminc/bindings/go/vcvalue"
+	"github.com/cipherstash/stack/languages/golang/encrypt/value"
 )
 
-// convert writes an opened sealed value into out, a pointer to the Go type
-// the struct declares. The engine returns a value at the field's declared
-// kind — int32, int64, uint32, uint64, float32, float64, string, []byte,
-// bool, or a vcvalue.Object for a composite — and the struct's type is in
-// the same family, narrower at most. A value outside the target's range, or
-// of another family, is an error.
+// convert writes an opened sealed value into out. The out argument is a
+// pointer to the Go type that the struct declares.
+//
+// The engine returns a value of the kind that the field declares. That value
+// is one of these:
+//
+//   - an integer of its own width: int8 to uint64, encrypt.Int128, or
+//     encrypt.Uint128
+//   - a float32 or a float64
+//   - a string, a []byte, or a bool
+//   - a time.Time, for a timestamp
+//   - an encrypt.Date, an encrypt.Decimal, or an encrypt.UUID
+//   - a value.Object, for a composite
+//
+// The type in the struct is that type, or a narrower type of the same
+// family. An example is an int16 field that was widened to the int32 of an
+// EQL type, and opens from that int32. The function returns an error for a
+// value outside the range of the target, and for a value of another family.
+//
+// A time, a date, a decimal, or a 128-bit integer is read only into its own
+// type. Get matches those types before it calls convert.
 //
 // An error names types and positions, never the value: the value is
 // decrypted plaintext, and an error is what a program logs.
@@ -41,7 +56,7 @@ func convert(v any, out any) error {
 		case *[]byte, *[]any, *[]string, *[]int64, *[]int32, *[]uint32, *[]uint64, *[]float64, *[]bool, *[][]byte, *Values, *map[string]any, *any:
 			return nil
 		}
-		return fmt.Errorf("opened as nothing, and %T holds a value", out)
+		return notOfType(reflect.TypeOf(out).Elem())
 	}
 	switch out := out.(type) {
 	case *string:
@@ -104,13 +119,13 @@ func convert(v any, out any) error {
 			return mismatch(v, *out)
 		}
 	case *Values:
-		vals, err := valuesOf(v)
+		vals, err := valuesOf(v, "gensupport.Values")
 		if err != nil {
 			return err
 		}
 		*out = vals
 	case *map[string]any:
-		vals, err := valuesOf(v)
+		vals, err := valuesOf(v, "map[string]any")
 		if err != nil {
 			return err
 		}
@@ -152,7 +167,7 @@ func convert(v any, out any) error {
 func convertVia(v any, out any) error {
 	target := reflect.ValueOf(out)
 	if target.Kind() != reflect.Pointer || target.IsNil() {
-		return fmt.Errorf("the opened value is a %T, which %T cannot hold", v, out)
+		return fmt.Errorf("cannot read a decrypted value into %T, because the target must be a pointer that is not nil", out)
 	}
 	elem := target.Elem()
 	t := elem.Type()
@@ -179,7 +194,7 @@ func convertVia(v any, out any) error {
 		}
 		items, ok := v.([]any)
 		if !ok {
-			return fmt.Errorf("opened as %T, not %s", v, t)
+			return notOfType(t)
 		}
 		result := reflect.MakeSlice(t, len(items), len(items))
 		for i, item := range items {
@@ -192,7 +207,7 @@ func convertVia(v any, out any) error {
 	case reflect.Array:
 		items, ok := v.([]any)
 		if !ok || len(items) != t.Len() {
-			return fmt.Errorf("opened as %T with %d elements, not %s", v, len(items), t)
+			return notOfType(t)
 		}
 		result := reflect.New(t).Elem()
 		for i, item := range items {
@@ -206,7 +221,7 @@ func convertVia(v any, out any) error {
 		if t.Key().Kind() != reflect.String {
 			return fmt.Errorf("%s has a key that is not a string", t)
 		}
-		vals, err := valuesOf(v)
+		vals, err := valuesOf(v, t.String())
 		if err != nil {
 			return err
 		}
@@ -221,7 +236,7 @@ func convertVia(v any, out any) error {
 		elem.Set(result)
 		return nil
 	}
-	return fmt.Errorf("the opened value is a %T, which this field's type %s cannot hold", v, t)
+	return notOfType(t)
 }
 
 // underlying is the built-in type a defined scalar type is declared over.
@@ -286,8 +301,18 @@ func widenNumber(n json.Number, out any) (any, error) {
 	return n, nil
 }
 
-func mismatch(v, want any) error {
-	return fmt.Errorf("opened as %T, not %T", v, want)
+// mismatch returns the error for a decrypted value that is not of the type
+// that the field needs. want is a value of that type. See [notOfType].
+func mismatch(_, want any) error {
+	return fmt.Errorf("the decrypted value is not of type %T", want)
+}
+
+// notOfType returns the error for a decrypted value that is not of the Go
+// type that the field needs. The error names that type. The error never
+// names the kind that the value decrypted to. That kind was inside the
+// ciphertext, so it is part of the plaintext.
+func notOfType(want reflect.Type) error {
+	return fmt.Errorf("the decrypted value is not of type %s", want)
 }
 
 // outOfRange names the target type and not the value, which is plaintext.
@@ -300,6 +325,14 @@ func outOfRange(want any) error {
 func setInt[T ~int | ~int8 | ~int16 | ~int32 | ~int64](v any, out *T, lo, hi int64) error {
 	var n int64
 	switch i := v.(type) {
+	case int8:
+		n = int64(i)
+	case int16:
+		n = int64(i)
+	case uint8:
+		n = int64(i)
+	case uint16:
+		n = int64(i)
 	case int32:
 		n = int64(i)
 	case int64:
@@ -326,6 +359,20 @@ func setInt[T ~int | ~int8 | ~int16 | ~int32 | ~int64](v any, out *T, lo, hi int
 func setUint[T ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](v any, out *T, hi uint64) error {
 	var n uint64
 	switch i := v.(type) {
+	case uint8:
+		n = uint64(i)
+	case uint16:
+		n = uint64(i)
+	case int8:
+		if i < 0 {
+			return outOfRange(*out)
+		}
+		n = uint64(i)
+	case int16:
+		if i < 0 {
+			return outOfRange(*out)
+		}
+		n = uint64(i)
 	case uint32:
 		n = uint64(i)
 	case uint64:
@@ -367,13 +414,16 @@ func setSlice[E any](v any, out *[]E) error {
 }
 
 // valuesOf reads an opened composite as Values, nested objects included.
-func valuesOf(v any) (Values, error) {
+// want is the Go type that the field needs, and an error names it. An
+// error never names the kind that the value decrypted to, because that
+// kind was inside the ciphertext.
+func valuesOf(v any, want string) (Values, error) {
 	switch obj := v.(type) {
-	case vcvalue.Object:
+	case value.Object:
 		vals := make(Values, len(obj))
 		for _, f := range obj {
-			if inner, ok := f.Value.(vcvalue.Object); ok {
-				nested, err := valuesOf(inner)
+			if inner, ok := f.Value.(value.Object); ok {
+				nested, err := valuesOf(inner, want)
 				if err != nil {
 					return nil, err
 				}
@@ -388,5 +438,7 @@ func valuesOf(v any) (Values, error) {
 	case map[string]any:
 		return Values(obj), nil
 	}
-	return nil, fmt.Errorf("opened as %T, not an object", v)
+	// The error does not name the kind that the value decrypted to. That
+	// kind was inside the ciphertext, so it is part of the plaintext.
+	return nil, fmt.Errorf("the decrypted value is not an object, and %s needs an object", want)
 }

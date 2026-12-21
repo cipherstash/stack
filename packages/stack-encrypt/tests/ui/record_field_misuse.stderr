@@ -1,0 +1,318 @@
+error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<stack_encrypt::context::PathSegment>>` cannot be a field of this record
+  --> tests/ui/record_field_misuse.rs:19:25
+   |
+19 |         .field("email", ciphertext().path(label(segment!("email"))));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `FieldDeclaration<NotALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<stack_encrypt::context::PathSegment>>`
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+help: the following other types implement trait `FieldDeclaration<PathLabel>`
+  --> src/encrypt/record/field.rs
+   |
+   |   impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+...
+   | / impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
+   | |     A: UnderAFieldPath<IsALabel>
+   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` cannot be a field of this record
+  --> tests/ui/record_field_misuse.rs:23:68
+   |
+23 |     let _ = record().path(label(segment!("users"))).field("email", email);
+   |                                                     -----          ^^^^^ unsatisfied trait bound
+   |                                                     |
+   |                                                     required by a bound introduced by this call
+   |
+   = help: the trait `FieldDeclaration<IsALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+help: the following other types implement trait `FieldDeclaration<PathLabel>`
+  --> src/encrypt/record/field.rs
+   |
+   |   impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+...
+   | / impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
+   | |     A: UnderAFieldPath<IsALabel>
+   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` cannot be a field of this record
+  --> tests/ui/record_field_misuse.rs:28:25
+   |
+28 |         .field("email", email.bind(UniqueId(9u64)));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `FieldDeclaration<IsALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+help: the following other types implement trait `FieldDeclaration<PathLabel>`
+  --> src/encrypt/record/field.rs
+   |
+   |   impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+...
+   | / impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
+   | |     A: UnderAFieldPath<IsALabel>
+   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+   = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` to implement `FieldDeclaration<IsALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: a field of a record has no `given` value of its own
+  --> tests/ui/record_field_misuse.rs:33:25
+   |
+33 |         .field("email", email.partition(given::<TenantId<u64>>()));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `stack_encrypt::encrypt::record::field::InTheDeclaration` is not implemented for `Given<TenantId<u64>>`
+   = note: put the `given` partition or bind on the record, before its fields
+help: the following other types implement trait `stack_encrypt::encrypt::record::field::InTheDeclaration`
+  --> src/encrypt/record/field.rs
+   |
+   | impl<T> InTheDeclaration for TenantId<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TenantId<T>`
+   |
+   | impl<T> InTheDeclaration for UniqueId<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `UniqueId<T>`
+   |
+   | impl<V> InTheDeclaration for Labelled<V> where V: InTheDeclaration {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<V>`
+   = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Given<TenantId<u64>>>` to implement `FieldDeclaration<NotALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: a field of a record has no `given` value of its own
+  --> tests/ui/record_field_misuse.rs:38:25
+   |
+38 |         .field("email", email.bind(given::<UniqueId<u128>>()));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `stack_encrypt::encrypt::record::field::InTheDeclaration` is not implemented for `Given<UniqueId<u128>>`
+   = note: put the `given` partition or bind on the record, before its fields
+help: the following other types implement trait `stack_encrypt::encrypt::record::field::InTheDeclaration`
+  --> src/encrypt/record/field.rs
+   |
+   | impl<T> InTheDeclaration for TenantId<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TenantId<T>`
+   |
+   | impl<T> InTheDeclaration for UniqueId<T> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `UniqueId<T>`
+   |
+   | impl<V> InTheDeclaration for Labelled<V> where V: InTheDeclaration {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<V>`
+   = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Given<UniqueId<u128>>>` to implement `FieldDeclaration<NotALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>` does not take the partition of this record
+  --> tests/ui/record_field_misuse.rs:44:25
+   |
+44 |         .field("email", email.partition(TenantId(43u64)));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `PartitionDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
+   = note: a partition on a record is the partition of every field, after the path of the field
+   = note: a field with a partition or a bind of its own takes no partition from its record
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+   = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>` to implement `TakesThePartition<Has>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+...
+   |             + TakesThePartition<Self::Partition>
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
+   |
+44 -         .field("email", email.partition(TenantId(43u64)));
+44 +         .field("email", email);
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` does not take the partition of this record
+  --> tests/ui/record_field_misuse.rs:51:25
+   |
+51 |         .field("email", email.bind(UniqueId(9u64)));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
+   = note: a partition on a record is the partition of every field, after the path of the field
+   = note: a field with a partition or a bind of its own takes no partition from its record
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+   = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` to implement `TakesThePartition<Has>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+...
+   |             + TakesThePartition<Self::Partition>
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
+   |
+51 -         .field("email", email.bind(UniqueId(9u64)));
+51 +         .field("email", email);
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` does not take the bind of this record
+  --> tests/ui/record_field_misuse.rs:57:25
+   |
+57 |         .field("email", email.bind(UniqueId(10u64)));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
+   = note: a bind on a record is the bind of every field, after the path and the partition of the field
+   = note: a field with a bind of its own takes no bind from its record
+   = help: the following other types implement trait `BindDeclaration`:
+             Partition<A, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+   = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>` to implement `TakesTheBind<Has>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+...
+   |             + TakesTheBind<Self::Bind>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: BindDeclaration` trivially holds
+   |
+57 -         .field("email", email.bind(UniqueId(10u64)));
+57 +         .field("email", email);
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this record
+  --> tests/ui/record_field_misuse.rs:61:61
+   |
+61 |     let _ = record().path(segment!("users")).field("email", ciphertext());
+   |                                              -----          ^^^^^^^^^^^^ the trait `FieldDeclaration<NotALabel>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   |                                              |
+   |                                              required by a bound introduced by this call
+   |
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+   = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
+             `Each<D>` implements `FieldDeclaration<PathLabel>`
+             `Partition<A, P>` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Bind<A, B>` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Passthrough` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` cannot be a field of this record
+  --> tests/ui/record_field_misuse.rs:65:60
+   |
+65 |     let _ = record().path(segment!("teams")).field("lead", user);
+   |                                              -----         ^^^^ unsatisfied trait bound
+   |                                              |
+   |                                              required by a bound introduced by this call
+   |
+   = help: the trait `FieldDeclaration<NotALabel>` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+   = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
+             `Each<D>` implements `FieldDeclaration<PathLabel>`
+             `Partition<A, P>` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Bind<A, B>` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Passthrough` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+note: the method call chain might not have had the expected associated types
+  --> tests/ui/record_field_misuse.rs:64:25
+   |
+64 |     let user = record().path(segment!("users")).field("email", email);
+   |                -------- ^^^^^^^^^^^^^^^^^^^^^^^ --------------------- `TakesAField::PathLabel` remains `NotALabel` here
+   |                |        |
+   |                |        `TakesAField::PathLabel` is `NotALabel` here
+   |                this expression has type `Record`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`

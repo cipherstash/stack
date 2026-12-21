@@ -1,0 +1,314 @@
+error[E0277]: `TenantId<std::string::String>` does not match the components that the declaration takes from the caller
+  --> tests/ui/given_value_that_can_be_empty.rs:36:25
+   |
+36 |         .with_partition(TenantId(String::from("acme")));
+   |          -------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `GivenValues<(TenantId<NonEmpty<std::string::String>>, ())>` is not implemented for `TenantId<std::string::String>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: give one value for one `given` component, or a tuple of the values in the order of the declaration
+   = note: a declaration with no `given` component of this kind takes no value
+   = note: a decrypt call takes no value for a label: the encrypted value has it. Say what it must be with `expect(..)`
+help: the following other types implement trait `GivenValues<Slots>`
+  --> src/context/given.rs
+   |
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+...
+   |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
+   |   ------------------------------------------------- in this macro invocation
+   |   given_values!((A, B, C), (C, (B, (A, ()))), [A, B, C], 0, 1, 2);
+   |   --------------------------------------------------------------- in this macro invocation
+   | / given_values!(
+   | |     (A, B, C, D),
+   | |     (D, (C, (B, (A, ())))),
+   | |     [A, B, C, D],
+...  |
+   | |     3
+   | | );
+   | |_- in this macro invocation
+note: required by a bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+  --> src/encrypt/call.rs
+   |
+   |     pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, P, B>::with_partition`
+   = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `TenantId<std::string::String>` does not match the components that the declaration takes from the caller
+  --> tests/ui/given_value_that_can_be_empty.rs:41:25
+   |
+41 |         .with_partition(TenantId(String::from("acme")));
+   |          -------------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `GivenValues<(TenantId<NonEmpty<std::string::String>>, ())>` is not implemented for `TenantId<std::string::String>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: give one value for one `given` component, or a tuple of the values in the order of the declaration
+   = note: a declaration with no `given` component of this kind takes no value
+   = note: a decrypt call takes no value for a label: the encrypted value has it. Say what it must be with `expect(..)`
+help: the following other types implement trait `GivenValues<Slots>`
+  --> src/context/given.rs
+   |
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+...
+   |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
+   |   ------------------------------------------------- in this macro invocation
+   |   given_values!((A, B, C), (C, (B, (A, ()))), [A, B, C], 0, 1, 2);
+   |   --------------------------------------------------------------- in this macro invocation
+   | / given_values!(
+   | |     (A, B, C, D),
+   | |     (D, (C, (B, (A, ())))),
+   | |     [A, B, C, D],
+...  |
+   | |     3
+   | | );
+   | |_- in this macro invocation
+note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::with_partition`
+  --> src/decrypt/call.rs
+   |
+   |     pub fn with_partition<V>(self, values: V) -> DecryptCall<'a, D, T, K, (), B>
+   |            -------------- required by a bound in this associated function
+   |     where
+   |         V: GivenValues<P>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B>::with_partition`
+   = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: this declaration has no labelled partition of the type `TenantId<std::string::String>`
+  --> tests/ui/given_value_that_can_be_empty.rs:46:17
+   |
+46 |         .expect(TenantId(String::from("acme")));
+   |          ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `expect` has no label to compare this value with
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `ExpectsPartition<TenantId<std::string::String>>` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<NonEmpty<std::string::String>>>>>`
+   = note: say the label in the declaration: `.partition(label(given::<TenantId<u64>>()))`
+   = note: the value in `expect` has the type of the label in the declaration
+help: the following other types implement trait `ExpectsPartition<V>`
+  --> src/decrypt/expect.rs
+   |
+   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>> where
+   | |     Partition<A, Labelled<TenantId<T>>>: DecryptFold
+   | |____________________________________________________^ `Partition<A, Labelled<TenantId<T>>>`
+...
+   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>> where
+   | |     Partition<A, Labelled<Given<TenantId<T>>>>: DecryptFold
+   | |___________________________________________________________^ `Partition<A, Labelled<Given<TenantId<T>>>>`
+   = note: required for `TenantId<std::string::String>` to implement `Expectation<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<NonEmpty<std::string::String>>>>>>`
+note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+  --> src/decrypt/call.rs
+   |
+   |     pub fn expect<E>(self, expected: E) -> Self
+   |            ------ required by a bound in this associated function
+   |     where
+   |         E: Expectation<D>,
+   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+
+error[E0277]: `std::string::String` can be empty
+  --> tests/ui/given_value_that_can_be_empty.rs:53:10
+   |
+53 |         .partition(given::<TenantId<String>>());
+   |          ^^^^^^^^^ the trait `IntoNonEmpty` is not implemented for `std::string::String`
+   |
+   = note: an integer is never empty
+   = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
+   = help: the following other types implement trait `IntoNonEmpty`:
+             DynamicValue
+             NonEmpty<T>
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+           and $N others
+   = note: required for `Given<TenantId<std::string::String>>` to implement `IntoPartition`
+
+error[E0277]: `Vec<u8>` can be empty
+  --> tests/ui/given_value_that_can_be_empty.rs:58:10
+   |
+58 |         .bind(given::<UniqueId<Vec<u8>>>());
+   |          ^^^^ the trait `IntoNonEmpty` is not implemented for `Vec<u8>`
+   |
+   = note: an integer is never empty
+   = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
+   = help: the following other types implement trait `IntoNonEmpty`:
+             DynamicValue
+             NonEmpty<T>
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+           and $N others
+   = note: required for `Given<UniqueId<Vec<u8>>>` to implement `IntoBind`
+
+error[E0277]: a label cannot have a value of the type `&str`
+  --> tests/ui/given_value_that_can_be_empty.rs:63:26
+   |
+63 |         .partition(label(given::<TenantId<&'static str>>()));
+   |                    ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |                    |
+   |                    required by a bound introduced by this call
+   |
+   = help: the trait `LabelValue` is not implemented for `&str`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<TenantId<&str>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
+error[E0277]: `&str` can be empty
+  --> tests/ui/given_value_that_can_be_empty.rs:63:10
+   |
+63 |         .partition(label(given::<TenantId<&'static str>>()));
+   |          ^^^^^^^^^ the trait `IntoNonEmpty` is not implemented for `&str`
+   |
+   = note: an integer is never empty
+   = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
+   = help: the following other types implement trait `IntoNonEmpty`:
+             DynamicValue
+             NonEmpty<T>
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+           and $N others
+   = note: required for `Given<TenantId<&str>>` to implement `IntoPartition`
+
+error[E0277]: a label cannot have a value of the type `&str`
+  --> tests/ui/given_value_that_can_be_empty.rs:63:10
+   |
+63 |         .partition(label(given::<TenantId<&'static str>>()));
+   |          ^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `&str`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<TenantId<&str>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<Given<TenantId<&str>>>` to implement `IntoPartition`
+
+error[E0277]: a label cannot have a value of the type `std::string::String`
+  --> tests/ui/given_value_that_can_be_empty.rs:66:21
+   |
+66 |         .bind(label(given::<UniqueId<String>>()));
+   |               ----- ^^^^^^^^^^^^^^^^^^^^^^^^^^^ a label takes an integer, or text or bytes that are not empty
+   |               |
+   |               required by a bound introduced by this call
+   |
+   = help: the trait `LabelValue` is not implemented for `std::string::String`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<UniqueId<std::string::String>>>` to implement `stack_encrypt::context::Label`
+note: required by a bound in `stack_encrypt::context::label`
+  --> src/context/label/mod.rs
+   |
+   | pub fn label<P>(value: P) -> Labelled<P>
+   |        ----- required by a bound in this function
+   | where
+   |     Labelled<P>: Label,
+   |                  ^^^^^ required by this bound in `label`
+
+error[E0277]: `std::string::String` can be empty
+  --> tests/ui/given_value_that_can_be_empty.rs:66:10
+   |
+66 |         .bind(label(given::<UniqueId<String>>()));
+   |          ^^^^ the trait `IntoNonEmpty` is not implemented for `std::string::String`
+   |
+   = note: an integer is never empty
+   = note: another value needs a proof: `nonempty!("acme")` for a literal, or `NonEmpty::new(value)` for a value that is checked when the program runs
+   = help: the following other types implement trait `IntoNonEmpty`:
+             DynamicValue
+             NonEmpty<T>
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+           and $N others
+   = note: required for `Given<UniqueId<std::string::String>>` to implement `IntoBind`
+
+error[E0277]: a label cannot have a value of the type `std::string::String`
+  --> tests/ui/given_value_that_can_be_empty.rs:66:10
+   |
+66 |         .bind(label(given::<UniqueId<String>>()));
+   |          ^^^^ a label takes an integer, or text or bytes that are not empty
+   |
+   = help: the trait `LabelValue` is not implemented for `std::string::String`
+   = note: put text or bytes in a `NonEmpty`, such as `nonempty!("acme")`
+   = note: encryption writes the value of a label beside the ciphertext, and only the types that `LabelValue` lists have a form there
+   = note: a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it
+   = note: a partition or a bind that is not a label takes a type of your own
+   = help: the following other types implement trait `LabelValue`:
+             DynamicValue
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+             u16
+           and $N others
+   = note: required for `Labelled<Given<UniqueId<std::string::String>>>` to implement `stack_encrypt::context::Label`
+   = note: required for `Labelled<Given<UniqueId<std::string::String>>>` to implement `IntoBind`

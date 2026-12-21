@@ -1,11 +1,17 @@
 # Rustdoc with warnings as errors: a broken intra-doc link or a rustdoc
-# warning fails the build. Doc *examples* are `test:doc:stack-auth`. Both run
-# with all features so nothing feature-gated goes unchecked; the root `doc`
-# task fans out over every `doc:<crate>`.
+# warning fails the build. It builds twice. The first build documents
+# public items only, and only it warns when a public doc links to a
+# private item. The second documents private items too, so a broken link
+# in a private module's docs fails as well. Doc *examples* are
+# `test:doc:stack-auth`. Both run with all features so nothing feature-gated
+# goes unchecked; the root `doc` task fans out over every `doc:<crate>`.
 ["doc:stack-auth"]
-description = "Build docs for stack-auth with all features (warnings are errors)"
+description = "Build docs for stack-auth with all features, public then private items (warnings are errors)"
 env = { RUSTDOCFLAGS = "-D warnings" }
-run = "cargo doc -p stack-auth --no-deps --all-features"
+run = [
+  "cargo doc -p stack-auth --no-deps --all-features",
+  "cargo doc -p stack-auth --no-deps --all-features --document-private-items",
+]
 
 ["test:doc:stack-auth"]
 description = "Run documentation tests for stack-auth"
@@ -41,7 +47,8 @@ run = [
 ]
 
 # Fuzz stack-auth's public AccessKey string parser (libFuzzer via cargo-fuzz).
-# Requires the nightly toolchain. Runs 60s by default; override by appending a
+# Runs on the Rust that mise.toml pins. With `--sanitizer none`, cargo-fuzz
+# needs no nightly. Runs 60s by default; override by appending a
 # libFuzzer flag, e.g. `mise run fuzz:access-key -- -max_total_time=300` (the
 # last repeated value wins). `--sanitizer none` is safe — the parser is pure
 # safe Rust. `--target $(rustc … host)` forces the native host triple (the
@@ -49,17 +56,17 @@ run = [
 # otherwise misdetects the target). The fuzz crate lives in
 # `packages/stack-auth/fuzz/` (detached).
 ["fuzz:access-key"]
-description = "Fuzz stack-auth's AccessKey string parser (libFuzzer, nightly, 60s default)"
+description = "Fuzz stack-auth's AccessKey string parser (libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-auth"
-run = "mise x --env test -- cargo +nightly fuzz run access_key_parse --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run access_key_parse --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Fuzz the JWT claims decode path (Token::fuzz_decode_claims, behind the `fuzz`
 # feature). On native this is the jsonwebtoken-based decode with signature
 # validation disabled. Same flags/rationale as fuzz:access-key.
 ["fuzz:jwt-decode"]
-description = "Fuzz stack-auth's JWT claims decode path (libFuzzer, nightly, 60s default)"
+description = "Fuzz stack-auth's JWT claims decode path (libFuzzer, 60s default)"
 dir = "{{config_root}}/packages/stack-auth"
-run = "mise x --env test -- cargo +nightly fuzz run jwt_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
+run = "mise x --env test -- cargo fuzz run jwt_decode --sanitizer none --target $(rustc -vV | sed -n 's/^host: //p') -- -max_total_time=60"
 
 # Mutation testing (cargo-mutants) over the whole crate: what the per-PR
 # `--in-diff` gate (.github/workflows/mutants.yml) does for changed lines only.

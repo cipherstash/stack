@@ -1,4 +1,4 @@
-use stack_encrypt::target::CallerContext;
+use stack_encrypt::context::CallerContext;
 use stack_encrypt::{Encryption, StackCipherText};
 fn main() {
     // Target authors cannot install a callback that receives plaintext + cipher.
