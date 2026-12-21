@@ -767,6 +767,78 @@ mod given_the_deepest_document {
     }
 }
 
+/// A keyset that no call has loaded. The walk of a document needs no key.
+/// So each refusal of the walk comes before the keyset is loaded and
+/// before a data key is requested. The tests seal a document and derive its
+/// terms.
+mod given_a_keyset_that_no_call_has_loaded {
+    use super::*;
+    use common::CountingSource;
+    use stack_encrypt::kms::IdentifiedBy;
+    use stack_encrypt::target::{json_document, json_terms, Borrowed};
+    use std::sync::atomic::Ordering;
+
+    /// The errors of `value` under `options` on a new keyset: when it is
+    /// sealed, and when its terms are derived. Neither call may load an
+    /// index key or request a data key.
+    async fn refused(value: &Value, options: &JsonOptions) -> [Option<Error>; 2] {
+        let source = CountingSource::new();
+        let loads = source.loads();
+        let (generates, _) = source.counters();
+        let cipher = StackCipher::builder().kms(source).init().await.unwrap();
+        loads.store(0, Ordering::SeqCst);
+        let keyset = cipher.keyset(IdentifiedBy::Uuid(uuid::Uuid::from_u128(7)));
+
+        let sealed = keyset
+            .run(
+                json_document::<_, Borrowed>(options.clone()),
+                value,
+                context(),
+            )
+            .await
+            .err();
+        let terms = keyset
+            .run(json_terms::<_, Borrowed>(options.clone()), value, context())
+            .await
+            .err();
+
+        assert_eq!(
+            (
+                loads.load(Ordering::SeqCst),
+                generates.load(Ordering::SeqCst)
+            ),
+            (0, 0),
+            "no index key should be loaded, and no data key requested"
+        );
+        [sealed, terms]
+    }
+
+    #[tokio::test]
+    async fn a_document_that_nests_too_deep_is_refused_before_any_key() {
+        let too_deep = (0..128).fold(json!(1), |inner, _| json!([inner]));
+
+        for refused in refused(&too_deep, &JsonOptions::default()).await {
+            assert!(
+                matches!(refused, Some(Error::Term(TermError::JsonTooDeep))),
+                "the document should be refused as too deep, got: {refused:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ordered_leaf_that_has_no_order_is_refused_before_any_key() {
+        // U+0378 is not assigned in Unicode 16, so the text has no order.
+        let unassigned = json!({"age": "\u{378}"});
+
+        for refused in refused(&unassigned, &ordering(&["$.age"])).await {
+            assert!(
+                matches!(refused, Some(Error::Term(TermError::Normalize(_)))),
+                "the ordered leaf should be refused, got: {refused:?}"
+            );
+        }
+    }
+}
+
 // =============================================================================
 // The stored form
 // =============================================================================

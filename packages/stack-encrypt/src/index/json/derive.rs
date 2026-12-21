@@ -1,13 +1,19 @@
 //! The derivations: flattening a document into its terms, sealing the
 //! entries under one data key, and opening them again.
 //!
-//! One walk ([`walk`]) serves both the index's term operation and the
-//! sealing operation, so a query derives exactly the selectors a stored
-//! document carries. The walk is depth-first, pre-order, siblings in key
-//! order for an object and in position order for an array. Sealing runs the
-//! other way, from the leaves up, so that each node's AAD can bind the AEAD
-//! tags of its children ([`cascade`]); the AAD also binds the
-//! slot the entry is stored at.
+//! One walk ([`TermInputs::walk`]) serves both the index's term operation
+//! and the sealing operation. So a query derives exactly the selectors that
+//! a stored document has. The walk is depth-first, pre-order, siblings in
+//! key order for an object and in position order for an array.
+//!
+//! The walk needs no key. It gathers what each node's terms derive from,
+//! and [`TermInputs::derive`] derives them under the keyset's index key. So
+//! a document that the walk refuses is refused before any key is
+//! requested, even on a keyset that is not loaded yet.
+//!
+//! Sealing runs the other way, from the leaves up. So each node's AAD can
+//! bind the AEAD tags of its children ([`cascade`]). The AAD also binds the
+//! slot of the entry.
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -20,6 +26,7 @@ use vitaminc_hmac::HmacSha256Prf;
 
 use crate::cipher::aes::{self, CipherKey, Nonces};
 use crate::sealed::ciphertext::CipherText;
+use vitaminc_ore::OrderPlaintext;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
 use vitaminc_protected::{AsProtectedRef, Controlled, Protected};
 use zeroize::Zeroizing;
@@ -511,39 +518,45 @@ fn canonical(value: &Value) -> Zeroizing<Vec<u8>> {
 }
 
 /// The value selector: the PRF of the kind's tag, the path selector and
-/// the canonical value, PAE-framed.
+/// the canonical value ([`canonical`]), PAE-framed.
 fn value_selector(
     prf: &HmacSha256Prf,
     context: &Context<'_>,
     s: &Tag,
-    value: &Value,
+    kind: Kind,
+    canonical: &[u8],
 ) -> Result<Tag, TermError> {
-    let framed = pae_wiped(&[Kind::of(value).tag(), s, &canonical(value)]);
+    let framed = pae_wiped(&[kind.tag(), s, canonical]);
     prf16(prf, VALUE_DOMAIN, context, &framed)
 }
 
-/// The leaf ordering term: the OPE term of a number as an `f64` or of a
-/// string, under the column's context, as the scalar `Ope` index derives
-/// it. Nothing for any other kind. An integer wider than 53 bits orders by
-/// the `f64` it rounds to. The walk asks for it only at a path the
-/// options order.
-fn leaf_op(
-    prf: &HmacSha256Prf,
-    context: &Context<'_>,
-    value: &Value,
-) -> Result<Option<Vec<u8>>, TermError> {
-    use crate::index::{ope, order_encoding, order_error, target_of};
-    // The leaf read in place, encoded as the scalar index encodes an `f64`
-    // or a `String`.
+/// The order encoding of a leaf: a number as an `f64` or a string, encoded
+/// as the scalar `Ope` index encodes it. Nothing for any other kind. An
+/// integer wider than 53 bits orders by the `f64` it rounds to. The walk
+/// asks for it only at a path the options order.
+fn leaf_order(value: &Value) -> Result<Option<OrderPlaintext>, TermError> {
+    use crate::index::{order_encoding, order_error, target_of};
+    // The leaf read in place.
     let encoding = match value {
         Value::Number(n) => order_encoding(target_of::<f64>(), n.as_f64().unwrap_or(0.0)),
         Value::String(s) => order_encoding(target_of::<String>(), s.as_str()),
         _ => return Ok(None),
     }
     .map_err(order_error)?;
-    Ok(Some(
-        ope(prf, &encoding, context.clone())?.as_ref().to_vec(),
-    ))
+    Ok(Some(encoding))
+}
+
+/// The leaf ordering term: the OPE term of a leaf's order encoding
+/// ([`leaf_order`]) under the column's context, as the scalar `Ope` index
+/// derives it.
+fn leaf_op(
+    prf: &HmacSha256Prf,
+    context: &Context<'_>,
+    encoding: &OrderPlaintext,
+) -> Result<Vec<u8>, TermError> {
+    Ok(crate::index::ope(prf, encoding, context.clone())?
+        .as_ref()
+        .to_vec())
 }
 
 // =============================================================================
@@ -558,67 +571,185 @@ struct Walked {
     plain: Vec<Protected<Vec<u8>>>,
 }
 
-struct Walker<'p> {
-    prf: &'p HmacSha256Prf,
-    context: &'p Context<'p>,
-    options: &'p JsonOptions,
-    /// Draws each object's member ordinals ([`member_ordinals`]).
-    rng: &'p mut SafeRand,
-    nodes: Vec<TermNode>,
+/// A document walked into the inputs of its one-way terms, one node at a
+/// time in the walk's order, with the root first.
+///
+/// The walk needs no key. So it refuses a document before any key is
+/// requested, even on a keyset that is not loaded yet.
+/// [`derive`](Self::derive) then derives the terms under the keyset's index
+/// key. The scalars, the
+/// order encodings, and the plaintexts are wiped when they are dropped.
+struct TermInputs {
+    nodes: Vec<NodeInputs>,
+    /// Each node's plaintext, as [`Walked::plain`] holds it.
     plain: Vec<Protected<Vec<u8>>>,
 }
 
-/// Flatten `value` into its terms and its nodes' plaintexts, each object's
-/// member ordinals drawn from `rng`.
-fn walk(
-    value: &Value,
-    options: &JsonOptions,
-    prf: &HmacSha256Prf,
-    context: &Context<'_>,
-    rng: &mut SafeRand,
-) -> Result<Walked, TermError> {
-    options.check()?;
-    let mut walker = Walker {
-        prf,
-        context,
-        options,
-        rng,
-        nodes: Vec::new(),
-        plain: Vec::new(),
-    };
-    let _ = walker.visit(
-        value,
-        &JsonPath::root(),
-        &JsonPath::root(),
-        LabelRef::Root,
-        None,
-        None,
-        None,
-        0,
-    )?;
-    let alt = if Kind::of(value).is_container() {
-        None
-    } else {
-        let wild = JsonPath::root().then(Segment::Wildcard);
-        let s = prf16(prf, SELECTOR_DOMAIN, context, &wild.selector_bytes())?;
-        let vs = value_selector(prf, context, &s, value)?;
-        Some((s, vs))
-    };
-    Ok(Walked {
-        terms: JsonTerms {
+/// What one node's terms derive from.
+struct NodeInputs {
+    /// The node's positional path.
+    positional: JsonPath,
+    /// The node's path with every position read as the wildcard: what its
+    /// path selector derives from.
+    wild: JsonPath,
+    /// Where the node is under its parent, and how its token derives.
+    link: Link,
+    kind: Kind,
+    /// The value's canonical bytes ([`canonical`]): empty for a container.
+    canonical: Zeroizing<Vec<u8>>,
+    /// The leaf's order encoding ([`leaf_order`]), at a path the options
+    /// order.
+    order: Option<OrderPlaintext>,
+    /// The nearest enclosing array element that is a container.
+    element: Option<usize>,
+    /// Whether this node is an array element that is a container.
+    container_element: bool,
+}
+
+/// Where a node is under its parent, by the parent's index in the walk.
+#[derive(Clone, Copy)]
+enum Link {
+    /// The root. Its token is the PRF of its path.
+    Root,
+    /// A child of the root under the sealed root: a head of the chain. Its
+    /// token is the PRF of its path.
+    Head { parent: usize },
+    /// An object member that chains from its parent ([`member_token`]).
+    Member { parent: usize, ordinal: u32 },
+    /// An array element that chains from its parent ([`element_token`]).
+    Element { parent: usize, ordinal: u32 },
+}
+
+impl Link {
+    /// The index of the node's parent.
+    fn parent(self) -> Option<usize> {
+        match self {
+            Self::Root => None,
+            Self::Head { parent } | Self::Member { parent, .. } | Self::Element { parent, .. } => {
+                Some(parent)
+            }
+        }
+    }
+
+    /// The node's ordinal under its parent, when it chains from its parent.
+    fn ordinal(self) -> Option<u32> {
+        match self {
+            Self::Root | Self::Head { .. } => None,
+            Self::Member { ordinal, .. } | Self::Element { ordinal, .. } => Some(ordinal),
+        }
+    }
+}
+
+struct Walker<'p> {
+    options: &'p JsonOptions,
+    /// Draws each object's member ordinals ([`member_ordinals`]).
+    rng: &'p mut SafeRand,
+    nodes: Vec<NodeInputs>,
+    plain: Vec<Protected<Vec<u8>>>,
+}
+
+impl TermInputs {
+    /// Flatten `value` into the inputs of its terms and its nodes'
+    /// plaintexts, each object's member ordinals drawn from `rng`.
+    ///
+    /// # Errors
+    ///
+    /// - [`TermError::JsonOrderingAtPosition`] for options that order a
+    ///   position.
+    /// - [`TermError::JsonTooDeep`] for a document that nests deeper than
+    ///   [`MAX_DEPTH`].
+    /// - [`TermError::JsonTooWide`] for an array or an object wider than
+    ///   [`MAX_ORDINAL`].
+    /// - The refusal of an ordered leaf that has no order encoding.
+    fn walk(value: &Value, options: &JsonOptions, rng: &mut SafeRand) -> Result<Self, TermError> {
+        options.check()?;
+        let mut walker = Walker {
+            options,
+            rng,
+            nodes: Vec::new(),
+            plain: Vec::new(),
+        };
+        walker.visit(
+            value,
+            &JsonPath::root(),
+            &JsonPath::root(),
+            LabelRef::Root,
+            Link::Root,
+            None,
+            0,
+        )?;
+        Ok(Self {
             nodes: walker.nodes,
-            alt,
-            query_selectors: None,
-        },
-        plain: walker.plain,
-    })
+            plain: walker.plain,
+        })
+    }
+
+    /// The terms of the walked document under `prf` and `context`, with the
+    /// nodes' plaintexts. Each node's inputs are wiped as its terms are
+    /// derived.
+    fn derive(self, prf: &HmacSha256Prf, context: &Context<'_>) -> Result<Walked, TermError> {
+        let Self {
+            nodes: inputs,
+            plain,
+        } = self;
+        let alt = match inputs.first() {
+            Some(root) if !root.kind.is_container() => {
+                let wild = JsonPath::root().then(Segment::Wildcard);
+                let s = prf16(prf, SELECTOR_DOMAIN, context, &wild.selector_bytes())?;
+                let vs = value_selector(prf, context, &s, root.kind, &root.canonical)?;
+                Some((s, vs))
+            }
+            _ => None,
+        };
+        let mut nodes: Vec<TermNode> = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            let s = prf16(prf, SELECTOR_DOMAIN, context, &input.wild.selector_bytes())?;
+            let vs = value_selector(prf, context, &s, input.kind, &input.canonical)?;
+            // The walk is pre-order, so a parent's terms come before its
+            // children's.
+            let token = match input.link {
+                Link::Member { parent, .. } => member_token(&nodes[parent].token, &s),
+                Link::Element { parent, ordinal } => {
+                    element_token(&nodes[parent].token, &s, ordinal)
+                }
+                Link::Root | Link::Head { .. } => prf16(
+                    prf,
+                    TOKEN_DOMAIN,
+                    context,
+                    &input.positional.token_bytes().unwrap_or_default(),
+                )?,
+            };
+            let op = input
+                .order
+                .as_ref()
+                .map(|encoding| leaf_op(prf, context, encoding))
+                .transpose()?;
+            nodes.push(TermNode {
+                positional: input.positional,
+                s,
+                vs,
+                token,
+                op,
+                parent: input.link.parent(),
+                ordinal: input.link.ordinal(),
+                element: input.element,
+                container_element: input.container_element,
+            });
+        }
+        Ok(Walked {
+            terms: JsonTerms {
+                nodes,
+                alt,
+                query_selectors: None,
+            },
+            plain,
+        })
+    }
 }
 
 impl Walker<'_> {
-    /// Visit `value`, the node at `positional`. `chain` is its parent's
-    /// token and its ordinal under it when it chains from its parent, and
-    /// `None` for the root and, under the sealed root, for the chain's
-    /// heads, whose tokens are PRFs of their paths.
+    /// Visit `value`, the node at `positional`. `link` says where it is
+    /// under its parent.
     #[allow(clippy::too_many_arguments)]
     fn visit(
         &mut self,
@@ -626,11 +757,10 @@ impl Walker<'_> {
         positional: &JsonPath,
         wild: &JsonPath,
         label: LabelRef<'_>,
-        parent: Option<usize>,
-        chain: Option<(Tag, u32)>,
+        link: Link,
         element: Option<usize>,
         depth: usize,
-    ) -> Result<usize, TermError> {
+    ) -> Result<(), TermError> {
         let kind = Kind::of(value);
         // A container at MAX_DEPTH, empty or not, would be the 128th nested
         // container, which serde_json refuses to read back; only a scalar
@@ -638,32 +768,14 @@ impl Walker<'_> {
         if depth > MAX_DEPTH || (depth == MAX_DEPTH && kind.is_container()) {
             return Err(TermError::JsonTooDeep);
         }
-        let s = prf16(
-            self.prf,
-            SELECTOR_DOMAIN,
-            self.context,
-            &wild.selector_bytes(),
-        )?;
-        let vs = value_selector(self.prf, self.context, &s, value)?;
-        let token = match (chain, label) {
-            (Some((parent, _)), LabelRef::Key(_)) => member_token(&parent, &s),
-            (Some((parent, o)), LabelRef::Index(_)) => element_token(&parent, &s, o),
-            _ => prf16(
-                self.prf,
-                TOKEN_DOMAIN,
-                self.context,
-                &positional.token_bytes().unwrap_or_default(),
-            )?,
-        };
-        let ordinal = chain.map(|(_, o)| o);
-        // Under the sealed root nothing chains from the root: its members
-        // are the chain's heads.
-        let chains = depth > 0 || !self.options.sealed_root;
-        let op = if self.options.orders(positional) {
-            leaf_op(self.prf, self.context, value)?
+        let order = if self.options.orders(positional) {
+            leaf_order(value)?
         } else {
             None
         };
+        // Under the sealed root nothing chains from the root: its children
+        // are the chain's heads.
+        let chains = depth > 0 || !self.options.sealed_root;
         let container_element = matches!(label, LabelRef::Index(_)) && kind.is_container();
         let children = match value {
             Value::Object(map) => map.len(),
@@ -672,14 +784,13 @@ impl Walker<'_> {
         };
         let children = fit_ordinal(children)?;
         let index = self.nodes.len();
-        self.nodes.push(TermNode {
+        self.nodes.push(NodeInputs {
             positional: positional.clone(),
-            s,
-            vs,
-            token,
-            op,
-            parent,
-            ordinal,
+            wild: wild.clone(),
+            link,
+            kind,
+            canonical: canonical(value),
+            order,
             element,
             container_element,
         });
@@ -694,17 +805,19 @@ impl Walker<'_> {
                 let ordinals: Option<BTreeMap<&String, u32>> =
                     chains.then(|| member_ordinals(map, self.rng)).transpose()?;
                 for (key, child) in map {
-                    let chain = ordinals
-                        .as_ref()
-                        .and_then(|o| o.get(key).copied())
-                        .map(|o| (token, o));
-                    let _ = self.visit(
+                    let link = match ordinals.as_ref().and_then(|o| o.get(key).copied()) {
+                        Some(ordinal) => Link::Member {
+                            parent: index,
+                            ordinal,
+                        },
+                        None => Link::Head { parent: index },
+                    };
+                    self.visit(
                         child,
                         &positional.then(Segment::Key(key.clone())),
                         &wild.then(Segment::Key(key.clone())),
                         LabelRef::Key(key),
-                        Some(index),
-                        chain,
+                        link,
                         child_element,
                         depth + 1,
                     )?;
@@ -713,17 +826,19 @@ impl Walker<'_> {
             Value::Array(items) => {
                 for (i, child) in items.iter().enumerate() {
                     let i = u64::try_from(i).map_err(|_| TermError::JsonTooWide)?;
-                    let chain = chains
-                        .then(|| fit_ordinal(i))
-                        .transpose()?
-                        .map(|o| (token, o));
-                    let _ = self.visit(
+                    let link = match chains.then(|| fit_ordinal(i)).transpose()? {
+                        Some(ordinal) => Link::Element {
+                            parent: index,
+                            ordinal,
+                        },
+                        None => Link::Head { parent: index },
+                    };
+                    self.visit(
                         child,
                         &positional.then(Segment::Index(i)),
                         &wild.then(Segment::Wildcard),
                         LabelRef::Index(i),
-                        Some(index),
-                        chain,
+                        link,
                         child_element,
                         depth + 1,
                     )?;
@@ -731,7 +846,7 @@ impl Walker<'_> {
             }
             _ => {}
         }
-        Ok(index)
+        Ok(())
     }
 }
 
@@ -770,42 +885,33 @@ pub(crate) fn terms_pending<'a, K>(
     let context = context.into_prf_context().into_owned();
     // Drawn now whether or not the keyset is loaded, so a seeded cipher
     // draws its generators in the order of the calls.
-    let rng = match cipher.cipher().json_randomness().generator() {
+    let mut rng = match cipher.cipher().json_randomness().generator() {
         Ok(rng) => rng,
         Err(error) => return Pending::ready(cipher, Err(error)),
     };
+    // The walk needs no key, so a document it refuses is refused before
+    // the keyset is loaded.
+    let inputs = match TermInputs::walk(value, options, &mut rng) {
+        Ok(inputs) => inputs,
+        Err(error) => return Pending::ready(cipher, Err(error.into())),
+    };
     match cipher.loaded_state() {
-        Some(keyset) => Pending::ready(
-            cipher,
-            query_terms(value, options, &keyset.prf, &context, rng),
-        ),
+        Some(keyset) => Pending::ready(cipher, query_terms(inputs, &keyset.prf, &context, rng)),
         // The keyset is loaded when the pending settles. The pending keeps
-        // its own copy of the document until then, wiped on drop.
-        None => {
-            let value = PlainJson::protect(value.clone());
-            let options = options.clone();
-            cipher.deferred(move |keyset| {
-                query_terms(
-                    value.risky_ref().value(),
-                    &options,
-                    &keyset.prf,
-                    &context,
-                    rng,
-                )
-            })
-        }
+        // the inputs until then, wiped on drop.
+        None => cipher.deferred(move |keyset| query_terms(inputs, &keyset.prf, &context, rng)),
     }
 }
 
-/// The terms [`terms_pending`] derives, under the keyset's `prf`.
+/// The terms [`terms_pending`] derives from `inputs`, under the keyset's
+/// `prf`.
 fn query_terms(
-    value: &Value,
-    options: &JsonOptions,
+    inputs: TermInputs,
     prf: &HmacSha256Prf,
     context: &Context<'_>,
     mut rng: SafeRand,
 ) -> Result<JsonTerms, Error> {
-    let walked = walk(value, options, prf, context, &mut rng)?;
+    let walked = inputs.derive(prf, context)?;
     let mut selectors = group_of(&walked.terms.nodes, None);
     selectors.shuffle(&mut rng);
     Ok(JsonTerms {
@@ -825,10 +931,12 @@ fn query_terms(
 /// `document` is a [`Source`] of a `Value`, or a guarded document: a
 /// `Protected<PlainJson>`. The document is read in place.
 ///
-/// A document that this function is given is wiped when this returns, or
-/// when the pending that keeps it is dropped. A borrowed document is copied
-/// only when the keyset is not loaded yet. The pending then keeps its own
-/// copy until it settles, wiped on drop.
+/// The document is walked before any key is requested, even on a keyset
+/// that is not loaded yet. So a document that the walk refuses is refused
+/// before any key. A document that this function is given is wiped when this
+/// returns. A borrowed document is never copied. When the keyset is not
+/// loaded yet, the pending keeps the walked inputs until it settles, wiped
+/// on drop.
 pub(crate) fn seal_pending<'a, 'b, K: 'static>(
     document: impl Into<Sealing<'b>>,
     options: &JsonOptions,
@@ -852,22 +960,11 @@ pub(crate) fn seal_pending<'a, 'b, K: 'static>(
         Ok(rng) => rng,
         Err(error) => return Pending::failed(cipher, error),
     };
-    // The walk derives every term under the keyset's index key. With the
-    // keyset loaded it runs now. With a keyset that is not loaded
-    // yet it runs when the pending settles: see the end of this function.
-    let loaded = cipher.loaded_state().cloned();
-    let walked = match &loaded {
-        Some(keyset) => match walk(
-            document.view(),
-            options,
-            &keyset.prf,
-            &prf_context,
-            &mut rng,
-        ) {
-            Ok(walked) => Some(walked),
-            Err(error) => return Pending::failed(cipher, error.into()),
-        },
-        None => None,
+    // The walk needs no key. So a document it refuses is refused here,
+    // before any key is requested, even on a keyset that is not loaded yet.
+    let inputs = match TermInputs::walk(document.view(), options, &mut rng) {
+        Ok(inputs) => inputs,
+        Err(error) => return Pending::failed(cipher, error.into()),
     };
     let whole = if options.sealed_root {
         // A document is sealed only if opening can read it back.
@@ -885,8 +982,15 @@ pub(crate) fn seal_pending<'a, 'b, K: 'static>(
         None
     };
     let sealed_root = options.sealed_root;
-    match (loaded, walked) {
-        (Some(keyset), Some(walked)) => {
+    // The inputs hold what the terms and the entries need, so the document
+    // is not read again.
+    drop(document);
+    match cipher.loaded_state() {
+        Some(keyset) => {
+            let walked = match inputs.derive(&keyset.prf, &prf_context) {
+                Ok(walked) => walked,
+                Err(error) => return Pending::failed(cipher, error.into()),
+            };
             let keyset_id = keyset.id;
             Pending::request(
                 cipher,
@@ -898,30 +1002,21 @@ pub(crate) fn seal_pending<'a, 'b, K: 'static>(
             )
         }
         // The pending asks for the keyset beside the data key. It keeps the
-        // document, wiped on drop, and walks it once the keyset is loaded.
-        _ => {
-            let value = document.into_guarded();
-            let options = options.clone();
-            Pending::request(
-                cipher,
-                vec![
-                    Request::generate_under(descriptor),
-                    Request::selected_keyset(),
-                ],
-                move |responses| {
-                    let keyset = responses.next_keyset()?;
-                    let key = responses.next_generated_key()?;
-                    let walked = walk(
-                        value.risky_ref().value(),
-                        &options,
-                        &keyset.prf,
-                        &prf_context,
-                        &mut rng,
-                    )?;
-                    seal(walked, whole, keyset.id, key, &aad, sealed_root, rng)
-                },
-            )
-        }
+        // inputs, wiped on drop, and derives the terms once the keyset is
+        // loaded.
+        None => Pending::request(
+            cipher,
+            vec![
+                Request::generate_under(descriptor),
+                Request::selected_keyset(),
+            ],
+            move |responses| {
+                let keyset = responses.next_keyset()?;
+                let key = responses.next_generated_key()?;
+                let walked = inputs.derive(&keyset.prf, &prf_context)?;
+                seal(walked, whole, keyset.id, key, &aad, sealed_root, rng)
+            },
+        ),
     }
 }
 
@@ -954,14 +1049,6 @@ impl Sealing<'_> {
         match self {
             Self::Lent(value) => value,
             Self::Given(value) => value.risky_ref().value(),
-        }
-    }
-    /// The document for a pending to keep until it settles: the value this
-    /// was given, or a guarded copy of the borrow.
-    fn into_guarded(self) -> Protected<PlainJson> {
-        match self {
-            Self::Lent(value) => PlainJson::protect(value.clone()),
-            Self::Given(value) => value,
         }
     }
 }

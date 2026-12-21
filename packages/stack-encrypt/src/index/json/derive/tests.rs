@@ -91,6 +91,18 @@ fn rng() -> SafeRand {
     SafeRand::from_controlled_seed(Protected::new([5; 32]))
 }
 
+/// The walk of `value` and the terms derived from it, as sealing makes
+/// them.
+fn walk(
+    value: &Value,
+    options: &JsonOptions,
+    prf: &HmacSha256Prf,
+    context: &Context<'_>,
+    rng: &mut SafeRand,
+) -> Result<Walked, TermError> {
+    TermInputs::walk(value, options, rng)?.derive(prf, context)
+}
+
 fn terms(value: &Value, options: &JsonOptions) -> JsonTerms {
     walk(
         value,

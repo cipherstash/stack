@@ -2780,6 +2780,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A JSON document that the walk refuses is refused before any key.** The
+  walk of the JSON tree needs no key. It now runs before the keyset is
+  loaded and before a data key is requested. Before, on a keyset that no
+  call had loaded, the walk ran when the keyset arrived.
+  - Sealing a `JsonDocument` loaded the index key and generated a data
+    key, and then refused the document. Deriving its terms for a query
+    loaded the index key first.
+  - The refusals are `TermError::JsonTooDeep`, `TermError::JsonTooWide`,
+    and `TermError::JsonOrderingAtPosition`. The refusal of an ordered
+    leaf that has no order is one too.
+  - No stored byte changes. A borrowed document is never copied now. The
+    pending keeps the walked nodes until the keyset arrives, and wipes
+    them.
+
 - **`stack-encrypt-derive`: each name that a derive writes is a name that
   the record does not use.** A derive writes generic parameters, a
   lifetime, and bindings of its own. In 0.3.0 and earlier, each had a
