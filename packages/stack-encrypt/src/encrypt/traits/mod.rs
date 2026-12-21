@@ -7,7 +7,6 @@ mod fold;
 mod queries;
 
 pub use declaration::Declaration;
-pub(crate) use encryption::walk;
 pub use encryption::EncryptionDeclaration;
 pub use encrypts::Encrypts;
 pub(crate) use encrypts::{stage_any_shape, StageError};

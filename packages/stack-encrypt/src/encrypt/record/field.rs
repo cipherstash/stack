@@ -21,13 +21,12 @@ use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
     DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
 };
-use crate::encrypt::traits::{walk, StageError};
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
-    EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
-    PathLabelling, WalkError,
+    Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
+    Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
 };
-use crate::{CipherText, ContextPiece, Encrypt, KeysetCipher, Pending, StackCipherText};
+use crate::{CipherText, ContextPiece, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
 /// [`field`](crate::encrypt::RecordDeclaration::field) returns it.
@@ -865,42 +864,12 @@ where
                 self.fold_encrypt_fields(staged, cipher, outer)
                     .into_stored(cipher)
             })
-            .unwrap_or_else(|error| Pending::failed(cipher, error))
+            .unwrap_or_else(|refused| Pending::failed(cipher, refused.into()))
     }
 }
 
 /// A record has a path. So each ciphertext in it has a context.
-impl<A, D> EncryptionDeclaration for WithField<A, D>
-where
-    Self: EncryptFold + RecordFields,
-{
-    /// Encrypt `value` as this record says. See
-    /// [`EncryptionDeclaration::encrypt`].
-    ///
-    /// A record whose fields repeat a name, or that has two ciphertext
-    /// fields of one context, is refused first. The value is then not
-    /// walked into the sink of the record, so nothing is staged. It is
-    /// walked into a sink that keeps nothing instead, so that it is wiped
-    /// as a walk wipes it.
-    fn encrypt<'a, V, K>(
-        self,
-        value: V,
-        cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
-    where
-        Self: Encrypts<V>,
-        V: Encrypt,
-        K: 'static,
-    {
-        match self.declared().check_fields() {
-            Err(error) => {
-                discard_one(value);
-                EncryptCall::new(self, Err(error), cipher)
-            }
-            Ok(()) => walk(self, value, cipher),
-        }
-    }
-}
+impl<A, D> EncryptionDeclaration for WithField<A, D> where Self: EncryptFold + RecordFields {}
 
 /// A record encrypts a map: a struct with named fields, or a map of names
 /// to values. The compiler checks the walk of the value against a sink
@@ -918,8 +887,19 @@ where
     Self: RecordEncryptFold + RecordFields,
     V: EncryptMap,
 {
+    /// A record whose fields repeat a name, or that has two ciphertext
+    /// fields of one context, is refused first. The value is then not
+    /// walked into the sink of the record, so nothing is staged. It is
+    /// walked into a sink that keeps nothing instead, so that it is wiped
+    /// as a walk wipes it.
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
-        value.visit_map(self.sink()).map_err(StageError::of)
+        match self.declared().check_fields() {
+            Err(refused) => {
+                discard_one(value);
+                Err(StageError::of_declaration(refused))
+            }
+            Ok(()) => value.visit_map(self.sink()).map_err(StageError::of),
+        }
     }
 }
 
@@ -959,6 +939,7 @@ where
         let declared = self.declared();
         declared
             .check_fields()
+            .map_err(crate::Error::from)
             .and_then(|()| StoredRecord::new(encrypted).check_label_copies(&declared))
             .and_then(|checked| checked.into_fields(&declared))
             .map(|stored| {
@@ -1583,12 +1564,11 @@ mod tests {
     where
         R: RecordFields,
     {
-        match record.declared().check_fields() {
-            Err(Error::Input(refused)) => {
-                Some((refused.reason(), refused.field().map(str::to_owned)))
-            }
-            _ => None,
-        }
+        record
+            .declared()
+            .check_fields()
+            .err()
+            .map(|refused| (refused.reason(), refused.field().map(str::to_owned)))
     }
 
     mod given_two_fields_of_one_name {

@@ -183,7 +183,9 @@ pub trait Encrypts<V>: EncryptFold {
     /// The refusal of the walk: the value's own error, or the reason that
     /// the sink refuses the value for. For a
     /// [`sequence()`](crate::encrypt::sequence()), the refusal has the row
-    /// that the walk stopped in.
+    /// that the walk stopped in. A declaration that is refused itself, such
+    /// as a record whose fields repeat a name, is refused before the walk.
+    /// The value is then wiped, as a walk wipes it.
     #[doc(hidden)]
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError>;
 }
@@ -191,25 +193,45 @@ pub trait Encrypts<V>: EncryptFold {
 /// The error that [`Encrypts::stage`] returns.
 ///
 /// The refusal of a walk, and the row of a batch that the walk stopped in.
+/// Or the refusal of the declaration itself, before the walk.
 ///
 /// It is `pub` because that hidden method returns it.
 /// Its module is visible only in this crate. So code outside this crate
 /// cannot name `StageError`.
 #[derive(Debug)]
-pub struct StageError {
-    error: WalkError,
-    row: Option<usize>,
+pub struct StageError(Refused);
+
+/// The error inside a [`StageError`]: why a value was not staged.
+#[derive(Debug)]
+enum Refused {
+    /// The walk refused the value, in `row` of a batch, or in none.
+    Walk {
+        error: WalkError,
+        row: Option<usize>,
+    },
+    /// The declaration was refused before the value was walked, such as a
+    /// record whose fields repeat a name.
+    Declaration(refusal::Error),
 }
 
 impl StageError {
     /// The refusal `error`, in no row.
     pub(crate) fn of(error: WalkError) -> Self {
-        Self { error, row: None }
+        Self(Refused::Walk { error, row: None })
     }
 
-    /// This refusal, in `row`. The rows are counted from 0.
+    /// The refusal of the declaration, before any walk: `error`.
+    pub(crate) fn of_declaration(error: refusal::Error) -> Self {
+        Self(Refused::Declaration(error))
+    }
+
+    /// This refusal, in `row`. The rows are counted from 0. A refusal of
+    /// the declaration is in no row, and stays so.
     pub(crate) fn in_row(self, row: Option<usize>) -> Self {
-        Self { row, ..self }
+        match self.0 {
+            Refused::Walk { error, .. } => Self(Refused::Walk { error, row }),
+            declaration @ Refused::Declaration(_) => Self(declaration),
+        }
     }
 }
 
@@ -227,7 +249,11 @@ impl StageError {
 /// `StageError`.
 #[doc(hidden)]
 impl From<StageError> for refusal::Error {
-    fn from(StageError { error, row }: StageError) -> Self {
+    fn from(StageError(refused): StageError) -> Self {
+        let (error, row) = match refused {
+            Refused::Walk { error, row } => (error, row),
+            Refused::Declaration(refused) => return refused,
+        };
         match error {
             EncryptError::Source(cause) => refusal::Error::SourceFailed {
                 field: None,

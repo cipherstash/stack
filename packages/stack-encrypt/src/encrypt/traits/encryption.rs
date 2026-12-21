@@ -1,7 +1,7 @@
 //! The [`EncryptionDeclaration`] trait.
 
 use crate::encrypt::{EncryptCall, EncryptFold, Encrypts};
-use crate::{Encrypt, KeysetCipher};
+use crate::KeysetCipher;
 
 /// A declaration that can encrypt: each ciphertext in it has a context.
 ///
@@ -54,9 +54,9 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// The value has the shape that the declaration takes: the bound is
     /// [`Encrypts<V>`](Encrypts). A value of another shape does not
-    /// compile. Every value with a shape is an [`Encrypt`], and a
-    /// declaration that refuses the call walks the value into a sink that
-    /// keeps nothing, so that it is wiped as a walk wipes it.
+    /// compile. The value need not be an [`Encrypt`](crate::Encrypt). A
+    /// declaration that refuses the value in [`stage`](Encrypts::stage)
+    /// wipes it there.
     ///
     /// The result is a map of each output under its key.
     ///
@@ -123,7 +123,6 @@ pub trait EncryptionDeclaration: EncryptFold {
     ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
     where
         Self: Encrypts<V>,
-        V: Encrypt,
         K: 'static,
     {
         walk(self, value, cipher)
@@ -132,7 +131,7 @@ pub trait EncryptionDeclaration: EncryptFold {
 
 /// The call of `encrypt`: `value` walked once into the sink of
 /// `declaration`, with [`stage`](Encrypts::stage).
-pub(crate) fn walk<'a, D, V, K>(
+fn walk<'a, D, V, K>(
     declaration: D,
     value: V,
     cipher: &'a KeysetCipher<'_, K>,
