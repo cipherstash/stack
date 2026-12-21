@@ -661,60 +661,95 @@ async fn a_declaration_derives_the_frozen_order_terms_of_every_kind() {
     };
     let declaration = record()
         .path(segment!("kinds"))
-        .field("i16", ciphertext().index(ore()).path(segment!("i16")))
+        .field(
+            "i16",
+            ciphertext().index(ore::<i16>()).path(segment!("i16")),
+        )
         .field(
             "i16_ope",
-            ciphertext().index(ope()).path(segment!("i16_ope")),
+            ciphertext().index(ope::<i16>()).path(segment!("i16_ope")),
         )
-        .field("i32", ciphertext().index(ore()).path(segment!("i32")))
+        .field(
+            "i32",
+            ciphertext().index(ore::<i32>()).path(segment!("i32")),
+        )
         .field(
             "i32_ope",
-            ciphertext().index(ope()).path(segment!("i32_ope")),
+            ciphertext().index(ope::<i32>()).path(segment!("i32_ope")),
         )
-        .field("i64", ciphertext().index(ore()).path(segment!("i64")))
+        .field(
+            "i64",
+            ciphertext().index(ore::<i64>()).path(segment!("i64")),
+        )
         .field(
             "i64_ope",
-            ciphertext().index(ope()).path(segment!("i64_ope")),
+            ciphertext().index(ope::<i64>()).path(segment!("i64_ope")),
         )
-        .field("i128", ciphertext().index(ore()).path(segment!("i128")))
+        .field(
+            "i128",
+            ciphertext().index(ore::<i128>()).path(segment!("i128")),
+        )
         .field(
             "i128_ope",
-            ciphertext().index(ope()).path(segment!("i128_ope")),
+            ciphertext().index(ope::<i128>()).path(segment!("i128_ope")),
         )
-        .field("u16", ciphertext().index(ore()).path(segment!("u16")))
+        .field(
+            "u16",
+            ciphertext().index(ore::<u16>()).path(segment!("u16")),
+        )
         .field(
             "u16_ope",
-            ciphertext().index(ope()).path(segment!("u16_ope")),
+            ciphertext().index(ope::<u16>()).path(segment!("u16_ope")),
         )
-        .field("u32", ciphertext().index(ore()).path(segment!("u32")))
+        .field(
+            "u32",
+            ciphertext().index(ore::<u32>()).path(segment!("u32")),
+        )
         .field(
             "u32_ope",
-            ciphertext().index(ope()).path(segment!("u32_ope")),
+            ciphertext().index(ope::<u32>()).path(segment!("u32_ope")),
         )
-        .field("u64", ciphertext().index(ore()).path(segment!("u64")))
+        .field(
+            "u64",
+            ciphertext().index(ore::<u64>()).path(segment!("u64")),
+        )
         .field(
             "u64_ope",
-            ciphertext().index(ope()).path(segment!("u64_ope")),
+            ciphertext().index(ope::<u64>()).path(segment!("u64_ope")),
         )
-        .field("u128", ciphertext().index(ore()).path(segment!("u128")))
+        .field(
+            "u128",
+            ciphertext().index(ore::<u128>()).path(segment!("u128")),
+        )
         .field(
             "u128_ope",
-            ciphertext().index(ope()).path(segment!("u128_ope")),
+            ciphertext().index(ope::<u128>()).path(segment!("u128_ope")),
         )
-        .field("f32", ciphertext().index(ore()).path(segment!("f32")))
+        .field(
+            "f32",
+            ciphertext().index(ore::<f32>()).path(segment!("f32")),
+        )
         .field(
             "f32_ope",
-            ciphertext().index(ope()).path(segment!("f32_ope")),
+            ciphertext().index(ope::<f32>()).path(segment!("f32_ope")),
         )
-        .field("f64", ciphertext().index(ore()).path(segment!("f64")))
+        .field(
+            "f64",
+            ciphertext().index(ore::<f64>()).path(segment!("f64")),
+        )
         .field(
             "f64_ope",
-            ciphertext().index(ope()).path(segment!("f64_ope")),
+            ciphertext().index(ope::<f64>()).path(segment!("f64_ope")),
         )
-        .field("email", ciphertext().index(ore()).path(segment!("email")))
+        .field(
+            "email",
+            ciphertext().index(ore::<String>()).path(segment!("email")),
+        )
         .field(
             "email_ope",
-            ciphertext().index(ope()).path(segment!("email_ope")),
+            ciphertext()
+                .index(ope::<String>())
+                .path(segment!("email_ope")),
         );
     let cipher = deterministic_cipher(SEED).await;
     let case = frozen_case("every_kind");
@@ -764,7 +799,7 @@ async fn a_declaration_derives_the_frozen_terms_of_a_batch() {
                 "age",
                 ciphertext()
                     .index(equality())
-                    .index(ore())
+                    .index(ore::<u32>())
                     .path(segment!("age")),
             )
             .field("email", ciphertext().path(segment!("email"))),

@@ -1,0 +1,70 @@
+error[E0277]: the trait bound `u32: stack_encrypt::__private::only_this_crate::PrivateTrait<Mine>` is not satisfied
+  --> tests/ui/order_index_traits_are_sealed.rs:14:29
+   |
+14 | impl OrderValueOf<Mine> for u32 {}
+   |                             ^^^ the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<Mine>` is not implemented for `u32`
+   |
+help: the trait `PrivateTrait<Mine>` is not implemented for `u32`
+      but trait `PrivateTrait<()>` is implemented for it
+  --> src/__private.rs
+   |
+   |             impl PrivateTrait for $integer {}
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   |     integers!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
+   |     ----------------------------------------------------------- in this macro invocation
+   = help: for that trait implementation, expected `()`, found `Mine`
+note: required by a bound in `OrderValueOf`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub trait OrderValueOf<T>: Encrypt + PrivateTrait<T> {}
+   |                                      ^^^^^^^^^^^^^^^ required by this bound in `OrderValueOf`
+   = note: `OrderValueOf` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+   = note: this error originates in the macro `integers` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a query of an order index over `u32` does not take a `Mine`
+  --> tests/ui/order_index_traits_are_sealed.rs:17:27
+   |
+17 | impl TakesQuery<Mine> for OrderIndex<Ore, u32> {
+   |                           ^^^^^^^^^^^^^^^^^^^^ the order index of this declaration is over `u32`
+   |
+help: the trait `QueryValueOf<u32>` is not implemented for `Mine`
+  --> tests/ui/order_index_traits_are_sealed.rs:11:1
+   |
+11 | struct Mine;
+   | ^^^^^^^^^^^
+   = note: the terms of two types do not compare: give a `u32`
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a query stores its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
+help: the trait `QueryValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl QueryValueOf<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::query::QueryOf<Mine>>`
+note: required by a bound in `TakesQuery`
+  --> src/encrypt/operations/query.rs
+   |
+   | pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TakesQuery`
+   = note: `TakesQuery` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others

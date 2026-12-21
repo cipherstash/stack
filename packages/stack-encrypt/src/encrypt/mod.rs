@@ -151,7 +151,7 @@
 //! let keyset = cipher.default_keyset();
 //! let age = ciphertext()
 //!     .index(equality())
-//!     .index(ore())
+//!     .index(ore::<u32>())
 //!     .path(segment!("users"))
 //!     .path(segment!("age"));
 //!
@@ -630,7 +630,7 @@ pub use adapters::{
 pub use call::EncryptCall;
 pub use operations::{
     ciphertext, equality, ope, ore, ore_block, passthrough, sequence, Ciphertext, Each,
-    ElementDeclaration, IndexQuery, Passthrough, Sequence,
+    ElementDeclaration, IndexQuery, OrderIndex, OrderValue, Passthrough, Sequence,
 };
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,

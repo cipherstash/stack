@@ -910,15 +910,15 @@ fn a_declaration_with_an_order_index_leaves_no_plaintext_on_the_heap() {
     let keyset = cipher.default_keyset();
     let with_ore = ciphertext()
         .index(equality())
-        .index(ore())
+        .index(ore::<String>())
         .path(segment!("users"))
         .path(segment!("surname"));
     let with_ope = ciphertext()
-        .index(ope())
+        .index(ope::<String>())
         .path(segment!("users"))
         .path(segment!("surname"));
     let with_block = ciphertext()
-        .index(ore_block())
+        .index(ore_block::<String>())
         .path(segment!("users"))
         .path(segment!("surname"));
 
@@ -1076,7 +1076,7 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
             let _ = rt
                 .block_on(async {
                     ciphertext()
-                        .index(ore())
+                        .index(ore::<String>())
                         .path(stack_encrypt::segment!("users"))
                         .encrypt(text, &keyset)
                         .pending()

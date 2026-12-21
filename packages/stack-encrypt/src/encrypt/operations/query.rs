@@ -14,6 +14,7 @@ use crate::encrypt::{
     PathLabelling,
 };
 use crate::error::refusal;
+#[cfg(doc)]
 use crate::field_reference::QueryInput;
 use crate::index::RangeQuery;
 use crate::op::{Arity, One, Operator, Pair, Supports};
@@ -295,29 +296,113 @@ where
     }
 }
 
-/// A query of one value takes the values that a field reference's query
-/// takes ([`QueryInput`]), of a type that the index answers `Op` for
-/// ([`Supports`]). The index prepares the query before the value is
-/// walked. So a refused query requests no key.
+/// A query takes the value that its operator takes, of a type that the
+/// index takes for a query ([`TakesQuery`]). The arity of the operator
+/// says the form of the value ([`StagesQuery`]): one value, or a pair of
+/// two bounds.
+///
+/// The compiler finds the arity from the operator. The index then fixes
+/// the type of the value. So an integer literal given to a query of an
+/// order index takes the type that the index is declared over.
+impl<I, Op, V> Encrypts<V> for IndexQuery<I, Op>
+where
+    I: IndexDeclaration,
+    Op: Operator,
+    Op::Arity: StagesQuery<Op, I, V>,
+{
+    fn stage(
+        &self,
+        value: V,
+    ) -> Result<QueryStaged<<Op::Arity as QueryArity>::Staged<I::StagedPlaintext>>, StageError>
+    {
+        <Op::Arity as StagesQuery<Op, I, V>>::stage_query(&self.index, value)
+    }
+}
+
+/// An index that a query takes `V` for: the value of a query of one value,
+/// or each bound of a pair. The index says the value that the query holds,
+/// and the index that answers the query ([`Supports`]).
+///
+/// | Index | What a query takes | The index that answers |
+/// |---|---|---|
+/// | [`equality()`](crate::encrypt::equality()) | What a field reference's query takes ([`QueryInput`]) | The equality index |
+/// | An order index over `T` | A `T`, or a reference to one ([`QueryValueOf`](crate::encrypt::operations::QueryValueOf)) | The scheme: [`Ore`](crate::Ore), [`Ope`](crate::Ope), or [`OreBlock`](crate::OreBlock) |
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
+    /// The value that the query holds: the value it was given, owned. The
+    /// query wipes it when it is derived, refused, or dropped.
+    type Value: Zeroize + 'static;
+
+    /// The index that answers the query, and says what it refuses
+    /// ([`Supports`]).
+    type Via;
+
+    /// The index that answers the query.
+    fn via(&self) -> &Self::Via;
+
+    /// `value`, owned.
+    fn into_value(value: V) -> Self::Value;
+}
+
+/// What a query of `Op` through the index `I` stages from `V`, for the
+/// arity of `Op`: [`One`] stages one value, and [`Pair`] stages the two
+/// bounds of a pair, `(low, high)`.
+///
+/// The index prepares the query before any value is walked. So a refused
+/// query requests no key.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+pub trait StagesQuery<Op, I, V>: QueryArity + PrivateTrait<QueryOf<(Op, I, V)>>
+where
+    I: IndexDeclaration,
+{
+    /// What the query stages from `value`, or why the index refused it.
+    fn stage_query(
+        index: &I,
+        value: V,
+    ) -> Result<QueryStaged<Self::Staged<I::StagedPlaintext>>, StageError>;
+}
+
+/// The parameter of [`PrivateTrait`] for the traits of a query, over the
+/// parameters `P` of the trait.
+///
+/// An impl of [`TakesQuery`] or [`StagesQuery`] is for every value of
+/// some kind. So the impl of `PrivateTrait` beside it is too. With this
+/// parameter, that impl gives a type nothing that another trait takes.
+pub struct QueryOf<P>(PhantomData<fn() -> P>);
+
+impl<Op, I, V> PrivateTrait<QueryOf<(Op, I, V)>> for One where I: TakesQuery<V> {}
+
+impl<Op, I, Q> PrivateTrait<QueryOf<(Op, I, (Q, Q))>> for Pair where I: TakesQuery<Q> {}
+
+/// A query of one value. The value is one that the index takes for a
+/// query ([`TakesQuery`]), of a type that the index answers `Op` for
+/// ([`Supports`]).
 ///
 /// The bound says that the query term of the index is its term, with
 /// nothing to verify. The query sends the term that the index derives:
 /// the declaration's term is the bytes of the index's own term
 /// ([`Index::Term`]). An index whose query is not its term is not an
 /// index of a declaration.
-impl<I, Op, V> Encrypts<V> for IndexQuery<I, Op>
+impl<Op, I, V> StagesQuery<Op, I, V> for One
 where
     Op: Operator<Arity = One>,
-    V: QueryInput,
-    I: IndexDeclaration
-        + Encrypts<V::Value>
-        + Index<V::Value>
-        + Supports<Op, V::Value, Verifier = (), Query = <I as Index<V::Value>>::Term>,
+    I: TakesQuery<V> + Encrypts<<I as TakesQuery<V>>::Value>,
+    I::Via: Index<<I as TakesQuery<V>>::Value>
+        + Supports<
+            Op,
+            <I as TakesQuery<V>>::Value,
+            Verifier = (),
+            Query = <I::Via as Index<<I as TakesQuery<V>>::Value>>::Term,
+        >,
 {
-    fn stage(&self, value: V) -> Result<QueryStaged<I::StagedPlaintext>, StageError> {
-        let mut owned = value.into_value();
-        match Supports::<Op, V::Value>::prepare(&self.index, &owned) {
-            Ok(()) => self.index.stage(owned).map(QueryStaged::Staged),
+    fn stage_query(index: &I, value: V) -> Result<QueryStaged<I::StagedPlaintext>, StageError> {
+        let mut owned = I::into_value(value);
+        match Supports::<Op, _>::prepare(index.via(), &owned) {
+            Ok(()) => index.stage(owned).map(QueryStaged::Staged),
             Err(error) => {
                 owned.zeroize();
                 Ok(QueryStaged::Refused(error))
@@ -329,40 +414,37 @@ where
 /// A query of a pair, such as `op::Between`, takes its two bounds,
 /// `(low, high)`, as a query of one value takes its value. The two bounds
 /// are of one type. The index prepares the query before either bound is
-/// walked. So a refused query requests no key.
+/// walked.
 ///
 /// The bound says that the query of the index is the [`RangeQuery`] of
 /// its terms, with nothing to verify. The query sends the term of each
 /// bound, in the order of the `RangeQuery`: low, then high. The query does
 /// not compare the bounds, as the older query does not.
-impl<I, Op, Q> Encrypts<(Q, Q)> for IndexQuery<I, Op>
+impl<Op, I, Q> StagesQuery<Op, I, (Q, Q)> for Pair
 where
     Op: Operator<Arity = Pair>,
-    Q: QueryInput,
-    I: IndexDeclaration
-        + Encrypts<Q::Value>
-        + Index<Q::Value>
+    I: TakesQuery<Q> + Encrypts<<I as TakesQuery<Q>>::Value>,
+    I::Via: Index<<I as TakesQuery<Q>>::Value>
         + Supports<
             Op,
-            (Q::Value, Q::Value),
+            (<I as TakesQuery<Q>>::Value, <I as TakesQuery<Q>>::Value),
             Verifier = (),
-            Query = RangeQuery<<I as Index<Q::Value>>::Term>,
+            Query = RangeQuery<<I::Via as Index<<I as TakesQuery<Q>>::Value>>::Term>,
         >,
 {
-    fn stage(
-        &self,
+    fn stage_query(
+        index: &I,
         (low, high): (Q, Q),
     ) -> Result<QueryStaged<(I::StagedPlaintext, I::StagedPlaintext)>, StageError> {
-        let mut bounds = (low.into_value(), high.into_value());
-        if let Err(error) = Supports::<Op, (Q::Value, Q::Value)>::prepare(&self.index, &bounds) {
+        let mut bounds = (I::into_value(low), I::into_value(high));
+        if let Err(error) = Supports::<Op, _>::prepare(index.via(), &bounds) {
             bounds.0.zeroize();
             bounds.1.zeroize();
             return Ok(QueryStaged::Refused(error));
         }
         let (low, mut high) = bounds;
-        match self.index.stage(low) {
-            Ok(low) => self
-                .index
+        match index.stage(low) {
+            Ok(low) => index
                 .stage(high)
                 .map(|high| QueryStaged::Staged((low, high))),
             Err(refusal) => {

@@ -7,15 +7,15 @@ use stack_encrypt::segment;
 
 fn main() {
     // ORE and OPE.
-    let _ = ciphertext().index(ore()).index(ope());
+    let _ = ciphertext().index(ore::<u32>()).index(ope::<u32>());
 
     // ORE and block ORE.
-    let _ = ciphertext().index(ore()).index(ore_block());
+    let _ = ciphertext().index(ore::<u32>()).index(ore_block::<u32>());
 
     // OPE and block ORE, after the equality index, with a path after them.
     let _ = ciphertext()
         .index(equality())
-        .index(ope())
-        .index(ore_block())
+        .index(ope::<u32>())
+        .index(ore_block::<u32>())
         .path(segment!("age"));
 }

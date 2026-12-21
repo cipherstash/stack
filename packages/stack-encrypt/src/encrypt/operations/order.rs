@@ -10,27 +10,33 @@ use recipher_aead::plaintext::{
 use recipher_aead::EncryptRef;
 use recipher_normalize::Terms;
 use vitaminc_ore::{Order, OrderPlaintext, OrderTarget};
+use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::not_a_scalar;
+use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, WalkError,
 };
 use crate::index::{ore_block_takes, target_of, TermError};
+use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, Operator, OperatorAnswer};
 use crate::target::{IndexSpec, Ope, Ore, OreBlock};
-use crate::{ContextPiece, EmptyError, Error, KeysetCipher, Orderable, Pending, StackCipherText};
+use crate::{
+    ContextPiece, EmptyError, Encrypt, Error, KeysetCipher, Orderable, Pending, StackCipherText,
+};
 
-/// Derive the ORE term of the value: the order index [`Ore`], as a
-/// declaration.
+/// Derive the ORE term of a value of the type `T`: the order index [`Ore`],
+/// as a declaration.
 ///
-/// The term is the one that [`OreTerm`](crate::index::OreTerm) describes,
-/// for the type of the value. The index answers `op::Lt`, `op::Lte`,
-/// `op::Gt`, `op::Gte`, and `op::Between`. It does not answer `op::Eq`. The
-/// docs of [`Ore`] say what the term is.
+/// The type parameter is the type of the value, and the caller names it:
+/// `ore::<u32>()`. The term is the one that
+/// [`OreTerm`](crate::index::OreTerm) describes, for that type. The index
+/// answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`. It
+/// does not answer `op::Eq`. The docs of [`Ore`] say what the term is.
 ///
 /// The term is written under the key `ore`, the key of [`IndexSpec::Ore`].
 /// The term is derived under the context of a term: the paths and the
@@ -44,39 +50,25 @@ use crate::{ContextPiece, EmptyError, Error, KeysetCipher, Orderable, Pending, S
 /// use stack_encrypt::encrypt::{ciphertext, ore, Declaration as _};
 /// use stack_encrypt::segment;
 ///
-/// let age = ciphertext().index(ore()).path(segment!("age"));
+/// let age = ciphertext().index(ore::<u32>()).path(segment!("age"));
 /// # let _ = age;
 /// ```
 ///
 /// Alone, with a path, it is a declaration that writes the term only. The
 /// term equals the term that the same context stores beside a ciphertext.
 ///
-/// The value has an [`Orderable`] type: an integer of at least 16 bits, a
-/// float, text, a date, a timestamp, or a decimal. The value can be a
-/// reference, such as a `&str`, and the index reads it in place. The
-/// compiler refuses a value of another type, such as a `bool`, an `i8`,
-/// bytes, a uuid, or an `Option`. It refuses a uuid even in a build where
-/// a uuid is `Orderable`.
-///
-/// The compiler does not check the value of a field of a record, or of an
-/// element of a sequence. There the index takes one scalar of a kind that
-/// an `Orderable` type gives, or a null. A null has no order term, so the
-/// index writes no term for it. A scalar of another kind is refused with
-/// [`TermError::NoOrderTerm`], before any key is requested.
-///
-/// The term of a value depends on the type of the value: a `u32` and an
-/// `i32` of the same number have different terms. So a query of the
-/// index takes a value of the type that the stored value has.
-pub fn ore() -> Ore {
-    Ore
+/// The type `T` is an [`OrderValue`]. A call takes a `T`, or a reference to
+/// one, and a declaration over `String` takes a `&str` too.
+pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
+    OrderIndex::new(Ore)
 }
 
-/// Derive the OPE term of the value: the order index [`Ope`], as a
-/// declaration.
+/// Derive the OPE term of a value of the type `T`: the order index
+/// [`Ope`], as a declaration.
 ///
 /// The term is the one that [`OpeTerm`](crate::index::OpeTerm) describes,
-/// for the type of the value. The index answers the operators that
-/// [`ore()`] answers. The docs of [`Ope`] say what the term is.
+/// for that type. The index answers the operators that [`ore()`] answers.
+/// The docs of [`Ope`] say what the term is.
 ///
 /// The term is written under the key `ope`, the key of [`IndexSpec::Ope`].
 /// The context of the term and the values that the index takes are as for
@@ -86,19 +78,19 @@ pub fn ore() -> Ore {
 /// use stack_encrypt::encrypt::{ciphertext, ope, Declaration as _};
 /// use stack_encrypt::segment;
 ///
-/// let age = ciphertext().index(ope()).path(segment!("age"));
+/// let age = ciphertext().index(ope::<u32>()).path(segment!("age"));
 /// # let _ = age;
 /// ```
-pub fn ope() -> Ope {
-    Ope
+pub fn ope<T: OrderValue>() -> OrderIndex<Ope, T::Declared> {
+    OrderIndex::new(Ope)
 }
 
-/// Derive the block ORE term of the value: the order index [`OreBlock`],
-/// as a declaration.
+/// Derive the block ORE term of a value of the type `T`: the order index
+/// [`OreBlock`], as a declaration.
 ///
 /// The term is the one that [`OreBlockTerm`](crate::index::OreBlockTerm)
-/// describes, for the type of the value. The index answers the operators
-/// that [`ore()`] answers. The docs of [`OreBlock`] say what the term is.
+/// describes, for that type. The index answers the operators that
+/// [`ore()`] answers. The docs of [`OreBlock`] say what the term is.
 ///
 /// The term is written under the key `ore_block`, the key of
 /// [`IndexSpec::OreBlock`]. The context of the term and the values that
@@ -111,12 +103,42 @@ pub fn ope() -> Ope {
 /// use stack_encrypt::encrypt::{ciphertext, ore_block, Declaration as _};
 /// use stack_encrypt::segment;
 ///
-/// let age = ciphertext().index(ore_block()).path(segment!("age"));
-/// # let _ = age;
+/// let name = ciphertext().index(ore_block::<String>()).path(segment!("name"));
+/// # let _ = name;
 /// ```
-pub fn ore_block() -> OreBlock {
-    OreBlock
+pub fn ore_block<T: OrderValue>() -> OrderIndex<OreBlock, T::Declared> {
+    OrderIndex::new(OreBlock)
 }
+
+/// An order index of a declaration: the scheme `S` over values of the type
+/// `T`. [`ore()`], [`ope()`], and [`ore_block()`] return one. The scheme
+/// is [`Ore`], [`Ope`], or [`OreBlock`].
+pub struct OrderIndex<S, T> {
+    scheme: S,
+    value: PhantomData<fn() -> T>,
+}
+
+impl<S, T> OrderIndex<S, T> {
+    /// The order index of `scheme` over values of `T`.
+    fn new(scheme: S) -> Self {
+        Self {
+            scheme,
+            value: PhantomData,
+        }
+    }
+}
+
+// By hand, so that `T` need not be `Clone`. An `OrderIndex` has no value
+// of `T` in it. The fields of an `OrderIndex` are its scheme, a unit
+// struct, and a `PhantomData`. `T` only names the declared type. So a copy
+// of an `OrderIndex` copies no plaintext.
+impl<S: Copy, T> Clone for OrderIndex<S, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<S: Copy, T> Copy for OrderIndex<S, T> {}
 
 /// The scheme of an order index: what it refuses of an order encoding,
 /// and the term that it derives from one.
@@ -124,7 +146,26 @@ pub fn ore_block() -> OreBlock {
 /// Each of the three order indexes implements this trait. The rest of an
 /// order index is the same for the three, so it is written once, for any
 /// `S` with this trait.
-trait OrderScheme: Copy {
+///
+/// A scheme says which operators it answers ([`OperatorAnswer`]). An order
+/// index answers the same.
+///
+/// The module of the trait is private, so only this crate implements it.
+pub trait OrderScheme:
+    Copy
+    + OperatorAnswer<Eq>
+    + OperatorAnswer<Lt>
+    + OperatorAnswer<Lte>
+    + OperatorAnswer<Gt>
+    + OperatorAnswer<Gte>
+    + OperatorAnswer<Between>
+    + OperatorAnswer<Matches>
+    + 'static
+{
+    /// The scheme as data. Its [`output_key`](IndexSpec::output_key) is the output key of
+    /// the term: `ore`, `ope`, or `ore_block`.
+    fn spec() -> IndexSpec;
+
     /// Why the scheme refuses `encoding`, before any key is requested.
     fn refusal(encoding: &OrderPlaintext) -> Result<(), TermError>;
 
@@ -138,6 +179,10 @@ trait OrderScheme: Copy {
 
 /// A CLLW ORE term is defined for every encoding of an [`Orderable`] type.
 impl OrderScheme for Ore {
+    fn spec() -> IndexSpec {
+        IndexSpec::Ore
+    }
+
     fn refusal(_: &OrderPlaintext) -> Result<(), TermError> {
         Ok(())
     }
@@ -153,6 +198,10 @@ impl OrderScheme for Ore {
 
 /// As for [`Ore`].
 impl OrderScheme for Ope {
+    fn spec() -> IndexSpec {
+        IndexSpec::Ope
+    }
+
     fn refusal(_: &OrderPlaintext) -> Result<(), TermError> {
         Ok(())
     }
@@ -168,6 +217,10 @@ impl OrderScheme for Ope {
 
 /// Block ORE refuses text whose encoding is too long, or ends in NUL.
 impl OrderScheme for OreBlock {
+    fn spec() -> IndexSpec {
+        IndexSpec::OreBlock
+    }
+
     fn refusal(encoding: &OrderPlaintext) -> Result<(), TermError> {
         ore_block_takes(encoding)
     }
@@ -364,39 +417,158 @@ where
         .unwrap_or_else(|error| Pending::failed(cipher, error))
 }
 
-/// A value that an order index takes: one value of an [`Orderable`] type
-/// whose target a declaration derives a term for ([`StagedTarget`]).
+/// A type that an order index is declared over: the `T` of
+/// [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), and
+/// [`ore_block::<T>()`](ore_block()).
 ///
-/// The older index of the same scheme ([`Index`](crate::target::Index))
-/// takes every `Orderable` type. A declaration does not. A uuid is
-/// `Orderable` when another crate in the build turns on the `uuid` feature
-/// of vitaminc-ore. It is still not an `OrderValue`, so an order index over
-/// a uuid does not compile in any build.
+/// The types are the owned [`Orderable`] types whose target a declaration
+/// derives a term for ([`StagedTarget`]):
 ///
-/// The value can be a reference that is not `'static`, such as the
-/// `&str` of a local `String`. The index reads the value in place.
+/// | Kind | The types |
+/// |---|---|
+/// | An integer of 16 bits or wider | `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `i128`, `u128` |
+/// | A float | `f32`, `f64` |
+/// | Text | `String` |
+/// | A date, a timestamp, a decimal | [`value::Date`](crate::value::Date), [`value::Timestamp`](crate::value::Timestamp), [`value::Decimal`](crate::value::Decimal) |
+///
+/// A query holds its value, and wipes it. So the type is owned, and has
+/// [`Zeroize`]. A reference is not a declared type: `ore::<String>()`
+/// takes a `&str`, and `ore::<u32>()` takes a `&u32`.
+///
+/// A uuid is `Orderable` when another crate in the build turns on the
+/// `uuid` feature of vitaminc-ore. It is still not an `OrderValue`, so an
+/// order index over a uuid does not compile in any build.
 ///
 /// The text of the trait is the compiler's message for another type, such
 /// as a `bool`, an `i8`, bytes, a uuid, or an `Option`. Only this crate
 /// implements this trait.
+#[diagnostic::on_unimplemented(
+    message = "an order index is not declared over `{Self}`",
+    label = "an order index is declared over the type of a value that it orders",
+    note = "an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`",
+    note = "name the owned type, and not a reference: `ore::<String>()` takes a `&str` too",
+    note = "a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid",
+    note = "a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it"
+)]
+pub trait OrderValue:
+    Orderable<Target: StagedTarget> + EncryptRef + Zeroize + Sized + 'static
+{
+    /// The type itself.
+    ///
+    /// [`ore()`] returns an order index over `T::Declared`, and not over
+    /// `T`. The compiler does not infer `T` through this type. So the
+    /// caller names `T`, as in `ore::<u32>()`, and the compiler never takes
+    /// the type from a value. An integer literal would give an `i32`, and
+    /// its terms would not compare with the terms of a `u32`.
+    type Declared: OrderValue;
+}
+
+/// Each type in the list is an [`OrderValue`]. The bounds of the trait
+/// check each one: its target is a [`StagedTarget`], and the type has
+/// [`Zeroize`].
+///
+/// The list is written out, and not a blanket impl over [`Orderable`]. For
+/// a blanket impl, the compiler gives the message of a bound of the impl,
+/// such as `Orderable`, and not the message of this trait.
+macro_rules! order_values {
+    ($($value:ty),+ $(,)?) => {$(
+        impl OrderValue for $value {
+            type Declared = $value;
+        }
+    )+};
+}
+order_values!(i16, u16, i32, u32, i64, u64, i128, u128, f32, f64, String);
+#[cfg(feature = "jiff")]
+order_values!(crate::value::Date, crate::value::Timestamp);
+#[cfg(feature = "rust_decimal")]
+order_values!(crate::value::Decimal);
+
+/// A value that an order index over `T` takes: a `T`, or a reference to
+/// one. An order index over `String` takes a `&str` too.
+///
+/// A literal takes the declared type. So `65` is a `u32` for an order
+/// index over `u32`, and `(18, 65)` is a pair of them.
+///
+/// The text of the trait is the compiler's message for a value of another
+/// type. Only this crate implements this trait.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
-    message = "an order index does not take a `{Self}`",
-    label = "this value has no order term",
-    note = "an order index takes one value of an `Orderable` type: an integer of 16 bits or wider, a float, text, `value::Date`, `value::Timestamp`, or `value::Decimal`",
-    note = "a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid",
-    note = "a null has no order term, so the index takes no `Option` here. A field of a record takes a null, and the index writes no term for it"
+    message = "an order index over `{T}` does not take a `{Self}`",
+    label = "the order index of this declaration is over `{T}`",
+    note = "the order term of a value depends on its type, and the terms of two types do not compare: give a `{T}`, or a reference to one",
+    note = "an integer literal with no suffix, such as `65`, takes the type of the order index"
 )]
-pub trait OrderValue: Orderable + EncryptRef {}
+pub trait OrderValueOf<T>: Encrypt + PrivateTrait<T> {}
 
-// The compiler reports the trait's own message, and does not go on to
-// `Orderable`, whose text is about the scheme.
+// Each impl of `PrivateTrait<T>` is for the type of an impl of
+// `OrderValueOf<T>`. The parameter is the declared type, so an impl here
+// gives a type nothing that another trait takes.
+impl<T> PrivateTrait<T> for T where T: OrderValue {}
+
+impl<T> PrivateTrait<T> for &T where T: OrderValue {}
+
+impl PrivateTrait<String> for &str {}
+
 #[diagnostic::do_not_recommend]
-impl<V> OrderValue for V
+impl<T> OrderValueOf<T> for T where T: OrderValue {}
+
+#[diagnostic::do_not_recommend]
+impl<'a, T> OrderValueOf<T> for &'a T
 where
-    V: Orderable + EncryptRef,
-    V::Target: StagedTarget,
+    T: OrderValue,
+    &'a T: Encrypt,
 {
+}
+
+impl OrderValueOf<String> for &str {}
+
+/// A value of a query of an order index over `T`, as the owned `T` that
+/// the query holds and wipes: a `T`, a reference to a `T` that can be
+/// copied, or a `&str` for an index over `String`.
+///
+/// A [`value::Date`](crate::value::Date) and a
+/// [`value::Timestamp`](crate::value::Timestamp) cannot be copied. A query
+/// takes one by value.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "a query of an order index over `{T}` does not take a `{Self}`",
+    label = "the order index of this declaration is over `{T}`",
+    note = "the order term of a value depends on its type, and the terms of two types do not compare: give a `{T}`",
+    note = "an integer literal with no suffix, such as `65`, takes the type of the order index",
+    note = "a query holds its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value"
+)]
+pub trait QueryValueOf<T>: OrderValueOf<T> {
+    /// The value as an owned `T`.
+    fn into_declared(self) -> T;
+}
+
+#[diagnostic::do_not_recommend]
+impl<T> QueryValueOf<T> for T
+where
+    T: OrderValue,
+{
+    fn into_declared(self) -> T {
+        self
+    }
+}
+
+#[diagnostic::do_not_recommend]
+impl<'a, T> QueryValueOf<T> for &'a T
+where
+    T: OrderValue + Clone,
+    &'a T: Encrypt,
+{
+    fn into_declared(self) -> T {
+        self.clone()
+    }
+}
+
+impl QueryValueOf<String> for &str {
+    fn into_declared(self) -> String {
+        self.to_owned()
+    }
 }
 
 /// An order target that [`OrderStaged::target`] gives a scalar. The walk
@@ -421,79 +593,106 @@ staged_targets!(Date, Timestamp);
 #[cfg(feature = "rust_decimal")]
 staged_targets!(Decimal);
 
-/// Each order index is a declaration of its own, with the same impls. The
-/// scheme is the only part that differs ([`OrderScheme`]).
-macro_rules! order_index {
-    ($($index:ident),+ $(,)?) => {$(
-        impl PrivateTrait for $index {}
+impl<S, T> PrivateTrait for OrderIndex<S, T> {}
 
-        /// An index has no context of its own, and takes no value from the
-        /// caller.
-        impl Declaration for $index {
-            type GivenPartitions = ();
-            type GivenBinds = ();
-        }
-
-        /// A term alone takes a path, as a ciphertext does.
-        impl PathDeclaration for $index {}
-
-        /// The first segment of a path can be a label, or not.
-        impl<Segment> PathLabelling<Segment> for $index {}
-
-        /// A term alone takes a partition after its path. A term alone
-        /// takes no bind: a term is never derived under a bind.
-        impl<P> PartitionDeclaration for Path<$index, P> where P: IntoPath {}
-
-        /// The term under the key of the index. A null has no order term,
-        /// so the index writes no output for it.
-        impl EncryptFold for $index {
-            type StagedPlaintext = OrderStaged;
-            type Sink<'s> = OrderSink<$index>;
-
-            fn sink(&self) -> OrderSink<$index> {
-                OrderSink(PhantomData)
-            }
-
-            fn fold_encrypt<'a, K>(
-                self,
-                staged: Self::StagedPlaintext,
-                cipher: &'a KeysetCipher<'_, K>,
-                outer: OuterContext,
-            ) -> Pending<'a, StackCipherText, K>
-            where
-                K: 'static,
-            {
-                let output_key = self.spec().output_key();
-                order_term::<$index, K>(staged, cipher, &outer).map(move |term| match term {
-                    Some(term) => outputs::term(output_key, term),
-                    None => outputs::nothing(),
-                })
-            }
-        }
-
-        /// An order index takes one value that it orders ([`OrderValue`]).
-        impl<V> Encrypts<V> for $index
-        where
-            V: OrderValue,
-        {
-            fn stage(&self, value: V) -> Result<OrderStaged, StageError> {
-                stage_any_shape(self, value)
-            }
-        }
-    )+};
+impl<S, T, V> PrivateTrait<QueryOf<V>> for OrderIndex<S, T>
+where
+    T: OrderValue,
+    V: QueryValueOf<T>,
+{
 }
-order_index!(Ore, Ope, OreBlock);
 
-// The impls of `IndexDeclaration` are not in the macro. The compiler
-// shows where each impl is when a value is not an index.
+/// An index has no context of its own, and takes no value from the caller.
+impl<S, T> Declaration for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
 
-/// The term is its frozen encoding: the bytes of the ORE term that the
-/// older index derives.
-impl IndexDeclaration for Ore {
+/// A term alone takes a path, as a ciphertext does.
+impl<S, T> PathDeclaration for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+}
+
+/// The first segment of a path can be a label, or not.
+impl<S, T, Segment> PathLabelling<Segment> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+}
+
+/// A term alone takes a partition after its path. A term alone takes no
+/// bind: a term is never derived under a bind.
+impl<S, T, P> PartitionDeclaration for Path<OrderIndex<S, T>, P>
+where
+    S: OrderScheme,
+    T: OrderValue,
+    P: IntoPath,
+{
+}
+
+/// The term under the key of the index. A null has no order term, so the
+/// index writes no output for it.
+impl<S, T> EncryptFold for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    type StagedPlaintext = OrderStaged;
+    type Sink<'s> = OrderSink<S>;
+
+    fn sink(&self) -> OrderSink<S> {
+        OrderSink(PhantomData)
+    }
+
+    fn fold_encrypt<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
+        let output_key = self.spec().output_key();
+        order_term::<S, K>(staged, cipher, &outer).map(move |term| match term {
+            Some(term) => outputs::term(output_key, term),
+            None => outputs::nothing(),
+        })
+    }
+}
+
+/// An order index over `T` takes a value of `T`, or a reference to one
+/// ([`OrderValueOf`]).
+impl<S, T, V> Encrypts<V> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+    V: OrderValueOf<T>,
+{
+    fn stage(&self, value: V) -> Result<OrderStaged, StageError> {
+        stage_any_shape(self, value)
+    }
+}
+
+/// The term is its frozen encoding: the bytes of the term that the older
+/// index of the same scheme derives.
+impl<S, T> IndexDeclaration for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
     type Term = Vec<u8>;
 
     fn spec(&self) -> IndexSpec {
-        IndexSpec::Ore
+        S::spec()
     }
 
     fn derive_term<'a, K>(
@@ -505,51 +704,38 @@ impl IndexDeclaration for Ore {
     where
         K: 'static,
     {
-        order_term_of_a_value::<Self, K>(staged, cipher, outer)
+        order_term_of_a_value::<S, K>(staged, cipher, outer)
     }
 }
 
-/// The term is its frozen encoding: the bytes of the OPE term that the
-/// older index derives.
-impl IndexDeclaration for Ope {
-    type Term = Vec<u8>;
-
-    fn spec(&self) -> IndexSpec {
-        IndexSpec::Ope
-    }
-
-    fn derive_term<'a, K>(
-        self,
-        staged: OrderStaged,
-        cipher: &'a KeysetCipher<'_, K>,
-        outer: &OuterContext,
-    ) -> Pending<'a, Vec<u8>, K>
-    where
-        K: 'static,
-    {
-        order_term_of_a_value::<Self, K>(staged, cipher, outer)
-    }
+/// An order index answers what its scheme answers: the five ordering
+/// operators.
+impl<S, T, Op> OperatorAnswer<Op> for OrderIndex<S, T>
+where
+    S: OperatorAnswer<Op>,
+    Op: Operator,
+{
+    type Answer = S::Answer;
 }
 
-/// The term is its frozen encoding: the bytes of the block ORE term that
-/// the older index derives.
-impl IndexDeclaration for OreBlock {
-    type Term = Vec<u8>;
+/// A query of an order index over `T` takes a value of `T`, or a
+/// reference to one ([`QueryValueOf`]). The query holds the value as a
+/// `T`. The scheme answers the query.
+impl<S, T, V> TakesQuery<V> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+    V: QueryValueOf<T>,
+{
+    type Value = T;
+    type Via = S;
 
-    fn spec(&self) -> IndexSpec {
-        IndexSpec::OreBlock
+    fn via(&self) -> &S {
+        &self.scheme
     }
 
-    fn derive_term<'a, K>(
-        self,
-        staged: OrderStaged,
-        cipher: &'a KeysetCipher<'_, K>,
-        outer: &OuterContext,
-    ) -> Pending<'a, Vec<u8>, K>
-    where
-        K: 'static,
-    {
-        order_term_of_a_value::<Self, K>(staged, cipher, outer)
+    fn into_value(value: V) -> T {
+        value.into_declared()
     }
 }
 
@@ -611,9 +797,9 @@ mod tests {
         async fn refuses_a_value_through_each_index() {
             let cipher = cipher().await;
 
-            let ore = derive(&cipher, ore(), 36u32, OuterContext::empty()).await;
-            let ope = derive(&cipher, ope(), 36u32, OuterContext::empty()).await;
-            let block = derive(&cipher, ore_block(), 36u32, OuterContext::empty()).await;
+            let ore = derive(&cipher, ore::<u32>(), 36u32, OuterContext::empty()).await;
+            let ope = derive(&cipher, ope::<u32>(), 36u32, OuterContext::empty()).await;
+            let block = derive(&cipher, ore_block::<u32>(), 36u32, OuterContext::empty()).await;
 
             for refused in [ore, ope, block] {
                 assert!(
@@ -627,7 +813,7 @@ mod tests {
         async fn refuses_a_null_for_its_context_first() {
             let cipher = cipher().await;
 
-            let refused = derive(&cipher, ore(), None::<u32>, OuterContext::empty()).await;
+            let refused = derive(&cipher, ore::<u32>(), None::<u32>, OuterContext::empty()).await;
 
             assert!(
                 has_no_component(&refused),
@@ -639,7 +825,7 @@ mod tests {
         async fn refuses_a_bool_for_its_context_first() {
             let cipher = cipher().await;
 
-            let refused = derive(&cipher, ore(), true, OuterContext::empty()).await;
+            let refused = derive(&cipher, ore::<u32>(), true, OuterContext::empty()).await;
 
             assert!(
                 has_no_component(&refused),
@@ -653,7 +839,7 @@ mod tests {
 
             let refused = derive(
                 &cipher,
-                ore_block(),
+                ore_block::<String>(),
                 "a".repeat(2000),
                 OuterContext::empty(),
             )
@@ -673,7 +859,7 @@ mod tests {
         async fn derives_no_term_for_a_query() {
             let cipher = cipher().await;
 
-            let refused = derive(&cipher, ope(), None::<u32>, with_paths(["users"])).await;
+            let refused = derive(&cipher, ope::<u32>(), None::<u32>, with_paths(["users"])).await;
 
             assert!(
                 matches!(refused, Err(Error::Term(TermError::NoOrderTerm))),
@@ -685,10 +871,10 @@ mod tests {
         async fn writes_no_output() {
             let cipher = cipher().await;
             let staged = None::<u32>
-                .visit(ore().sink().checked())
+                .visit(ore::<u32>().sink().checked())
                 .expect("the walk should take the null");
 
-            let outputs = ore()
+            let outputs = ore::<u32>()
                 .fold_encrypt(staged, &cipher.default_keyset(), with_paths(["users"]))
                 .await;
 
@@ -735,9 +921,9 @@ mod tests {
             let cipher = cipher().await;
 
             let refusals = [
-                derive(&cipher, ore(), true, with_paths(["users"])).await,
-                derive(&cipher, ore(), 7i8, with_paths(["users"])).await,
-                derive(&cipher, ore(), vec![1u8, 2], with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), true, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), 7i8, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), vec![1u8, 2], with_paths(["users"])).await,
             ];
 
             for refused in refusals {

@@ -21,7 +21,7 @@ use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
     ciphertext, equality, ope, ore, ore_block, record, sequence, Declaration as _,
-    EncryptionDeclaration, Encrypts, RecordDeclaration as _,
+    EncryptionDeclaration, Encrypts, OrderValue, RecordDeclaration as _,
 };
 use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm, TermError};
 use stack_encrypt::kms::FakeDataKeySource;
@@ -98,19 +98,19 @@ mod given_a_ciphertext_with_an_order_index {
 
         let with_ore = stored(
             &keyset,
-            ciphertext().index(ore()).path(segment!("age")),
+            ciphertext().index(ore::<u32>()).path(segment!("age")),
             34u32,
         )
         .await;
         let with_ope = stored(
             &keyset,
-            ciphertext().index(ope()).path(segment!("age")),
+            ciphertext().index(ope::<u32>()).path(segment!("age")),
             34u32,
         )
         .await;
         let with_block = stored(
             &keyset,
-            ciphertext().index(ore_block()).path(segment!("age")),
+            ciphertext().index(ore_block::<u32>()).path(segment!("age")),
             34u32,
         )
         .await;
@@ -138,7 +138,7 @@ mod given_a_ciphertext_with_an_order_index {
         let keyset = cipher.default_keyset();
         let age = |id: u128| {
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"))
                 .bind(UniqueId(id))
@@ -160,7 +160,7 @@ mod given_a_ciphertext_with_an_order_index {
         let keyset = cipher.default_keyset();
         let age = |tenant: u64| {
             ciphertext()
-                .index(ope())
+                .index(ope::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"))
                 .partition(TenantId(tenant))
@@ -184,7 +184,7 @@ mod given_a_ciphertext_with_an_order_index {
         let labelled = stored(
             &keyset,
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(label(segment!("users")))
                 .path(label(segment!("age"))),
             34u32,
@@ -193,7 +193,7 @@ mod given_a_ciphertext_with_an_order_index {
         let plain = stored(
             &keyset,
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age")),
             34u32,
@@ -218,7 +218,7 @@ mod given_a_ciphertext_with_an_order_index {
         let keyset = cipher.default_keyset();
         let age = || {
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"))
         };
@@ -239,7 +239,7 @@ mod given_a_ciphertext_with_an_order_index {
         let cipher = stack_cipher().await;
 
         let encrypted = sequence()
-            .each(ciphertext().index(ope()).path(segment!("ages")))
+            .each(ciphertext().index(ope::<u32>()).path(segment!("ages")))
             .encrypt(vec![18u32, 65], &cipher.default_keyset())
             .await
             .expect("each element should be sealed");
@@ -272,7 +272,7 @@ mod given_the_equality_index_and_an_order_index {
             &keyset,
             ciphertext()
                 .index(equality())
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age")),
             34u32,
@@ -281,7 +281,7 @@ mod given_the_equality_index_and_an_order_index {
         let order_first = stored(
             &keyset,
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .index(equality())
                 .path(segment!("users"))
                 .path(segment!("age")),
@@ -312,7 +312,7 @@ mod given_the_equality_index_and_an_order_index {
         let keyset = cipher.default_keyset();
         let age = ciphertext()
             .index(equality())
-            .index(ore())
+            .index(ore::<u32>())
             .path(segment!("users"))
             .path(segment!("age"));
         let stored = stored(&keyset, age, 34u32).await;
@@ -364,7 +364,10 @@ mod given_a_value_that_the_index_refuses {
         let keyset = cipher.default_keyset();
         let call = record()
             .path(segment!("users"))
-            .field("flag", ciphertext().index(ore()).path(segment!("flag")))
+            .field(
+                "flag",
+                ciphertext().index(ore::<u32>()).path(segment!("flag")),
+            )
             .encrypt(Flags { flag: true }, &keyset)
             .pending();
 
@@ -383,7 +386,7 @@ mod given_a_value_that_the_index_refuses {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let call = ciphertext()
-            .index(ope())
+            .index(ope::<String>())
             .path(segment!("users"))
             .encrypt(String::from("a\u{0378}b"), &keyset)
             .pending();
@@ -403,7 +406,7 @@ mod given_a_value_that_the_index_refuses {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let call = ciphertext()
-            .index(ore_block())
+            .index(ore_block::<String>())
             .path(segment!("users"))
             .encrypt("a".repeat(2000), &keyset)
             .pending();
@@ -439,7 +442,7 @@ mod given_a_null {
             "age",
             ciphertext()
                 .index(equality())
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("age")),
         )
     }
@@ -502,7 +505,7 @@ mod given_a_null {
         let cipher = stack_cipher().await;
 
         let encrypted = sequence()
-            .each(ciphertext().index(ope()).path(segment!("ages")))
+            .each(ciphertext().index(ope::<u32>()).path(segment!("ages")))
             .encrypt(vec![Some(18u32), None], &cipher.default_keyset())
             .await
             .expect("each element should be sealed");
@@ -549,10 +552,10 @@ mod given_a_null {
     async fn writes_no_order_term_for_a_null_that_a_host_walks_as_a_scalar() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
-        let ope_ages = || sequence().each(ciphertext().index(ope()).path(segment!("ages")));
+        let ope_ages = || sequence().each(ciphertext().index(ope::<u32>()).path(segment!("ages")));
 
         let ore = sequence()
-            .each(ciphertext().index(ore()).path(segment!("ages")))
+            .each(ciphertext().index(ore::<u32>()).path(segment!("ages")))
             .encrypt(ages(), &keyset)
             .await
             .expect("each element should be sealed under ORE");
@@ -561,7 +564,11 @@ mod given_a_null {
             .await
             .expect("each element should be sealed under OPE");
         let ore_block = sequence()
-            .each(ciphertext().index(ore_block()).path(segment!("ages")))
+            .each(
+                ciphertext()
+                    .index(ore_block::<u32>())
+                    .path(segment!("ages")),
+            )
             .encrypt(ages(), &keyset)
             .await
             .expect("each element should be sealed under block ORE");
@@ -601,7 +608,9 @@ mod given_a_null {
         let members = || {
             record().path(segment!("members")).field(
                 "nickname",
-                ciphertext().index(ore_block()).path(segment!("nickname")),
+                ciphertext()
+                    .index(ore_block::<String>())
+                    .path(segment!("nickname")),
             )
         };
 
@@ -642,7 +651,7 @@ mod given_an_encrypted_value {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let age = ciphertext()
-            .index(ore_block())
+            .index(ore_block::<u32>())
             .path(segment!("users"))
             .path(segment!("age"));
         let mut encrypted = stored(&keyset, age, 34u32).await;
@@ -670,7 +679,7 @@ mod given_an_encrypted_value {
         let no_term = stored(&keyset, ciphertext().path(segment!("users")), 34u32).await;
 
         let opened: u32 = ciphertext()
-            .index(ore())
+            .index(ore::<u32>())
             .path(segment!("users"))
             .decrypt(no_term, &cipher)
             .await
@@ -690,7 +699,7 @@ mod given_a_term_alone {
 
         let alone = stored(
             &keyset,
-            ope()
+            ope::<u32>()
                 .path(segment!("users"))
                 .path(segment!("age"))
                 .partition(TenantId(7u64)),
@@ -700,7 +709,7 @@ mod given_a_term_alone {
         let beside = stored(
             &keyset,
             ciphertext()
-                .index(ope())
+                .index(ope::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"))
                 .partition(TenantId(7u64)),
@@ -782,47 +791,48 @@ mod given_the_older_derivation {
 
     /// The three terms that a declaration with each order index stores for
     /// `value` under the paths `users`, `age`: ORE, OPE, and block ORE.
-    async fn declared<V>(
+    async fn declared<S, V>(
         keyset: &KeysetCipher<'_, FakeDataKeySource>,
         value: impl Fn() -> V,
     ) -> [Vec<u8>; 3]
     where
+        S: OrderValue<Declared = S>,
         V: Encrypt,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
                     stack_encrypt::encrypt::Ciphertext,
-                    stack_encrypt::Ore,
+                    stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ore, S>,
                 >,
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
                     stack_encrypt::encrypt::Ciphertext,
-                    stack_encrypt::Ope,
+                    stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ope, S>,
                 >,
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
                     stack_encrypt::encrypt::Ciphertext,
-                    stack_encrypt::OreBlock,
+                    stack_encrypt::encrypt::OrderIndex<stack_encrypt::OreBlock, S>,
                 >,
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
     {
         let ore = stored(
             keyset,
             ciphertext()
-                .index(ore())
+                .index(ore::<S>())
                 .path(segment!("users"))
                 .path(segment!("age")),
             value(),
@@ -831,7 +841,7 @@ mod given_the_older_derivation {
         let ope = stored(
             keyset,
             ciphertext()
-                .index(ope())
+                .index(ope::<S>())
                 .path(segment!("users"))
                 .path(segment!("age")),
             value(),
@@ -840,7 +850,7 @@ mod given_the_older_derivation {
         let block = stored(
             keyset,
             ciphertext()
-                .index(ore_block())
+                .index(ore_block::<S>())
                 .path(segment!("users"))
                 .path(segment!("age")),
             value(),
@@ -862,7 +872,7 @@ mod given_the_older_derivation {
     async fn agree<S, V>(value: impl Fn() -> V, older: impl Fn() -> S, above: impl Fn() -> S)
     where
         V: Encrypt,
-        S: EncryptInto + stack_encrypt::Orderable,
+        S: EncryptInto + OrderValue<Declared = S>,
         OreTerm<S>: EncryptTarget<S>,
         <OreTerm<S> as EncryptTarget<S>>::ContextInput: AcceptsContext,
         NonEmpty<Label>: Into<OlderContext<OreTerm<S>, S>>,
@@ -876,38 +886,38 @@ mod given_the_older_derivation {
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
                     stack_encrypt::encrypt::Ciphertext,
-                    stack_encrypt::Ore,
+                    stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ore, S>,
                 >,
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
                     stack_encrypt::encrypt::Ciphertext,
-                    stack_encrypt::Ope,
+                    stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ope, S>,
                 >,
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
                     stack_encrypt::encrypt::Ciphertext,
-                    stack_encrypt::OreBlock,
+                    stack_encrypt::encrypt::OrderIndex<stack_encrypt::OreBlock, S>,
                 >,
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
     {
         let cipher: StackCipher<FakeDataKeySource> = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let kind = std::any::type_name::<S>();
 
-        let [ore, ope, block] = declared(&keyset, value).await;
+        let [ore, ope, block] = declared::<S, V>(&keyset, value).await;
 
         assert_eq!(
             ore,
@@ -1004,7 +1014,10 @@ mod given_the_older_derivation {
 
         let encrypted = record()
             .path(segment!("users"))
-            .field("age", ciphertext().index(ore()).path(segment!("age")))
+            .field(
+                "age",
+                ciphertext().index(ore::<u16>()).path(segment!("age")),
+            )
             .encrypt(User { age: 60_000 }, &keyset)
             .await
             .expect("the record should be sealed");
@@ -1033,11 +1046,11 @@ mod given_a_query_of_an_ordering {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let with_ore = ciphertext()
-            .index(ore())
+            .index(ore::<u32>())
             .path(segment!("users"))
             .path(segment!("age"));
         let with_ope = ciphertext()
-            .index(ope())
+            .index(ope::<u32>())
             .path(segment!("users"))
             .path(segment!("age"));
 
@@ -1073,7 +1086,7 @@ mod given_a_query_of_an_ordering {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let name = ciphertext()
-            .index(ore_block())
+            .index(ore_block::<String>())
             .path(segment!("users"))
             .path(segment!("name"));
 
@@ -1099,7 +1112,7 @@ mod given_a_query_of_an_ordering {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let age = ciphertext()
-            .index(ore())
+            .index(ore::<u32>())
             .path(segment!("users"))
             .path(segment!("age"))
             .partition(given::<TenantId<u64>>())
@@ -1141,7 +1154,7 @@ mod given_a_query_of_an_ordering {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let call = ciphertext()
-            .index(ore())
+            .index(ore::<String>())
             .path(segment!("users"))
             .query::<op::Lt>()
             .encrypt("a\u{0378}b", &keyset)
@@ -1166,15 +1179,15 @@ mod given_a_query_of_an_ordering {
         let keyset = cipher.default_keyset();
         let fields = [
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("2fa_secret")),
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("a/b")),
             ciphertext()
-                .index(ore())
+                .index(ore::<u32>())
                 .path(segment!("users (old)"))
                 .path(segment!("age")),
         ];
@@ -1241,7 +1254,7 @@ mod given_a_query_of_between {
         Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<(u32, u32)>,
     > + Clone {
         ciphertext()
-            .index(ore())
+            .index(ore::<u32>())
             .path(segment!("users"))
             .path(segment!("age"))
     }
@@ -1335,7 +1348,7 @@ mod given_a_query_of_between {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let name = ciphertext()
-            .index(ope())
+            .index(ope::<String>())
             .path(segment!("users"))
             .path(segment!("name"));
 
@@ -1359,7 +1372,7 @@ mod given_a_query_of_between {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let age = ciphertext()
-            .index(ore_block())
+            .index(ore_block::<u32>())
             .path(label(segment!("users")))
             .path(label(segment!("age")))
             .partition(label(TenantId(7u64)));
@@ -1388,7 +1401,7 @@ mod given_a_query_of_between {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let call = ciphertext()
-            .index(ore_block())
+            .index(ore_block::<String>())
             .path(segment!("users"))
             .query::<op::Between>()
             .encrypt((String::from("Ada"), "a".repeat(2000)), &keyset)
@@ -1409,7 +1422,7 @@ mod given_a_query_of_between {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let call = ciphertext()
-            .index(ore())
+            .index(ore::<String>())
             .path(segment!("users"))
             .query::<op::Between>()
             .encrypt(("a\u{0378}b", "z"), &keyset)
@@ -1437,7 +1450,7 @@ mod given_a_query_of_an_ordering_under_labels {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let age = ciphertext()
-            .index(ore())
+            .index(ore::<u32>())
             .path(label(segment!("users")))
             .path(label(segment!("age")));
 
@@ -1470,7 +1483,7 @@ mod given_a_query_of_an_ordering_under_labels {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let age = ciphertext()
-            .index(ope())
+            .index(ope::<u32>())
             .path(segment!("users"))
             .path(segment!("age"))
             .partition(label(given::<TenantId<u64>>()));
@@ -1509,7 +1522,7 @@ mod given_a_query_of_an_ordering_under_labels {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let name = ciphertext()
-            .index(ore_block())
+            .index(ore_block::<String>())
             .path(label(segment!("users")))
             .path(label(segment!("name")))
             .partition(label(TenantId(7u64)));

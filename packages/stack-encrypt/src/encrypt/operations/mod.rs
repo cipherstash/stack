@@ -23,9 +23,11 @@ mod sequence;
 pub(crate) use ciphertext::not_a_scalar;
 pub use ciphertext::{ciphertext, Ciphertext};
 pub use equality::equality;
+pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 #[doc(hidden)]
-pub use order::OrderValue;
-pub use order::{ope, ore, ore_block};
+pub use order::{OrderValueOf, QueryValueOf};
 pub use passthrough::{passthrough, Passthrough};
 pub use query::IndexQuery;
+#[doc(hidden)]
+pub use query::{StagesQuery, TakesQuery};
 pub use sequence::{sequence, Each, ElementDeclaration, Sequence};

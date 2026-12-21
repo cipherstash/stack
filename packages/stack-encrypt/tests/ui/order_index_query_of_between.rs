@@ -4,7 +4,7 @@ use stack_encrypt::encrypt::{ciphertext, ore, Declaration as _, EncryptionDeclar
 use stack_encrypt::{op, segment, KeysetCipher};
 
 fn query<K: 'static>(keyset: &KeysetCipher<'_, K>) {
-    let age = ciphertext().index(ore()).path(segment!("age"));
+    let age = ciphertext().index(ore::<u32>()).path(segment!("age"));
 
     // One value, where the range takes two.
     let _ = age.query::<op::Between>().encrypt(18u32, keyset);

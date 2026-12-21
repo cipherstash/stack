@@ -10,11 +10,13 @@ use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::not_a_scalar;
+use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, WalkError,
 };
+use crate::field_reference::QueryInput;
 use crate::index::{EqualityTerm, TermError};
 use crate::target::{Equality, IndexSpec};
 use crate::{EmptyError, Error, KeysetCipher, Pending, StackCipherText};
@@ -185,6 +187,27 @@ where
         value
             .visit_scalar_or_null(self.sink())
             .map_err(StageError::of)
+    }
+}
+
+impl<V> PrivateTrait<QueryOf<V>> for Equality where V: QueryInput {}
+
+/// A query of the equality index takes what a field reference's query
+/// takes ([`QueryInput`]), and holds it owned. The index answers the query
+/// itself.
+impl<V> TakesQuery<V> for Equality
+where
+    V: QueryInput,
+{
+    type Value = V::Value;
+    type Via = Equality;
+
+    fn via(&self) -> &Equality {
+        self
+    }
+
+    fn into_value(value: V) -> V::Value {
+        value.into_value()
     }
 }
 

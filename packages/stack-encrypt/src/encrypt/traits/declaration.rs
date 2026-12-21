@@ -375,7 +375,7 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// let age = ciphertext()
     ///     .index(equality())
-    ///     .index(ore())
+    ///     .index(ore::<u32>())
     ///     .path(segment!("users"))
     ///     .path(segment!("age"));
     /// # let _ = age;
@@ -422,7 +422,7 @@ pub trait Declaration: Sized + PrivateTrait {
     /// ```compile_fail
     /// use stack_encrypt::encrypt::{ciphertext, ope, ore, Declaration as _};
     ///
-    /// let age = ciphertext().index(ore()).index(ope());
+    /// let age = ciphertext().index(ore::<u32>()).index(ope::<u32>());
     /// ```
     fn index<I>(self, index: I) -> Indexed<Self, I>
     where

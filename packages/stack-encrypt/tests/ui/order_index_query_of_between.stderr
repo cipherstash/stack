@@ -26,27 +26,28 @@ help: change the type of the numeric literal from `u64` to `u32`
 13 +     let _ = age.query::<op::Between>().encrypt((18u32, 65u32), keyset);
    |
 
-error[E0277]: the trait bound `(u32, u32): QueryInput` is not satisfied
+error[E0277]: a query of an order index over `u32` does not take a `(u32, u32)`
   --> tests/ui/order_index_query_of_between.rs:16:43
    |
 16 |     let _ = age.query::<op::Lt>().encrypt((18u32, 65u32), keyset);
-   |                                   ------- ^^^^^^^^^^^^^^ the trait `QueryInput` is not implemented for `(u32, u32)`
+   |                                   ------- ^^^^^^^^^^^^^^ the order index of this declaration is over `u32`
    |                                   |
    |                                   required by a bound introduced by this call
    |
-   = help: the following other types implement trait `QueryInput`:
-             &Vec<u8>
-             &[u8]
-             &std::string::String
-             &str
-             Option<V>
-             Vec<u8>
-             bool
-             f32
-           and $N others
-   = note: required for `IndexQuery<stack_encrypt::Ore, stack_encrypt::op::Lt>` to implement `Encrypts<(u32, u32)>`
+   = help: the trait `QueryValueOf<u32>` is not implemented for `(u32, u32)`
+   = note: the order term of a value depends on its type, and the terms of two types do not compare: give a `u32`
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a query holds its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
+help: the trait `QueryValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl QueryValueOf<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `TakesQuery<(u32, u32)>`
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Lt, OrderIndex<stack_encrypt::Ore, u32>, (u32, u32)>`
+   = note: required for `IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>` to implement `Encrypts<(u32, u32)>`
    = note: 1 redundant requirement hidden
-   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Ore, stack_encrypt::op::Lt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<(u32, u32)>`
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<(u32, u32)>`
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
    |

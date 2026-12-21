@@ -14,10 +14,10 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              WithField<A, D>
              stack_encrypt::Equality
-             stack_encrypt::Ope
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
 note: required by a bound in `stack_encrypt::encrypt::Sequence::each`
@@ -50,10 +50,10 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              WithField<A, D>
              stack_encrypt::Equality
-             stack_encrypt::Ope
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
    = note: 1 redundant requirement hidden
@@ -130,19 +130,16 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
 help: the following other types implement trait `IndexDeclaration`
   --> src/encrypt/operations/equality.rs
    |
-   | impl IndexDeclaration for Equality {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::Equality`
+   |   impl IndexDeclaration for Equality {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::Equality`
    |
   ::: src/encrypt/operations/order.rs
    |
-   | impl IndexDeclaration for Ore {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::Ore`
-...
-   | impl IndexDeclaration for Ope {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::Ope`
-...
-   | impl IndexDeclaration for OreBlock {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::OreBlock`
+   | / impl<S, T> IndexDeclaration for OrderIndex<S, T>
+   | | where
+   | |     S: OrderScheme,
+   | |     T: OrderValue,
+   | |__________________^ `OrderIndex<S, T>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
   --> src/encrypt/traits/declaration.rs
    |

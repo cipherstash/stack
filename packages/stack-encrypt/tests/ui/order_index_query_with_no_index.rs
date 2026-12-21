@@ -6,7 +6,7 @@ use stack_encrypt::{op, segment};
 
 fn main() {
     // An order index answers no equality.
-    let _ = ciphertext().index(ore()).path(segment!("age")).query::<op::Eq>();
+    let _ = ciphertext().index(ore::<u32>()).path(segment!("age")).query::<op::Eq>();
 
     // The equality index answers no range.
     let _ = ciphertext()

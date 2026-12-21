@@ -1,12 +1,12 @@
 error[E0277]: two indexes of this declaration answer the ordering operators
-  --> tests/ui/order_index_two_for_one_operator.rs:10:45
+  --> tests/ui/order_index_two_for_one_operator.rs:10:52
    |
-10 |     let _ = ciphertext().index(ore()).index(ope());
-   |                                             ^^^^^ a declaration has at most one index for each operator
+10 |     let _ = ciphertext().index(ore::<u32>()).index(ope::<u32>());
+   |                                                    ^^^^^^^^^^^^ a declaration has at most one index for each operator
    |
-   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::Ope>`
+   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>`
    = note: a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`
-   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::Ope>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>` to implement `OneIndexForEachOperator`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
   --> src/encrypt/traits/declaration.rs
    |
@@ -17,14 +17,14 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
 
 error[E0277]: two indexes of this declaration answer the ordering operators
-  --> tests/ui/order_index_two_for_one_operator.rs:13:45
+  --> tests/ui/order_index_two_for_one_operator.rs:13:52
    |
-13 |     let _ = ciphertext().index(ore()).index(ore_block());
-   |                                             ^^^^^^^^^^^ a declaration has at most one index for each operator
+13 |     let _ = ciphertext().index(ore::<u32>()).index(ore_block::<u32>());
+   |                                                    ^^^^^^^^^^^^^^^^^^ a declaration has at most one index for each operator
    |
-   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::OreBlock>`
+   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::OreBlock, u32>>`
    = note: a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`
-   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::OreBlock>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::OreBlock, u32>>` to implement `OneIndexForEachOperator`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
   --> src/encrypt/traits/declaration.rs
    |
@@ -37,12 +37,12 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
 error[E0277]: two indexes of this declaration answer the ordering operators
   --> tests/ui/order_index_two_for_one_operator.rs:19:16
    |
-19 |         .index(ore_block())
-   |                ^^^^^^^^^^^ a declaration has at most one index for each operator
+19 |         .index(ore_block::<u32>())
+   |                ^^^^^^^^^^^^^^^^^^ a declaration has at most one index for each operator
    |
-   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::Ope>, stack_encrypt::OreBlock>`
+   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ope, u32>>, OrderIndex<stack_encrypt::OreBlock, u32>>`
    = note: a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`
-   = note: required for `Indexed<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::Ope>, stack_encrypt::OreBlock>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ope, u32>>, OrderIndex<stack_encrypt::OreBlock, u32>>` to implement `OneIndexForEachOperator`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
   --> src/encrypt/traits/declaration.rs
    |
