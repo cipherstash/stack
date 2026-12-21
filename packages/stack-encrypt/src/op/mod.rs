@@ -432,7 +432,7 @@ operators! {
         /// It is true of jsonpath's rows, and its answer is jsonpath's,
         /// three-valued, save that an ordering of a JSON `null` is unknown
         /// rather than false except under an odd number of `!` (which
-        /// picks the same rows, and keeps a `null` needle out of the
+        /// picks the same rows, and leaves the query of a `null` out of the
         /// operand), a path is read as written (lax mode's unwrapping of an
         /// array the path names no `[*]` for, and its wrapping of a value
         /// that is not an array where it does, are not applied), a
@@ -498,11 +498,12 @@ impl LeafArity for Pair {}
 /// an input of [`Pair`] over `S`. A query's value type is the input, and
 /// the field's index is checked against the plaintext.
 ///
-/// No input of [`Pathed`] is implemented: a JSON query at a path is a
-/// document field's reference query, [`at()`](crate::field_reference::FieldReference::at),
-/// which builds the JSON operators' own inputs. The arity decides how a
-/// query derives terms from the input, which is what
-/// [`derive`](Self::derive) does.
+/// No input of [`Pathed`] is implemented. A JSON query at a path is a
+/// document field's reference query,
+/// [`at()`](crate::field_reference::FieldReference::at). Or it is the query
+/// of a declared JSON tree, [`JsonTreeQuery`](crate::encrypt::JsonTreeQuery).
+/// Each builds the JSON operators' own inputs. The arity decides how a
+/// query derives terms from the input: see [`derive`](Self::derive).
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not what a query of arity `{A}` takes",
     label = "the operator takes another input",

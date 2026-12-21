@@ -753,7 +753,7 @@ are the same thing.
 |---|---|---|---|
 | Operation | `ciphertext()` | Seal the value | Yes |
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
-| Operation | `json_tree()` | Seal a document as a JSON tree | Encryption and decryption, in the pull request of #2162. Its queries follow |
+| Operation | `json_tree()` | Seal a document as a JSON tree | Encryption and decryption, in the pull request of #2162. Its queries, in a second pull request of #2162 |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
 | Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. The match index, `matching()`, in the pull request of #2160. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
@@ -2549,8 +2549,13 @@ step" below lists them.
      takes no index. The output of `json_tree()` is the whole stored JSON
      tree under `json`, then an entry for each label of its context. A
      test under a cipher with a fixed seed shows that
-     it is the tree of the older code. Its queries follow, in a pull
-     request of their own.
+     it is the tree of the older code.
+   - The queries of the JSON tree are built, in a second pull request of
+     #2162. `query::<Op>()` on `json_tree()` gives a
+     `JsonTreeQuery<Op>`, for `op::Contains`, `op::ContainedBy`, and
+     `op::AtPath` of `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, or
+     `op::Between`. A path and `()` ask for a JSON `null`. Each query sends
+     the bytes of the older query of a document field.
    - A `serde_json::Value` or a `JsonPlaintext` given to the call is read
      in place. A struct or a map at the top of a call is in `AsJson`. A
      `JsonPlaintext` in a field of a record reaches the sink as its JSON
@@ -2661,7 +2666,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). The JSON tree encrypts and decrypts (#2162). Not merged yet. The queries of the JSON tree follow |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). The JSON tree encrypts and decrypts, and has its queries (#2162). Not merged yet |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
