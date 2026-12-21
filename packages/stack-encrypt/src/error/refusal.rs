@@ -326,6 +326,10 @@ pub enum Error {
     /// where the value is. The match index refuses options that it cannot
     /// use this way too, whatever the value.
     ///
+    /// A document of a JSON tree ([`json_tree()`](crate::encrypt::json_tree()))
+    /// is refused this way for each reason that its terms would refuse it
+    /// for. The place is the place of the document, and no key in it.
+    ///
     /// The cause is the index's [`TermError`](crate::index::TermError), and
     /// [`source`](std::error::Error::source) returns it. The message has
     /// the text of the cause. The payload has the code of the cause, as

@@ -303,6 +303,124 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `DynamicDeclaration::from_declaration` refuses it with
     `NotDynamic::Kind`.
 
+- **A declaration encrypts and decrypts a JSON document: `json_tree`
+  (#2162).** A declaration could not seal a document as the JSON tree, so
+  a document could not be a field of a declared record. Now
+  `encrypt::json_tree()` seals it.
+  - `json_tree()` returns the new declaration type
+    `index::json::JsonTree`, with the default options: the root sealed,
+    and no path ordered. Its method `ordered(paths)` orders each leaf at
+    the paths, and `unsealed_root()` leaves the root unsealed. Each method
+    takes the declaration and returns it, so building one cannot fail. A
+    path that names an array position is refused when a value is
+    encrypted, with `TermError::JsonOrderingAtPosition`.
+  - The output has an entry under the key `json`. The value of that entry
+    is the whole stored JSON tree, as JSON text. In that text, the entries
+    of the tree are under `sv`. The selector set is under `q`.
+  - Each label of the context adds an entry after `json`, as for
+    `ciphertext()`. That is `path` for a labelled path, and an entry for
+    each labelled partition or bind. Decryption refuses a stored value that
+    lacks a label that the declaration names. So a stored value needs those
+    entries to decrypt.
+  - An absent value has no `json` entry. The entries of its labels are
+    still written.
+  - The JSON tree is the one that the older code stores for the same
+    keyset, context, options, and document. A test uses a cipher with a
+    fixed seed. It compares the header, the selectors, the tags, the order
+    terms, the order of the entries, and the selector set. No stored byte
+    changes. The older code opens what a declaration seals, and a
+    declaration opens what the older code sealed.
+  - One data key is requested for each document. The selectors are
+    derived under the paths and the partitions of the declaration. The
+    entries are sealed under the bind too.
+  - At the top of a call, it takes a `serde_json::Value`, a
+    `JsonPlaintext`, or a struct or a map inside the new `AsJson`. Each
+    can be in an `Option`.
+    - A `serde_json::Value` is moved in and read in place, with no JSON
+      text. It is wiped as a `JsonPlaintext` is. So is a `JsonPlaintext`.
+    - `AsJson(value)` walks a struct or a map, such as the map of frames
+      of a language binding, into the document. A struct or a map that is
+      not inside `AsJson` does not compile there. The compiler says to
+      wrap it.
+    - `AsJson` is `stack_encrypt::AsJson`, and `stack_encrypt::value::AsJson`.
+      It implements `Encrypt`, and walks as the value inside it. Its
+      `Debug` does not print the value.
+  - A struct or a map below the top of a call needs no `AsJson`. That is
+    a field of a record, a member of a struct or of a map, and an element. A `JsonPlaintext` there is the
+    document that it contains, nested where it is.
+  - A `String` is never read as JSON text. Below the root it is a JSON
+    string. At the root of a field or of an element it is refused with
+    `Reason::FieldType`: give a `JsonPlaintext` instead.
+  - A scalar that JSON has no kind for is refused with
+    `Reason::FieldType`, at the place of the field. Examples are a date,
+    bytes, a float that is not finite, and an integer outside the range of
+    64 bits. `recipher_aead::Unencryptable::WrongType` is the reason that
+    the sink gives.
+  - JavaScript's `undefined` is refused with `Reason::Undefined`.
+  - A document that nests deeper than 127 levels is refused. The error
+    depends on how the value gives the document:
+    - A `serde_json::Value` or a `JsonPlaintext` given to the call:
+      `refusal::Error::IndexRefused`, with `TermError::JsonTooDeep`, at the
+      root of the call.
+    - A `JsonPlaintext` of more than 127 levels anywhere else, such as a
+      field or an element: `Reason::SourceFailed`. The `JsonPlaintext`
+      refuses itself before the sink reads it. So the error names no place
+      and no row.
+    - A struct, a map, or a map of frames, with any shorter
+      `JsonPlaintext` inside it: `Reason::Unframeable`, at the field and
+      the row. The walk stops at the 128th level.
+  - A value of a recursive type of your own can still use up the stack.
+    The rest of it is wiped through its own walk, one call for each level.
+    Limit its depth before you encrypt it.
+  - A hand-written walk that drops the sink of a member or an element is
+    refused with `Reason::Unframeable`.
+  - Each refusal is before any key is requested. Each refusal but
+    `Reason::SourceFailed` names the place of the field or the row.
+  - The root of the document refuses three more cases, with the errors of
+    the older code. A `serde_json::Value` or a `JsonPlaintext` given to
+    the call that nests too deep is refused with `TermError::JsonTooDeep`,
+    as above. A leaf at an ordered path that has no order is refused with
+    `TermError::Normalize`. An ordered path that names an array position
+    is refused with `TermError::JsonOrderingAtPosition`.
+    - Each is a `refusal::Error::IndexRefused` that names the place of the
+      document: the field, and the row of a batch. It is before any key is
+      requested, even on a keyset that is not loaded yet.
+    - An absent value is refused for such options too.
+  - An absent value stores no document, as for the older code. An absent
+    value is a `None`, or a null from a language binding. That is at the
+    top of a call, or at the root of a field or of an element. There is no
+    `json` entry. No key is requested. EQL stores a database NULL for
+    it. It decrypts into `None`.
+  - A stored value with no `json` entry decrypts into `None` only when
+    every entry of it is a label. A stored value with no `json` entry and
+    any other entry is refused with `Reason::NotJsonDocument`. The output
+    of a `ciphertext()` is one such value. With a `json` entry, other
+    entries are not read.
+  - A JSON `null` is a document: a `serde_json::Value::Null`, or a
+    `JsonPlaintext` that contains it. It is stored under `json` with a key
+    of its own, and decrypts into the JSON `null`. A JSON `null` inside a
+    document is sealed with the document.
+  - It decrypts the whole document, into a `serde_json::Value`, a
+    `JsonPlaintext`, or its JSON text, a `String`, or an `Option` of one.
+    Another type does not compile. The text is parsed by the parser of
+    `JsonPlaintext`. The document is then moved out of it. A
+    `serde_json::Value` is not wiped when it is dropped. A `JsonPlaintext`
+    is. A node under `json` that is not a stored JSON tree is refused with
+    the new `Reason::NotJsonDocument`. So is a stored value with no `json`
+    node, if one of its nodes is not a label.
+  - It takes a path, a partition, and a bind. It can be a field of a
+    record, and the declaration of each element of a sequence. It takes no
+    index, and has no query of `op::Eq` or `op::Matches`. A query of the
+    document is not built yet.
+  - A declaration with a JSON tree has no form as data yet:
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
+  - `decrypt` no longer names the bound `T: Decrypt + Zeroize` itself.
+    The declaration's `Decrypts<T>` has it. The types that each other
+    declaration decrypts into do not change.
+  - The older API's `target::Json` and `target::json_document` do not
+    change.
+
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
   beside what it is bound to.

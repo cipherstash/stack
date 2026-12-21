@@ -27,9 +27,11 @@
 //! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index) |
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), [`ore_block::<T>()`](ore_block()) | One output under `ore`, `ope`, or `ore_block`: the order term of the value, as a `T`. None for a null. See [An index](#an-index) |
 //! | [`matching()`] | One output under `match`: the match terms of text. None for a null. See [The match index](#the-match-index) |
+//! | [`json_tree()`] | One output under `json`: the whole stored JSON tree. None for an absent value. See [A JSON tree](#a-json-tree) |
 //!
-//! A [`ciphertext()`] also writes one node for each
-//! [label](crate::context::label()) of its context, after its own output:
+//! A [`ciphertext()`] and a [`json_tree()`] also write one node for each
+//! [label](crate::context::label()) of their context, after their own
+//! output:
 //!
 //! | Label | Output key | The node |
 //! |---|---|---|
@@ -301,6 +303,44 @@
 //! tokens, beside the filter that the query sends. The method is
 //! optional: without it, the query gives the filter alone.
 //!
+//! # A JSON tree
+//!
+//! [`json_tree()`] seals a JSON document as the JSON tree: the form of a
+//! document that can be searched. It is not an index beside a ciphertext.
+//! The tree has a ciphertext for each node of the document, beside the
+//! selector of the node. So the declaration takes no index. Its methods
+//! [`ordered`](crate::index::json::JsonTree::ordered) and
+//! [`unsealed_root`](crate::index::json::JsonTree::unsealed_root) set its
+//! options.
+//!
+//! The output has an entry under the key `json`. The value of that entry is
+//! the whole stored tree, as JSON text. In that text, the entries of the
+//! tree are under `sv`. The selector set is under `q`.
+//!
+//! Each label of the context adds an entry after `json`, as for
+//! [`ciphertext()`]. Decryption refuses a stored value that lacks one of
+//! those entries.
+//!
+//! The older code stores the same tree for the same keyset, context,
+//! options, and document. One data key is requested for each document.
+//!
+//! The selectors are derived under the paths and the partitions. The
+//! entries are sealed under the paths, the partitions, and the bind.
+//!
+//! At the top of a call, it takes a `serde_json::Value`, a
+//! [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a struct or a
+//! map inside [`AsJson`](crate::AsJson). Each can be in an `Option`.
+//! `None` is an absent value. An absent value at the root stores no
+//! document.
+//!
+//! A struct or a map in a field of a record or an element of a sequence
+//! needs no `AsJson`. A `String` is never read as JSON text.
+//!
+//! The declaration decrypts the whole document, into a
+//! `serde_json::Value`, a `JsonPlaintext`, or its JSON text. A
+//! `serde_json::Value` is not wiped when it is dropped. A `JsonPlaintext`
+//! is. A query of the document is not built yet.
+//!
 //! # A record
 //!
 //! [`record()`] starts a record: a value with named fields, such as a
@@ -513,6 +553,7 @@
 //! | A declaration with a partition | No | No | Yes | No |
 //! | A declaration with a bind | No | No | No | No |
 //! | An index alone, such as [`equality()`] or [`ore()`], or a [query](Declaration::query), with a path | Yes | Yes | No | No |
+//! | [`json_tree()`] | Yes | No | No | No |
 //! | [`sequence()`], and a sequence with [`each`](Sequence::each) | No | No | No | No |
 //!
 //! | Record | `.path` | `.partition` | `.bind` | `.field` |
@@ -531,7 +572,7 @@
 //! | A declaration with a bind of its own | When the record has no partition and no bind |
 //! | A declaration with a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 //! | [`passthrough()`] | Yes. It has no context |
-//! | [`ciphertext()`] with no path of its own | No. Two such fields of one record would have one context |
+//! | [`ciphertext()`] or [`json_tree()`] with no path of its own | No. Two such fields of one record would have one context |
 //! | A sequence | Yes, when the declaration given to `each(..)` can be a field |
 //!
 //! | Value | `.partition` | `.bind` |
@@ -542,9 +583,9 @@
 //!
 //! | Trait | The declaration | Implemented by |
 //! |---|---|---|
-//! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], and a declaration with a path |
+//! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], [`json_tree()`], and a declaration with a path |
 //! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later component |
-//! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] takes either. A declaration with a path takes the kind of its last segment |
+//! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] and [`json_tree()`] take either. A declaration with a path takes the kind of its last segment |
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
 //! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
@@ -552,8 +593,8 @@
 //! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |
 //! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`], each [`OrderIndex`] ([`ore()`], [`ope()`], and [`ore_block()`]), and [`matching()`] |
 //! | [`Queries<Op>`](Queries) | Has an index that answers the operator `Op`, and so a [`query`](Declaration::query) of it | A ciphertext with that index, and a path, a partition or a bind over one |
-//! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
-//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
+//! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], [`json_tree()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
+//! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], [`json_tree()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
 //! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
 //! | [`DecryptionDeclaration`](crate::decrypt::DecryptionDeclaration) | Can decrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
 //! | [`Encrypts<V>`](Encrypts) | Encrypts a value of the type `V` | Each declaration, for the values of the shape that it takes |
@@ -576,6 +617,7 @@
 //! | [`equality()`], alone or beside a ciphertext | One scalar, or an `Option` of one | A term alone decrypts into nothing. Beside a ciphertext, what the ciphertext decrypts into |
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), or [`ore_block::<T>()`](ore_block()), alone or beside a ciphertext | A `T`, or a reference to one. An index of `String` takes a `&str` too | As for `equality()` |
 //! | [`matching()`], alone or beside a ciphertext | Text: a `String`, a `&str`, or a `&String` | As for `equality()` |
+//! | [`json_tree()`] | A `serde_json::Value`, a [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a struct or a map inside [`AsJson`](crate::AsJson), or an `Option` of one. In a field of a record, a struct or a map needs no `AsJson` | A `serde_json::Value`, a `JsonPlaintext`, or a `String`, or an `Option` of one |
 //! | A declaration that is data | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277
@@ -635,6 +677,11 @@
 //! [`IndexSpec::output_key`](crate::target::IndexSpec::output_key), the key that a record
 //! described as data writes. An order index and the match index write no
 //! term for a null.
+//!
+//! A JSON tree returns the whole stored tree under `json`, the key of
+//! [`IndexSpec::Json`](crate::target::IndexSpec::Json). A node for each
+//! label of its context follows it, as for a ciphertext. An absent value at
+//! the root has no `json` node.
 //!
 //! A [`record()`] returns a map of its fields. Each field is under its
 //! name, as the map of the outputs of its declaration.
