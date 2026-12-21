@@ -368,6 +368,38 @@ fn an_integer_is_read_at_its_own_width() {
     }
 }
 
+/// The value of a partition or a bind in the data form of a declaration
+/// reads every width. The context of a dynamic call still refuses a width
+/// other than 32 or 64 bits, as the conformance cases say.
+#[test]
+fn an_integer_of_8_16_or_128_bits_is_still_refused_when_the_value_reads_it() {
+    for (label, frame, piece) in [
+        ("a u8", to_vec(&7u8).unwrap(), ContextPiece::U8(7)),
+        ("an i16", to_vec(&-7i16).unwrap(), ContextPiece::I16(-7)),
+        ("a u128", to_vec(&7u128).unwrap(), ContextPiece::U128(7)),
+    ] {
+        let value: Option<crate::dynamic::DynamicValue> =
+            recipher_frame::serde::from_slice(frame.as_protected_ref().risky_ref()).ok();
+        let context = context(frame.as_protected_ref());
+
+        assert_eq!(
+            value.map(|value| crate::IntoNonEmpty::into_non_empty(value).into_inner()),
+            Some(piece),
+            "the value of a partition or a bind should read {label}"
+        );
+        assert!(
+            matches!(
+                context,
+                Err(Error::Context {
+                    reason: Reason::ContextKind,
+                    ..
+                })
+            ),
+            "the context of a dynamic call should refuse {label}, got: {context:?}"
+        );
+    }
+}
+
 /// What a frame declares is reserved only up to a bound, whatever it
 /// declares.
 #[test]

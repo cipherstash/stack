@@ -49,8 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     rule.
   - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
     declaration from data, and a declaration in Rust is written as the
-    same data. A declaration with no lossless form as data is refused with
-    `dynamic::NotDynamic`.
+    same data. A declaration with no lossless form as data is refused.
+    `DynamicDeclaration::from_declaration` refuses some with
+    `dynamic::NotDynamic`. The writer of the data refuses the others.
 - **`sequence().each(declaration)` encrypts many values in one call.** Use
   it for many rows of a table, or for many values of one kind. The value
   is a sequence, such as a `Vec`. `declaration` encrypts every element.
@@ -247,6 +248,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the macro gets `PathError::Segment`.
   - `Label`, and the `scope` and `identity` attributes of the older
     derive, keep the rule of the key descriptor.
+- **A declaration as data takes an integer of every width (#2134).** A
+  partition or a bind in Rust takes an integer of 8, 16, 32, 64, or 128
+  bits. The data form of a declaration now takes each of them too. Before,
+  the data form took 32 and 64 bits only.
+  - `DynamicDeclaration::from_declaration` no longer refuses a value of 8,
+    16, or 128 bits, such as `UniqueId(9u128)`. The declaration is written
+    to a frame. The frame is read back as the same declaration.
+  - A frame keeps the width of an integer. So a `u8` and a `u64` with the
+    same number are still two values, and two contexts.
+  - `dynamic::NotDynamic::Value` is removed. `from_declaration` no longer
+    checks the value of a partition or a bind. A value whose context has a
+    part with no form as data is refused when the data is written, to a
+    frame or to JSON. The unit context `()` in a tuple is such a part.
+    Before, `from_declaration` refused that value with `NotDynamic::Value`.
+  - The JSON form does not change. JSON reads a number as a `u64`, or as
+    an `i64` when the number is negative. So a value is written to JSON
+    only when JSON reads it back as the same value. Such a value is text, a
+    `u64`, a negative `i64`, or a list of those. Every other value is refused, and
+    the error says to write it to a frame. A `u128` is never written to
+    JSON. A JSON number above `u64::MAX` or below `i64::MIN` is refused
+    when the JSON is read.
+  - The context of a dynamic call, `dynamic::context`, and the older plan
+    still read an integer of 32 or 64 bits only. No conformance case
+    changes.
+  - No context, descriptor, or stored byte changes for a value that was
+    accepted before.
 - **Breaking: a sink has one trait for each shape that it takes.**
   `recipher-aead` split its `Sink` trait, and this crate follows. No
   stored or wire byte changes, and no value is accepted or refused that

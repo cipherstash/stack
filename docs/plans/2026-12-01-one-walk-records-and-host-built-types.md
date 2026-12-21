@@ -402,12 +402,19 @@ question of step 1.4. [A declaration](#a-declaration) and
   fit for the outputs of a declaration. This step does not address that.
 - **A declaration as data takes an integer of every width that Rust
   takes:** 8, 16, 32, 64, and 128 bits.
-  - Today the reader takes 32 and 64 bits only, so `UniqueId(9u128)` has
-    no form as data. The function `has_a_form` in
-    `dynamic/declaration/value.rs` goes with the change.
+  - The reader took 32 and 64 bits only, so `UniqueId(9u128)` had no form
+    as data. The function `has_a_form` in `dynamic/declaration/value.rs`
+    goes with the change.
   - The JSON form stays. JSON has no width for an integer, so a JSON
     number is read as 64 bits. The `Serialize` impl still refuses to write
     to JSON a value that JSON would read back as another value.
+  - Built, in the pull request of item 7 of the stack. Not merged yet.
+    `DynamicValue` reads an integer of every width from a frame. The
+    context of a dynamic call and the older plan keep their reader. That
+    reader takes 32 and 64 bits only. So no conformance file changes.
+    `NotDynamic::Value` is removed. A value whose context has a part with
+    no form as data is refused when the data is written. The unit context
+    `()` in a tuple is such a part.
 - **A path segment does not keep the rule of the key descriptor.**
   - The decision of 8 December 2026 stands: a path is plain text, and the
     declaration gives it. "Plain text" means text, and not bytes, a
@@ -1285,10 +1292,11 @@ Not built, and not decided:
   caller gives them with the call, and the data checks their number and
   their types before any key is requested;
 - which integers a frame can have in a partition or a bind. A declaration
-  takes every width from `u8` to `u128`. A frame reads fewer today.
-  - Replaced on 17 December 2026: decided, and not built. A declaration as
-    data takes 8, 16, 32, 64, and 128 bits, as Rust does. A JSON number is
-    still read as 64 bits, because JSON has no width for an integer.
+  takes every width from `u8` to `u128`. A frame read fewer.
+  - Replaced on 17 December 2026: decided. A declaration as data takes 8,
+    16, 32, 64, and 128 bits, as Rust does. A JSON number is still read as
+    64 bits, because JSON has no width for an integer. Built, in the pull
+    request of item 7 of the stack. Not merged yet.
 
 The older plan, in `dynamic/record/`, is not moved to this form yet.
 Today it stores a field whose value is a list or a map as one tree under
@@ -2429,7 +2437,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
-| 7 | A declaration as data takes an integer of every width | No |
+| 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |

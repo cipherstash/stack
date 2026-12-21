@@ -6,7 +6,6 @@ use vitaminc_protected::OpaqueDebug;
 
 use super::maybe_labelled::MaybeLabelled;
 use super::path::Paths;
-use super::value::has_a_form;
 use super::{DynamicDeclaration, DynamicValue, NotDynamic};
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -34,7 +33,10 @@ use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 /// | `bind` | No | A [`UniqueId`], under its name `unique_id` |
 ///
 /// The partition and the bind are the types that a declaration in Rust
-/// takes. Their value is a [`DynamicValue`].
+/// takes. The value of each is a [`DynamicValue`]: text, bytes, an integer
+/// of 8, 16, 32, 64, or 128 bits, or a list of those. A frame keeps the
+/// width of an integer. JSON reads a number as a `u64`, or as an `i64` when
+/// it is negative.
 ///
 /// Each of the three can be a [label](crate::context::label()). A label
 /// is the same data under the key `label`:
@@ -138,15 +140,13 @@ impl DynamicCiphertext {
 
 /// The value of a partition or a bind, as data.
 ///
+/// A value with no form as data, such as a tuple with the unit context in
+/// it, is taken here. Writing it is refused: see [`DynamicValue`].
+///
 /// # Errors
 ///
-/// - [`NotDynamic::Value`] when `piece` has no form as data that reads
-///   back as `piece`, such as an integer of 8, 16 or 128 bits;
-/// - [`NotDynamic::Kind`] when `piece` is empty.
+/// [`NotDynamic::Kind`] when `piece` is empty.
 fn value_of(piece: &ContextPiece<'static>) -> Result<DynamicValue, NotDynamic> {
-    if !has_a_form(piece) {
-        return Err(NotDynamic::Value);
-    }
     DynamicValue::new(piece).ok_or(NotDynamic::Kind)
 }
 
