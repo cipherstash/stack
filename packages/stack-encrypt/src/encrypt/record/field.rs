@@ -84,7 +84,7 @@ where
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 /// | A record | No |
-/// | [`equality()`](crate::encrypt::equality()) alone, or a [query](crate::encrypt::Declaration::query) | No |
+/// | An index alone, such as [`equality()`](crate::encrypt::equality()) or [`ore()`](crate::encrypt::ore()), or a [query](crate::encrypt::Declaration::query) | No |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | Yes, when `a` can be a field. The path of `a` is then the path of the field |
 ///
 /// A field must also take the partition and the bind of its record: see

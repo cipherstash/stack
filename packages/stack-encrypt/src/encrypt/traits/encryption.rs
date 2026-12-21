@@ -54,9 +54,9 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// The value has the shape that the declaration takes: the bound is
     /// [`Encrypts<V>`](Encrypts). A value of another shape does not
-    /// compile. The value need not be an [`Encrypt`](crate::Encrypt). A
-    /// declaration that refuses the value in [`stage`](Encrypts::stage)
-    /// wipes it there.
+    /// compile. A query of `op::Between` takes a pair of bounds, so the
+    /// value need not be an [`Encrypt`](crate::Encrypt). A declaration that
+    /// refuses the value in [`stage`](Encrypts::stage) wipes it there.
     ///
     /// The result is a map of each output under its key.
     ///

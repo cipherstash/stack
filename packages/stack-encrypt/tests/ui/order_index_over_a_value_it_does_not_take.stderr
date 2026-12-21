@@ -1,0 +1,184 @@
+error[E0277]: an order index does not take a `bool`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:13:70
+   |
+13 |     let _ = ciphertext().index(ore()).path(segment!("flag")).encrypt(true, keyset);
+   |                                                                      ^^^^ this value has no order term
+   |
+   = help: the trait `OrderValue` is not implemented for `bool`
+   = note: an order index takes one value of an `Orderable` type: an integer of 16 bits or wider, a float, text, `value::Date`, `value::Timestamp`, or `value::Decimal`
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term, so the index takes no `Option` here. A field of a record takes a null, and the index writes no term for it
+help: the trait `Encrypts<V>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P, V> Encrypts<V> for Path<A, P>
+   | | where
+   | |     A: Encrypts<V>,
+   | |     P: IntoPath,
+   | |________________^
+   = note: required for `stack_encrypt::Ore` to implement `Encrypts<bool>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::context::PathSegment>` to implement `Encrypts<bool>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index does not take a `i8`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:16:70
+   |
+16 |     let _ = ciphertext().index(ope()).path(segment!("rank")).encrypt(7i8, keyset);
+   |                                                                      ^^^ this value has no order term
+   |
+   = help: the trait `OrderValue` is not implemented for `i8`
+   = note: an order index takes one value of an `Orderable` type: an integer of 16 bits or wider, a float, text, `value::Date`, `value::Timestamp`, or `value::Decimal`
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term, so the index takes no `Option` here. A field of a record takes a null, and the index writes no term for it
+help: the trait `Encrypts<V>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P, V> Encrypts<V> for Path<A, P>
+   | | where
+   | |     A: Encrypts<V>,
+   | |     P: IntoPath,
+   | |________________^
+   = note: required for `stack_encrypt::Ope` to implement `Encrypts<i8>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ope>, stack_encrypt::context::PathSegment>` to implement `Encrypts<i8>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index does not take a `Vec<u8>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:19:56
+   |
+19 |     let _ = ore_block().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                                                        ^^^^^^^^^^^^ this value has no order term
+   |
+   = help: the trait `OrderValue` is not implemented for `Vec<u8>`
+   = note: an order index takes one value of an `Orderable` type: an integer of 16 bits or wider, a float, text, `value::Date`, `value::Timestamp`, or `value::Decimal`
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term, so the index takes no `Option` here. A field of a record takes a null, and the index writes no term for it
+help: the trait `Encrypts<V>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P, V> Encrypts<V> for Path<A, P>
+   | | where
+   | |     A: Encrypts<V>,
+   | |     P: IntoPath,
+   | |________________^
+   = note: required for `stack_encrypt::OreBlock` to implement `Encrypts<Vec<u8>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::OreBlock, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u8>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index does not take a `stack_encrypt::value::Uuid`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:23:68
+   |
+23 |     let _ = ciphertext().index(ore()).path(segment!("id")).encrypt(id, keyset);
+   |                                                                    ^^ this value has no order term
+   |
+   = help: the trait `OrderValue` is not implemented for `stack_encrypt::value::Uuid`
+   = note: an order index takes one value of an `Orderable` type: an integer of 16 bits or wider, a float, text, `value::Date`, `value::Timestamp`, or `value::Decimal`
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term, so the index takes no `Option` here. A field of a record takes a null, and the index writes no term for it
+help: the trait `Encrypts<V>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P, V> Encrypts<V> for Path<A, P>
+   | | where
+   | |     A: Encrypts<V>,
+   | |     P: IntoPath,
+   | |________________^
+   = note: required for `stack_encrypt::Ore` to implement `Encrypts<stack_encrypt::value::Uuid>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::context::PathSegment>` to implement `Encrypts<stack_encrypt::value::Uuid>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index does not take a `Option<u32>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:29:18
+   |
+29 |         .encrypt(Some(34u32), keyset);
+   |                  ^^^^^^^^^^^ this value has no order term
+   |
+   = help: the trait `OrderValue` is not implemented for `Option<u32>`
+   = note: an order index takes one value of an `Orderable` type: an integer of 16 bits or wider, a float, text, `value::Date`, `value::Timestamp`, or `value::Decimal`
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term, so the index takes no `Option` here. A field of a record takes a null, and the index writes no term for it
+help: the trait `Encrypts<V>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P, V> Encrypts<V> for Path<A, P>
+   | | where
+   | |     A: Encrypts<V>,
+   | |     P: IntoPath,
+   | |________________^
+   = note: required for `stack_encrypt::Ore` to implement `Encrypts<Option<u32>>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Ore>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<u32>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: `bool` is not `Orderable`: it has no order target of its own
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:36:18
+   |
+36 |         .encrypt(true, keyset);
+   |          ------- ^^^^ has no order target of its own
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `Orderable` is not implemented for `bool`
+   = note: name the target: `scheme.target(I64).encrypt_checked(value)`
+   = note: there is no 8-bit target: an order term over 256 values reveals them, so an `i8` goes into `I16` or wider by name (`scheme.target(I16).encrypt(value)`), or into an equality index
+   = note: bytes order only into a target named for them, `scheme.target(Bytes)`: no ordering operator compares bytes
+   = help: the following other types implement trait `Orderable`:
+             &f32
+             &f64
+             &i128
+             &i16
+             &i32
+             &i64
+             &jiff::civil::date::Date
+             &jiff::timestamp::Timestamp
+           and $N others
+   = note: required for `stack_encrypt::Ore` to implement `stack_encrypt::Index<bool>`
+   = note: required for `IndexQuery<stack_encrypt::Ore, stack_encrypt::op::Lt>` to implement `Encrypts<bool>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Ore, stack_encrypt::op::Lt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<bool>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`

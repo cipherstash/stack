@@ -39,7 +39,10 @@ where
 }
 
 /// An index that [`index`](Declaration::index) takes: an operation that
-/// derives a term of the value. Today that is [`equality()`](crate::encrypt::equality()).
+/// derives a term of the value. The indexes are the equality index,
+/// [`equality()`](crate::encrypt::equality()), and the order indexes,
+/// [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()), and
+/// [`ore_block()`](crate::encrypt::ore_block()).
 ///
 /// The term of the index is derived from the walk of the value that the
 /// ciphertext beside it reads. The term is derived under the context of a
@@ -62,7 +65,7 @@ where
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an index that `index(..)` takes",
-    label = "`index(..)` takes an index, such as `equality()`",
+    label = "`index(..)` takes an index, such as `equality()` or `ore()`",
     note = "an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`"
 )]
 pub trait IndexDeclaration:
@@ -82,7 +85,8 @@ pub trait IndexDeclaration:
     type Term: Into<Vec<u8>> + 'static;
 
     /// This index as data. The [`output_key`](IndexSpec::output_key) of the data is the
-    /// output key of the term: `eq` for the equality index.
+    /// output key of the term: `eq` for the equality index, and `ore`,
+    /// `ope`, or `ore_block` for an order index.
     #[doc(hidden)]
     fn spec(&self) -> IndexSpec;
 
@@ -374,7 +378,7 @@ impl<Op, I> AddIndex<Op, I> for NoIndex {
 #[diagnostic::on_unimplemented(
     message = "no index of this declaration answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
-    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`"
+    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
 )]
 pub trait FoundIndex<Op>: PrivateTrait {
     /// The index that answers `Op`.
@@ -459,25 +463,51 @@ where
 /// The bound lists the operators that [`OperatorAnswer`] covers. The JSON
 /// index alone answers the JSON operators. A declaration does not take
 /// the JSON index yet.
+///
+/// The orderings are one bound, [`OneOrderIndex`]. Each order index answers
+/// all five, so two order indexes break the rule for each of them. One
+/// bound gives the developer one error for that mistake, and not five.
+///
+/// The compiler reports a second index for `op::Eq` with the message of
+/// [`AddIndex`]. It reports two order indexes with the message of this
+/// trait: the impl of [`OneOrderIndex`] is not recommended, so the
+/// compiler names the bound that the impl is for.
 #[doc(hidden)]
-pub trait OneIndexForEachOperator:
-    IndexAnswering<Eq>
-    + IndexAnswering<Lt>
+#[diagnostic::on_unimplemented(
+    message = "two indexes of this declaration answer the ordering operators",
+    label = "a declaration has at most one index for each operator",
+    note = "a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
+)]
+pub trait OneIndexForEachOperator {}
+
+impl<D> OneIndexForEachOperator for D where
+    D: IndexAnswering<Eq> + IndexAnswering<Matches> + OneOrderIndex
+{
+}
+
+/// A declaration with at most one index for each ordering operator:
+/// `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`. A part of
+/// [`OneIndexForEachOperator`], whose text the compiler reports when this
+/// trait is not implemented.
+#[doc(hidden)]
+pub trait OneOrderIndex:
+    IndexAnswering<Lt>
     + IndexAnswering<Lte>
     + IndexAnswering<Gt>
     + IndexAnswering<Gte>
     + IndexAnswering<Between>
-    + IndexAnswering<Matches>
 {
 }
 
-impl<D> OneIndexForEachOperator for D where
-    D: IndexAnswering<Eq>
-        + IndexAnswering<Lt>
+// The compiler does not go on to the bound of each operator inside this
+// impl. So two order indexes give one error, and not one for each
+// operator.
+#[diagnostic::do_not_recommend]
+impl<D> OneOrderIndex for D where
+    D: IndexAnswering<Lt>
         + IndexAnswering<Lte>
         + IndexAnswering<Gt>
         + IndexAnswering<Gte>
         + IndexAnswering<Between>
-        + IndexAnswering<Matches>
 {
 }

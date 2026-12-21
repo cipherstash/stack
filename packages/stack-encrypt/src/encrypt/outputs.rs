@@ -42,10 +42,33 @@ pub(crate) fn passthrough(frame: PassthroughFrame) -> StackCipherText {
     one(PASSTHROUGH, CipherText::Passthrough(frame))
 }
 
-/// One output: a term, under `key`, the key of its index
+/// One output: a term, under `output_key`, the output key of its index
 /// ([`IndexSpec::output_key`](crate::target::IndexSpec::output_key)).
-pub(crate) fn term(key: &str, bytes: Vec<u8>) -> StackCipherText {
-    one(key, CipherText::Term(crate::Term::new(bytes)))
+pub(crate) fn term(output_key: &str, bytes: Vec<u8>) -> StackCipherText {
+    one(output_key, term_node(bytes))
+}
+
+/// One output: the terms of the two bounds of a range, under
+/// `output_key`, the output key of their index. The node is a sequence of
+/// two terms: the term of the low bound, then the term of the high bound. A
+/// query of `op::Between` writes it.
+pub(crate) fn range(output_key: &str, low: Vec<u8>, high: Vec<u8>) -> StackCipherText {
+    one(
+        output_key,
+        CipherText::Sequence(vec![term_node(low), term_node(high)]),
+    )
+}
+
+/// No output: an empty map. A null has no order term, so an order index
+/// writes this for a null. Joined to the outputs of a ciphertext, it adds
+/// nothing.
+pub(crate) fn nothing() -> StackCipherText {
+    CipherText::Map(Vec::new())
+}
+
+/// A term node: the bytes of one term.
+fn term_node(bytes: Vec<u8>) -> StackCipherText {
+    CipherText::Term(crate::Term::new(bytes))
 }
 
 /// `outputs` with one more node for each label: the frame of its value,
@@ -91,9 +114,9 @@ fn label_nodes(
         .map(|(key, frame)| (key.to_owned(), CipherText::Label(frame)))
 }
 
-/// A map of one output.
-fn one(key: &str, node: StackCipherText) -> StackCipherText {
-    CipherText::Map(vec![(key.to_owned(), node)])
+/// A map of one output: `node`, under `output_key`.
+fn one(output_key: &str, node: StackCipherText) -> StackCipherText {
+    CipherText::Map(vec![(output_key.to_owned(), node)])
 }
 
 /// The outputs of `first`, then the outputs of `second`, as one map.

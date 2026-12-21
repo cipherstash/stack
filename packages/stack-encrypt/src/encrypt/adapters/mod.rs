@@ -13,6 +13,7 @@ pub use bind::{Bind, BindDeclaration};
 #[doc(hidden)]
 pub use index::{
     AddIndex, Found, FoundIndex, IndexAnswering, JoinAnswer, NoIndex, OneIndexForEachOperator,
+    OneOrderIndex,
 };
 pub use index::{IndexDeclaration, Indexed, TakesAnIndex};
 pub use partition::{Partition, PartitionDeclaration};

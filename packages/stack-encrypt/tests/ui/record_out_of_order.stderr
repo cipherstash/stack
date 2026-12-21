@@ -75,6 +75,9 @@ error[E0277]: `stack_encrypt::encrypt::Record` does not take a partition
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ope, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ore, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::OreBlock, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -102,6 +105,9 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              IndexQuery<I, Op>
              Indexed<A, I>
              stack_encrypt::Equality
+             stack_encrypt::Ope
+             stack_encrypt::Ore
+             stack_encrypt::OreBlock
              stack_encrypt::encrypt::Ciphertext
              stack_encrypt::encrypt::Path<A, P>
              stack_encrypt::encrypt::Record
@@ -135,6 +141,9 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ope, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ore, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::OreBlock, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -200,6 +209,9 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              IndexQuery<I, Op>
              Indexed<A, I>
              stack_encrypt::Equality
+             stack_encrypt::Ope
+             stack_encrypt::Ore
+             stack_encrypt::OreBlock
              stack_encrypt::encrypt::Ciphertext
              stack_encrypt::encrypt::Path<A, P>
              stack_encrypt::encrypt::Record
@@ -233,6 +245,9 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ope, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ore, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::OreBlock, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -266,6 +281,9 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ope, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Ore, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::OreBlock, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>

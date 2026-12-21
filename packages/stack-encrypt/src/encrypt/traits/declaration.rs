@@ -361,9 +361,25 @@ pub trait Declaration: Sized + PrivateTrait {
     /// This declaration with the term of `index` beside its ciphertext.
     ///
     /// The term is derived from the walk of the value that the ciphertext
-    /// reads: the value is walked once. Today the one index is
-    /// [`equality()`](crate::encrypt::equality()). The equality term is
-    /// written under `eq`, beside `c`.
+    /// reads: the value is walked once. The indexes are the equality index,
+    /// [`equality()`](crate::encrypt::equality()), and the order indexes,
+    /// [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()),
+    /// and [`ore_block()`](crate::encrypt::ore_block()). The term is written
+    /// beside `c`, under the key of the index: `eq`, `ore`, `ope`, or
+    /// `ore_block`. A declaration takes the equality index and one order
+    /// index together:
+    ///
+    /// ```
+    /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
+    /// use stack_encrypt::segment;
+    ///
+    /// let age = ciphertext()
+    ///     .index(equality())
+    ///     .index(ore())
+    ///     .path(segment!("users"))
+    ///     .path(segment!("age"));
+    /// # let _ = age;
+    /// ```
     ///
     /// The index goes on [`ciphertext()`](crate::encrypt::ciphertext),
     /// before the path. Each path and each partition after the index is a
@@ -398,6 +414,15 @@ pub trait Declaration: Sized + PrivateTrait {
     /// use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
     ///
     /// let email = ciphertext().index(equality()).index(equality());
+    /// ```
+    ///
+    /// Each order index answers the same five operators, so two order
+    /// indexes do not compile either:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, ope, ore, Declaration as _};
+    ///
+    /// let age = ciphertext().index(ore()).index(ope());
     /// ```
     fn index<I>(self, index: I) -> Indexed<Self, I>
     where

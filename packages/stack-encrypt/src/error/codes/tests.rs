@@ -105,6 +105,7 @@ fn every_variant() -> Vec<Row> {
         TermError::InvalidOptions(_) => TermError::InvalidOptions("k out of range"),
         TermError::EmptyTermText => TermError::EmptyTermText,
         TermError::NoEqualityTerm => TermError::NoEqualityTerm,
+        TermError::NoOrderTerm => TermError::NoOrderTerm,
         TermError::Normalize(_) => {
             TermError::Normalize(recipher_normalize::NormalizeError::UnassignedCodePoint)
         },
@@ -450,6 +451,7 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
         ),
         (Box::new(TermError::EmptyTermText), json!({})),
         (Box::new(TermError::NoEqualityTerm), json!({})),
+        (Box::new(TermError::NoOrderTerm), json!({})),
         (
             Box::new(TermError::Normalize(
                 recipher_normalize::NormalizeError::UnassignedCodePoint,

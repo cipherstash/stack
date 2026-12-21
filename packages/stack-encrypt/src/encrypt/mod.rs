@@ -25,6 +25,7 @@
 //! | [`sequence()`] | A sequence: what the declaration inside writes, for each element |
 //! | [`record()`] | A map: what each field's declaration writes, under the field's name |
 //! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index) |
+//! | [`ore()`], [`ope()`], [`ore_block()`] | One output under `ore`, `ope`, or `ore_block`: the order term of the value. None for a null. See [An index](#an-index) |
 //!
 //! A [`ciphertext()`] also writes one node for each
 //! [label](crate::context::label()) of its context, after its own output:
@@ -53,8 +54,17 @@
 //!
 //! A ciphertext cannot be searched. An index derives a term of the value,
 //! and the database compares terms. [`index`](Declaration::index) puts the
-//! term of an index beside a ciphertext. The one index today is
-//! [`equality()`]: two equal values under one context have one term.
+//! term of an index beside a ciphertext.
+//!
+//! | Index | Output key | The operators it answers | Its term |
+//! |---|---|---|---|
+//! | [`equality()`] | `eq` | `op::Eq` | [`Equality`](crate::target::Equality): two equal values under one context have one term |
+//! | [`ore()`] | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, `op::Between` | [`Ore`](crate::Ore) |
+//! | [`ope()`] | `ope` | The same as `ore()` | [`Ope`](crate::Ope) |
+//! | [`ore_block()`] | `ore_block` | The same as `ore()` | [`OreBlock`](crate::OreBlock) |
+//!
+//! The docs of each index type say what its term reveals. A declaration
+//! takes the equality index and one order index together.
 //!
 //! The index goes on [`ciphertext()`], before the path. The value is walked
 //! once, into the ciphertext and into the index. Each path and each
@@ -69,6 +79,7 @@
 //! | [`encrypt`](EncryptionDeclaration::encrypt) | `c`, then the term under `eq`. When the path is a [label](crate::context::label()), the `path` node is after `c` |
 //! | [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) | The value. The term is not read, so a value with no term decrypts |
 //! | [`query::<op::Eq>()`](Declaration::query) | A declaration of the term that a query for `op::Eq` sends. Its output is the term under `eq`. The label nodes of the stored value come first: `path` when the path is a label, then each labelled partition. A query has no bind, so it has no node for a labelled bind, such as `unique_id` |
+//! | [`query::<op::Between>()`](Declaration::query) | The same, for a range. It takes the two bounds as a pair, `(low, high)`. Its output is a sequence of two terms under the key of the order index: the low bound, then the high bound |
 //!
 //! ```
 //! use stack_encrypt::context::{given, TenantId, UniqueId};
@@ -122,6 +133,64 @@
 //! # }).unwrap();
 //! ```
 //!
+//! A declaration with the equality index and the ORE index gives a query
+//! for each operator. Each query runs on the index that answers it:
+//!
+//! ```
+//! use stack_encrypt::encrypt::{
+//!     ciphertext, equality, ore, Declaration as _, EncryptionDeclaration as _,
+//! };
+//! use stack_encrypt::{op, segment, CipherText, StackCipher};
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+//! let keyset = cipher.default_keyset();
+//! let age = ciphertext()
+//!     .index(equality())
+//!     .index(ore())
+//!     .path(segment!("users"))
+//!     .path(segment!("age"));
+//!
+//! // `c`, then the equality term under `eq`, then the ORE term under `ore`.
+//! let stored = age.encrypt(36u32, &keyset).await?;
+//! assert!(matches!(&stored, CipherText::Map(outputs) if outputs[2].0 == "ore"));
+//!
+//! // The ORE index answers `op::Lt`, and the equality index `op::Eq`.
+//! let younger = age.query::<op::Lt>().encrypt(40u32, &keyset).await?;
+//! assert!(matches!(&younger, CipherText::Map(outputs) if outputs[0].0 == "ore"));
+//! let exactly = age.query::<op::Eq>().encrypt(36u32, &keyset).await?;
+//! assert!(matches!(&exactly, CipherText::Map(outputs) if outputs[0].0 == "eq"));
+//!
+//! // A range takes its two bounds as a pair.
+//! let adults = age.query::<op::Between>().encrypt((18u32, 65u32), &keyset).await?;
+//! assert!(matches!(
+//!     &adults,
+//!     CipherText::Map(outputs) if matches!(&outputs[0].1, CipherText::Sequence(bounds) if bounds.len() == 2)
+//! ));
+//! # Ok::<(), stack_encrypt::Error>(())
+//! # }).unwrap();
+//! ```
+//!
+//! An order term depends on the type of the value, as well as on the
+//! value. A `u32` and a `u64` of the same number have two terms. So a
+//! query of an ordering takes a value of the type that the stored value
+//! has: `40u32` here, and not `40`. The compiler takes `40` as an `i32`,
+//! and that query finds nothing.
+//!
+//! The compiler checks the type of the value given to a call: an order
+//! index takes one value of an [`Orderable`](crate::Orderable) type. It
+//! takes no `Option`, because a null has no order term.
+//!
+//! In a field of a record, or an element of a sequence, the compiler does
+//! not check the value. There, the term is derived at the type that the
+//! walk gives for the scalar. A null gets no order term, and the ciphertext
+//! beside it still seals the null. A scalar of a kind that has no order
+//! term, such as a boolean, is refused before any key is requested.
+//!
 //! The rules come from the [`op`](crate::op) module, and the compiler
 //! checks them:
 //!
@@ -140,8 +209,9 @@
 //!   the declaration takes.
 //! - An index goes before the path. A term alone and a query take no
 //!   bind.
-//! - A query takes one value. A query is not the declaration of each
-//!   element of a sequence, a field of a record, or an index.
+//! - A query takes one value, or for `op::Between` a pair of two bounds
+//!   of one type. A query is not the declaration of each element of a
+//!   sequence, a field of a record, or an index.
 //!
 //! A field of a record can have an index. The term of a field of a record
 //! is derived under the paths and the partitions of the record too. So the
@@ -321,9 +391,9 @@
 //! partition, then at most one bind. Each later component is nested after the
 //! earlier ones. A ciphertext needs a path.
 //!
-//! A path is in the context as text. A segment is any text that is not
-//! empty. A partition or a bind is in the context as a pair of its name and
-//! its value: `(tenant_id, acme)`. So
+//! A path is in the context as text. A segment is any text that
+//! [`segment!`](crate::segment) takes. A partition or a bind is in the
+//! context as a pair of its name and its value: `(tenant_id, acme)`. So
 //! `.path(a).partition(TenantId(t)).bind(UniqueId(u))` gives the context
 //! `((a, (tenant_id, t)), (unique_id, u))`.
 //!
@@ -358,7 +428,7 @@
 //! | A declaration with a path | Yes | Yes | Yes | No |
 //! | A declaration with a partition | No | No | Yes | No |
 //! | A declaration with a bind | No | No | No | No |
-//! | [`equality()`] alone, or a [query](Declaration::query), with a path | Yes | Yes | No | No |
+//! | An index alone, such as [`equality()`] or [`ore()`], or a [query](Declaration::query), with a path | Yes | Yes | No | No |
 //! | [`sequence()`], and a sequence with [`each`](Sequence::each) | No | No | No | No |
 //!
 //! | Record | `.path` | `.partition` | `.bind` | `.field` |
@@ -396,7 +466,7 @@
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ElementDeclaration`] | Can be the declaration of each element of a sequence | Every declaration but a [query](Declaration::query) |
 //! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |
-//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`] |
+//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`], [`ore()`], [`ope()`], and [`ore_block()`] |
 //! | [`Queries<Op>`](Queries) | Has an index that answers the operator `Op`, and so a [`query`](Declaration::query) of it | A ciphertext with that index, and a path, a partition or a bind over one |
 //! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
@@ -420,6 +490,7 @@
 //! | [`sequence().each(a)`](sequence()) | A sequence, such as a `Vec` | A type that is built from a sequence, such as a `Vec` |
 //! | [`passthrough()`] | A value of any shape | Any type |
 //! | [`equality()`], alone or beside a ciphertext | One scalar, or an `Option` of one | A term alone decrypts into nothing. Beside a ciphertext, what the ciphertext decrypts into |
+//! | [`ore()`], [`ope()`], or [`ore_block()`], alone or beside a ciphertext | One value of an [`Orderable`](crate::Orderable) type | As for `equality()` |
 //! | A declaration that is data | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277
@@ -474,8 +545,10 @@
 //!
 //! A ciphertext with an index returns the outputs of the ciphertext, then
 //! the term. The term is under the key of the index: `eq` for
-//! [`equality()`]. That key is [`IndexSpec::output_key`](crate::target::IndexSpec::output_key),
-//! the key that a record described as data writes.
+//! [`equality()`], and `ore`, `ope`, or `ore_block` for an order index.
+//! That key is [`IndexSpec::output_key`](crate::target::IndexSpec::output_key), the key
+//! that a record described as data writes. An order index writes no term
+//! for a null.
 //!
 //! A [`record()`] returns a map of its fields. Each field is under its
 //! name, as the map of the outputs of its declaration.
@@ -556,8 +629,8 @@ pub use adapters::{
 };
 pub use call::EncryptCall;
 pub use operations::{
-    ciphertext, equality, passthrough, sequence, Ciphertext, Each, ElementDeclaration, IndexQuery,
-    Passthrough, Sequence,
+    ciphertext, equality, ope, ore, ore_block, passthrough, sequence, Ciphertext, Each,
+    ElementDeclaration, IndexQuery, Passthrough, Sequence,
 };
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,

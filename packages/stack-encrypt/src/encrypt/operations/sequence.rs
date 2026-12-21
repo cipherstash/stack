@@ -32,7 +32,7 @@ use crate::encrypt::{
     FieldDeclaration, IndexDeclaration, Indexed, Partition, Passthrough, Path, PathLabelling,
     Record, WalkError, WithField,
 };
-use crate::target::Equality;
+use crate::target::{Equality, Ope, Ore, OreBlock};
 use crate::{CipherText, ContextPiece, KeysetCipher, Pending, Protected, StackCipherText};
 
 /// What [`sequence()`] returns: a sequence declaration that is not
@@ -295,6 +295,12 @@ impl ElementDeclaration for Ciphertext {}
 impl ElementDeclaration for Passthrough {}
 
 impl ElementDeclaration for Equality {}
+
+impl ElementDeclaration for Ore {}
+
+impl ElementDeclaration for Ope {}
+
+impl ElementDeclaration for OreBlock {}
 
 impl ElementDeclaration for Record {}
 

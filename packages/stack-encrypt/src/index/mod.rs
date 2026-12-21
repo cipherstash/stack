@@ -333,6 +333,16 @@ pub enum TermError {
         help("An equality term is defined for one integer, float, text, bytes, date, timestamp, decimal, uuid or null value, not for a boolean or a container.")
     )]
     NoEqualityTerm,
+    /// The value is not one scalar that has an order term, such as a
+    /// boolean, an 8-bit integer, bytes, a uuid, or a null. The
+    /// [`Orderable`] types have order terms: an integer of 16 bits or
+    /// wider, a float, text, a date, a timestamp, and a decimal.
+    #[error("no order term is defined for this value")]
+    #[diagnostic(
+        code(stack_encrypt::no_order_term),
+        help("An order term is defined for one integer of 16 bits or wider, float, text, date, timestamp or decimal value. It is not defined for a boolean, an 8-bit integer, bytes, a uuid or a null.")
+    )]
+    NoOrderTerm,
     /// The value cannot be normalized for its term: text with a code point
     /// unassigned in Unicode 16 (an equality or match term), or a value not
     /// valid for its logical type. The reason is vitaminc's, and names no
@@ -435,6 +445,7 @@ impl crate::ErrorPayload for TermError {
             | Self::InvalidOptions(_)
             | Self::EmptyTermText
             | Self::NoEqualityTerm
+            | Self::NoOrderTerm
             | Self::Normalize(_)
             | Self::JsonTooDeep
             | Self::JsonTooWide
@@ -1990,25 +2001,23 @@ pub(crate) fn order_pending<'a, K, V, U, E>(
     value: V,
     context: Context<'static>,
     refused: fn(OrderError<E>) -> TermError,
-    derive: fn(&HmacSha256Prf, &OrderPlaintext, Context<'_>) -> Result<U, TermError>,
+    derive: DeriveOrder<U>,
 ) -> Pending<'a, U, K>
 where
     V: Encrypt,
     U: MaybeSend + 'a,
 {
-    let encoding = match order_encoding(target, value) {
-        Ok(encoding) => encoding,
-        Err(error) => return Pending::ready(cipher, Err(refused(error).into())),
-    };
-    match cipher.loaded_state() {
-        Some(keyset) => {
-            let term = derive(&keyset.prf, &encoding, context).map_err(Error::from);
-            Pending::ready(cipher, term)
-        }
-        None => cipher
-            .deferred(move |keyset| derive(&keyset.prf, &encoding, context).map_err(Error::from)),
+    match order_encoding(target, value) {
+        Ok(encoding) => cipher.order_term_in(encoding, context, derive),
+        Err(error) => Pending::ready(cipher, Err(refused(error).into())),
     }
 }
+
+/// The derivation of an order term from an order encoding: [`ore`],
+/// [`ope`], or [`ore_block`]. It takes the PRF of the keyset and the
+/// context of the term. It returns the term in the form that the caller
+/// keeps.
+type DeriveOrder<U> = fn(&HmacSha256Prf, &OrderPlaintext, Context<'_>) -> Result<U, TermError>;
 
 /// The ORE term of an order encoding, at the target it was made for: PRF
 /// of the encoded context under a PAE-encoded `[domain, context]` framing,
@@ -2085,6 +2094,18 @@ pub(crate) fn ore_block_fits(encoded: &[u8]) -> Result<(), TermError> {
         return Err(TermError::OreBlockTrailingNul);
     }
     Ok(())
+}
+
+/// Whether block ORE takes an order encoding: the rule of
+/// [`ore_block_fits`] for text, and nothing to refuse for any other
+/// target. The bytes are read in place, and not copied.
+pub(crate) fn ore_block_takes(encoding: &OrderPlaintext) -> Result<(), TermError> {
+    match encoding.target() {
+        OrderTarget::Text => {
+            ore_block_fits(vitaminc_protected::Controlled::risky_ref(encoding.bytes()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The longest text or bytes order encoding block ORE takes: ore-rs's
@@ -2190,6 +2211,91 @@ impl<K> KeysetCipher<'_, K> {
         context: ContextPiece<'static>,
     ) -> Pending<'_, EqualityTerm, K> {
         self.equality_term_in(normalized, context.into_prf_context())
+    }
+
+    /// The ORE term of one order encoding, under the context of a term that
+    /// a declaration gives: its paths and its partitions. The term is its
+    /// frozen encoding, the raw CLLW ciphertext, as [`OreTerm::as_bytes`]
+    /// gives it. The derivation is the one that every other ORE term goes
+    /// through.
+    ///
+    /// The order index of a declaration calls this method. The term types,
+    /// such as [`OreTerm`], and the `dynamic` path call [`order_pending`]
+    /// instead. Both reach [`order_term_in`](Self::order_term_in), so an ORE
+    /// term has one derivation.
+    pub(crate) fn ore_term_under(
+        &self,
+        encoding: OrderPlaintext,
+        context: ContextPiece<'static>,
+    ) -> Pending<'_, Vec<u8>, K> {
+        self.order_term_in(
+            encoding,
+            context.into_prf_context(),
+            |prf, encoding, context| ore(prf, encoding, context).map(|term| term.as_ref().to_vec()),
+        )
+    }
+
+    /// The OPE term of one order encoding, as [`ore_term_under`](Self::ore_term_under)
+    /// gives the ORE term. The term is the raw CLLW ciphertext, as
+    /// [`OpeTerm::as_bytes`] gives it. The order index of a declaration
+    /// calls this method, as it calls `ore_term_under`.
+    pub(crate) fn ope_term_under(
+        &self,
+        encoding: OrderPlaintext,
+        context: ContextPiece<'static>,
+    ) -> Pending<'_, Vec<u8>, K> {
+        self.order_term_in(
+            encoding,
+            context.into_prf_context(),
+            |prf, encoding, context| ope(prf, encoding, context).map(|term| term.as_ref().to_vec()),
+        )
+    }
+
+    /// The block ORE term of one order encoding, as [`ore_term_under`](Self::ore_term_under)
+    /// gives the ORE term. The term is the serialised ore-rs ciphertext, as
+    /// [`OreBlockTerm::as_bytes`] gives it. The order index of a
+    /// declaration calls this method, as it calls `ore_term_under`.
+    pub(crate) fn ore_block_term_under(
+        &self,
+        encoding: OrderPlaintext,
+        context: ContextPiece<'static>,
+    ) -> Pending<'_, Vec<u8>, K> {
+        self.order_term_in(
+            encoding,
+            context.into_prf_context(),
+            |prf, encoding, context| {
+                ore_block(prf, encoding, context).map(ore_rs::Term::into_bytes)
+            },
+        )
+    }
+
+    /// The order term that `derive` makes of `encoding` under the encoded
+    /// `context`: now when the keyset is loaded, or when the pending has
+    /// loaded it. The pending keeps the encoding until then. The encoding
+    /// is wiped when it is dropped.
+    ///
+    /// Every order term is derived here. A declaration reaches it through
+    /// [`ore_term_under`](Self::ore_term_under) and the two methods beside
+    /// it. The term types and the `dynamic` path reach it through
+    /// [`order_pending`].
+    fn order_term_in<'s, U>(
+        &'s self,
+        encoding: OrderPlaintext,
+        context: Context<'static>,
+        derive: DeriveOrder<U>,
+    ) -> Pending<'s, U, K>
+    where
+        U: MaybeSend + 's,
+    {
+        match self.loaded_state() {
+            Some(keyset) => {
+                let term = derive(&keyset.prf, &encoding, context).map_err(Error::from);
+                Pending::ready(self, term)
+            }
+            None => self.deferred(move |keyset| {
+                derive(&keyset.prf, &encoding, context).map_err(Error::from)
+            }),
+        }
     }
 
     /// The equality term of `normalized` under the encoded `context`: now
