@@ -1032,6 +1032,46 @@ mod tests {
             );
         }
 
+        /// A declaration at decryption with a bind, a partition, and a
+        /// path, each a label, after its labels are read. Each label
+        /// refuses in a way of its own:
+        ///
+        /// - the bind differs from its declared value `7`, unless
+        ///   `stored_bind` is `7`;
+        /// - the partition has no label node;
+        /// - the label of the path is not a list.
+        fn three_refused_labels(stored_bind: &'static str) -> OuterContext {
+            let outer = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_bind(Some(unique("7")), Some("unique_id"))
+                .preceded_by_partition(None, Some("tenant_id"))
+                .preceded_by_path(text("users"))
+                .with_its_last_path_labelled();
+            let labels = stored_labels([("unique_id", text(stored_bind)), (PATH, text("users"))]);
+            outer.with_labels_read(labels)
+        }
+
+        #[test]
+        fn keeps_the_refusal_of_the_bind_before_the_partition_and_the_path() {
+            let refused = three_refused_labels("8").check();
+
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "the label of the bind should be refused first, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn keeps_the_refusal_of_the_partition_before_the_path() {
+            // The bind is the declared value, so it refuses nothing.
+            let refused = three_refused_labels("7").check();
+
+            assert!(
+                matches!(&refused, Err(Error::Input(refusal)) if refusal.reason() == Some(Reason::NoLabelNode)),
+                "the label of the partition should be refused before the path, got: {refused:?}"
+            );
+        }
+
         #[test]
         fn keeps_the_refusal_of_the_first_bind_that_is_read() {
             // The label of the first bind differs. The label of the
