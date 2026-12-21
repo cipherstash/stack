@@ -30,7 +30,7 @@
  * @see docs/architecture docs/adrs/ADR 212 - Contract spaces.md
  */
 
-import { sqlContractCanonicalizationHooks } from '@prisma/orm-family-sql/contract/canonicalization-hooks'
+import { normalizeSqlStorage } from '@prisma/orm-family-sql/contract/normal-form'
 import { assertDescriptorSelfConsistency } from '@prisma/orm-toolchain/migration-tools/spaces'
 import { describe, expect, it } from 'vitest'
 import cipherstashExtensionDescriptor from '../src/exports/control'
@@ -183,18 +183,9 @@ describe('cipherstash extension descriptor (contract-space package layout)', () 
     expect(() =>
       assertDescriptorSelfConsistency({
         extensionId: CIPHERSTASH_SPACE_ID,
-        target: space.contractJson.target,
-        targetFamily: space.contractJson.targetFamily,
-        storage: space.contractJson.storage as unknown as Record<
-          string,
-          unknown
-        >,
+        contractJson: space.contractJson,
         headRefHash: space.headRef.hash,
-        // The emit pipeline hashes through the SQL family's
-        // canonicalization hooks; the recompute must use the same ones.
-        shouldPreserveEmpty:
-          sqlContractCanonicalizationHooks.shouldPreserveEmpty,
-        sortStorage: sqlContractCanonicalizationHooks.sortStorage,
+        normalizeStorage: normalizeSqlStorage,
       }),
     ).not.toThrow()
   })

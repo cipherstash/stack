@@ -1,47 +1,51 @@
 /**
- * v3 bulk-encrypt middleware — the plain-JSONB twin of the v2
- * `../middleware/bulk-encrypt.ts`. Same `beforeExecute` lifecycle and
- * batching contract, with two deliberate differences:
+ * v3 bulk-encrypt middleware.
  *
- *   - **Jurisdiction**: params are matched against the closed v3
- *     codec-id set ({@link CIPHERSTASH_V3_CODEC_ID_SET}), never the v2
- *     set — the two middlewares partition the param space by codec id,
- *     so a plan whose params carry v2 codec ids is invisible here.
- *   - **Wire**: the param slot is replaced with the plain JSONB text of
- *     the EQL payload ({@link v3ToDriver} — v3 columns are PG domains
- *     over `jsonb`), never the v2 `eql_v2_encrypted` composite literal.
- *     This module MUST NOT import `encodeEqlV2EncryptedWire`.
- *   - **Query terms**: v3 additionally collects QUERY-TERM params —
- *     envelopes marked by the v3 operators (`markV3QueryTerm`) and
- *     bound under the bare-rendering `pg/text@1` codec, so they carry
- *     no v3 codec id. The ENVELOPE itself is forwarded through
- *     `sdk.bulkEncrypt` as the value, so the mark survives the SDK
- *     boundary; the v3 SDK adapter (`./sdk-adapter-v3`) reads the mark
- *     and routes the operand through the client's `encryptQuery`
- *     (a ciphertext-free term), never the storage encrypt. The
- *     resulting term is written back as JSONB text — exactly what the
- *     operator's `$N::eql_v3.query_<domain>` template expects. The one
- *     exception is `steVecSelector`: protect-ffi returns a bare selector hash
- *     consumed as SQL `text`, so it must stay bare rather than becoming a
- *     JSON-string literal with quote characters. Query terms are NOT stamped
- *     into the envelope's ciphertext slot (they are not cell ciphertext).
+ * The middleware runs in `beforeEncode`, between lowering the plan and
+ * encoding its parameters. The middleware runs for statements that return
+ * rows and for statements that do not. Each param's own codec then encodes
+ * the value the middleware wrote back. `CipherstashV3CellCodec.toWire`
+ * returns a string unchanged.
  *
- * The `(table, column)` routing-key stamping is NOT forked: the AST walk
- * is version-neutral (it touches only the shared envelope base) and is
- * reused from the v2 module via the exported
- * {@link stampRoutingKeysFromAst}.
+ *   - **Which params**: the middleware matches params against the closed
+ *     v3 codec-id set ({@link CIPHERSTASH_V3_CODEC_ID_SET}).
+ *   - **Wire format**: the middleware replaces the param slot with the
+ *     plain `jsonb` text of the EQL (Encrypt Query Language) payload
+ *     ({@link v3ToDriver}). Every v3 column is a Postgres domain over
+ *     `jsonb`.
+ *     The middleware never writes the v2 `eql_v2_encrypted` composite
+ *     literal. This module must not import `encodeEqlV2EncryptedWire`.
+ *   - **Query terms**: the middleware also collects query-term params. A
+ *     v3 operator marks such an envelope (`markV3QueryTerm`) and binds it
+ *     under `pg/text@1`, the codec that renders a bare `$N`. So the param
+ *     has no v3 codec id.
  *
- * Everything else — one `sdk.bulkEncrypt` per `(table, column)` group,
- * `setHandleCiphertext` stamping with plaintext retention, `ctx.signal`
- * forwarding by identity plus the pre-flight abort check and the abort
- * race, and the ciphertext-count diagnostic — mirrors the v2 middleware;
- * see its module doc for the full lifecycle rationale.
+ *     The middleware passes the envelope itself to `sdk.bulkEncrypt` as
+ *     the value, so the envelope still has its mark inside the SDK. The
+ *     v3 SDK adapter (`./sdk-adapter-v3`) reads the mark. The adapter then
+ *     sends the operand to the client's `encryptQuery`, never to the
+ *     storage encrypt. `encryptQuery` returns a term with no ciphertext.
+ *
+ *     The middleware writes the resulting term back as `jsonb` text. The
+ *     operator's `$N::eql_v3.query_<domain>` template expects exactly
+ *     that. The one exception is `steVecSelector`. For it, protect-ffi
+ *     returns a bare selector hash that SQL reads as `text`. The hash must
+ *     stay bare, not become a JSON string literal with quote characters.
+ *
+ *     The middleware does not write a query term into the envelope's
+ *     ciphertext slot, because a query term is not cell ciphertext.
+ *
+ * The `(table, column)` routing keys come from a walk of the plan's
+ * abstract syntax tree (AST) ({@link stampRoutingKeysFromAst}). The
+ * middleware calls `sdk.bulkEncrypt` once for each `(table, column)` group.
+ * The middleware passes `ctx.signal` on as the same object, checks for an
+ * abort before the call, and races the call against an abort.
  */
 
 import type {
   ParamRefHandle,
   SqlParamRefMutator,
-} from '@prisma/orm-family-sql/relational-core/middleware'
+} from '@prisma/orm-family-sql/relational-core'
 import type { SqlMiddleware } from '@prisma/orm-family-sql/runtime'
 import { ifDefined } from '@prisma/orm-framework/utils/defined'
 import {
@@ -70,15 +74,17 @@ import { v3ToDriver } from './wire-v3'
  * (v3) runtime extension is the expected pattern.
  */
 export function bulkEncryptMiddlewareV3(sdk: CipherstashSdk): SqlMiddleware {
-  // Mark this sdk as wired up so the codec's `encode` can distinguish
-  // "happy path: middleware will run later and fill in the ciphertext"
-  // from "misconfig: this sdk has no middleware registered". See
+  // Mark this sdk as having a middleware. `beforeEncode` below runs before
+  // the codec's `toWire`. So on a statement this middleware runs for, the
+  // codec only ever gets the `jsonb` text. If the codec does get an
+  // unencrypted envelope, it uses the mark to choose which mistake to
+  // report: no middleware for the sdk at all, or one that did not run. See
   // `../execution/middleware-registry.ts`.
   markBulkEncryptMiddlewareRegistered(sdk)
   return {
     name: 'cipherstash.bulk-encrypt-v3',
     familyId: 'sql',
-    async beforeExecute(plan, ctx, params) {
+    async beforeEncode(plan, ctx, params) {
       if (!params) {
         return
       }

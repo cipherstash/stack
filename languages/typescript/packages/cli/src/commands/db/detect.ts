@@ -135,24 +135,46 @@ export function detectDrizzle(cwd: string): boolean {
 }
 
 /**
- * Return true when the project uses Prisma Next.
+ * Which Prisma the project uses. This CLI distinguishes two:
  *
- * Detected via a `prisma-next.config.*` at the cwd (fast path) or a
- * package.json dependency on the 0.17+ publish surface (the `prisma-next`
- * bin shim or an `@prisma/orm-*` facade/platform package), the retired
- * `@prisma-next/cli` scope (≤ 0.16), or `@cipherstash/stack-prisma`.
- * Any signal alone is enough.
+ *   - `'prisma8'`: Prisma 8.
+ *   - `'preview'`: Prisma Next, the preview that came before Prisma 8 (0.17
+ *     and earlier). Prisma Next has a `prisma-next` command and none of the
+ *     Prisma 8 commands. A caller must not print `prisma db migrate` or
+ *     `prisma contract emit` for a preview project.
  */
-export function detectPrismaNext(cwd: string): boolean {
-  const configCandidates = [
-    'prisma-next.config.ts',
-    'prisma-next.config.js',
-    'prisma-next.config.mjs',
-    'prisma-next.config.cjs',
-  ]
-  for (const candidate of configCandidates) {
-    if (existsSync(resolve(cwd, candidate))) return true
+export type PrismaProjectKind = 'prisma8' | 'preview'
+
+const PRISMA_CONFIG_EXTENSIONS = ['ts', 'js', 'mjs', 'cjs', 'mts', 'cts']
+
+/**
+ * Say which Prisma the project uses, or `false` for neither.
+ *
+ * A `prisma.config.*` at the cwd that imports or calls `definePrismaConfig`
+ * means Prisma 8. The file name alone does not: Prisma 7 also reads a
+ * `prisma.config.ts`. A Prisma 7 project has none of the migration tools that
+ * the Prisma 8 path needs. `definePrismaConfig` in a comment or a string does
+ * not count either, so the search skips comments and strings.
+ *
+ * Without that file, any sign of a preview install means a preview project.
+ * The signs are a `prisma-next.config.*`, a dependency on `prisma-next` or
+ * on `@prisma-next/cli`, or an `@prisma/orm-*` package pinned to a 0.x
+ * version. The 0.17 preview was already published under `@prisma/orm-*`.
+ *
+ * Otherwise, a dependency on an `@prisma/orm-*` package or on
+ * `@cipherstash/stack-prisma` is read as Prisma 8.
+ */
+export function detectPrismaProject(cwd: string): PrismaProjectKind | false {
+  let previewConfig = false
+  for (const extension of PRISMA_CONFIG_EXTENSIONS) {
+    if (definesPrisma8Config(resolve(cwd, `prisma.config.${extension}`))) {
+      return 'prisma8'
+    }
+    if (existsSync(resolve(cwd, `prisma-next.config.${extension}`))) {
+      previewConfig = true
+    }
   }
+  if (previewConfig) return 'preview'
 
   const pkgPath = resolve(cwd, 'package.json')
   if (!existsSync(pkgPath)) return false
@@ -164,19 +186,92 @@ export function detectPrismaNext(cwd: string): boolean {
       peerDependencies?: Record<string, unknown>
       optionalDependencies?: Record<string, unknown>
     }
-    const deps = {
+    const deps: Record<string, unknown> = {
       ...pkg.dependencies,
       ...pkg.devDependencies,
       ...pkg.peerDependencies,
       ...pkg.optionalDependencies,
     }
-    return (
+    const ormPackages = Object.keys(deps).filter((name) =>
+      name.startsWith('@prisma/orm-'),
+    )
+    if (
       'prisma-next' in deps ||
       '@prisma-next/cli' in deps ||
-      '@cipherstash/stack-prisma' in deps ||
-      Object.keys(deps).some((name) => name.startsWith('@prisma/orm-'))
+      ormPackages.some((name) => isZeroMajorRange(deps[name]))
+    ) {
+      return 'preview'
+    }
+    if (ormPackages.length > 0 || '@cipherstash/stack-prisma' in deps) {
+      return 'prisma8'
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Return true when the project uses Prisma 8 or the Prisma Next preview.
+ * Callers that print a command must ask {@link detectPrismaProject} which.
+ */
+export function detectPrismaNext(cwd: string): boolean {
+  return detectPrismaProject(cwd) !== false
+}
+
+/**
+ * True for a version range whose first number is 0, such as `0.17.0` or
+ * `^0.17.0`. A range with no number in it, such as `workspace:*` or
+ * `catalog:`, gives no version, so the result is false.
+ */
+function isZeroMajorRange(range: unknown): boolean {
+  if (typeof range !== 'string') return false
+  return /^\D*0\./.test(range.replace(/^(npm|workspace):/, ''))
+}
+
+function definesPrisma8Config(path: string): boolean {
+  if (!existsSync(path)) return false
+  try {
+    return /\bdefinePrismaConfig\b/.test(
+      stripCommentsAndStrings(readFileSync(path, 'utf-8')),
     )
   } catch {
     return false
   }
+}
+
+/**
+ * Blank out comments and the contents of string literals. A search of what
+ * is left then finds the identifiers the code uses, not the ones it mentions.
+ *
+ * The scanner is not a parser. A template literal counts as one string up to
+ * its closing backtick. A regex literal is not recognised. Either can only
+ * hide text from the search, never add any.
+ */
+export function stripCommentsAndStrings(source: string): string {
+  let out = ''
+  let i = 0
+  while (i < source.length) {
+    const char = source[i]
+    const next = source[i + 1]
+    if (char === '/' && next === '/') {
+      const end = source.indexOf('\n', i)
+      i = end === -1 ? source.length : end
+    } else if (char === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2)
+      i = end === -1 ? source.length : end + 2
+      out += ' '
+    } else if (char === '"' || char === "'" || char === '`') {
+      i += 1
+      while (i < source.length && source[i] !== char) {
+        i += source[i] === '\\' ? 2 : 1
+      }
+      i += 1
+      out += char + char
+    } else {
+      out += char
+      i += 1
+    }
+  }
+  return out
 }

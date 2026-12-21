@@ -30,7 +30,7 @@ import type {
 // specific domain pass their own). A searchable v3 text domain.
 const DEFAULT_CODEC_ID = 'cipherstash/eql-v3/eql_v3_text_search@1'
 
-export { createSqlParamRefMutator } from '@prisma/orm-family-sql/relational-core/middleware'
+export { createSqlParamRefMutator } from './param-ref-mutator.helpers'
 
 export const baseMeta: PlanMeta = {
   target: 'postgres',
@@ -45,6 +45,9 @@ export function createCtx(
     contract: {} as Contract<SqlStorage>,
     mode: 'strict' as const,
     scope: 'runtime' as const,
+    parent: undefined,
+    inTransaction: () => false,
+    state: () => ({}),
     now: () => Date.now(),
     log: {
       info: vi.fn(),
@@ -52,7 +55,6 @@ export function createCtx(
       error: vi.fn(),
     },
     contentHash: async () => 'mock-hash',
-    planExecutionId: 'test-plan-execution',
     ...overrides,
   }
 }

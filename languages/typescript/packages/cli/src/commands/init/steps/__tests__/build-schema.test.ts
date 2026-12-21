@@ -80,10 +80,10 @@ describe('buildSchemaStep', () => {
   })
 
   it('forces the prisma-next integration and skips the scaffold when the `--prisma` provider is selected', async () => {
-    // `--prisma` sets provider.name === 'prisma'; the internal integration
-    // value stays 'prisma-next' so skill/dep/prompt wiring is unchanged.
-    // Prisma Next derives its schema from contract.json, so there is no
-    // placeholder client to write.
+    // `--prisma` sets `provider.name === 'prisma'`. The internal integration
+    // value stays 'prisma-next', so the code that selects skills,
+    // dependencies, and prompts is unchanged. Prisma 8 derives its schema
+    // from `contract.json`, so there is no placeholder client to write.
     const prismaProvider = {
       name: 'prisma',
       selected: ['prisma'],
@@ -97,12 +97,12 @@ describe('buildSchemaStep', () => {
   })
 
   it('still forces prisma-next when `--prisma` is combined with another flag', async () => {
-    // `stash init --prisma --supabase` joins the flags into a single provider
-    // name for referrer tracking — 'prisma-supabase', which is not 'prisma'.
-    // Reading that name here dropped the run onto `detectIntegration`, and a
-    // fresh project with no prisma-next config detects as raw postgres: init
-    // then wrote a placeholder client Prisma Next never uses and reported an
-    // integration the rest of the pipeline routes on.
+    // `stash init --prisma --supabase` joins the flags into one provider name
+    // for referrer tracking: 'prisma-supabase', not 'prisma'. When the step
+    // read that name, the run went to `detectIntegration`. A new project
+    // with no prisma-next config is detected as raw postgres, so init wrote a
+    // placeholder client that Prisma 8 never uses. Init also reported that
+    // integration, and the rest of the pipeline routes on it.
     const prismaSupabase = {
       name: 'prisma-supabase',
       selected: ['supabase', 'prisma'],

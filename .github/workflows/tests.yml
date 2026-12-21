@@ -249,7 +249,7 @@ jobs:
       - name: Typecheck (nextjs)
         run: pnpm exec turbo run typecheck --filter @cipherstash/nextjs
 
-      - name: Typecheck (languages/typescript/examples/prisma — guards the prisma-next importers)
+      - name: Typecheck (languages/typescript/examples/prisma — guards the stack-prisma importers)
         run: pnpm exec turbo run typecheck --filter @cipherstash/prisma-example
 
       - name: Typecheck (e2e)

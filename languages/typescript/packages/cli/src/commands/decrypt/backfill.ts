@@ -116,9 +116,9 @@ export async function decryptBackfillCommand(
   const chunkSize = options.chunkSize ?? DEFAULT_DECRYPT_CHUNK_SIZE
 
   const stashConfig = await loadStashConfig()
-  // The same client loading `encrypt backfill` does — the user's encryption
-  // client file, or the Prisma Next contract — so decryption runs as exactly
-  // the credentials and keyset the application resolves.
+  // Load the client the way `encrypt backfill` does: from the user's
+  // encryption client file, or from the Prisma 8 contract. Decryption then
+  // uses exactly the credentials and keyset that the application resolves.
   const ctx = await loadEncryptionContext()
 
   const pool = new pg.Pool({
@@ -466,7 +466,7 @@ function cutoverSteps(
   return [
     `1. Point your application's reads at ${pair.plaintextColumn} and deploy:`,
     `   - Drizzle: query ${pair.plaintextColumn} directly (no decryptModel).`,
-    `   - Prisma Next: read the plain ${pair.plaintextColumn} field instead of the cipherstash.* one.`,
+    `   - Prisma 8: read the plain ${pair.plaintextColumn} field instead of the cipherstash.* one.`,
     `   - Other: select ${pair.plaintextColumn} instead of decrypting ${pair.encryptedColumn}.`,
     `   Keep writing BOTH ${pair.encryptedColumn} and ${pair.plaintextColumn} on every insert and update until the drop migration is applied. If writes to ${pair.encryptedColumn} stop early, a value cleared in ${pair.plaintextColumn} leaves its old ciphertext behind: \`decrypt drop\` then refuses, and a re-run of this backfill (or --force) writes the old value back.`,
     rowsSkipped > 0

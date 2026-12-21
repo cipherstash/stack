@@ -1,30 +1,30 @@
 /**
- * Vitest `globalSetup` for the cipherstash live-PG + EQL + ZeroKMS
- * e2e harness. Runs once at the start of the entire e2e run.
+ * Vitest `globalSetup` for the cipherstash end-to-end (e2e) harness. The
+ * harness uses a live Postgres database, EQL, and ZeroKMS. The setup runs
+ * once, at the start of the whole e2e run, and does four things:
  *
- * Responsibilities:
+ *   1. Loads the example app's `.env` into `process.env`. Test workers
+ *      then inherit the `CS_*` credentials, and the `DATABASE_URL` that
+ *      the setup overrides below.
+ *   2. Checks that the harness's Postgres container is reachable. The
+ *      developer starts it with
+ *      `docker compose -f test/e2e/docker-compose.yml up -d`. The harness
+ *      does not run Docker. If the container is not up, the harness
+ *      reports an error that says what to do.
+ *   3. Applies the example app's migrations to the harness database.
+ *      The cipherstash baseline installs the EQL v3 bundle. The
+ *      application migration creates the `users` table, whose columns
+ *      use the `public.eql_v3_*` domains. EQL v3 needs no search config
+ *      for each column. The apply is idempotent because of the migration
+ *      marker, so a second run on the same container changes nothing.
+ *   4. Truncates the `users` table, so each harness start has no rows.
+ *      Each test file seeds its own data, with ID prefixes specific to
+ *      the file. The truncate stops rows from one full run of the suite
+ *      reaching the next.
  *
- *   1. Load the example app's `.env` into `process.env` so test
- *      workers inherit `CS_*` credentials and (after we override it
- *      below) `DATABASE_URL`.
- *   2. Verify the harness's Postgres container is reachable (the
- *      developer is responsible for `docker compose up -d`; the
- *      harness reports a clear actionable error when it's not up
- *      rather than orchestrating Docker itself).
- *   3. Apply the example app's migrations against the harness DB —
- *      the cipherstash baselines (EQL v2 + v3 bundle installs) plus
- *      the application `users` table (typed against the
- *      `public.eql_v3_*` domains; v3 needs no per-column search
- *      configs). The apply is idempotent at the marker level so a
- *      re-run on a warm container is a no-op.
- *   4. Truncate the `users` table for a clean slate per harness
- *      boot. Each test file owns its own seed data with file-scoped
- *      ID prefixes; the truncate guards against state bleeding
- *      between full-run iterations of the suite.
- *
- * No teardown — the container lifecycle is owned by the developer
- * (`docker compose down` from `languages/typescript/examples/prisma`
- * tears it down explicitly).
+ * The setup has no teardown. The developer controls the container:
+ * `docker compose -f test/e2e/docker-compose.yml down` from
+ * `languages/typescript/examples/prisma` stops it.
  */
 
 import { type SpawnSyncReturns, spawnSync } from 'node:child_process'
@@ -120,14 +120,20 @@ export default async function setup(): Promise<() => Promise<void>> {
   // is for the `pnpm start` demo loop).
   process.env['DATABASE_URL'] = HARNESS_DATABASE_URL
 
-  const apply = spawnSync('pnpm', ['exec', 'prisma-next', 'migrate', '--yes'], {
-    cwd: exampleDir,
-    stdio: 'pipe',
-    env: process.env,
-    timeout: MIGRATION_APPLY_TIMEOUT_MS,
-  })
+  const apply = spawnSync(
+    'pnpm',
+    // `--no-advance-ref`: a throwaway test database must not move the `db`
+    // ref that the example's next `migration plan` starts from.
+    ['exec', 'prisma', 'db', 'migrate', '--no-advance-ref', '--yes'],
+    {
+      cwd: exampleDir,
+      stdio: 'pipe',
+      env: process.env,
+      timeout: MIGRATION_APPLY_TIMEOUT_MS,
+    },
+  )
   if (apply.error || apply.signal || apply.status !== 0) {
-    throw new Error(describeSpawnFailure('`prisma-next migrate`', apply))
+    throw new Error(describeSpawnFailure('`prisma db migrate`', apply))
   }
 
   // Clean slate for the suite. The `users` table is the only data-bearing

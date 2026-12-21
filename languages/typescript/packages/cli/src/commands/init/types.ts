@@ -14,7 +14,7 @@ export type ProviderKey = 'supabase' | 'drizzle' | 'prisma'
 /**
  * The {@link Integration} each flag selects. `--prisma` is the odd one out: the
  * flag is short for consistency with `--supabase` / `--drizzle`, but the
- * integration it selects is Prisma Next (see providers/prisma.ts).
+ * integration it selects is Prisma 8 (see providers/prisma.ts).
  */
 export const PROVIDER_KEY_INTEGRATION: Readonly<
   Record<ProviderKey, Integration>

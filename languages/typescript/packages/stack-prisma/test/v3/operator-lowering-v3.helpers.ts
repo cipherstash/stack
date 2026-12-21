@@ -1,27 +1,15 @@
 /**
- * Shared scaffolding for the `operator-lowering-v3*.test.ts` files —
- * the v3 twin of `../operator-lowering.helpers.ts`.
+ * Shared helpers for the `operator-lowering-v3*.test.ts` files.
  *
- * Differences from the v2 helper, both deliberate:
- *
- *   - **Runtime pack**: composes a v3-only extension descriptor built
- *     inline from `createV3CodecDescriptors` + `cipherstashV3QueryOperations`
- *     under v3's OWN extension id (`CIPHERSTASH_V3_SPACE_ID`). Task 7's
- *     `createCipherstashV3RuntimeDescriptor` will productionise this
- *     exact shape; the inline copy keeps the operator tests decoupled
- *     from that task. The v2 descriptor is NEVER co-registered here —
- *     decision 1b (a client is v2 or v3 by construction; the v2
- *     `cipherstash*` and v3 `eql*` method sets are disjoint, pinned in
- *     `operator-gating-v3.test.ts`).
- *   - **Contract columns**: each v3 column carries its concrete
- *     `public.eql_v3_*` domain as `nativeType` plus the
- *     `{ castAs, capabilities }` typeParams block v3 authoring emits —
- *     derived from the catalog so the fixture cannot drift from the
- *     GA domain registry.
+ *   - **Runtime pack**: the runtime descriptor this package publishes,
+ *     `createCipherstashV3RuntimeDescriptor`, not a stand-in.
+ *   - **Contract columns**: each v3 column has the data type of its
+ *     codec and the `{ castAs, capabilities }` `typeParams` block that
+ *     v3 authoring emits. Both come from the catalog, so the fixture
+ *     cannot differ from the general availability (GA) domain registry.
  */
 
-import { validateSqlContractFully } from '@prisma/orm-family-sql/contract/validators'
-import type { SqlOperationDescriptor } from '@prisma/orm-family-sql/operations'
+import type { SqlOperationEntry } from '@prisma/orm-family-sql/operations'
 import {
   type AnyExpression,
   ColumnRef,
@@ -36,18 +24,17 @@ import {
   createSqlExecutionStack,
   type SqlRuntimeExtensionDescriptor,
 } from '@prisma/orm-family-sql/runtime'
-import type { RuntimeTargetDescriptor } from '@prisma/orm-framework/components/execution'
 import postgresRuntimeAdapter from '@prisma/orm-target-postgres/adapter/runtime'
-import type { PostgresContract } from '@prisma/orm-target-postgres/adapter/types'
+import postgresRuntimeTarget, {
+  PostgresContractSerializer,
+} from '@prisma/orm-target-postgres/target/runtime'
+import type { PostgresContract } from '@prisma/orm-target-postgres/target/types'
 import { vi } from 'vitest'
 import type { CipherstashSdk } from '../../src/execution/sdk'
-import {
-  CIPHERSTASH_V3_EXTENSION_VERSION,
-  CIPHERSTASH_V3_SPACE_ID,
-} from '../../src/extension-metadata/constants-v3'
+import { v3DataTypeForCodecId } from '../../src/extension-metadata/data-types'
 import { V3_DOMAIN_META_BY_CODEC_ID } from '../../src/v3/catalog'
-import { createV3CodecDescriptors } from '../../src/v3/codec-runtime-v3'
 import { cipherstashV3QueryOperations } from '../../src/v3/operators-v3'
+import { createCipherstashV3RuntimeDescriptor } from '../../src/v3/runtime-v3'
 
 // Minimal SDK stub. Operator lowering doesn't talk to the SDK — the codec
 // captures it lazily for the read-side decrypt path — but the codec
@@ -73,11 +60,17 @@ export const DATE_ORD_CODEC_ID = 'cipherstash/eql-v3/eql_v3_date_ord@1'
 export const BOOLEAN_CODEC_ID = 'cipherstash/eql-v3/eql_v3_boolean@1'
 export const JSON_CODEC_ID = 'cipherstash/eql-v3/eql_v3_json_search@1'
 
+/** Validate a contract the way the Postgres client does when it loads one. */
+export function validatePostgresContract(contract: unknown): PostgresContract {
+  return new PostgresContractSerializer().deserializeContract<PostgresContract>(
+    contract,
+  )
+}
+
 /**
- * Build a contract column entry for a v3 codec id, deriving `nativeType`
- * (the concrete `public.eql_v3_*` domain) and the `{ castAs, capabilities }`
- * typeParams block from the catalog so the fixture is always truthful to
- * the GA registry.
+ * Build a contract column entry for a v3 codec id. `dataType` and the
+ * `{ castAs, capabilities }` `typeParams` block come from the catalog,
+ * so the fixture always matches the GA registry.
  */
 function v3Column(codecId: string) {
   const meta = V3_DOMAIN_META_BY_CODEC_ID.get(codecId)
@@ -86,18 +79,19 @@ function v3Column(codecId: string) {
   }
   return {
     codecId,
-    nativeType: meta.nativeType,
+    dataType: v3DataTypeForCodecId(codecId).id,
     nullable: true,
     typeParams: { castAs: meta.castAs, capabilities: meta.capabilities },
   }
 }
 
-export const contractV3 = validateSqlContractFully<PostgresContract>({
+export const contractV3 = validatePostgresContract({
+  formatVersion: 1,
   target: 'postgres',
   targetFamily: 'sql',
   profileHash: 'cipherstash-operator-lowering-v3-test',
   roots: {},
-  capabilities: {},
+  requiredCapabilities: [],
   extensions: {},
   meta: {},
   storage: {
@@ -111,7 +105,7 @@ export const contractV3 = validateSqlContractFully<PostgresContract>({
               columns: {
                 id: {
                   codecId: 'pg/text@1',
-                  nativeType: 'text',
+                  dataType: 'pg/text',
                   nullable: false,
                 },
                 // One column per capability family so every operator can
@@ -138,51 +132,11 @@ export const contractV3 = validateSqlContractFully<PostgresContract>({
   domain: { namespaces: { __unbound__: { models: {} } } },
 })
 
-// Stub runtime target — the Postgres adapter only consults `familyId` /
-// `targetId` on the target during `create`. Same inline replica as the
-// v2 helper (no postgres-package test-export dependency). The empty
-// `codecs` contribution mirrors the real
-// `@prisma/orm-target-postgres/target/runtime` descriptor (the target
-// contributes no codecs; they ship from the adapter and extension
-// packs) and is required by `createExecutionContext`'s contributor
-// walk in `assembleV3ExecutionContext`.
-const stubRuntimeTarget: RuntimeTargetDescriptor<'sql', 'postgres'> & {
-  readonly codecs: () => readonly never[]
-} = {
-  kind: 'target',
-  id: 'postgres',
-  version: '0.0.1',
-  familyId: 'sql',
-  targetId: 'postgres',
-  codecs: () => [],
-  create() {
-    return { familyId: 'sql', targetId: 'postgres' }
-  },
-}
-
-/**
- * The v3-only runtime extension descriptor — the shape Task 7's
- * `createCipherstashV3RuntimeDescriptor` will export, composed inline
- * so the operator tests don't depend on that task. Registered under
- * v3's own distinct extension id (decision 1b).
- */
+/** The v3 runtime extension descriptor, under its own extension id. */
 export function v3RuntimeDescriptor(
   sdk: CipherstashSdk = emptySdk(),
 ): SqlRuntimeExtensionDescriptor<'postgres'> {
-  const descriptors = createV3CodecDescriptors(sdk)
-  return {
-    kind: 'extension' as const,
-    id: CIPHERSTASH_V3_SPACE_ID,
-    version: CIPHERSTASH_V3_EXTENSION_VERSION,
-    familyId: 'sql' as const,
-    targetId: 'postgres' as const,
-    types: { codecTypes: { codecDescriptors: descriptors } },
-    codecs: () => descriptors,
-    queryOperations: () => cipherstashV3QueryOperations(),
-    create() {
-      return { familyId: 'sql' as const, targetId: 'postgres' as const }
-    },
-  }
+  return createCipherstashV3RuntimeDescriptor({ sdk })
 }
 
 export function makeV3Adapter(
@@ -191,7 +145,7 @@ export function makeV3Adapter(
   ],
 ) {
   return postgresRuntimeAdapter.create({
-    target: stubRuntimeTarget,
+    target: postgresRuntimeTarget,
     adapter: postgresRuntimeAdapter,
     driver: undefined,
     extensions: [...extensionPacks],
@@ -213,16 +167,33 @@ export function assembleV3ExecutionContext(
   return createExecutionContext({
     contract: contractV3,
     stack: createSqlExecutionStack({
-      target: stubRuntimeTarget,
+      target: postgresRuntimeTarget,
       adapter: postgresRuntimeAdapter,
       extensions: [...extensionPacks],
     }),
   })
 }
 
+/**
+ * The operation names that a context registered. Prisma 8.0.0-rc.28
+ * lists them through `entries()`. Later releases list them through
+ * `byName`. This package supports both.
+ */
+export function registeredOperationNames(context: {
+  readonly queryOperations: object
+}): string[] {
+  const operations = context.queryOperations as {
+    entries?(): Readonly<Record<string, unknown>>
+    readonly byName?: ReadonlyMap<string, unknown>
+  }
+  return operations.byName !== undefined
+    ? [...operations.byName.keys()]
+    : Object.keys(operations.entries?.() ?? {})
+}
+
 const cipherstashV3OperatorsByMethod = cipherstashV3QueryOperations()
 
-export function getOperator(method: string): SqlOperationDescriptor {
+export function getOperator(method: string): SqlOperationEntry {
   const op = cipherstashV3OperatorsByMethod[method]
   if (!op) {
     throw new Error(
@@ -240,7 +211,7 @@ export function getOperator(method: string): SqlOperationDescriptor {
  * `(self, ...args) => Expression<...>`.
  */
 export function callOperator(
-  op: SqlOperationDescriptor,
+  op: SqlOperationEntry,
   ...args: unknown[]
 ): AnyExpression {
   const impl = op.impl as unknown as (...args: unknown[]) => {

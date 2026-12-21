@@ -686,18 +686,18 @@ The Drizzle and Supabase adapters reject an empty-object needle (jsonb `{} ⊆ a
 
 ### JSONPath Selectors (value-at-a-path)
 
-Selector queries constrain the value **at a path** inside the document — `metadata->'$.user.role' = 'admin'`. Their unique power over containment is **ordering at a path** (`gt`/`gte`/`lt`/`lte`), available through the Drizzle and Prisma Next integrations. Paths are dot-notation object paths (`'$.a.b'`); array/wildcard steps are rejected.
+Selector queries constrain the value **at a path** inside the document — `metadata->'$.user.role' = 'admin'`. Their unique power over containment is **ordering at a path** (`gt`/`gte`/`lt`/`lte`), available through the Drizzle and Prisma 8 integrations. Paths are dot-notation object paths (`'$.a.b'`); array/wildcard steps are rejected.
 
 Semantics to know:
 
 - **`eq`** at a path excludes rows whose document lacks the path (absent is not equal).
 - **`ne`** at a path **includes** rows whose document lacks the path, and — in both adapters — rows whose column is SQL NULL ("not equal to value" covers "has no value"; Drizzle adds `OR <col> IS NULL`, Supabase an `is.null` branch).
 - **Array-leaf caveat:** a scalar needle does not match an array at the path — ste_vec encodes array elements under their own selectors, so `{a: [40, 30]}` is NOT matched by a selector-eq of `30` at `$.a`. To match an array-valued path, pass the full array through containment.
-- **Query operands are ciphertext-free in Drizzle and Prisma Next.** Equality uses a value-selector containment needle; ordering uses a selector hash plus a scalar query term. Supabase still sends a full storage envelope because PostgREST cannot cast a filter operand to `eql_v3.query_json` ([cipherstash/stack#654](https://github.com/cipherstash/stack/issues/654)).
+- **Query operands are ciphertext-free in Drizzle and Prisma 8.** Equality uses a value-selector containment needle; ordering uses a selector hash plus a scalar query term. Supabase still sends a full storage envelope because PostgREST cannot cast a filter operand to `eql_v3.query_json` ([cipherstash/stack#654](https://github.com/cipherstash/stack/issues/654)).
 
 ### Adapter Matrix
 
-| Capability | Drizzle v3 | Prisma Next | Supabase v3 |
+| Capability | Drizzle v3 | Prisma 8 | Supabase v3 |
 |---|---|---|---|
 | Containment (`@>`) | `ops.contains(col, subdoc)` | `eqlJsonContains(subdoc)` | `contains(col, subdoc)` |
 | Selector equality | `ops.selector(col, path).eq/ne(value)` | `eqlJsonPathEq/Neq(path, value)` | `selectorEq/selectorNe(col, path, value)` |

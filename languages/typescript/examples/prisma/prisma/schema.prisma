@@ -1,3 +1,5 @@
+// use prisma-8
+
 // @cipherstash/stack-prisma example schema — EQL v3.
 //
 // One User model exercising one v3 domain per plaintext family. Each

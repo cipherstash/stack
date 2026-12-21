@@ -73,7 +73,7 @@ describe('SKILL_MAP', () => {
 
   // #753: integrations shipped without a single CREATE INDEX example, so
   // agent-built integrations left every encrypted predicate unindexed. The
-  // indexing skill is cross-cutting (Drizzle, Prisma Next, Supabase, and raw
+  // indexing skill is cross-cutting (Drizzle, Prisma 8, Supabase, and raw
   // SQL all need it), so every integration must install it.
   it('always includes stash-indexing for every integration', () => {
     for (const [integration, skills] of Object.entries(SKILL_MAP)) {

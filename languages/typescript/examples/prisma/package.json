@@ -2,12 +2,12 @@
   "name": "@cipherstash/prisma-example",
   "private": true,
   "version": "0.1.4",
-  "description": "End-to-end example of @cipherstash/stack-prisma: searchable application-layer encryption for Postgres with Prisma Next, using @cipherstash/stack as the SDK.",
+  "description": "End-to-end example of @cipherstash/stack-prisma: searchable application-layer encryption for Postgres with Prisma 8, using @cipherstash/stack as the SDK.",
   "type": "module",
   "scripts": {
-    "emit": "prisma-next contract emit",
-    "migration:plan": "prisma-next migration plan",
-    "migration:apply": "prisma-next migrate --yes",
+    "emit": "prisma contract emit",
+    "migration:plan": "prisma migration plan",
+    "migration:apply": "prisma db migrate --yes",
     "start": "tsx src/index.ts",
     "test:e2e": "vitest run --config test/e2e/vitest.config.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit"
@@ -15,12 +15,20 @@
   "dependencies": {
     "@cipherstash/stack-prisma": "workspace:*",
     "@cipherstash/stack": "workspace:*",
-    "@prisma/orm-postgres": "0.17.0",
-    "dotenv": "^17.4.2"
+    "@prisma/orm-family-sql": "8.0.0-rc.29",
+    "@prisma/orm-framework": "8.0.0-rc.29",
+    "@prisma/orm-postgres": "8.0.0-rc.29",
+    "@prisma/orm-target-postgres": "8.0.0-rc.29",
+    "@prisma/orm-toolchain": "8.0.0-rc.29",
+    "dotenv": "^17.4.2",
+    "pg": "^8.23.1",
+    "temporal-polyfill": "^1.0.8"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/pg": "^8.20.0",
     "pathe": "^2.0.3",
+    "prisma": "8.0.0-rc.45",
     "tsx": "catalog:repo",
     "typescript": "catalog:repo",
     "vitest": "catalog:repo"

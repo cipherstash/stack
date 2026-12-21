@@ -5,17 +5,17 @@ import {
   MigrationCLI,
   primaryKey,
 } from '@prisma/orm-postgres/migration'
+import type { Contract as End } from '../../snapshots/64cf20e941582d1e4d2c0a1daf22af2f14e4a8d2ad1fae1132e74d2883df083b/contract'
+import endContract from '../../snapshots/64cf20e941582d1e4d2c0a1daf22af2f14e4a8d2ad1fae1132e74d2883df083b/contract.json' with {
+  type: 'json',
+}
 
-export default class M extends Migration {
-  override describe() {
-    return {
-      from: null,
-      to: 'f1cd58a4c67d07d7c45d05b6d11a5629e063848d9597a17af2311542622cd8d7',
-    }
-  }
+export default class M extends Migration<never, End> {
+  override readonly endContractJson = endContract
 
   override get operations() {
     return [
+      this.createSchema({ schema: 'public' }),
       this.createTable({
         schema: 'public',
         table: 'users',
@@ -25,7 +25,11 @@ export default class M extends Migration {
             codecRef: {
               codecId: 'cipherstash/eql-v3/eql_v3_bigint_ord@1',
               typeParams: {
-                capabilities: { equality: true, orderAndRange: true },
+                capabilities: {
+                  equality: true,
+                  freeTextSearch: false,
+                  orderAndRange: true,
+                },
                 castAs: 'bigint',
               },
             },
@@ -35,7 +39,11 @@ export default class M extends Migration {
             codecRef: {
               codecId: 'cipherstash/eql-v3/eql_v3_date_ord@1',
               typeParams: {
-                capabilities: { equality: true, orderAndRange: true },
+                capabilities: {
+                  equality: true,
+                  freeTextSearch: false,
+                  orderAndRange: true,
+                },
                 castAs: 'date',
               },
             },
@@ -58,7 +66,14 @@ export default class M extends Migration {
             notNull: true,
             codecRef: {
               codecId: 'cipherstash/eql-v3/eql_v3_boolean@1',
-              typeParams: { capabilities: {}, castAs: 'boolean' },
+              typeParams: {
+                capabilities: {
+                  equality: false,
+                  freeTextSearch: false,
+                  orderAndRange: false,
+                },
+                castAs: 'boolean',
+              },
             },
           }),
           col('id', 'text', {
@@ -70,7 +85,12 @@ export default class M extends Migration {
             codecRef: {
               codecId: 'cipherstash/eql-v3/eql_v3_json_search@1',
               typeParams: {
-                capabilities: { searchableJson: true },
+                capabilities: {
+                  equality: false,
+                  freeTextSearch: false,
+                  orderAndRange: false,
+                  searchableJson: true,
+                },
                 castAs: 'json',
               },
             },
@@ -80,7 +100,11 @@ export default class M extends Migration {
             codecRef: {
               codecId: 'cipherstash/eql-v3/eql_v3_double_ord@1',
               typeParams: {
-                capabilities: { equality: true, orderAndRange: true },
+                capabilities: {
+                  equality: true,
+                  freeTextSearch: false,
+                  orderAndRange: true,
+                },
                 castAs: 'number',
               },
             },
