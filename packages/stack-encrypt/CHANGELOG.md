@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A declaration takes a path from the caller at the call** (#2164).
+  `label(given::<PathSegment>())` declares one segment of the path that
+  the caller gives. A path can have at most four such segments.
+  - `EncryptCall::with_path` gives the text of each segment, in the
+    order of the declaration: one text, or a tuple of them. An encrypt
+    or a query awaited without it does not compile.
+  - The path is a label. It is stored in the clear under the output key
+    `path`, and a decrypt reads it back. So a decrypt takes no path from
+    the caller.
+  - `DecryptCall::expect_path` says which path the caller expects. A
+    stored path that differs is refused with `Error::ContextMismatch`,
+    before a key is requested.
+  - A segment that the caller gives follows the rule of `segment!`. A
+    call refuses one that breaks it with the new `Error::PathSegment`,
+    before a key is requested. The error names the position of the
+    segment and the rule, and does not quote the text.
+  - A path has segments of one kind: all from the caller, or all in the
+    declaration. A record, and a field of a record, take no segment from
+    the caller. Each of these is a compile error.
+  - The same declaration with each segment written as
+    `label(segment!(..))` derives the same key, the same terms, and the
+    same stored label.
+  - `context::GivenSegments` is the sealed trait of the texts that
+    `with_path` takes, and `context::GivenPath` contains them.
+    `context::SegmentError` no longer needs the `dynamic` feature.
+  - `with_path` and `expect_path` check each segment when the call runs,
+    before the fold. So an empty sequence refuses a segment that breaks
+    the rule too.
+  - A decrypt takes one `expect_path`. A second does not compile.
+
 - **`stack_encrypt::EncryptNull`.** The crate re-exports the trait of
   `recipher-aead` that says how a null of a type is sealed. A type that
   implements `Encrypt` needs an impl of it. With the re-export, a caller
@@ -530,6 +560,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ciphertext. It is not a cryptographic key. The old name could be read
   as one. The names that it returns are the same.
 
+- **Breaking: a declaration names the path segments that the caller
+  gives** (#2164). `Declaration` has a new associated type, `GivenPaths`.
+  It is `()` for a declaration that takes no segment from the caller.
+  - Code that names a declaration as `impl EncryptionDeclaration<
+    GivenPartitions = (), GivenBinds = ()>` must add `GivenPaths = ()` to
+    await its call.
+  - The new associated type is bounded by `AtMostFour`, like
+    `GivenPartitions` and `GivenBinds`. Code generic over a path,
+    `P: IntoPath`, that calls `.path(p)` must add the bound
+    `P::Given<D::GivenPaths>: AtMostFour`.
+  - `EncryptCall` has a sixth type parameter, for the segments that the
+    call still needs. `DecryptCall` has a new type parameter too, for the
+    segments that `expect_path` can take.
+  - `Record` no longer implements `PathLabelling` for every type of
+    segment. It implements it for `PathSegment` and
+    `Labelled<PathSegment>`, and not for a segment that the caller gives.
+    So code generic over the segment of `record().path(p)` no longer
+    compiles. It must name one of those two types.
+  - The compiler messages for a path that mixes kinds of segment, and for
+    a fifth `given` component, name path segments too.
+
 - **Breaking: `Error::Source` and `Error::SourceFailed` of
   `error::refusal` have `place` in the place of `field`** (#2157). The
   type of `place` is `refusal::Path`. Code that builds or matches either
@@ -680,9 +731,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The data form of a declaration takes the same segments. The data form
     refuses such text when the data is read. The message names the
     segment by its place and the rule that it breaks.
-    The new `context::SegmentError` (with the `dynamic` feature) is that
-    rule. The new `dynamic::PathError` says why a list of segments is not
-    a path: it has no segment, or a segment breaks the rule.
+    The new `context::SegmentError` is that rule. The new
+    `dynamic::PathError` says why a list of segments is not a path: it
+    has no segment, or a segment breaks the rule.
   - The key descriptor does not change. The descriptor prints some text as
     `b64:` and the base64 of the text, for a segment as for any text piece
     of a context. So the path `users`, then `2fa_secret`, has the

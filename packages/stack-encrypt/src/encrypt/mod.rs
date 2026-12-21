@@ -553,8 +553,8 @@
 //! `.partition(..)`, and `.bind(..)` do not compile on one. Each element is
 //! encrypted under the context of the declaration given to `each(..)`.
 //! When that declaration takes a [`given`](crate::context::given())
-//! partition or bind, the caller gives the value once, with the call.
-//! Every element then has that value.
+//! partition, bind, or path segment, the caller gives the value once,
+//! with the call. Every element then has that value.
 //!
 //! The encrypted value is a sequence. Each element of it is what the
 //! declaration given to `each(..)` returns for that element. That
@@ -596,8 +596,8 @@
 //! `((a, (tenant_id, t)), (unique_id, u))`.
 //!
 //! The first component is always a path. So text is always a path. A pair is
-//! always a partition or a bind. A value from the caller is never read as
-//! a path. A tenant ID is never read as a unique ID.
+//! always a partition or a bind. A partition or a bind from the caller is
+//! never read as a path. A tenant ID is never read as a unique ID.
 //!
 //! ```
 //! use stack_encrypt::context::{TenantId, UniqueId};
@@ -638,6 +638,9 @@
 //! | A record with a bind | No | No | No | Yes |
 //! | A record with a field | No | No | No | Yes |
 //!
+//! A record takes no path segment from the caller. Its path is declared
+//! with [`segment!`](crate::segment).
+//!
 //! | Field | In a record |
 //! |---|---|
 //! | A declaration with a path that is a label | When the path of the record is a label too |
@@ -645,6 +648,7 @@
 //! | A declaration with a partition of its own | When the record has no partition |
 //! | A declaration with a bind of its own | When the record has no partition and no bind |
 //! | A declaration with a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
+//! | A declaration with a path that the caller gives | No. A field adds its own segments to the path of the record |
 //! | [`passthrough()`] | Yes. It has no context |
 //! | [`ciphertext()`] or [`json_tree()`] with no path of its own | No. Two such fields of one record would have one context |
 //! | A sequence | Yes, when the declaration given to `each(..)` can be a field |
@@ -657,9 +661,9 @@
 //!
 //! | Trait | The declaration | Implemented by |
 //! |---|---|---|
-//! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], [`json_tree()`], and a declaration with a path |
+//! | [`PathDeclaration`] | Takes a path | [`ciphertext()`], [`json_tree()`], [`record()`], and a declaration with a path |
 //! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later component |
-//! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] and [`json_tree()`] take either. A declaration with a path takes the kind of its last segment |
+//! | [`PathLabelling`] | Takes a path segment of one kind: a label, a segment that is not a label, or a segment that the caller gives | [`ciphertext()`] and [`json_tree()`] take each kind. [`record()`] takes a label, or a segment that is not one. A declaration with a path takes the kind of its last segment |
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
 //! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
@@ -822,6 +826,61 @@
 //!         .pending()
 //! }
 //! ```
+//!
+//! # A path that the caller gives
+//!
+//! A path can change with each call too. A program that stores many
+//! tables in one way reads the name of a table and of a column when it
+//! runs. `label(given::<PathSegment>())` declares one segment that the
+//! caller gives. [`EncryptCall::with_path`] gives the text of each segment,
+//! in the order of the declaration:
+//!
+//! ```
+//! use stack_encrypt::context::{given, label, PathSegment};
+//! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::{KeysetCipher, Pending, StackCipherText};
+//!
+//! // The context is `(table, column)`, with the text that the program read.
+//! fn seal<'a, K>(
+//!     table: &str,
+//!     column: &str,
+//!     keyset: &'a KeysetCipher<'_, K>,
+//! ) -> Pending<'a, StackCipherText, K>
+//! where
+//!     K: 'static,
+//! {
+//!     ciphertext()
+//!         .path(label(given::<PathSegment>()))
+//!         .path(label(given::<PathSegment>()))
+//!         .encrypt("ada@example.com", keyset)
+//!         .with_path((table, column))
+//!         .pending()
+//! }
+//! ```
+//!
+//! A path that the caller gives is a label. It is stored in the clear,
+//! under the output key `path`. So a decrypt takes no path from the
+//! caller: it reads the label. A decrypt can say which path it expects,
+//! with [`DecryptCall::expect_path`](crate::decrypt::DecryptCall::expect_path).
+//! The decrypt refuses a stored path that differs, before a key is
+//! requested.
+//!
+//! A segment that the caller gives follows the rule of
+//! [`segment!`](crate::segment). The call refuses a segment that breaks
+//! it with [`Error::PathSegment`](crate::Error::PathSegment), before a key
+//! is requested. The same declaration with each segment written as
+//! `label(segment!(..))` derives the same key, the same terms, and the
+//! same stored label.
+//!
+//! | The declaration or the call | Compiles |
+//! |---|---|
+//! | Every segment of the path from the caller, at most four | Yes |
+//! | A segment from the caller and a segment of the declaration in one path | No |
+//! | `given::<PathSegment>()` that is not a label | No |
+//! | A record, or a field of a record, with a segment from the caller | No |
+//! | An encrypt or a query awaited without `with_path` | No |
+//! | `with_path` with another count of segments | No |
+//! | `with_path` or `expect_path` for a declaration with no segment from the caller | No |
 
 pub mod adapters;
 mod call;

@@ -198,6 +198,10 @@ date. [A declaration](#a-declaration) has the detail:
   also written to the stack ciphertext.
 - A path is plain text. The declaration always gives it. The caller never
   does.
+  - Changed on 22 December 2026: the caller can give a segment of a path,
+    in the pull request of #2164. The declaration says
+    `label(given::<PathSegment>())`, and the call gives the text with
+    `.with_path(..)`. Such a segment is always a label.
   - Since 17 December 2026, "plain text" means text, and not bytes, a
     number, or a pair. The check of a segment does not apply the rule of
     the key descriptor. A segment is any text that is not empty.
@@ -779,7 +783,7 @@ component:
 
 | Component | What it is | The value | A ciphertext is under it | A term is derived under it |
 |---|---|---|---|---|
-| A path | What the value is. Paths nest | Plain text, written with `segment!(..)`: `users`, then `email` | Yes | Yes |
+| A path | What the value is. Paths nest | Plain text, written with `segment!(..)`: `users`, then `email`. Or a label that the caller gives at each call | Yes | Yes |
 | A partition | A value that splits data into groups | A `TenantId<T>` | Yes | Yes |
 | A bind | A value that ties one ciphertext to one value | A `UniqueId<T>` | Yes | No |
 
@@ -795,7 +799,8 @@ The rules:
   not a bind. An application cannot add a kind of its own yet.
 - **A partition or a bind is a pair in the context:** its name and its
   value, such as `(tenant_id, 42)`. A path is text. So text is always a
-  path, and a value from the caller is never read as a path.
+  path, and a partition or a bind from the caller is never read as a
+  path.
 - **A segment is any text that is not empty.** Decided on 17 December
   2026. The check of a segment does not apply the rule of the key
   descriptor, `Label::check_segment`. Built, in the pull request of item 6
@@ -832,9 +837,23 @@ For `.path(users).path(email).partition(TenantId(t)).bind(UniqueId(u))`:
 | A value, such as `segment!("users")` or `TenantId(42u64)` | The declaration, statically | `path`, `partition`, `bind` | Yes |
 | `field(..)` | The declaration, by naming a field of the input | `path`, `partition`, `bind` | No. Parked on 15 December 2026 |
 | `given::<T>()` | The caller, on each call | `partition`, `bind` | Yes |
+| `label(given::<PathSegment>())` | The caller, on each call | `path` | Yes, in the pull request of #2164 |
 | `identity("sub")` | A claim of the token that the key request is made with | `bind` only, for now | No |
 
-A path is never given by the caller.
+A path segment that the caller gives is a label, and only a label. It
+is stored in the clear under `path`, so a decrypt reads it back and
+takes no path from the caller. `.with_path(..)` gives the text of each
+segment. `.expect_path(..)` on a decrypt says which path is expected.
+
+A segment from the caller follows the rule of `segment!`, and a call
+refuses one that breaks it before a key is requested. A path has
+segments of one kind. A record, and a field of a record, take no
+segment from the caller.
+
+This was added on 22 December 2026, as the first step of item 9 of
+issue #2085. The owner has not yet confirmed that the path is given at
+the call, rather than built inside the declaration when the program
+runs.
 
 With `given::<T>()`, the caller gives the value on the call, with
 `.with_partition(..)` or `.with_bind(..)`. The types of the call must match
@@ -892,8 +911,10 @@ Only a label whose context had no form was refused, with `label_kind`.
   refused. A value that differs from the label is refused before any key is
   requested.
 - The caller can say the value that it expects of a labelled partition or
-  bind, with `.expect(..)` on the call. `expect` is optional. A path has
-  none: the declaration gives the path.
+  bind, with `.expect(..)` on the call. `expect` is optional. For a path
+  that the caller gives, `.expect_path(..)` says the path that the caller
+  expects. A call takes one `expect_path`. A declared path needs neither:
+  the declaration gives the path.
 - The visitor that builds a typed value decides if that value keeps the
   label.
 - A label is not a secret.

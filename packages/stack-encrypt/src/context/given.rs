@@ -52,10 +52,17 @@ impl<T> Copy for Given<T> {}
 /// }
 /// ```
 ///
-/// A value that the caller gives is never empty, as a value in the
-/// declaration is not. Its type says so: an integer, or a
+/// A path segment can come from the caller too. The declaration says
+/// `label(given::<PathSegment>())`, and the caller gives the text with
+/// [`with_path`](crate::encrypt::EncryptCall::with_path). See
+/// [A path that the caller gives](crate::encrypt#a-path-that-the-caller-gives).
+///
+/// A partition or a bind that the caller gives is never empty, as a value
+/// in the declaration is not. Its type says so: an integer, or a
 /// [`NonEmpty`](crate::NonEmpty) value that the caller proves before the
-/// call:
+/// call. A path segment is text, so its type can be empty.
+/// `with_path` and `expect_path` check each segment when the call runs:
+/// see [`GivenSegments`].
 ///
 /// ```
 /// use stack_encrypt::context::{given, TenantId};

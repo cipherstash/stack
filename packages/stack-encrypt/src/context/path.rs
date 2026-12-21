@@ -273,9 +273,16 @@ impl PathSegment {
 /// # let _ = (email, name);
 /// ```
 ///
-/// A name that the program reads when it runs goes in the data form,
-/// `dynamic::DynamicDeclaration`, with the `dynamic` feature. The data
-/// form checks each segment when it reads the data.
+/// A name that the program reads when it runs goes in one of two places.
+/// The first is a segment that the caller gives at the call:
+/// `label(given::<PathSegment>())` in the declaration, and the text in
+/// [`with_path`](crate::encrypt::EncryptCall::with_path). The call checks
+/// that text by the rule of this macro. See
+/// [A path that the caller gives](crate::encrypt#a-path-that-the-caller-gives).
+///
+/// The second is the data form, `dynamic::DynamicDeclaration`, with the
+/// `dynamic` feature. The data form checks each segment when it reads the
+/// data.
 #[macro_export]
 macro_rules! segment {
     ($($input:tt)*) => {
