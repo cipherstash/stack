@@ -1039,12 +1039,12 @@ where
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::MapSink as _;
+    use recipher_aead::plaintext::{MapSink as _, SeqSink as _};
 
     use super::*;
     use crate::cipher::walk_opened;
     use crate::context::label;
-    use crate::encrypt::{ciphertext, record, RecordDeclaration as _};
+    use crate::encrypt::{ciphertext, record, sequence, RecordDeclaration as _};
     use crate::error::refusal::Reason;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, sealed_node};
@@ -1972,6 +1972,46 @@ mod tests {
             assert!(
                 matches!(&encrypted, Err(Error::Input(refusal)) if refusal.field() == Some("email")),
                 "the refusal should name the field, got: {encrypted:?}"
+            );
+        }
+
+        /// A map with the entry `tags`: a sequence of one element. The
+        /// source drops the sink of the element unwritten.
+        struct DropsATag;
+
+        impl Encrypt for DropsATag {
+            fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+            where
+                S: AnySink,
+            {
+                let mut map = sink.map(Some(1))?;
+                let mut tags = map.entry("tags")?.seq(Some(1))?;
+                drop(tags.element()?);
+                tags.end().map(drop)?;
+                map.end()
+            }
+        }
+
+        impl crate::EncryptNull for DropsATag {}
+
+        #[tokio::test]
+        async fn refuses_an_element_of_a_sequence_in_a_field_and_names_neither() {
+            let cipher = cipher().await;
+            let user = record()
+                .path(segment!("users"))
+                .field("tags", sequence().each(ciphertext().path(segment!("tags"))));
+
+            let encrypted = encrypt(&cipher, user, DropsATag).await;
+
+            assert!(
+                matches!(
+                    &encrypted,
+                    Err(Error::Input(refusal))
+                        if refusal.reason() == Some(Reason::Unframeable)
+                            && refusal.field().is_none()
+                            && refusal.row().is_none()
+                ),
+                "a sequence in a field does not know the field, got: {encrypted:?}"
             );
         }
     }

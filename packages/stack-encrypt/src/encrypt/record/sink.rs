@@ -113,7 +113,7 @@ where
 mod tests {
     use std::collections::BTreeMap;
 
-    use recipher_aead::plaintext::{AnySink, Logical, Physical};
+    use recipher_aead::plaintext::{AnySink, Logical, Physical, SeqSink as _};
 
     use super::*;
     use crate::encrypt::{
@@ -142,6 +142,20 @@ mod tests {
     }
 
     impl EncryptNull for NotADate {}
+
+    /// A sequence of one element. The source drops the sink of the element
+    /// before the sink finishes, and ends the sequence.
+    struct DropsItsElement;
+
+    impl Encrypt for DropsItsElement {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            let mut seq = sink.seq(Some(1))?;
+            drop(seq.element()?);
+            seq.end()
+        }
+    }
+
+    impl EncryptNull for DropsItsElement {}
 
     /// Why the record refuses `value`, if it does. The record has one
     /// field, `tags`. The field is a sequence of ciphertexts.
@@ -298,6 +312,15 @@ mod tests {
                 refusal_of_tags(BTreeMap::from([("tags", vec![vec!["admin"]])])),
                 Some((Unencryptable::NotAScalar, Vec::new())),
                 "the refusal of an element comes back as the sink of the element gave it"
+            );
+        }
+
+        #[test]
+        fn does_not_name_the_field_for_an_element_that_the_source_dropped() {
+            assert_eq!(
+                refusal_of_tags(BTreeMap::from([("tags", DropsItsElement)])),
+                Some((Unencryptable::DroppedChild, Vec::new())),
+                "a sequence in a field does not know the name of the field"
             );
         }
 

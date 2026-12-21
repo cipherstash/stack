@@ -884,6 +884,34 @@ mod tests {
                 "the last element was dropped unwritten, and is the row of the refusal"
             );
         }
+
+        #[test]
+        fn is_in_the_row_of_the_outer_element_when_an_inner_sequence_dropped_one() {
+            let tags = sequence().each(sequence().each(ciphertext().path(segment!("tags"))));
+            let rows = vec![
+                Rows {
+                    len: 1,
+                    row: 1,
+                    odd: Odd::Dropped,
+                },
+                Rows {
+                    len: 3,
+                    row: 2,
+                    odd: Odd::Dropped,
+                },
+            ];
+
+            let refused = match tags.stage(rows).map_err(WalkRefusal::into_crate) {
+                Err(Error::Input(refusal)) => Some((refusal.reason(), refusal.row())),
+                _ => None,
+            };
+
+            assert_eq!(
+                refused,
+                Some((Some(Reason::Unframeable), Some(1))),
+                "the second sequence dropped an element, and is the row of the refusal"
+            );
+        }
     }
 
     mod given_a_value_that_is_not_a_sequence {
