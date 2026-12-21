@@ -38,7 +38,7 @@ use super::{
     JsonSubtree, Tag,
 };
 use crate::cipher::keyset::KeysetState;
-use crate::cipher::Request;
+use crate::cipher::{CipherRef, Request};
 use crate::context::{AeadContext, RequiredContext};
 use crate::index::TermError;
 use crate::target::Decryption;
@@ -814,8 +814,7 @@ fn query_terms(
     })
 }
 
-/// Seal the document `source` holds into a [`JsonDocument`]: one data key for
-/// the document,
+/// Seal `document` into a [`JsonDocument`]: one data key for the document,
 /// requested under the descriptor of the stored context `stored`, and every
 /// entry sealed under it with the AAD that binds the entry to the document,
 /// the column and its ordinal. The selectors and the other terms derive
@@ -823,12 +822,15 @@ fn query_terms(
 /// so a document bound to its row is still found by a query under the
 /// scopes. The two are one context for a caller with no binding.
 ///
-/// The document is read in place. A document `source` was given is wiped
-/// when this returns, or when the pending that keeps it is dropped. A
-/// borrowed document is copied only when the keyset is not loaded yet: the
-/// pending then keeps its own copy until it settles, wiped on drop.
-pub(crate) fn seal_pending<'a, K: 'static>(
-    source: Source<'_, Value>,
+/// `document` is a [`Source`] of a `Value`, or a guarded document: a
+/// `Protected<PlainJson>`. The document is read in place.
+///
+/// A document that this function is given is wiped when this returns, or
+/// when the pending that keeps it is dropped. A borrowed document is copied
+/// only when the keyset is not loaded yet. The pending then keeps its own
+/// copy until it settles, wiped on drop.
+pub(crate) fn seal_pending<'a, 'b, K: 'static>(
+    document: impl Into<Sealing<'b>>,
     options: &JsonOptions,
     cipher: &'a KeysetCipher<'_, K>,
     query: NonEmpty<ContextPiece<'static>>,
@@ -836,7 +838,7 @@ pub(crate) fn seal_pending<'a, K: 'static>(
 ) -> Pending<'a, JsonDocument, K> {
     // Guarded from here, so a document this call was given is wiped on
     // every return below.
-    let document = Sealing::from(source);
+    let document = document.into();
     let piece = stored.into_context();
     let descriptor = Descriptor::from_piece(&piece);
     if let Err(error) = descriptor.check() {
@@ -925,7 +927,7 @@ pub(crate) fn seal_pending<'a, K: 'static>(
 
 /// The document [`seal_pending`] reads: the caller's borrow, or the value it
 /// was given, guarded so that it is wiped on drop.
-enum Sealing<'b> {
+pub(crate) enum Sealing<'b> {
     Lent(&'b Value),
     Given(Protected<PlainJson>),
 }
@@ -936,6 +938,13 @@ impl<'b> From<Source<'b, Value>> for Sealing<'b> {
             Held::Lent(value) => Self::Lent(value),
             Held::Given(value) => Self::Given(PlainJson::protect(value)),
         }
+    }
+}
+
+/// A document that is already guarded is given: it moves in as it is.
+impl From<Protected<PlainJson>> for Sealing<'static> {
+    fn from(document: Protected<PlainJson>) -> Self {
+        Self::Given(document)
     }
 }
 
@@ -1390,10 +1399,24 @@ fn open_document<'a, K>(
     // context, the scopes alone, as they were sealed (`seal_pending`). So a
     // document bound to its row opens under its binding, and its root
     // token is the one a query under the scopes derives.
-    let prf_context = context.query().into_prf_context().into_owned();
+    let query = context.query();
     let piece = context.into_context();
     let shown = piece.clone().into_owned();
-    let (request, aad) = match key_retrieval(&doc.header, piece) {
+    open_document_under(doc, cipher, query, piece).under_context(shown.clone(), shown)
+}
+
+/// Open the document, as [`open_document`] does, under two contexts.
+/// `query` is for the token chain and the selectors. `stored` is for the
+/// data key and the AAD. They are the two contexts of [`seal_pending`].
+pub(crate) fn open_document_under<'a, K>(
+    doc: JsonDocument,
+    cipher: impl Into<CipherRef<'a, K>>,
+    query: ContextPiece<'static>,
+    stored: ContextPiece<'static>,
+) -> Pending<'a, JsonPlaintext, K> {
+    let cipher: CipherRef<'a, K> = cipher.into();
+    let prf_context = query.into_prf_context().into_owned();
+    let (request, aad) = match key_retrieval(&doc.header, stored) {
         Ok(parts) => parts,
         Err(error) => return Pending::failed(cipher, error),
     };
@@ -1414,7 +1437,6 @@ fn open_document<'a, K>(
             open_sealed_root(&doc, &aes, &aad)
         }
     })
-    .under_context(shown.clone(), shown)
 }
 
 /// The whole document out of its sealed root, which is stored at slot `0`
