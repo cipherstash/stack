@@ -114,7 +114,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::context::{given, label, SegmentError, TenantId, UniqueId};
+    use crate::context::{given, label, PathSegment, SegmentError, TenantId, UniqueId};
     use crate::encrypt::{ciphertext, equality, json_tree, ore, passthrough};
     use crate::{segment, ContextPiece, NonEmpty};
 
@@ -300,6 +300,20 @@ mod tests {
             let in_rust = ciphertext()
                 .path(segment!("users"))
                 .bind(label(given::<UniqueId<u64>>()));
+
+            let refused = DynamicDeclaration::from_declaration(in_rust).err();
+
+            assert!(
+                matches!(refused, Some(NotDynamic::GivenValue)),
+                "expected `NotDynamic::GivenValue`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn says_that_a_path_from_the_caller_has_none() {
+            let in_rust = ciphertext()
+                .path(label(given::<PathSegment>()))
+                .path(label(given::<PathSegment>()));
 
             let refused = DynamicDeclaration::from_declaration(in_rust).err();
 
