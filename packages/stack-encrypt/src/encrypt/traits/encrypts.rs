@@ -209,18 +209,24 @@ impl WalkRefusal {
     pub(crate) fn in_row(self, row: Option<usize>) -> Self {
         Self { row, ..self }
     }
+}
 
-    /// The error of the call, as the refusal that a record described as
-    /// data gives for the same value.
-    ///
-    /// A refusal of a record names the field that it is about: an entry
-    /// that no field takes, or a field that the value lacks.
-    ///
-    /// When the walk refused the value for its shape, the error names the
-    /// row that the walk stopped in. A value's own error names no row,
-    /// because the value can fail between two rows.
-    pub(crate) fn into_crate(self) -> Error {
-        let refused = match self.error {
+/// The refusal of a walk, as the refusal that a record described as data
+/// gives for the same value.
+///
+/// A refusal of a record names the field that it is about: an entry that
+/// no field takes, or a field that the value lacks.
+///
+/// When the walk refused the value for its shape, the refusal names the
+/// row that the walk stopped in. A value's own error names no row, because
+/// the value can fail between two rows.
+///
+/// Hidden from the docs: code outside this crate cannot name
+/// `WalkRefusal`.
+#[doc(hidden)]
+impl From<WalkRefusal> for refusal::Error {
+    fn from(WalkRefusal { error, row }: WalkRefusal) -> Self {
+        match error {
             EncryptError::Source(cause) => refusal::Error::SourceFailed {
                 field: None,
                 row: None,
@@ -244,15 +250,26 @@ impl WalkRefusal {
                     Some(Step::Key(field)) if names_a_field => refused.in_field(field),
                     _ => refused,
                 };
-                match self.row {
+                match row {
                     Some(row) => refused.in_row(row),
                     None => refused,
                 }
             }
             // A walk uses no cipher. So a walk does not give this error.
-            EncryptError::Cipher(Unspecified) => return Error::Aead,
-        };
-        refused.into_crate()
+            EncryptError::Cipher(Unspecified) => refusal::Error::Cipher(Error::Aead),
+        }
+    }
+}
+
+/// The refusal of a walk, as the crate's error: the refusal that a record
+/// described as data gives for the same value.
+///
+/// Hidden from the docs: code outside this crate cannot name
+/// `WalkRefusal`.
+#[doc(hidden)]
+impl From<WalkRefusal> for Error {
+    fn from(refused: WalkRefusal) -> Self {
+        refusal::Error::from(refused).into()
     }
 }
 

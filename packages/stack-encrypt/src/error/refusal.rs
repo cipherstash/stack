@@ -26,6 +26,9 @@ use recipher_aead::plaintext::ValueKind;
 
 use crate::target::IndexSpec;
 
+#[cfg(test)]
+mod tests;
+
 /// What went wrong in a dynamic operation, or in the input of a typed JSON
 /// query ([`crate::Error::Input`]).
 ///
@@ -704,24 +707,6 @@ impl Error {
         }
     }
 
-    /// The refusal as the crate's [`Error`](crate::Error), for an operation
-    /// whose failure can only be that. A cipher error is already the
-    /// crate's and passes through, so a refused term keeps its kind. This
-    /// module's own bug, and a target resolver's own failure, are not the
-    /// input's fault, so they are [`Other`](crate::Error::Other). Every
-    /// other refusal is [`Input`](crate::Error::Input).
-    pub(crate) fn into_crate(self) -> crate::Error {
-        match self {
-            Self::Cipher(error) => error,
-            Self::Internal => crate::Error::Other(Box::new(self)),
-            #[cfg(feature = "dynamic")]
-            Self::Target(crate::dynamic::TargetError::Other(_)) => {
-                crate::Error::Other(Box::new(self))
-            }
-            input => crate::Error::Input(Box::new(input)),
-        }
-    }
-
     /// What was wrong, for a context, plan, source, record, predicate, or
     /// single-value error.
     pub fn reason(&self) -> Option<Reason> {
@@ -785,6 +770,27 @@ impl Error {
             }
             Self::Value { found, .. } => Some(*found),
             _ => None,
+        }
+    }
+}
+
+/// The refusal as the crate's [`Error`](crate::Error), for an operation
+/// whose failure can only be that, so `?` turns a refusal into the crate's
+/// error. A cipher error is already the crate's and passes through, so a
+/// refused term keeps its kind. This module's own bug, and a target
+/// resolver's own failure, are not the input's fault, so they are
+/// [`Other`](crate::Error::Other). Every other refusal is
+/// [`Input`](crate::Error::Input).
+impl From<Error> for crate::Error {
+    fn from(refused: Error) -> Self {
+        match refused {
+            Error::Cipher(error) => error,
+            Error::Internal => crate::Error::Other(Box::new(refused)),
+            #[cfg(feature = "dynamic")]
+            Error::Target(crate::dynamic::TargetError::Other(_)) => {
+                crate::Error::Other(Box::new(refused))
+            }
+            input => crate::Error::Input(Box::new(input)),
         }
     }
 }

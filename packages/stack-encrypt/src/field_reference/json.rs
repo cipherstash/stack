@@ -1388,12 +1388,12 @@ impl<T: JsonQueries, Op> JsonFieldQuery<T, Op, Ready> {
         };
         let checked = match input.body.into_input(&options) {
             Ok(checked) => checked,
-            Err(error) => return Pending::failed(keyset, error.into_crate()),
+            Err(error) => return Pending::failed(keyset, error.into()),
         };
         let under = Under::new(&self.0.label, scopes);
         match inputs::derive(keyset, &under, &options, checked) {
             Ok(pending) => pending,
-            Err(error) => Pending::failed(keyset, error.into_crate()),
+            Err(error) => Pending::failed(keyset, error.into()),
         }
     }
 }

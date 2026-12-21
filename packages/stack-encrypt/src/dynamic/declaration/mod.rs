@@ -253,7 +253,7 @@ impl EncryptFold for DynamicDeclaration {
             // of the data and of the staged value agree. A staged value of
             // the other operation is a bug of this crate. It is refused as
             // an internal error. Nothing is sealed.
-            _ => Pending::failed(cipher, refusal::Error::Internal.into_crate()),
+            _ => Pending::failed(cipher, refusal::Error::Internal.into()),
         }
     }
 }

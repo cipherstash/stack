@@ -6543,7 +6543,7 @@ mod every_refusal_names_its_field_and_reason {
             "Debug"
         );
         assert!(
-            matches!(error.into_crate(), crate::Error::Input(_)),
+            matches!(crate::Error::from(error), crate::Error::Input(_)),
             "an input error"
         );
     }

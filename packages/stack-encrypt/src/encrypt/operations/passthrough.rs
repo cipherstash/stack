@@ -140,7 +140,7 @@ impl<T> Decrypts<T> for Passthrough where T: Decrypt {}
 /// the encrypting sink can keep. Nothing authenticates the bytes. So
 /// anyone who can write the encrypted value can cause this refusal.
 fn plaintext_of(frame: &PassthroughFrame) -> Result<Node<Plaintext>, Error> {
-    let not_a_value = || refusal::Error::bad_record(Reason::NotPassthrough).into_crate();
+    let not_a_value = || Error::from(refusal::Error::bad_record(Reason::NotPassthrough));
     let value = frame.parse().map_err(|_| not_a_value())?;
     let mut staged = None;
     value

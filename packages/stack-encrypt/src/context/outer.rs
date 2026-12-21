@@ -160,10 +160,10 @@ impl OuterContext {
     /// - an internal error when a component has no value.
     pub(crate) fn check(&self) -> Result<(), Error> {
         match &self.refusal {
-            None if self.lacks_a_value() => Err(refusal::Error::Internal.into_crate()),
+            None if self.lacks_a_value() => Err(refusal::Error::Internal.into()),
             None => Ok(()),
-            Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into_crate()),
-            Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into_crate()),
+            Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into()),
+            Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into()),
             Some(Refusal::LabelDiffers(label)) => Err(Error::context_mismatch(label)),
         }
     }

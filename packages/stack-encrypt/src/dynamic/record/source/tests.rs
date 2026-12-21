@@ -611,7 +611,7 @@ fn a_source_record_error_names_its_field_and_cause() {
     expect_source(&unwritten, None, Reason::Unframeable);
     assert_eq!(unwritten.row(), Some(1), "the row left unwritten");
     assert!(
-        matches!(unwritten.into_crate(), crate::Error::Input(_)),
+        matches!(crate::Error::from(unwritten), crate::Error::Input(_)),
         "an input refusal"
     );
     for error in [

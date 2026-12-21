@@ -1125,7 +1125,7 @@ mod tests {
     {
         let staged = value
             .visit(declaration.sink().checked())
-            .map_err(|error| WalkRefusal::of(error).into_crate())?;
+            .map_err(WalkRefusal::of)?;
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), OuterContext::empty())
             .await

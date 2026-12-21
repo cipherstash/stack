@@ -198,6 +198,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     takes, and reads it back as context at decryption. The record path
     writes no label.
 
+- **`Error` implements `From<error::refusal::Error>`.** So `?` turns a
+  refusal into the crate's error, as the crate did before inside its own
+  code. A cipher error passes through. A bug of this crate, and a target
+  resolver's own failure, are `Error::Other`. Every other refusal is
+  `Error::Input`.
+
 ### Changed
 
 - **Breaking: the sink of a declaration returns what it staged.**

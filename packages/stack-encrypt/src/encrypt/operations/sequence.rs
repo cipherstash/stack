@@ -838,7 +838,7 @@ mod tests {
         /// ciphertexts stages `value`.
         fn refused(value: impl EncryptSeq) -> Option<(Option<Reason>, Option<usize>)> {
             let tags = sequence().each(ciphertext().path(segment!("tags")));
-            match tags.stage(value).map_err(WalkRefusal::into_crate) {
+            match tags.stage(value).map_err(Error::from) {
                 Err(Error::Input(refusal)) => Some((refusal.reason(), refusal.row())),
                 _ => None,
             }
@@ -901,7 +901,7 @@ mod tests {
                 },
             ];
 
-            let refused = match tags.stage(rows).map_err(WalkRefusal::into_crate) {
+            let refused = match tags.stage(rows).map_err(Error::from) {
                 Err(Error::Input(refusal)) => Some((refusal.reason(), refusal.row())),
                 _ => None,
             };

@@ -1,6 +1,5 @@
 //! The [`EncryptionDeclaration`] trait.
 
-use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{EncryptCall, EncryptFold, Encrypts};
 use crate::{Encrypt, KeysetCipher};
 
@@ -142,7 +141,7 @@ where
     D: Encrypts<V>,
     K: 'static,
 {
-    let staged = declaration.stage(value).map_err(WalkRefusal::into_crate);
+    let staged = declaration.stage(value).map_err(crate::Error::from);
     EncryptCall::new(declaration, staged, cipher)
 }
 
@@ -156,7 +155,7 @@ mod tests {
 
     use super::*;
     use crate::context::OuterContext;
-    use crate::encrypt::traits::stage_any_shape;
+    use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
     use crate::encrypt::{
         ciphertext, passthrough, record, sequence, Declaration, RecordDeclaration as _, WalkError,
     };
@@ -167,12 +166,12 @@ mod tests {
 
     /// The error of a call that was not reading a row of a batch.
     fn walk_refusal_of(error: WalkError) -> Error {
-        WalkRefusal::of(error).into_crate()
+        Error::from(WalkRefusal::of(error))
     }
 
     /// The error of a call that stopped in `row` of a batch.
     fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
-        WalkRefusal::of(error).in_row(row).into_crate()
+        WalkRefusal::of(error).in_row(row).into()
     }
 
     /// A value whose walk fails before it writes anything.
