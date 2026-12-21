@@ -17,12 +17,12 @@ RUN apk add --no-cache \
     binutils=2.45.1-r1 \
     build-base=0.5-r4 \
     cmake=4.2.3-r0 \
-    curl=8.22.0-r0 \
+    curl=8.23.0-r0 \
     g++=15.2.0-r5 \
     gcc=15.2.0-r5 \
-    git=2.54.0-r0 \
+    git=2.54.1-r0 \
     linux-headers=7.0.0-r1 \
     make=4.4.1-r4 \
-    musl-dev=1.2.6-r2 \
-    perl=5.42.2-r1 \
-    rustup=1.29.0-r0
+    musl-dev=1.2.6-r3 \
+    perl=5.42.3-r0 \
+    rustup=1.29.3-r0
