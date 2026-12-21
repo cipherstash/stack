@@ -1,0 +1,209 @@
+error[E0277]: the segments of a path are all of one kind
+  --> tests/ui/given_path_misuse.rs:15:15
+   |
+15 |         .path(label(given::<PathSegment>()));
+   |          ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this segment differs from the segments before it
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
+   = note: label every segment of the path with `label(..)`, or none of them
+   = note: the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment
+   = note: a record takes no path segment from the caller
+   = help: the following other types implement trait `PathLabelling<Segment>`:
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: the segments of a path are all of one kind
+  --> tests/ui/given_path_misuse.rs:20:15
+   |
+20 |         .path(label(given::<PathSegment>()));
+   |          ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this segment differs from the segments before it
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<stack_encrypt::context::PathSegment>>`
+   = note: label every segment of the path with `label(..)`, or none of them
+   = note: the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment
+   = note: a record takes no path segment from the caller
+   = help: the following other types implement trait `PathLabelling<Segment>`:
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: the segments of a path are all of one kind
+  --> tests/ui/given_path_misuse.rs:25:15
+   |
+25 |         .path(label(segment!("email")));
+   |          ---- ^^^^^^^^^^^^^^^^^^^^^^^^ this segment differs from the segments before it
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<Given<stack_encrypt::context::PathSegment>>>`
+   = note: label every segment of the path with `label(..)`, or none of them
+   = note: the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment
+   = note: a record takes no path segment from the caller
+   = help: the following other types implement trait `PathLabelling<Segment>`:
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: `Given<stack_encrypt::context::PathSegment>` is not a path segment
+  --> tests/ui/given_path_misuse.rs:28:31
+   |
+28 |     let _ = ciphertext().path(given::<PathSegment>());
+   |                          ---- ^^^^^^^^^^^^^^^^^^^^^^ the trait `IntoPath` is not implemented for `Given<stack_encrypt::context::PathSegment>`
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = note: a path segment is `segment!("users")`, or a label of one: `label(segment!("users"))`
+   = note: a path segment that the caller gives is a label: `label(given::<PathSegment>())`
+help: the following other types implement trait `IntoPath`
+  --> src/context/path.rs
+   |
+   | impl IntoPath for Labelled<Given<PathSegment>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<Given<stack_encrypt::context::PathSegment>>`
+...
+   | impl IntoPath for PathSegment {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::context::PathSegment`
+   |
+  ::: src/dynamic/declaration/path.rs
+   |
+   | impl IntoPath for Labelled<Paths> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<dynamic::declaration::path::Paths>`
+   |
+  ::: src/context/label/mod.rs
+   |
+   | impl IntoPath for Labelled<PathSegment> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<stack_encrypt::context::PathSegment>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+...
+   |         P: IntoPath,
+   |            ^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: the segments of a path are all of one kind
+  --> tests/ui/given_path_misuse.rs:31:27
+   |
+31 |     let _ = record().path(label(given::<PathSegment>()));
+   |                      ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this segment differs from the segments before it
+   |                      |
+   |                      required by a bound introduced by this call
+   |
+   = help: the trait `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>` is not implemented for `stack_encrypt::encrypt::Record`
+   = note: label every segment of the path with `label(..)`, or none of them
+   = note: the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment
+   = note: a record takes no path segment from the caller
+help: the following other types implement trait `PathLabelling<Segment>`
+  --> src/encrypt/record/mod.rs
+   |
+   | impl PathLabelling<PathSegment> for Record {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record` implements `PathLabelling<stack_encrypt::context::PathSegment>`
+...
+   | impl PathLabelling<Labelled<PathSegment>> for Record {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
+...
+   | impl PathLabelling<NotAPathSegment> for Record {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Record` implements `PathLabelling<adapters::path::NotAPathSegment>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<Given<stack_encrypt::context::PathSegment>>>` cannot be a field of this record
+  --> tests/ui/given_path_misuse.rs:36:25
+   |
+36 |         .field("email", ciphertext().path(label(given::<PathSegment>())));
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `FieldDeclaration<IsALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<Given<stack_encrypt::context::PathSegment>>>`
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+   = note: a field takes no path segment from the caller: give its path with `segment!`
+help: the following other types implement trait `FieldDeclaration<PathLabel>`
+  --> src/encrypt/record/field.rs
+   |
+   |   impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+...
+   | / impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
+   | |     A: UnderAFieldPath<IsALabel>
+   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+
+error[E0277]: a declaration takes at most four `given` components of each kind: partitions, binds, and path segments
+  --> tests/ui/given_path_misuse.rs:44:15
+   |
+44 |         .path(label(given::<PathSegment>()));
+   |          ---- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this is the fifth `given` component of its kind
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `AtMostFour` is not implemented for `(stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ())))))`
+   = note: put the value of one component in the declaration
+   = help: the following other types implement trait `AtMostFour`:
+             ()
+             (A, ())
+             (B, (A, ()))
+             (C, (B, (A, ())))
+             (D, (C, (B, (A, ()))))
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+...
+   |         P::Given<Self::GivenPaths>: AtMostFour,
+   |                                     ^^^^^^^^^^ required by this bound in `Declaration::path`
