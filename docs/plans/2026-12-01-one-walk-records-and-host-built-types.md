@@ -141,7 +141,8 @@ Decisions by Dan Draper:
   declaration says in its type whether it opens, so a term that opens can
   be added later. Decided on 5 December 2026. Replaced on 8 December 2026:
   a term joins a ciphertext with its own adapter,
-  `ciphertext().index(eq())`, and not with `zip`.
+  `ciphertext().index(equality())`, and not with `zip`. Decided on 18
+  December 2026: the name is `equality()`.
 - A plan says which of two forms a null takes: a value that is missing
   from the stored record, or a null that is sealed. The two are different
   stored forms. The choice has nothing to do with a database, so the first
@@ -222,8 +223,16 @@ date. [A declaration](#a-declaration) has the detail:
   on 13 December 2026.
 - A path is a label as a whole, or not at all. Decided on 11 December
   2026.
-- A term joins a ciphertext with `ciphertext().index(eq())`, and not with
-  `zip`.
+- A term joins a ciphertext with `ciphertext().index(equality())`, and not
+  with `zip`. Decided on 18 December 2026: the name is `equality()`. Built
+  in the pull request of #2136: the public `zip` is removed.
+- Decided on 18 December 2026: the query of a declaration uses the paths
+  and the partitions of the declaration, and no `Label`. `Supports` loses
+  `check_label` and the `Label` of `QueryToken` too, and nothing replaces
+  them. An EQL type is built from the stack ciphertext by a visitor. The
+  table and the column are in that tree, as the label of the path. So no
+  index needs the context of a query. The two go when the EQL query
+  types are built by a visitor, with the older field query.
 - A record is `record().path(..).field(name, declaration)`. Its fields are
   joined by name from one walk. No adapter takes a function.
 - A plan is the serialized form of a declaration. The layout of its frame
@@ -395,7 +404,8 @@ question of step 1.4. [A declaration](#a-declaration) and
 - **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
   `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
   `RecordDeclaration` is an intentional design: only a record has those
-  two methods. Nothing changes.
+  two methods. Nothing changes. Replaced on 18 December 2026: `zip` is
+  removed. `index` and `query` are methods of `Declaration` (#2136).
 - **No code moves between modules.** The serde code stays in `context/`.
   `frame_of` and `value_in` stay in `context/label/frame.rs`. The module
   `encrypt/outputs.rs` is a workaround, because `StackCipherText` is a poor
@@ -718,17 +728,24 @@ are the same thing.
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
 | Operation | `json_document(options)` | Seal a document as a JSON tree | No |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(eq())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | No |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. Order, match, and the JSON tree follow |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
 | Operation | `record().path(..).field("email", a).passthrough("id")` | A record. Each field has a name and a declaration | Yes |
 | Adapter | `a.under(segment)` | A path before the context of `a`, for a record that is a field of a record | No |
 
-The code also has `a.zip(b)`: both declarations, from one walk, under one
+Decided on 18 December 2026: the name of the equality index is
+`equality()`. The code has that word for it already: the index type
+`Equality`, and Go's tag word `equality`. `op::Eq` stays the name of the
+operator.
+
+The code had `a.zip(b)`: both declarations, from one walk, under one
 context. A term joins a ciphertext with `index(..)`, and not with `zip`.
 A record joins its fields with `field(..)`. So the public `zip` goes when
-`index(..)` is built.
+`index(..)` is built. Built in the pull request of #2136: `zip`, `Zip`,
+and `ZipDeclaration` are removed. `Indexed` folds its two sides as `zip`
+did.
 
 **The context of a declaration.** A context has three kinds of context
 component:
@@ -883,17 +900,37 @@ path of two segments. Decided on 17 December 2026.
 declaration:
 
 ```rust
-let email = ciphertext().index(eq()).path(segment!("email"));
+let email = ciphertext().index(equality()).path(segment!("email"));
 ```
 
 The result takes a bind, because the ciphertext does. The term is never
 derived under the bind.
 
+Built in the pull request of #2136, for the equality index:
+
+- `index(..)` takes an index that `IndexDeclaration` lists. Today that is
+  `equality()`: the index type `Equality` as an operation. An index goes
+  on `ciphertext()`, or on a ciphertext with an index, before any path.
+  The compiler refuses an index after a path, with the message of
+  `TakesAnIndex`.
+- The term is derived from the same walk as the ciphertext, under the
+  context of a term: the paths and the partitions. The term is written
+  after the outputs of the ciphertext, under `IndexSpec::key`, `eq`. A
+  test compares the term, byte for byte, with the term that the older
+  code derives under the same label.
+- A term alone, `equality().path(..)`, is a declaration. A term alone
+  takes a partition and no bind.
+- Decrypt does not read the term, so a value with no term decrypts.
+- The term of a field of a record is derived under the paths and the
+  partitions of the record too. Fields are separated by their record, so
+  the same field in two records has two terms. Decided on 18 December
+  2026: this is the design, and not a hazard.
+
 **A record.** A record has its own path. A field does not name the record,
 so the same field can go into another record:
 
 ```rust
-let email = ciphertext().index(eq()).path(segment!("email"));
+let email = ciphertext().index(equality()).path(segment!("email"));
 
 let user = record()
     .path(segment!("users"))
@@ -923,7 +960,9 @@ pub trait RecordDeclaration: Declaration {
 
 Decided on 17 December 2026: `field` and `passthrough(name)` stay methods
 of `RecordDeclaration`, because only a record has them. `path`,
-`partition`, `bind`, and `zip` stay methods of `Declaration`.
+`partition`, `bind`, and `zip` stay methods of `Declaration`. Replaced on
+18 December 2026: `zip` is removed. `index` and `query` are methods of
+`Declaration` (#2136).
 
 | Rule | How the types give it |
 |---|---|
@@ -1315,7 +1354,102 @@ when the plan moves:
 |---|---|---|---|
 | Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
 | Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
-| Query | `Answers<Op>` | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context | No |
+| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in the pull request of #2136. Not for a field of a record |
+
+The query is built on the traits of decision record 0009, with no second
+table of which index answers which operator:
+
+- Each index says once which operators it answers, with
+  `op::OperatorAnswer`. One row of the crate's table gives the answers of
+  an index and of the term that it derives. A test fails when the answers
+  differ from the index's `OPERATORS`. An older test fails when
+  `OPERATORS` differs from the index's `Supports` impls.
+- `index(..)` joins the answers of a declaration's indexes, with `Yes`
+  and `No`. A second `Yes` for one operator does not compile, and the
+  error names the operator.
+- `query::<Op>()` returns the declaration of the query. The declaration
+  is the index that answers `Op`, in its query form (`IndexQuery`). The
+  query has the same paths and partitions, and no bind. The output of the
+  query is a map. The term is under the index's key.
+  - Each label node of the stored value comes first, in its order: the
+    `path` node, then the node of each labelled partition. Decided on 18 and 19 December 2026: see below.
+- The query calls the index's `Supports<Op, In>::prepare` when the value
+  is given. Every refusal comes before any key is requested. The query
+  then derives the term under the paths and the partitions of the
+  declaration, as the stored term is. The query writes the term under
+  the index's key. The query calls neither `check_label` nor `query`,
+  and builds no `Label`. The bound of the query says that the query term
+  of the index is of the type of its stored term.
+- A query takes one value, and the compiler checks its type against the
+  index in `Supports`. The compiler does not check the type of each
+  element of a sequence. So `sequence().each(..)` takes no query.
+  `each` takes an `ElementDeclaration`, and a query does not have that
+  trait. Every other declaration has it. A query is not a field of a
+  record or an index either. The name `ElementDeclaration` is for Dan to
+  confirm. Other names considered: `SequenceElement` and
+  `EachDeclaration`.
+- A function that returns `impl EncryptionDeclaration`, and gives the
+  declaration to `each(..)`, names `ElementDeclaration` too. A field of
+  a record has the same rule with `FieldDeclaration`.
+
+`op::Answers<Op, In>` is not the trait of the query, for two reasons:
+
+- `op::Answers` names the input type `In`. `query::<Op>()` names the
+  operator only. The value comes later, with `encrypt`.
+- The `Via` of `op::Answers` is an index. The query is a declaration
+  around an index.
+
+So the trait of the query is `Queries<Op>`, in `encrypt/`. The name is
+for Dan to confirm. Other names considered: `AnswersQuery<Op>`,
+`QueryOf<Op>`, and `HasQuery<Op>`.
+
+A query is derived under the paths and the partitions of the
+declaration, and takes every path that the declaration takes. A segment
+is text with these three properties:
+
+- it is not empty;
+- it has no control character;
+- its first and last characters are not whitespace.
+
+A space inside a segment is allowed. So `2fa_secret` is a segment, and
+the query of the path `users`, `2fa_secret` sends the term that is
+stored under that path.
+
+`Supports::check_label` and `QueryToken` take a `Label`. The two are for
+an index whose query value records the column that it queries. The EQL
+types read the table and the column from the label. A query of a
+declaration does not call them. The query writes the labels of its
+context in its tree instead.
+
+Decided on 18 December 2026: a query writes the `path` node when the path
+is a label, as a stored value does. An EQL identifier is a label of a
+path, and a visitor builds an EQL query value from the tree of the query.
+The node has the bytes of the `path` node of the stored value. The node
+comes before the term: `path`, then `eq`. A path that is not a label
+writes no node.
+
+A stored value also writes a node for a partition that is a label, under
+the name of the partition, such as `tenant_id`. The frame of that node
+is the value of the partition. The value comes from the declaration, or
+from the call with `with_partition`. So a query has the value when it
+derives the term.
+
+Decided on 19 December 2026: a query writes the node of each labelled
+partition too, as a stored value does. So the query has every label of
+its context. A query has no bind, and no `c` node.
+
+The query writes the label nodes with the function of the stored value
+(`OuterContext::label_frames`). So the nodes have the same keys, bytes,
+and order: `path`, then each partition. They come before the term:
+`path`, `tenant_id`, then `eq`.
+
+`Supports` loses `check_label` and the `Label` of `QueryToken` too.
+Nothing replaces them. An EQL type is built from the stack ciphertext by
+a visitor. The visitor reads the table and the column from the label of
+the path in that tree. So no index needs the context of a query. The
+two methods go when the EQL query types are built by a visitor, with the
+older field query. Until then, the older field query and the EQL types
+use them.
 
 Every declaration returns a `StackCipherText`: a map of each node under
 its output key. A `ciphertext()` writes `c`. A `passthrough()` writes
@@ -1341,7 +1475,8 @@ function.
   `given` component, of the declared type.
 - **The operator.** A declaration with no index that answers `Eq` has no
   `query::<Eq>()`. Two indexes that both answer one operator do not
-  compile either. This check is not built.
+  compile either. Built in the pull request of #2136, with a compile test
+  for each.
 
 A declaration that is read from data has no Rust type. Each compile error
 above is, for the data, an error before any key is requested.
@@ -2337,6 +2472,11 @@ step" below lists them.
    tree. A typed `JsonPlaintext` is handed to the JSON tree directly, as on
    `next`. It is not written to text. A map from a language binding is not
    turned into a frame first. See open questions 26 and 28.
+   - The equality index is built, in the pull request of #2136:
+     `index(..)`, `equality()`, and `query::<Op>()`, on the traits of
+     decision record 0009. See [A declaration](#a-declaration). The
+     public `zip` is removed. Order, match, and the JSON tree follow, each
+     in a pull request of its own.
 6. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 7. **The derive** writes a struct's record: `record()`, with a named
@@ -2438,7 +2578,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136) | The equality index is built. Not merged yet. Order, match, and the JSON tree follow |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
@@ -2448,10 +2588,10 @@ issue for each. Each issue is a sub-issue of #2085:
 
 | Piece | Today | In a declaration |
 |---|---|---|
-| Equality terms | `terms(value)` alone, for one scalar (`packages/stack-encrypt/src/sem/mod.rs:664`) | `equality()`. The spike has it |
+| Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Built (#2136): its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
 | Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))` |
 | Match terms | No sink. `MatchTerms` takes text | An operation whose sink keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
-| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Answers`. `between` sends two terms |
+| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` the query sends the stored term, and calls no `Supports::query` (#2136). `between` sends two terms, and is not built. An index whose query term is not its stored term, such as match, is not built |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
 | Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null. Decided on 17 December 2026 |
@@ -3177,6 +3317,13 @@ codec. After step 1.3, that fuzzing covers the new node.
     index has one line for each operator, written out, with no macro.
     Since 8 December 2026, a term joins with `index(..)`, and not with
     `zip`. The rule for an operator is not designed again yet.
+    Built on 18 December 2026 (#2136), with the traits of decision
+    record 0009. Each index states its answer to each operator once,
+    with `op::OperatorAnswer`, in the row that states its term's
+    answers. `index(..)` joins the answers. A function that returns a
+    declaration states its query as
+    `Queries<op::Eq, Query: EncryptionDeclaration>`, with no position
+    marker.
 25. `field(..)` and `entry(..)`: is it enough that a derive writes both
     from one name? Answered: no. In the spike the compiler does not check
     that the closure and the name mean the same field. A hand-written

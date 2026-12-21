@@ -8,7 +8,7 @@ use crate::context::{AtMostFour, IntoPartition, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
-    WalkError, ZipDeclaration,
+    WalkError,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -170,16 +170,6 @@ where
 impl<A, P> BindDeclaration for Partition<A, P>
 where
     A: BindDeclaration,
-    P: IntoPartition,
-    P::Given<A::GivenPartitions>: AtMostFour,
-{
-}
-
-/// A declaration with a partition can be a side of a `zip`, when the
-/// declaration inside can.
-impl<A, P> ZipDeclaration for Partition<A, P>
-where
-    A: ZipDeclaration,
     P: IntoPartition,
     P::Given<A::GivenPartitions>: AtMostFour,
 {

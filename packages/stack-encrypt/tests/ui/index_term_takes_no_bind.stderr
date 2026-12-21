@@ -1,0 +1,141 @@
+error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>` does not take a bind
+ --> tests/ui/index_term_takes_no_bind.rs:9:48
+  |
+9 |     let _ = equality().path(segment!("email")).bind(UniqueId(1u128));
+  |                                                ^^^^ unsatisfied trait bound
+  |
+  = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>`
+  = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+  = note: a declaration takes one bind, and a value in the clear takes none
+  = note: a record takes its bind after its paths and its partition, and before its fields
+  = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
+help: the following other types implement trait `BindDeclaration`
+ --> src/encrypt/adapters/path.rs
+  |
+  |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+  | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
+  | | where
+  | |     Path<A, Q>: BindDeclaration,
+  | |     P: IntoPath,
+  | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+  |
+ ::: src/encrypt/adapters/index.rs
+  |
+  | / impl<A, I, P> BindDeclaration for Path<Indexed<A, I>, P>
+  | | where
+  | |     A: PathDeclaration,
+  | |     I: IndexDeclaration,
+  | |     P: IntoPath,
+  | |________________^ `stack_encrypt::encrypt::Path<Indexed<A, I>, P>`
+  |
+ ::: src/encrypt/record/mod.rs
+  |
+  |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+ --> src/encrypt/traits/declaration.rs
+  |
+  |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+  |        ---- required by a bound in this associated function
+  |     where
+  |         Self: BindDeclaration,
+  |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>` does not take a bind
+  --> tests/ui/index_term_takes_no_bind.rs:15:10
+   |
+15 |         .bind(UniqueId(1u128));
+   |          ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>`
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
+help: the following other types implement trait `BindDeclaration`
+  --> src/encrypt/adapters/path.rs
+   |
+   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: BindDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   |
+  ::: src/encrypt/adapters/index.rs
+   |
+   | / impl<A, I, P> BindDeclaration for Path<Indexed<A, I>, P>
+   | | where
+   | |     A: PathDeclaration,
+   | |     I: IndexDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<Indexed<A, I>, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>, TenantId<u64>>` to implement `BindDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` does not take a bind
+  --> tests/ui/index_term_takes_no_bind.rs:22:10
+   |
+22 |         .bind(UniqueId(1u128));
+   |          ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
+help: the following other types implement trait `BindDeclaration`
+  --> src/encrypt/adapters/path.rs
+   |
+   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
+...
+   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
+   | | where
+   | |     Path<A, Q>: BindDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
+   |
+  ::: src/encrypt/adapters/index.rs
+   |
+   | / impl<A, I, P> BindDeclaration for Path<Indexed<A, I>, P>
+   | | where
+   | |     A: PathDeclaration,
+   | |     I: IndexDeclaration,
+   | |     P: IntoPath,
+   | |________________^ `stack_encrypt::encrypt::Path<Indexed<A, I>, P>`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>: BindDeclaration` trivially holds
+   |
+20 -         .path(segment!("email"))
+21 -         .query::<op::Eq>()
+20 +         .path(segment!("email"))
+   |

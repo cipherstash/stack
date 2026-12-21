@@ -19,7 +19,9 @@ use crate::encrypt::{EncryptFold, WalkError};
 /// | A [`record()`](crate::encrypt::record()) with a field | A struct with named fields, or a map | [`EncryptMap`](recipher_aead::EncryptMap) |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | A sequence, such as a `Vec` | [`EncryptSeq`](recipher_aead::EncryptSeq) |
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
-/// | [`a.zip(b)`](crate::encrypt::Declaration::zip) | What both `a` and `b` encrypt | |
+/// | [`a.index(i)`](crate::encrypt::Declaration::index) | What both `a` and the index `i` take | |
+/// | [`equality()`](crate::encrypt::equality()), a term alone | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
 /// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:

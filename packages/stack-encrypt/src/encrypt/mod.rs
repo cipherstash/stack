@@ -24,6 +24,7 @@
 //! | [`passthrough()`] | One output under `passthrough`: the value in the clear, not authenticated |
 //! | [`sequence()`] | A sequence: what the declaration inside writes, for each element |
 //! | [`record()`] | A map: what each field's declaration writes, under the field's name |
+//! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index) |
 //!
 //! A [`ciphertext()`] also writes one node for each
 //! [label](crate::context::label()) of its context, after its own output:
@@ -42,11 +43,111 @@
 //! | [`a.path(path)`](Declaration::path) | [`Path`] | `path` is the next component of the context of `a` |
 //! | [`a.partition(tenant)`](Declaration::partition) | [`Partition`] | `tenant` is the next component of the context of `a` |
 //! | [`a.bind(id)`](Declaration::bind) | [`Bind`] | `id` is the next component of the context of the ciphertext of `a`. A term is never derived under it |
-//! | [`a.zip(b)`](Declaration::zip) | [`Zip`] | Both declarations read one walk, under the same outer context. Their outputs are joined |
+//! | [`a.index(i)`](Declaration::index) | [`Indexed`] | The term of the index `i`, beside the ciphertext of `a`, from the same walk. Each path and partition after it is a component of both. A bind after it is a component of the ciphertext only |
 //!
 //! A [`record()`] and a [`sequence()`] contain other declarations. A
 //! record has one declaration for each field. A `sequence()` has one
 //! declaration for every element.
+//!
+//! # An index
+//!
+//! A ciphertext cannot be searched. An index derives a term of the value,
+//! and the database compares terms. [`index`](Declaration::index) puts the
+//! term of an index beside a ciphertext. The one index today is
+//! [`equality()`]: two equal values under one context have one term.
+//!
+//! The index goes on [`ciphertext()`], before the path. The value is walked
+//! once, into the ciphertext and into the index. Each path and each
+//! partition after the index is a component of both. A bind after the
+//! index is a component of the ciphertext only. So the term is derived
+//! under the paths and the partitions, and never under the bind.
+//!
+//! One declaration serves three calls:
+//!
+//! | Call | What it gives |
+//! |---|---|
+//! | [`encrypt`](EncryptionDeclaration::encrypt) | `c`, then the term under `eq`. When the path is a [label](crate::context::label()), the `path` node is after `c` |
+//! | [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) | The value. The term is not read, so a value with no term decrypts |
+//! | [`query::<op::Eq>()`](Declaration::query) | A declaration of the term that a query for `op::Eq` sends. Its output is the term under `eq`. The label nodes of the stored value come first: `path` when the path is a label, then each labelled partition. A query has no bind, so it has no node for a labelled bind, such as `unique_id` |
+//!
+//! ```
+//! use stack_encrypt::context::{given, TenantId, UniqueId};
+//! use stack_encrypt::decrypt::DecryptionDeclaration as _;
+//! use stack_encrypt::encrypt::{
+//!     ciphertext, equality, Declaration as _, EncryptionDeclaration as _,
+//! };
+//! use stack_encrypt::{op, segment, CipherText, StackCipher};
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+//! let keyset = cipher.default_keyset();
+//!
+//! // The term is under `((users, email), (tenant_id, tenant))`. The
+//! // ciphertext is under that context and `(unique_id, id)`.
+//! let email = ciphertext()
+//!     .index(equality())
+//!     .path(segment!("users"))
+//!     .path(segment!("email"))
+//!     .partition(given::<TenantId<u64>>())
+//!     .bind(given::<UniqueId<u128>>());
+//!
+//! let stored = email
+//!     .encrypt("ada@example.com", &keyset)
+//!     .with_partition(TenantId(42))
+//!     .with_bind(UniqueId(7))
+//!     .await?;
+//! assert!(matches!(&stored, CipherText::Map(outputs) if outputs[1].0 == "eq"));
+//!
+//! // A query takes the partition, and no bind.
+//! let query = email
+//!     .query::<op::Eq>()
+//!     .encrypt("ada@example.com", &keyset)
+//!     .with_partition(TenantId(42))
+//!     .await?;
+//! assert!(matches!(&query, CipherText::Map(outputs) if outputs[0].0 == "eq"));
+//!
+//! let opened: String = email
+//!     .decrypt(stored, &cipher)
+//!     .with_partition(TenantId(42))
+//!     .with_bind(UniqueId(7))
+//!     .await?;
+//! assert_eq!(opened, "ada@example.com");
+//! # Ok::<(), stack_encrypt::Error>(())
+//! # }).unwrap();
+//! ```
+//!
+//! The rules come from the [`op`](crate::op) module, and the compiler
+//! checks them:
+//!
+//! - A declaration has at most one index for each operator. Each index
+//!   says once which operators it answers
+//!   ([`OperatorAnswer`](crate::op::OperatorAnswer)). A second index that
+//!   answers an operator does not compile, and the error names the
+//!   operator.
+//! - A query runs on the one index that answers its operator. A
+//!   declaration with no such index has no `query::<Op>()`.
+//! - What a query refuses is the index's
+//!   [`Supports`](crate::op::Supports) impl for the operator. The query is
+//!   refused before any key is requested.
+//! - A query sends the term that the index derives under the paths and
+//!   the partitions of the declaration. So a query takes every path that
+//!   the declaration takes.
+//! - An index goes before the path. A term alone and a query take no
+//!   bind.
+//! - A query takes one value. A query is not the declaration of each
+//!   element of a sequence, a field of a record, or an index.
+//!
+//! A field of a record can have an index. The term of a field of a record
+//! is derived under the paths and the partitions of the record too. So the
+//! same field in two records has two terms, and a query of the field's
+//! declaration alone is a query of another context. The query of a field
+//! of a record is not built yet.
 //!
 //! # A record
 //!
@@ -202,6 +303,10 @@
 //! `sequence()` is the whole declaration, the error for a refused element
 //! names its row.
 //!
+//! A [query](Declaration::query) takes one value, and the compiler checks
+//! the type of that value. So `each(..)` takes no query
+//! ([`ElementDeclaration`]). Make one query for each value.
+//!
 //! # The components of a context
 //!
 //! A context has three kinds of component:
@@ -246,13 +351,14 @@
 //! it can make. Each trait below is one of those rules. A declaration that
 //! breaks a rule does not compile.
 //!
-//! | Declaration | `.path` | `.partition` | `.bind` | `.zip` |
+//! | Declaration | `.path` | `.partition` | `.bind` | `.index` |
 //! |---|---|---|---|---|
-//! | [`ciphertext()`] | Yes | No | No | Yes |
+//! | [`ciphertext()`], with or without an index | Yes | No | No | Yes |
 //! | [`passthrough()`] | No | No | No | No |
-//! | A declaration with a path | Yes | Yes | Yes | Yes |
-//! | A declaration with a partition | No | No | Yes | Yes |
-//! | A declaration with a bind | No | No | No | Yes |
+//! | A declaration with a path | Yes | Yes | Yes | No |
+//! | A declaration with a partition | No | No | Yes | No |
+//! | A declaration with a bind | No | No | No | No |
+//! | [`equality()`] alone, or a [query](Declaration::query), with a path | Yes | Yes | No | No |
 //! | [`sequence()`], and a sequence with [`each`](Sequence::each) | No | No | No | No |
 //!
 //! | Record | `.path` | `.partition` | `.bind` | `.field` |
@@ -288,7 +394,10 @@
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
 //! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
-//! | [`ZipDeclaration`] | Can be a side of a `zip` | [`ciphertext()`], and every adapter here. [`passthrough()`], a record and a sequence are not |
+//! | [`ElementDeclaration`] | Can be the declaration of each element of a sequence | Every declaration but a [query](Declaration::query) |
+//! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |
+//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`] |
+//! | [`Queries<Op>`](Queries) | Has an index that answers the operator `Op`, and so a [`query`](Declaration::query) of it | A ciphertext with that index, and a path, a partition or a bind over one |
 //! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
 //! | [`EncryptionDeclaration`] | Can encrypt: each ciphertext in it has a context | A declaration with a path, [`passthrough()`], a record with a field, and a sequence of a declaration that can |
@@ -310,6 +419,7 @@
 //! | A [`record()`] with a field | A struct with named fields, or a map | A type that is built from a map, such as a struct with named fields |
 //! | [`sequence().each(a)`](sequence()) | A sequence, such as a `Vec` | A type that is built from a sequence, such as a `Vec` |
 //! | [`passthrough()`] | A value of any shape | Any type |
+//! | [`equality()`], alone or beside a ciphertext | One scalar, or an `Option` of one | A term alone decrypts into nothing. Beside a ciphertext, what the ciphertext decrypts into |
 //! | A declaration that is data | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277
@@ -361,6 +471,11 @@
 //! a map of each node under its output key. A record that is described as
 //! data has the same outputs under the same keys. So a value has one
 //! encrypted form, whichever way it was declared.
+//!
+//! A ciphertext with an index returns the outputs of the ciphertext, then
+//! the term. The term is under the key of the index: `eq` for
+//! [`equality()`]. That key is [`IndexSpec::key`](crate::target::IndexSpec::key),
+//! the key that a record described as data writes.
 //!
 //! A [`record()`] returns a map of its fields. Each field is under its
 //! name, as the map of the outputs of its declaration.
@@ -436,12 +551,15 @@ pub mod record;
 pub mod traits;
 
 pub use adapters::{
-    Bind, BindDeclaration, Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
-    Zip, ZipDeclaration,
+    Bind, BindDeclaration, IndexDeclaration, Indexed, Partition, PartitionDeclaration, Path,
+    PathDeclaration, PathLabelling, TakesAnIndex,
 };
 pub use call::EncryptCall;
-pub use operations::{ciphertext, passthrough, sequence, Ciphertext, Each, Passthrough, Sequence};
+pub use operations::{
+    ciphertext, equality, passthrough, sequence, Ciphertext, Each, ElementDeclaration, IndexQuery,
+    Passthrough, Sequence,
+};
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
-pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, WalkError};
+pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Queries, WalkError};

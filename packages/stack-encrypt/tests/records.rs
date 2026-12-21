@@ -14,7 +14,8 @@ use common::{recording_cipher, RecordingSource, SentDescriptors};
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts, ExpectsBind};
 use stack_encrypt::encrypt::{
-    ciphertext, record, Declaration as _, EncryptionDeclaration, Encrypts, RecordDeclaration as _,
+    ciphertext, record, Declaration as _, ElementDeclaration, EncryptionDeclaration, Encrypts,
+    RecordDeclaration as _,
 };
 use stack_encrypt::{segment, CipherText, Decrypt, Encrypt, Error, StackCipher, StackCipherText};
 use zeroize::Zeroize;
@@ -482,6 +483,7 @@ mod given_an_encrypted_record_that_lacks_a_field {
            + Decrypts<Email>
            + Decrypts<MaybePhone>
            + Decrypts<OwnedFrame>
+           + ElementDeclaration
            + Clone {
         record()
             .path(segment!("contacts"))

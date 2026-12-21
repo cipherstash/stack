@@ -8,7 +8,7 @@ use crate::context::{IntoPath, Labelled, OuterContext, PathSegment};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
     BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    PartitionDeclaration, WalkError, ZipDeclaration,
+    PartitionDeclaration, WalkError,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -211,15 +211,6 @@ impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
 impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
 where
     Path<A, Q>: BindDeclaration,
-    P: IntoPath,
-{
-}
-
-/// A declaration with a path can be a side of a `zip`, when the
-/// declaration inside can.
-impl<A, P> ZipDeclaration for Path<A, P>
-where
-    A: ZipDeclaration,
     P: IntoPath,
 {
 }

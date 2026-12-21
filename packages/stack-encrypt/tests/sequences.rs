@@ -19,8 +19,8 @@ use recipher_frame::{decode_ciphertext_with, encode_ciphertext};
 use stack_encrypt::context::{given, label, TenantId};
 use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts, ExpectsPartition};
 use stack_encrypt::encrypt::{
-    ciphertext, record, sequence, Declaration as _, EncryptionDeclaration, Encrypts,
-    RecordDeclaration as _,
+    ciphertext, record, sequence, Declaration as _, ElementDeclaration, EncryptionDeclaration,
+    Encrypts, RecordDeclaration as _,
 };
 use stack_encrypt::error::refusal::Reason;
 use stack_encrypt::{
@@ -543,6 +543,7 @@ mod given_a_batch_of_records {
            + Encrypts<User>
            + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
            + Decrypts<User>
+           + ElementDeclaration
            + Clone {
         record()
             .path(segment!("users"))
@@ -713,6 +714,7 @@ mod given_a_batch_with_a_row_that_is_refused {
     /// One row: the record `users`, with the fields `email` and `id`.
     fn row() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
            + Encrypts<BTreeMap<&'static str, &'static str>>
+           + ElementDeclaration
            + Clone {
         record()
             .path(segment!("users"))

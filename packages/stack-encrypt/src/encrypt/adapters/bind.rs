@@ -8,7 +8,6 @@ use crate::context::{AtMostFour, IntoBind, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::{
     Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
-    ZipDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -158,16 +157,6 @@ pub trait BindDeclaration: Declaration {}
 impl<A, B, Segment> PathLabelling<Segment> for Bind<A, B>
 where
     A: Declaration,
-    B: IntoBind,
-    B::Given<A::GivenBinds>: AtMostFour,
-{
-}
-
-/// A declaration with a bind can be a side of a `zip`, when the
-/// declaration inside can.
-impl<A, B> ZipDeclaration for Bind<A, B>
-where
-    A: ZipDeclaration,
     B: IntoBind,
     B::Given<A::GivenBinds>: AtMostFour,
 {

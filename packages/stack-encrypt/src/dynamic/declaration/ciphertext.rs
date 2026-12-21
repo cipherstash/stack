@@ -15,8 +15,8 @@ use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::traits::stage_any_shape;
 use crate::encrypt::{
-    ciphertext, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    Partition, Path, PathLabelling, WalkError, ZipDeclaration,
+    ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
+    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, WalkError,
 };
 use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 
@@ -212,12 +212,11 @@ impl DecryptFold for DynamicCiphertext {
 /// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
 impl<Segment> PathLabelling<Segment> for DynamicCiphertext {}
 
-/// The data is a ciphertext with its context. So it can be a side of a
-/// `zip`, as that declaration in Rust can.
-impl ZipDeclaration for DynamicCiphertext {}
-
 /// The data always has a path. So it can encrypt.
 impl EncryptionDeclaration for DynamicCiphertext {}
+
+/// The data can be the declaration of each element of a sequence.
+impl ElementDeclaration for DynamicCiphertext {}
 
 /// The data can decrypt too.
 impl DecryptionDeclaration for DynamicCiphertext {}
@@ -368,46 +367,6 @@ mod tests {
                 .ok()
                 .map(DynamicDeclaration::Ciphertext),
                 "a declaration in Rust should take a partition and a bind as data"
-            );
-        }
-    }
-
-    mod given_data_in_a_zip {
-        use recipher_aead::plaintext::Sink as _;
-
-        use super::*;
-        use crate::CipherText;
-
-        #[tokio::test]
-        async fn gives_its_output_then_the_output_of_the_other_side() {
-            let cipher = cipher().await;
-            let data = read(json!({ "path": ["users"] })).expect("the data is read");
-            // No type says that a `Zip` can encrypt yet, so this calls the
-            // steps.
-            let zip = data.zip(ciphertext());
-            let mut staged = Default::default();
-            let walked = 7u64.visit(zip.sink(&mut staged).checked()).is_ok();
-            assert!(walked, "the walk should take the value");
-
-            let encrypted = zip
-                .fold_encrypt(staged, &cipher.default_keyset(), with_paths(["later"]))
-                .await
-                .expect("both sides should finish");
-
-            let CipherText::Map(outputs) = encrypted else {
-                panic!("expected a map of outputs");
-            };
-            let mut contexts = Vec::new();
-            for (key, sealed) in outputs {
-                assert_eq!(key, "c", "each side should give a sealed value");
-                let under_the_data: Result<u64, _> =
-                    cipher.decrypt(sealed, ("users", "later")).await;
-                contexts.push(under_the_data.is_ok());
-            }
-            assert_eq!(
-                contexts,
-                [true, false],
-                "the first output should be under the context of the data"
             );
         }
     }

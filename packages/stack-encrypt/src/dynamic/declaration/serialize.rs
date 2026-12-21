@@ -115,7 +115,7 @@ mod tests {
 
     use super::*;
     use crate::context::{given, label, SegmentError, TenantId, UniqueId};
-    use crate::encrypt::{ciphertext, passthrough};
+    use crate::encrypt::{ciphertext, equality, passthrough};
     use crate::{segment, ContextPiece, NonEmpty};
 
     mod given_a_declaration_in_rust {
@@ -339,13 +339,23 @@ mod tests {
         }
 
         #[test]
-        fn says_that_a_zip_has_none_yet() {
-            let refused =
-                DynamicDeclaration::from_declaration(ciphertext().zip(ciphertext())).err();
+        fn says_that_an_index_has_none_yet() {
+            let in_rust = ciphertext()
+                .index(equality())
+                .path(segment!("users"))
+                .path(segment!("email"));
+
+            let refused = DynamicDeclaration::from_declaration(in_rust).err();
+            let as_json = serde_json::to_string(&in_rust).err().map(|e| e.to_string());
 
             assert!(
                 matches!(refused, Some(NotDynamic::Kind)),
                 "expected `NotDynamic::Kind`, got: {refused:?}"
+            );
+            assert_eq!(
+                as_json.as_deref(),
+                Some("this kind of declaration has no form as data yet"),
+                "the declaration with an index should not be written as JSON"
             );
         }
 
