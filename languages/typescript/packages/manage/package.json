@@ -75,8 +75,8 @@
     "@cipherstash/auth-win32-x64-msvc": "workspace:*"
   },
   "devDependencies": {
-    "@effect/openapi-generator": "4.1.7",
-    "@effect/platform-node": "4.1.7",
+    "@effect/openapi-generator": "4.2.1",
+    "@effect/platform-node": "4.2.1",
     "tsup": "catalog:repo",
     "typescript": "catalog:repo",
     "vitest": "catalog:repo"

@@ -85,7 +85,7 @@
 		"fast-check": "^4.11.0",
 		"dotenv": "17.4.2",
 		"pg": "8.23.1",
-		"postgres": "^3.4.10",
+		"postgres": "^3.4.11",
 		"tsup": "catalog:repo",
 		"typescript": "catalog:repo",
 		"vitest": "catalog:repo"
