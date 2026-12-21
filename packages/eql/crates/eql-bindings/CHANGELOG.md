@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A label whose table or column is longer than 63 bytes names no
     column. `TargetError::Context` and `QueryLabelError::NotAColumn`
     refuse it, and their messages now end `each at most 63 bytes`.
+  - On the data path, `stack-encrypt`'s `TargetError::Column` gives the
+    same rule as its reason:
+    `an EQL column is a two-segment label, table and column, each at most 63 bytes`.
   - A record field whose scope or name is longer than 63 bytes gives no
     column either.
 
