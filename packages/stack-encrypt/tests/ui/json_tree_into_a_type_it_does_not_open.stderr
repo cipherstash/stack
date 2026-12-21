@@ -1,0 +1,28 @@
+error[E0277]: a JSON tree decrypts into a `serde_json::Value`, a `JsonPlaintext`, or a `String`, not a `u64`
+  --> tests/ui/json_tree_into_a_type_it_does_not_open.rs:10:10
+   |
+10 |         .decrypt::<u64, _>(stored, cipher);
+   |          ^^^^^^^ this declaration opens a JSON document
+   |
+   = help: the trait `DocumentText` is not implemented for `u64`
+   = note: the declaration gives the JSON text of the document: a `serde_json::Value` and a `JsonPlaintext` parse it, and a `String` is the text
+   = note: a `JsonPlaintext` is wiped when it is dropped. A `serde_json::Value` is not
+   = note: an absent value decrypts into `None`: use an `Option` of one of these types
+   = help: the following other types implement trait `DocumentText`:
+             JsonPlaintext
+             Option<JsonPlaintext>
+             Option<serde_json::value::Value>
+             Option<std::string::String>
+             serde_json::value::Value
+             std::string::String
+   = note: required for `JsonTree` to implement `Decrypts<u64>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` to implement `Decrypts<u64>`
+note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt<'a, T, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Decrypts<T>,
+   |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`

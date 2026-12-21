@@ -1,0 +1,58 @@
+error[E0277]: `JsonTree` takes no index
+ --> tests/ui/json_tree_with_an_index_beside.rs:9:25
+  |
+9 |     let _ = json_tree().index(equality());
+  |                         ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
+  |
+  = help: the trait `TakesAnIndex` is not implemented for `JsonTree`
+  = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+  = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
+help: the following other types implement trait `TakesAnIndex`
+ --> src/encrypt/adapters/index.rs
+  |
+  |   impl TakesAnIndex for Ciphertext {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+...
+  | / impl<A, I> TakesAnIndex for Indexed<A, I>
+  | | where
+  | |     A: TakesAnIndex,
+  | |     I: IndexDeclaration,
+  | |________________________^ `Indexed<A, I>`
+
+error[E0277]: `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Eq`
+  --> tests/ui/json_tree_with_an_index_beside.rs:12:51
+   |
+12 |     let _ = json_tree().path(segment!("profile")).query::<op::Eq>();
+   |                                                   ^^^^^ this declaration has no `query::<stack_encrypt::op::Eq>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Eq>` is not implemented for `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>`
+   = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+   = note: a value in the clear, a JSON document, and a record take no index
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^
+
+error[E0277]: `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Matches`
+  --> tests/ui/json_tree_with_an_index_beside.rs:15:51
+   |
+15 |     let _ = json_tree().path(segment!("profile")).query::<op::Matches>();
+   |                                                   ^^^^^ this declaration has no `query::<stack_encrypt::op::Matches>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Matches>` is not implemented for `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>`
+   = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+   = note: a value in the clear, a JSON document, and a record take no index
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^

@@ -1,0 +1,81 @@
+error[E0277]: a JSON tree encrypts a `serde_json::Value`, a `JsonPlaintext`, or a value inside `AsJson`, not a `Address`
+  --> tests/ui/json_tree_over_a_value_it_does_not_take.rs:15:9
+   |
+14 |       let _ = json_tree().path(segment!("profile")).encrypt(
+   |                                                     ------- required by a bound introduced by this call
+15 | /         Address {
+16 | |             city: String::from("London"),
+17 | |         },
+   | |_________^ this declaration seals a JSON document
+   |
+help: the trait `DocumentValue` is not implemented for `Address`
+  --> tests/ui/json_tree_over_a_value_it_does_not_take.rs:8:1
+   |
+ 8 | struct Address {
+   | ^^^^^^^^^^^^^^
+   = note: give a `serde_json::Value`, or a `JsonPlaintext`: each is read in place
+   = note: wrap a struct that derives `Encrypt`, or a map, in `AsJson`: `AsJson(value)`. It is walked into the document
+   = note: an `Option` of one of these is taken too. `None` stores no document
+help: the following other types implement trait `DocumentValue`
+  --> src/encrypt/operations/json.rs
+   |
+   | impl DocumentValue for Value {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `serde_json::value::Value`
+...
+   | impl DocumentValue for JsonPlaintext {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JsonPlaintext`
+...
+   | impl<M: EncryptMap> DocumentValue for AsJson<M> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AsJson<M>`
+...
+   | impl<T: DocumentValue> DocumentValue for Option<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<T>`
+   = note: required for `JsonTree` to implement `Encrypts<Address>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` to implement `Encrypts<Address>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: a JSON tree encrypts a `serde_json::Value`, a `JsonPlaintext`, or a value inside `AsJson`, not a `u32`
+  --> tests/ui/json_tree_over_a_value_it_does_not_take.rs:22:59
+   |
+22 |     let _ = json_tree().path(segment!("profile")).encrypt(34u32, keyset);
+   |                                                   ------- ^^^^^ this declaration seals a JSON document
+   |                                                   |
+   |                                                   required by a bound introduced by this call
+   |
+   = help: the trait `DocumentValue` is not implemented for `u32`
+   = note: give a `serde_json::Value`, or a `JsonPlaintext`: each is read in place
+   = note: wrap a struct that derives `Encrypt`, or a map, in `AsJson`: `AsJson(value)`. It is walked into the document
+   = note: an `Option` of one of these is taken too. `None` stores no document
+help: the following other types implement trait `DocumentValue`
+  --> src/encrypt/operations/json.rs
+   |
+   | impl DocumentValue for Value {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `serde_json::value::Value`
+...
+   | impl DocumentValue for JsonPlaintext {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JsonPlaintext`
+...
+   | impl<M: EncryptMap> DocumentValue for AsJson<M> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AsJson<M>`
+...
+   | impl<T: DocumentValue> DocumentValue for Option<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<T>`
+   = note: required for `JsonTree` to implement `Encrypts<u32>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` to implement `Encrypts<u32>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
