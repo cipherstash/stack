@@ -290,7 +290,8 @@
 //! - the value has an entry that no field takes, or one entry twice;
 //! - the value of a field has a shape that the field's declaration does
 //!   not take, such as a sequence in a field with a [`ciphertext()`]. The
-//!   error names the field;
+//!   error names the place of the value: the field, and each element on
+//!   the way to the value;
 //! - two fields of the record have one name.
 //!
 //! The record finds the first three while it reads the value. So the
@@ -392,7 +393,8 @@
 //! The compiler checks that the value is a sequence. The declaration given
 //! to `each(..)` checks each element when the code runs. When the
 //! `sequence()` is the whole declaration, the error for a refused element
-//! names its row.
+//! names its row. When the `sequence()` is a field, the error names the
+//! field and the element.
 //!
 //! A [query](Declaration::query) takes one value, and the compiler checks
 //! the type of that value. So `each(..)` takes no query

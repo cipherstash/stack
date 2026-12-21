@@ -93,9 +93,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     order of the elements, how many there are, or which sequence an
     element is in. The docs of `sequence()` say what follows from that.
   - When a `sequence()` refuses a row for its shape, the error names the
-    row. `row()` returns the position of the row, counted from 0. A record
-    in a batch names the row and the field. An error that a value in the
-    row returns itself names no row.
+    row. `row()` returns the position of the row, counted from 0. The
+    error names the place inside the row too, such as the field and the
+    element of a sequence field. An error that a value in the row returns
+    itself names no row.
   - A `sequence()` takes no index. The index goes on the ciphertext inside
     `each(..)`, and each element then has its own term.
   - Three kinds of value have no declaration yet:
@@ -266,6 +267,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resolver's own failure, are `Error::Other`. Every other refusal is
   `Error::Input`.
 
+- **A refusal of a value names its place** (#2157). The place has each
+  field and each element on the way to the refused value, from the root.
+  A step is a field's declared name or an element's position. The place
+  is for a refusal in the walk of a declaration. Two refusals come after
+  the walk, and have no place (see below).
+  - `refusal::Error::place()` returns the place of a `Source` or a
+    `SourceFailed` error, as a `refusal::Path` of `refusal::Step`s. These
+    are `recipher-aead`'s `Path` and `Step`, re-exported. For every other
+    error, `place()` returns `None`.
+  - The payload has the new field `place` for those two variants, when the
+    place has a step. A field is a JSON string. An element is a JSON
+    integer: `"place": ["tags", 0]`. The fields `field` and `row` stay.
+  - For example, a record has the field `tags`, a sequence of
+    ciphertexts. It refuses `{"tags": [["admin"]]}` with the reason
+    `not_a_scalar` at the place `["tags", 0]`. Before, the error named no
+    field. In a batch, `row()` names the row, and the place starts inside
+    the row.
+  - A dropped element is placed at the element. A scalar that is not valid
+    for its type is placed at its field.
+  - An order index refuses a scalar that does not convert to its declared
+    type at the place of the scalar, as `["ages", 1]`. The reason is
+    `field_type`, as before.
+  - An order index refuses two kinds of scalar after the walk: text with
+    no normal form, and an encoding that block ORE does not take. Each is
+    an `Error::Term` with no place, as before.
+  - `recipher_aead::Unencryptable::WrongType` gives `Reason::FieldType`.
+  - A plan as data names only the field, as a place of one step.
+  - The error names the position of an element. That position is not bound
+    in what is sealed: a `sequence()` binds no position.
+  - `Reason` implements `From<recipher_aead::Unencryptable>`, with the
+    reason that a record as data gives for the same value.
+
 ### Changed
 
 - **Breaking: `IndexSpec::key` is now `IndexSpec::output_key`.** It
@@ -273,6 +306,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   name of the node that stores the term of the index in a stack
   ciphertext. It is not a cryptographic key. The old name could be read
   as one. The names that it returns are the same.
+
+- **Breaking: `Error::Source` and `Error::SourceFailed` of
+  `error::refusal` have `place` in the place of `field`** (#2157). The
+  type of `place` is `refusal::Path`. Code that builds or matches either
+  variant by `field` no longer compiles. Read the field with `field()`,
+  as before, and the place with `place()`.
+  - `field()` of either variant is the first step of the place, when that
+    step is a field.
+  - `in_field(name)` makes the field the place, when the place has no
+    steps yet.
+  - The message names each step of the place after the field:
+    `(row 3, field "tags"[0])`. A place of one field reads as before:
+    `(field "email")`.
+  - `Debug` of either variant shows the place with each key masked, as
+    `Path`'s `Debug` does. Before, it showed the name of the field.
 
 - **Breaking: the sink of a declaration returns what it staged.**
   `EncryptFold::sink` takes only the declaration, and its `Ok` is the
@@ -572,8 +620,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     has the field's name in `field`, as the error for a missing field
     has. A field with a ciphertext is named in this way. So is a field
     with a `sequence()`, when its value is not a sequence
-    (`not_an_array`). An error from further inside the value, such as for
-    one element of a sequence, names no field.
+    (`not_an_array`). An error from further inside the value names its
+    place. For one element of a sequence, the place is the field, then the
+    element.
   - A `None` is sealed as a null, as before.
   - To encrypt a sequence, use `sequence().each(ciphertext()..)`. The
     encrypted value is then a sequence of what the ciphertext returns for

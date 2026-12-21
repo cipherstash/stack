@@ -186,8 +186,14 @@ pub struct Sequence;
 /// When a `sequence()` is the whole declaration, and refuses an element
 /// for its shape, the error names the row.
 /// [`row`](crate::error::refusal::Error::row) returns the position of the
-/// element, counted from 0. A batch of records names the row and the
-/// field.
+/// element, counted from 0.
+/// [`place`](crate::error::refusal::Error::place) returns the place inside
+/// the row, such as the field of a record and an element of that field.
+///
+/// When a `sequence()` is a field, or an element of another sequence, the
+/// place names the element. The first element of the field `tags` is at
+/// `["tags", 0]`. The position of an element is in the error
+/// only. It is not bound in what is sealed.
 ///
 /// # Where a `sequence()` can be used
 ///
