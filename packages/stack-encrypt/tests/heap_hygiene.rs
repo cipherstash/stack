@@ -893,12 +893,92 @@ fn a_declaration_with_an_index_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// A declaration with an order index walks a value once, into the sink of
+/// its ciphertext and the sink of each term. The order sink keeps the order
+/// encoding of the text in a wrapper that wipes it, until the term is
+/// derived. A query copies a value given by reference, or each bound of a
+/// range, prepares the copy before any key is requested, and wipes it.
+#[test]
+fn a_declaration_with_an_order_index_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{
+        ciphertext, equality, ope, ore, ore_block, Declaration as _, EncryptionDeclaration as _,
+    };
+    use stack_encrypt::{op, segment};
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let with_ore = ciphertext()
+        .index(equality())
+        .index(ore())
+        .path(segment!("users"))
+        .path(segment!("surname"));
+    let with_ope = ciphertext()
+        .index(ope())
+        .path(segment!("users"))
+        .path(segment!("surname"));
+    let with_block = ciphertext()
+        .index(ore_block())
+        .path(segment!("users"))
+        .path(segment!("surname"));
+
+    let value = marked("ordered");
+    let stored = watched("declaration with an ORE index (encrypt)", || {
+        rt.block_on(async { with_ore.encrypt(value, &keyset).await.unwrap() })
+    });
+    let value = marked("ordered");
+    let _ = watched("declaration with an OPE index (encrypt)", || {
+        rt.block_on(async { with_ope.encrypt(value, &keyset).await.unwrap() })
+    });
+    let value = marked("ordered");
+    let _ = watched("declaration with a block ORE index (encrypt)", || {
+        rt.block_on(async { with_block.encrypt(value, &keyset).await.unwrap() })
+    });
+
+    // The caller's own values stay alive across the watch: the query works
+    // on its copies.
+    let query = marked("ordered");
+    let _ = watched("declaration with an ORE index (query)", || {
+        rt.block_on(async {
+            with_ore
+                .query::<op::Lt>()
+                .encrypt(query.as_str(), &keyset)
+                .await
+                .unwrap()
+        })
+    });
+    let low = marked("ordered");
+    let high = marked("ordered later");
+    let _ = watched(
+        "declaration with a block ORE index (query of a range)",
+        || {
+            rt.block_on(async {
+                with_block
+                    .query::<op::Between>()
+                    .encrypt((low.as_str(), high.as_str()), &keyset)
+                    .await
+                    .unwrap()
+            })
+        },
+    );
+    drop((query, low, high));
+
+    let opened: String = watched("declaration with an ORE index (decrypt)", || {
+        rt.block_on(async { with_ore.decrypt(stored, &cipher).await.unwrap() })
+    });
+    assert_eq!(
+        opened,
+        marked("ordered"),
+        "the watched declaration should open the value that it sealed"
+    );
+}
+
 /// A call built through a default keyset that the cipher has not loaded
 /// yet keeps what it needs of its plaintext until the pending has loaded
 /// the keyset: a normalized scalar, a copy of a match text, an order
-/// term's value, a document. Each is wiped when the pending is done with
-/// it, as on a loaded keyset. Each case takes a cipher of its own, so its
-/// call is the one that loads the keyset.
+/// term's value, the order encoding of a declaration, a document. Each is
+/// wiped when the pending is done with it, as on a loaded keyset. Each case
+/// takes a cipher of its own, so its call is the one that loads the keyset.
 #[test]
 fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() {
     use stack_encrypt::context::CallerContext;
@@ -983,6 +1063,29 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
             })
             .unwrap();
     });
+
+    let cipher = not_loaded();
+    let keyset = cipher.default_keyset();
+    let text = marked("declared order");
+    watched(
+        "declaration with an order index (keyset not loaded)",
+        || {
+            use stack_encrypt::encrypt::{
+                ciphertext, ore, Declaration as _, EncryptionDeclaration as _,
+            };
+            let _ = rt
+                .block_on(async {
+                    ciphertext()
+                        .index(ore())
+                        .path(stack_encrypt::segment!("users"))
+                        .encrypt(text, &keyset)
+                        .pending()
+                        .with_credential(credential())
+                        .await
+                })
+                .unwrap();
+        },
+    );
 
     let cipher = not_loaded();
     let keyset = cipher.default_keyset();

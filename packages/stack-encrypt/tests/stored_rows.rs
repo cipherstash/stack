@@ -538,6 +538,275 @@ async fn every_frozen_row_opens_and_seals_as_it_did() {
     }
 }
 
+// ---- a declaration derives the frozen order terms ----------------------------
+
+/// The frozen term under `key` of the field `field` of the stored record
+/// `stored`, as hex.
+fn frozen_term(stored: &Json, field: &str, key: &str) -> String {
+    let outputs = stored["map"]
+        .as_array()
+        .expect("a stored record is a map")
+        .iter()
+        .find(|pair| pair[0] == json!(field))
+        .unwrap_or_else(|| panic!("the stored record has the field `{field}`"));
+    let frame = outputs[1]["map"]
+        .as_array()
+        .expect("a field's outputs are a map")
+        .iter()
+        .find(|pair| pair[0] == json!(key))
+        .and_then(|pair| pair[1]["passthrough"].as_str())
+        .unwrap_or_else(|| panic!("the field `{field}` stores a term under `{key}`"));
+    v1_term_bytes(key, frame).to_owned()
+}
+
+/// The term under `key` of the field `field` of the record `encrypted`, as
+/// hex.
+fn declared_term(encrypted: &StackCipherText, field: &str, key: &str) -> String {
+    let CipherText::Map(fields) = encrypted else {
+        panic!("expected a map of fields, got: {encrypted:?}");
+    };
+    let outputs = fields
+        .iter()
+        .find_map(|(name, outputs)| (name == field).then_some(outputs))
+        .unwrap_or_else(|| panic!("the record has the field `{field}`"));
+    let CipherText::Map(outputs) = outputs else {
+        panic!("expected a map of outputs, got: {outputs:?}");
+    };
+    outputs
+        .iter()
+        .find_map(|(at, node)| match node {
+            CipherText::Term(term) if at == key => Some(hex(term.as_bytes())),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the field `{field}` has a term under `{key}`"))
+}
+
+/// The case `name` of the fixture.
+fn frozen_case(name: &str) -> Json {
+    let text = std::fs::read_to_string(fixture_path()).expect("stored_rows_v1.json is committed");
+    let fixture: Json = serde_json::from_str(&text).expect("the fixture is JSON");
+    fixture["cases"]
+        .as_array()
+        .expect("a list of cases")
+        .iter()
+        .find(|case| case["name"] == json!(name))
+        .unwrap_or_else(|| panic!("the fixture has the case `{name}`"))
+        .clone()
+}
+
+/// A declaration derives each frozen ORE and OPE term of the case
+/// `every_kind` whose context it can express. Those are the fields under
+/// the paths `kinds` and the field's name. Each value is the one that
+/// [`every_kind`] wrote, with the Rust type of its kind, in a field of a
+/// record. So the record walks each value as that type.
+#[tokio::test]
+async fn a_declaration_derives_the_frozen_order_terms_of_every_kind() {
+    use stack_encrypt::encrypt::{
+        ciphertext, ope, ore, record, Declaration as _, EncryptionDeclaration as _,
+        RecordDeclaration as _,
+    };
+    use stack_encrypt::segment;
+
+    /// The values of `every_kind` that an order index takes, each twice:
+    /// once for the ORE field, once for the OPE field.
+    #[derive(stack_encrypt::Encrypt)]
+    struct Kinds {
+        i16: i16,
+        i16_ope: i16,
+        i32: i32,
+        i32_ope: i32,
+        i64: i64,
+        i64_ope: i64,
+        i128: i128,
+        i128_ope: i128,
+        u16: u16,
+        u16_ope: u16,
+        u32: u32,
+        u32_ope: u32,
+        u64: u64,
+        u64_ope: u64,
+        u128: u128,
+        u128_ope: u128,
+        f32: f32,
+        f32_ope: f32,
+        f64: f64,
+        f64_ope: f64,
+        email: String,
+        email_ope: String,
+    }
+    let email = || String::from("Alice.Smith@example.com");
+    let kinds = Kinds {
+        i16: -300,
+        i16_ope: -300,
+        i32: -70_000,
+        i32_ope: -70_000,
+        i64: -5_000_000_000,
+        i64_ope: -5_000_000_000,
+        i128: i128::MIN,
+        i128_ope: i128::MIN,
+        u16: 60_000,
+        u16_ope: 60_000,
+        u32: 4_000_000_000,
+        u32_ope: 4_000_000_000,
+        u64: u64::MAX,
+        u64_ope: u64::MAX,
+        u128: u128::MAX,
+        u128_ope: u128::MAX,
+        f32: -0.0,
+        f32_ope: -0.0,
+        f64: 2.25,
+        f64_ope: 2.25,
+        email: email(),
+        email_ope: email(),
+    };
+    let declaration = record()
+        .path(segment!("kinds"))
+        .field("i16", ciphertext().index(ore()).path(segment!("i16")))
+        .field(
+            "i16_ope",
+            ciphertext().index(ope()).path(segment!("i16_ope")),
+        )
+        .field("i32", ciphertext().index(ore()).path(segment!("i32")))
+        .field(
+            "i32_ope",
+            ciphertext().index(ope()).path(segment!("i32_ope")),
+        )
+        .field("i64", ciphertext().index(ore()).path(segment!("i64")))
+        .field(
+            "i64_ope",
+            ciphertext().index(ope()).path(segment!("i64_ope")),
+        )
+        .field("i128", ciphertext().index(ore()).path(segment!("i128")))
+        .field(
+            "i128_ope",
+            ciphertext().index(ope()).path(segment!("i128_ope")),
+        )
+        .field("u16", ciphertext().index(ore()).path(segment!("u16")))
+        .field(
+            "u16_ope",
+            ciphertext().index(ope()).path(segment!("u16_ope")),
+        )
+        .field("u32", ciphertext().index(ore()).path(segment!("u32")))
+        .field(
+            "u32_ope",
+            ciphertext().index(ope()).path(segment!("u32_ope")),
+        )
+        .field("u64", ciphertext().index(ore()).path(segment!("u64")))
+        .field(
+            "u64_ope",
+            ciphertext().index(ope()).path(segment!("u64_ope")),
+        )
+        .field("u128", ciphertext().index(ore()).path(segment!("u128")))
+        .field(
+            "u128_ope",
+            ciphertext().index(ope()).path(segment!("u128_ope")),
+        )
+        .field("f32", ciphertext().index(ore()).path(segment!("f32")))
+        .field(
+            "f32_ope",
+            ciphertext().index(ope()).path(segment!("f32_ope")),
+        )
+        .field("f64", ciphertext().index(ore()).path(segment!("f64")))
+        .field(
+            "f64_ope",
+            ciphertext().index(ope()).path(segment!("f64_ope")),
+        )
+        .field("email", ciphertext().index(ore()).path(segment!("email")))
+        .field(
+            "email_ope",
+            ciphertext().index(ope()).path(segment!("email_ope")),
+        );
+    let cipher = deterministic_cipher(SEED).await;
+    let case = frozen_case("every_kind");
+
+    let encrypted = declaration
+        .encrypt(kinds, &cipher.default_keyset())
+        .await
+        .expect("the record should be sealed");
+
+    for kind in [
+        "i16", "i32", "i64", "i128", "u16", "u32", "u64", "u128", "f32", "f64", "email",
+    ] {
+        let twin = format!("{kind}_ope");
+        assert_eq!(
+            declared_term(&encrypted, kind, "ore"),
+            frozen_term(&case["stored"], kind, "ore"),
+            "the ORE term of `{kind}` should be the frozen term"
+        );
+        assert_eq!(
+            declared_term(&encrypted, &twin, "ope"),
+            frozen_term(&case["stored"], &twin, "ope"),
+            "the OPE term of `{twin}` should be the frozen term"
+        );
+    }
+}
+
+/// A declaration derives the frozen equality and ORE terms of `age` in each
+/// row of the case `batch`. The case is a sequence of records. The term of
+/// `age` is under the paths `users` and `age`.
+#[tokio::test]
+async fn a_declaration_derives_the_frozen_terms_of_a_batch() {
+    use stack_encrypt::encrypt::{
+        ciphertext, equality, ore, record, sequence, Declaration as _, EncryptionDeclaration as _,
+        RecordDeclaration as _,
+    };
+    use stack_encrypt::segment;
+
+    #[derive(stack_encrypt::Encrypt)]
+    struct User {
+        age: u32,
+        email: String,
+    }
+    let users = sequence().each(
+        record()
+            .path(segment!("users"))
+            .field(
+                "age",
+                ciphertext()
+                    .index(equality())
+                    .index(ore())
+                    .path(segment!("age")),
+            )
+            .field("email", ciphertext().path(segment!("email"))),
+    );
+    let cipher = deterministic_cipher(SEED).await;
+    let case = frozen_case("batch");
+    let rows = vec![
+        User {
+            age: 29,
+            email: String::from("frank@example.com"),
+        },
+        User {
+            age: 52,
+            email: String::from("grace@example.com"),
+        },
+    ];
+
+    let encrypted = users
+        .encrypt(rows, &cipher.default_keyset())
+        .await
+        .expect("the batch should be sealed");
+
+    let CipherText::Sequence(declared) = encrypted else {
+        panic!("expected a sequence of records, got: {encrypted:?}");
+    };
+    let frozen = case["stored"]["seq"].as_array().expect("a batch");
+    assert_eq!(
+        declared.len(),
+        frozen.len(),
+        "one record for each frozen row"
+    );
+    for (row, (declared, frozen)) in declared.iter().zip(frozen).enumerate() {
+        for key in ["eq", "ore"] {
+            assert_eq!(
+                declared_term(declared, "age", key),
+                frozen_term(frozen, "age", key),
+                "the `{key}` term of `age` in row {row} should be the frozen term"
+            );
+        }
+    }
+}
+
 // ---- writing the fixture, once ----------------------------------------------
 
 /// One frozen case: a plan, its source, and the context `decrypt` is told
