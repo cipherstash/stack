@@ -908,6 +908,53 @@ fn a_declaration_with_an_index_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// A built-in target encrypted by its declaration moves the value into
+/// the declaration. The declaration wipes it. A `Some` hands its value on,
+/// and a `Vec` hands each element on. The opened value moves out to the
+/// caller. The `Some` around it contains no copy.
+#[test]
+fn a_built_in_target_through_its_declaration_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::index::{EqualityTerm, OreTerm};
+    use stack_encrypt::target::{DeclaredSource as _, DeclaredTarget as _, Encrypted};
+    use stack_encrypt::StackCipherText;
+    type Terms = (EqualityTerm, OreTerm<String>);
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let path = ("users", "email");
+
+    let value = Some(marked("declared option"));
+    let stored = watched("an option through its declaration (encrypt)", || {
+        rt.block_on(async {
+            Option::<Encrypted<Terms>>::encrypt_declared(value, &keyset, path)
+                .await
+                .unwrap()
+        })
+    });
+    let opened: Option<String> = watched("an option through its declaration (decrypt)", || {
+        rt.block_on(async { stored.decrypt_declared(&cipher, path).await.unwrap() })
+    });
+    assert_eq!(opened, Some(marked("declared option")));
+    drop(opened);
+
+    let values = vec![marked("declared vec one"), marked("declared vec two")];
+    let stored = watched("a vec through its declaration (encrypt)", || {
+        rt.block_on(async {
+            Vec::<StackCipherText>::encrypt_declared(values, &keyset, path)
+                .await
+                .unwrap()
+        })
+    });
+    let opened: Vec<String> = watched("a vec through its declaration (decrypt)", || {
+        rt.block_on(async { stored.decrypt_declared(&cipher, path).await.unwrap() })
+    });
+    assert_eq!(
+        opened,
+        [marked("declared vec one"), marked("declared vec two")],
+        "the watched declaration should open the values that it sealed"
+    );
+}
+
 /// A declaration with an order index walks a value once, into the sink of
 /// its ciphertext and the sink of each term. The order sink keeps the order
 /// encoding of the text in a wrapper that wipes it, until the term is
