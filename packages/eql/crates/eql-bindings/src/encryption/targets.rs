@@ -283,11 +283,13 @@ pub enum TargetError {
     },
     /// The field's context is not an EQL column: an [`Identifier`] is a
     /// two-segment label, table then column, and this label is not one.
+    /// Each segment is a name of at most 63 bytes, PostgreSQL's limit.
     ///
     /// The message and `Debug` leave out the label: a label is an
     /// encryption context, and an error never shows a context's value.
     #[error(
-        "the field's label is not an EQL column identifier: expected two segments, table and column"
+        "the field's label is not an EQL column identifier: expected two segments, table and \
+         column, each at most 63 bytes"
     )]
     Context {
         /// The label, rendered. Never shown: not in the message or `Debug`.
@@ -447,7 +449,9 @@ impl Identifier {
     ///
     /// # Errors
     ///
-    /// [`TargetError::Context`] for a label of any other length.
+    /// [`TargetError::Context`] for a label of any other length, or one
+    /// whose table or column is longer than
+    /// [`Identifier::MAX_NAME_BYTES`].
     pub fn from_label(label: &Label) -> Result<NonEmpty<Self>, TargetError> {
         Identifier::column_of(label).ok_or_else(|| TargetError::Context {
             label: label.to_string(),
@@ -1108,7 +1112,7 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "the field's label is not an EQL column identifier: expected two segments, table and \
-             column"
+             column, each at most 63 bytes"
         );
         assert_eq!(format!("{error:?}"), "Context { label: <redacted> }");
     }

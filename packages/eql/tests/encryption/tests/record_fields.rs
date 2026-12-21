@@ -25,6 +25,8 @@
 //! - an EQL field of a record nested in another stores its own column too;
 //! - a field that stores another column is refused before any key is
 //!   requested;
+//! - a data plan field whose column name is longer than 63 bytes is
+//!   refused before any key is requested, and the refusal names the limit;
 //! - a renamed field keeps its column with `identity`, and reads the rows
 //!   written under its old name. With no `identity` they are refused;
 //! - a JSON document, `JsonTreeDocument`, encrypts from a `JsonPlaintext`
@@ -357,6 +359,47 @@ async fn the_derive_and_a_data_plan_write_the_same_row() {
     assert_eq!(
         serde_json::from_slice::<Value>(&opened.profile.0).unwrap(),
         profile()
+    );
+}
+
+/// PostgreSQL cuts a name longer than 63 bytes, so a data plan field
+/// whose column is 64 bytes names no column. The label has two segments,
+/// so the plan is built. The resolver refuses the value, and its reason
+/// names the length limit as well as the two segments.
+#[tokio::test]
+async fn a_data_plan_column_longer_than_63_bytes_is_refused_naming_the_limit() {
+    let (cipher, calls) = common::cipher().await;
+    let keyset = cipher.default_keyset();
+    let long = "a".repeat(Identifier::MAX_NAME_BYTES + 1);
+    let wire = json!({"email": {"context": ["contacts", long.as_str()], "target": "TextEq"}});
+    let plan = record::Plan::from_frame_with(
+        dynamic::frame::serde::to_vec(&wire)
+            .unwrap()
+            .as_protected_ref(),
+        &EqlTargets,
+    )
+    .expect("a two-segment label is a plan");
+    let source = OwnedFrame::from_buffer(
+        dynamic::frame::serde::to_vec(&json!({"email": "ada@example.com"})).unwrap(),
+    )
+    .unwrap();
+    let error = match record::encrypt_with(&keyset, source, &plan, &EqlTargets) {
+        Err(error) => error,
+        Ok(_) => panic!("a 64-byte column was accepted"),
+    };
+    let reason = "an EQL column is a two-segment label, table and column, each at most 63 bytes";
+    assert!(
+        matches!(
+            &error,
+            dynamic::Error::Target(dynamic::TargetError::Column { name, reason: r, .. })
+                if name == "email" && r == reason
+        ),
+        "{error:?}"
+    );
+    assert!(error.to_string().ends_with(reason), "{error}");
+    assert!(
+        calls.lock().unwrap().generate.is_empty(),
+        "refused before any key is requested"
     );
 }
 

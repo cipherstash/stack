@@ -1,0 +1,36 @@
+{
+  "_comment": "One rule, two readers. A path segment is text that is not empty, has no control character, and does not begin or end with whitespace. The data form of a declaration reads its segments with the rule (src/dynamic/declaration/path.rs), and segment! applies a copy of it when the program compiles (packages/stack-encrypt-derive/src/segment.rs). Both tests read this file, so the rule and its copy cannot drift apart.",
+  "segments": [
+    "users",
+    "email",
+    "first name",
+    "a b c",
+    "2fa_secret",
+    "a/b",
+    "users (old)",
+    "b64:dXNlcnM",
+    "-1",
+    "café",
+    "名前",
+    "a​b"
+  ],
+  "not_segments": [
+    "",
+    " ",
+    " name",
+    "name ",
+    "\tname",
+    "name\n",
+    "a\tb",
+    "a\nb",
+    "a\rb",
+    "a\u0000b",
+    "\u0000",
+    "a\u007fb",
+    "a\u0085b",
+    " name",
+    "name ",
+    "　name",
+    "name "
+  ]
+}

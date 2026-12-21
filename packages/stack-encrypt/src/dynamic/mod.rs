@@ -128,7 +128,7 @@ pub mod value;
 /// the engine through this module.
 pub use crate::index::json::JsonPlaintext;
 pub use context::{borrowed, context};
-pub use declaration::{DynamicCiphertext, DynamicDeclaration, DynamicValue, NotDynamic};
+pub use declaration::{DynamicCiphertext, DynamicDeclaration, DynamicValue, NotDynamic, PathError};
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};
 pub use label::IntoLabel;

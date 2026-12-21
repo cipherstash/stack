@@ -19,7 +19,7 @@ use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     Partition, Path, PathLabelling, WalkError, ZipDeclaration,
 };
-use crate::{ContextPiece, KeysetCipher, LabelError, Pending, StackCipherText};
+use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 
 /// A ciphertext and its context, as data.
 ///
@@ -29,7 +29,7 @@ use crate::{ContextPiece, KeysetCipher, LabelError, Pending, StackCipherText};
 ///
 /// | Key | Needed | What it is |
 /// |---|---|---|
-/// | `path` | Yes | One or more plain segments |
+/// | `path` | Yes | One or more segments. A segment is text that is not empty, with no control character, and with no whitespace at its start or end |
 /// | `partition` | No | A [`TenantId`], under its name `tenant_id` |
 /// | `bind` | No | A [`UniqueId`], under its name `unique_id` |
 ///
@@ -95,10 +95,10 @@ impl DynamicCiphertext {
                 return Err(NotDynamic::Kind);
             }
         }
-        let path = Paths::try_from(segments).map_err(|why| match why {
-            LabelError::Empty => NotDynamic::NoPath,
-            other => NotDynamic::Path(other),
-        })?;
+        // Each segment comes from a `PathSegment` or from the data, and
+        // both follow the rule of a segment. Only a segment made without
+        // `segment!` can break it. Its data would not read back.
+        let path = Paths::try_from(segments).map_err(NotDynamic::Path)?;
         Ok(Self {
             path: MaybeLabelled::new(path, is_a_label(<Labelled<Paths> as Label>::KEY)),
             partition: partition.map(|partition| {
@@ -436,12 +436,12 @@ mod tests {
         }
 
         #[test]
-        fn refuses_a_path_that_is_not_plain() {
-            let refused = read(json!({ "path": ["users/email"] }));
+        fn refuses_an_empty_segment() {
+            let refused = read(json!({ "path": ["users", ""] }));
 
             assert!(
                 refused.is_err(),
-                "a segment with the separator should be refused, got: {refused:?}"
+                "an empty segment should be refused, got: {refused:?}"
             );
         }
 
@@ -670,6 +670,7 @@ mod tests {
 
     mod given_an_outer_context {
         use super::*;
+        use crate::dynamic::PathError;
 
         #[test]
         fn reads_a_label_of_the_outer_context_as_a_label() {
@@ -741,8 +742,8 @@ mod tests {
             let refused = DynamicCiphertext::from_outer(&OuterContext::empty()).err();
 
             assert!(
-                matches!(refused, Some(NotDynamic::NoPath)),
-                "expected `NotDynamic::NoPath`, got: {refused:?}"
+                matches!(refused, Some(NotDynamic::Path(PathError::NoSegment))),
+                "expected `NotDynamic::Path` with no segment, got: {refused:?}"
             );
         }
 

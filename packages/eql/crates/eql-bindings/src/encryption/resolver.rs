@@ -14,6 +14,7 @@ use stack_encrypt::target::IndexSpec;
 use stack_encrypt::{KeysetCipher, Label, Pending, StackCipher};
 
 use super::targets::{self, decrypt_under, encrypt_under, query_under, Target, TargetError};
+use crate::Identifier;
 
 /// Gives Stack Encrypt every EQL type that this crate defines.
 ///
@@ -170,7 +171,10 @@ impl From<TargetError> for dynamic::TargetError {
             TargetError::Context { label } => Self::Column {
                 name: String::new(),
                 label,
-                reason: "an EQL column is a two-segment label, table and column".to_owned(),
+                reason: format!(
+                    "an EQL column is a two-segment label, table and column, each at most {} bytes",
+                    Identifier::MAX_NAME_BYTES
+                ),
             },
             TargetError::Plaintext {
                 target,
@@ -322,6 +326,16 @@ mod tests {
             }),
             dynamic::TargetError::Column { name, label, .. }
                 if name.is_empty() && label == "tenant/users/email"
+        ));
+        // A two-segment label is refused too when a name is longer than
+        // PostgreSQL's limit, so the reason names the limit as well.
+        let long = "a".repeat(Identifier::MAX_NAME_BYTES + 1);
+        let label = Label::new(&["users", long.as_str()]).unwrap();
+        let refusal = Identifier::from_label(&label).unwrap_err();
+        assert!(matches!(
+            dynamic::TargetError::from(refusal),
+            dynamic::TargetError::Column { reason, .. } if reason ==
+                "an EQL column is a two-segment label, table and column, each at most 63 bytes"
         ));
         assert!(matches!(
             dynamic::TargetError::from(TargetError::Plaintext {

@@ -125,7 +125,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// This declaration with `path` as the next path of its context.
     ///
     /// A path says what the value is, such as `users` or `email`. It is in
-    /// the context of a ciphertext and in the context of a term.
+    /// the context of a ciphertext and in the context of a term. See
+    /// [`segment!`](crate::segment) for the text that a segment of a path
+    /// can be, and for how the key descriptor prints it.
     ///
     /// The paths go first, in the order of the calls:
     ///

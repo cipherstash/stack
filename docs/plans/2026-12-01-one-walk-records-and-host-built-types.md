@@ -200,6 +200,9 @@ date. [A declaration](#a-declaration) has the detail:
   - Since 17 December 2026, "plain text" means text, and not bytes, a
     number, or a pair. The check of a segment does not apply the rule of
     the key descriptor. A segment is any text that is not empty.
+  - Narrowed on 20 December 2026: a segment also has no control
+    character, and no whitespace at its start or end. See the decision of
+    20 December 2026 below.
   - The key descriptor keeps its rule for how it prints a segment. So a
     segment that the rule does not allow is escaped in the descriptor. See
     the decision of 17 December 2026 below.
@@ -413,9 +416,9 @@ question of step 1.4. [A declaration](#a-declaration) and
     `Label::check_segment`. The rule refuses a segment that is empty, or
     that begins with `b64:`, a digit, or `-`. The rule also refuses a
     segment with a `/`, a `(`, a `)`, a control character, or an invisible
-    character. The docs of `segment!` list the same rule. That rule was
+    character. The docs of `segment!` listed the same rule. That rule was
     never part of the decision for a path. The check of a path segment
-    stops applying it.
+    no longer applies it.
   - A path segment is any text that is not empty. So the table `users`
     with the column `2fa_secret` has a path. That pair is an EQL
     identifier today.
@@ -433,6 +436,32 @@ question of step 1.4. [A declaration](#a-declaration) and
     readers in the Rust tests, the derive, and Go.
   - An EQL identifier is a table and a column. The identifier then maps to
     a path of two segments that is a label.
+  - Built, in the pull request of item 6 of the stack. Not merged yet.
+    `segment!` and the data form refuse a segment that breaks the rule of
+    20 December 2026 below. The attributes of the older derive keep the
+    rule of the key descriptor.
+- **A path segment has no control character, and no whitespace at its
+  start or end.** Decided on 20 December 2026. It narrows the decision of
+  17 December 2026 above.
+  - A segment names data, such as a table or a column. It often ends up
+    as a PostgreSQL table or column name, or a DynamoDB attribute name.
+    PostgreSQL refuses a NUL byte in any name. And `"email "` looks like
+    `"email"`, but the two are different contexts. A value encrypted
+    under one does not decrypt under the other, and nothing says why.
+  - So a segment is text that is not empty. It has no control character
+    (`char::is_control`), such as a NUL byte, a tab, or a newline. It does
+    not begin or end with whitespace (`char::is_whitespace`). A space
+    inside a segment is allowed: `first name` is a segment.
+  - `segment!` refuses such text when the program compiles. The data form
+    refuses it when the data is read. The rule is
+    `PathSegment::check` in `context/path.rs`. The derive crate has a copy
+    for `segment!`. Both read the fixture
+    `packages/stack-encrypt/tests/fixtures/path_segments.json` in their
+    tests.
+  - PostgreSQL cuts a name longer than 63 bytes to 63 bytes, with no
+    error. That limit is PostgreSQL's, so it is in EQL, not in Stack
+    Encrypt: `Identifier::for_column` refuses a table or a column name
+    longer than 63 bytes.
 - `Scalar` is not sealed. `Shape` gets no `#[non_exhaustive]`. `Checked`
   gets no `Debug`. The impls of the scalar types get no macro.
 - **`sequence()` takes no null.** A list that can be null is a field with
@@ -628,8 +657,10 @@ value becomes that label is not decided.
 
 Replaced on 17 December 2026: it is decided in principle. A table and a
 column map to a path of two segments, and that path is a label. A segment
-is any text that is not empty, so every EQL identifier has a path. The
-key descriptor escapes a segment that its own rule does not allow, such
+is any text that is not empty, so every EQL identifier has a path. Since
+20 December 2026, a segment has no control character and no whitespace at
+its start or end. An identifier whose table or column breaks that rule
+has no path. The key descriptor escapes a segment that its own rule does not allow, such
 as `2fa_secret`, as it does today. The code for it comes with the
 targets.
 
@@ -716,9 +747,13 @@ The rules:
   path, and a value from the caller is never read as a path.
 - **A segment is any text that is not empty.** Decided on 17 December
   2026. The check of a segment does not apply the rule of the key
-  descriptor. The code still applies that rule, `Label::check_segment`,
-  to a segment: see the docs of `segment!` for the whole rule. A pull
-  request of its own stops the check of a segment from calling it.
+  descriptor, `Label::check_segment`. Built, in the pull request of item 6
+  of the stack.
+- **A segment has no control character, and no whitespace at its start
+  or end.** Decided on 20 December 2026. It narrows the decision above. A
+  space inside a segment is allowed. `segment!` and the data form apply
+  the rule. EQL's `Identifier::for_column` also refuses a name longer than
+  63 bytes, PostgreSQL's limit.
 - **The key descriptor keeps its rule for how it prints a segment.**
   `Descriptor::is_plain` keeps calling `Label::check_segment`. A segment
   that passes the rule is printed as it is. Other text is escaped with
@@ -2393,7 +2428,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
 | 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
-| 6 | A path segment is any text that is not empty. The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). `Descriptor::is_plain`, the view of the contexts, `Label`, and `label_segments.json` keep the rule. So no descriptor changes for a context that is accepted today | No |
+| 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width | No |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above | No |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
