@@ -95,7 +95,7 @@
     "@biomejs/biome": "^2.6.10",
     "@neon-rs/cli": "^0.2.6",
     "@tsconfig/node22": "^22.0.7",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "typescript": "catalog:repo",
     "vitest": "catalog:repo"
   },

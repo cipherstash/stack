@@ -38,9 +38,9 @@ packages:
 
 catalogs:
   repo:
-    '@types/node': 22.20.7
+    '@types/node': 22.20.8
     tsup: 8.5.1
-    tsx: 4.23.15
+    tsx: 4.23.16
     typescript: 5.9.3
     vitest: 4.1.12
     # Must track `vitest` exactly: the coverage provider is versioned in
@@ -50,7 +50,7 @@ catalogs:
     # groups both under `dev-dependencies` and will otherwise move one alone.
     '@vitest/coverage-v8': 4.1.12
   security:
-    '@clerk/nextjs': 7.12.2
+    '@clerk/nextjs': 7.15.0
     next: 15.5.29
 
 # Security overrides for Dependabot alerts on transitive deps that Dependabot

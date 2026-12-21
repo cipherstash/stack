@@ -19,7 +19,7 @@
     "dotenv": "^17.4.2"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "pathe": "^2.0.3",
     "tsx": "catalog:repo",
     "typescript": "catalog:repo",

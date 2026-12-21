@@ -63,7 +63,7 @@
   "dependencies": {
     "@byteslice/result": "^0.3.0",
     "@cipherstash/auth": "workspace:*",
-    "effect": "^4.1.7"
+    "effect": "^4.2.1"
   },
   "//optionalDependencies": "@cipherstash/auth ships its per-platform native bindings as optional peerDependencies, which npm and pnpm do not install. Declared here, the package manager installs the one matching the host's os/cpu, so the default AutoStrategy.detect() works after a plain install. Same as @cipherstash/stack.",
   "optionalDependencies": {
