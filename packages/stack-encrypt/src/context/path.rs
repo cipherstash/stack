@@ -197,6 +197,28 @@ impl PathSegment {
 /// let name = "users";
 /// let users = stack_encrypt::segment!(name);
 /// ```
+///
+/// The macro takes only a string literal, because it checks the text when
+/// the program compiles. A segment names data, such as a table or a
+/// column. The text of a segment is part of the schema, not a value that
+/// the program reads when it runs. To use one segment in many places,
+/// keep it in a constant:
+///
+/// ```
+/// use stack_encrypt::context::PathSegment;
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// const USERS: PathSegment = segment!("users");
+///
+/// let email = ciphertext().path(USERS).path(segment!("email"));
+/// let name = ciphertext().path(USERS).path(segment!("name"));
+/// # let _ = (email, name);
+/// ```
+///
+/// A name that the program reads when it runs goes in the data form,
+/// `dynamic::DynamicDeclaration`, with the `dynamic` feature. The data
+/// form checks each segment when it reads the data.
 #[macro_export]
 macro_rules! segment {
     ($($input:tt)*) => {
