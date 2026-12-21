@@ -3,7 +3,7 @@
 //! is one scalar implements `Scalar` in place of `ScalarOrNull`.
 
 use recipher_aead::plaintext::{AnySink, TakesNull, TakesScalar};
-use recipher_aead::{Encrypt, ScalarOrNull};
+use recipher_aead::{Encrypt, EncryptNull, ScalarOrNull};
 
 /// A reading that a sensor may not have taken.
 struct Reading(Option<u32>);
@@ -14,7 +14,10 @@ impl Encrypt for Reading {
     }
 }
 
+impl EncryptNull for Reading {}
+
 impl ScalarOrNull for Reading {
+
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit_scalar_or_null(sink)
     }

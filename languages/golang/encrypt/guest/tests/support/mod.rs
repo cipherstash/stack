@@ -17,7 +17,7 @@ use stack_encrypt::dynamic::plaintext::{
     TakesSeq,
 };
 use stack_encrypt::Controlled;
-use stack_encrypt::{DecodeError, Decrypt, Encrypt};
+use stack_encrypt::{DecodeError, Decrypt, Encrypt, EncryptNull};
 
 /// Bytes a test sends, held as an export holds an input it took.
 pub(crate) fn protect(bytes: &[u8]) -> stack_encrypt::Protected<Vec<u8>> {
@@ -203,6 +203,8 @@ impl Encrypt for Tree {
         (&self).visit(sink)
     }
 }
+
+impl EncryptNull for Tree {}
 
 /// What a walk opens into, read back as a tree.
 impl Decrypt for Tree {

@@ -323,7 +323,7 @@ pub(crate) fn integer(kind: ValueKind) -> bool {
 /// package's kinds, they are the ones `FixedWidthName` in `src/kinds.ts`
 /// names, and a test checks the two lists agree.
 pub(crate) fn fixed_width(kind: ValueKind) -> bool {
-    kind.sealed_null().is_some()
+    kind.is_fixed_width()
 }
 
 /// Returns `value` as `kind`. The value is not a null: the caller decides

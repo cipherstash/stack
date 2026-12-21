@@ -128,9 +128,8 @@ fn json_holds_its_text_and_admits_no_index() {
     let bytes = read_frame(ValueKind::Json, Tree::Bytes(b"[1]".to_vec())).expect("bytes");
     assert_eq!(bytes.frame().kind(), Some(ValueKind::Bytes));
     assert!(read_frame(ValueKind::Json, Tree::UInt32(1)).is_none());
-    assert_eq!(
-        ValueKind::Json.sealed_null(),
-        None,
+    assert!(
+        !ValueKind::Json.is_fixed_width(),
         "a document has no fixed width"
     );
 }

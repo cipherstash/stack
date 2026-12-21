@@ -9,7 +9,7 @@ use eql_bindings::Identifier;
 use recipher_aead::plaintext::AnySink;
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::sealed::{Reader, Transcode};
-use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, NonEmpty};
+use stack_encrypt::{DecryptFrom, Encrypt, EncryptInto, EncryptNull, NonEmpty};
 use zeroize::Zeroize;
 
 fn column() -> NonEmpty<Identifier> {
@@ -403,6 +403,8 @@ impl Encrypt for WithoutSerde {
         self.0.visit(sink)
     }
 }
+
+impl EncryptNull for WithoutSerde {}
 impl Encrypt for &WithoutSerde {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.0).visit(sink)

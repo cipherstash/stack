@@ -24,7 +24,8 @@ use stack_encrypt::target::{
     ciphertext, equality, matching, Borrowed, Encrypted, Encryption, Owned,
 };
 use stack_encrypt::{
-    nonempty, DecryptFrom, Encrypt, EncryptInto, KeysetCipher, Label, NonEmpty, StackCipherText,
+    nonempty, DecryptFrom, Encrypt, EncryptInto, EncryptNull, KeysetCipher, Label, NonEmpty,
+    StackCipherText,
 };
 use stack_kms::FakeDataKeySource;
 use vitaminc_prf::{IntoPrfContext, Prf, PrfValue, PrfVisitor};
@@ -80,6 +81,8 @@ impl Encrypt for Secret {
         self.0.visit(sink)
     }
 }
+
+impl EncryptNull for Secret {}
 impl Encrypt for &Secret {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.0).visit(sink)
@@ -138,6 +141,8 @@ impl Encrypt for Counted {
         self.text.visit(sink)
     }
 }
+
+impl EncryptNull for Counted {}
 impl Encrypt for &Counted {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.text).visit(sink)
@@ -547,6 +552,8 @@ impl Encrypt for Dropped {
         std::mem::take(&mut self.text).visit(sink)
     }
 }
+
+impl EncryptNull for Dropped {}
 impl Encrypt for &Dropped {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.text).visit(sink)
@@ -673,6 +680,8 @@ impl Encrypt for Wiped {
         walked
     }
 }
+
+impl EncryptNull for Wiped {}
 impl Encrypt for &Wiped {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.text.as_str().visit(sink)
@@ -817,6 +826,8 @@ impl Encrypt for Exploding {
         walked
     }
 }
+
+impl EncryptNull for Exploding {}
 impl Encrypt for &Exploding {
     fn visit<S: AnySink>(self, _: S) -> Result<S::Ok, S::Error> {
         panic!("the value cannot be read in place")

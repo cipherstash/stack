@@ -8,7 +8,8 @@
 use recipher_aead::plaintext::AnySink;
 use recipher_aead::{
     decrypt, decrypt_into, encrypt, tags, to_frame, CipherText, Context, DecodeError, Decrypt,
-    DecryptError, Encrypt, FixedType, Frame, FrameWriter, IntoAad, Node, Width,
+    DecryptError, Encrypt, EncryptNull, FixedType, Frame, FrameWriter, IntoAad, Node, SealedNull,
+    Width,
 };
 use vitaminc_protected::{Controlled, Protected};
 
@@ -92,11 +93,63 @@ fn a_bool_none_is_the_plain_null_and_as_long_as_a_bool() {
     assert_eq!(sealed(Some(true)).len(), 1);
 }
 
-/// Text and bytes are variable width: out of scope, and unchanged.
+/// Text and bytes have no fixed width. Their `None` is the plain null.
 #[test]
 fn a_variable_width_none_is_the_plain_null() {
     assert_eq!(sealed(None::<String>), [tags::NULL]);
     assert_eq!(sealed(None::<Vec<u8>>), [tags::NULL]);
+}
+
+/// A text or bytes leaf has no length prefix: it is the tag, then the
+/// payload. So a sealed `None` of text is as long as a sealed empty text,
+/// and a sealed `None` of bytes is as long as sealed empty bytes. The
+/// length of a sealed null shows only that the value is a null or empty.
+#[test]
+fn a_variable_width_none_is_as_long_as_an_empty_value() {
+    assert_eq!(
+        sealed(None::<String>).len(),
+        sealed(String::new()).len(),
+        "a None of text should be as long as an empty text"
+    );
+    assert_eq!(
+        sealed(Some(String::new())).len(),
+        1,
+        "an empty text should be its tag alone"
+    );
+    assert_eq!(
+        sealed(None::<Vec<u8>>).len(),
+        sealed(Vec::<u8>::new()).len(),
+        "a None of bytes should be as long as empty bytes"
+    );
+    assert_eq!(
+        sealed(Some(Vec::<u8>::new())).len(),
+        1,
+        "empty bytes should be their tag alone"
+    );
+}
+
+/// An empty array or object is not one leaf of a value: it is a marker
+/// with an empty plaintext, which is one byte shorter than the plain null.
+/// A non-empty container is a leaf for each scalar in it. So the null of a
+/// container does not have the length of a container.
+#[test]
+fn a_container_none_is_one_byte_longer_than_an_empty_containers_marker() {
+    fn marker<P: Encrypt>(value: P) -> Vec<u8> {
+        match encrypt(value, &Mock, "ctx").expect("encrypts") {
+            CipherText::EmptySequence(leaf) | CipherText::EmptyMap(leaf) => leaf.plaintext,
+            other => panic!("not an empty marker: {other:?}"),
+        }
+    }
+    let null = sealed(None::<Vec<i32>>);
+    assert_eq!(null, [tags::NULL], "a None of an array is the plain null");
+    assert_eq!(marker(Vec::<i32>::new()).len(), 0);
+    let map: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+    assert_eq!(
+        sealed(None::<std::collections::BTreeMap<String, i32>>),
+        [tags::NULL],
+        "a None of an object is the plain null"
+    );
+    assert_eq!(marker(map).len(), 0);
 }
 
 #[cfg(feature = "jiff")]
@@ -139,9 +192,22 @@ fn a_derived_enum_and_newtype_hide_absence() {
     hides_absence(Status::Suspended);
     hides_absence(Age(42));
     let u32 = FixedType::plain(Width::U32);
-    assert_eq!(<Age as Encrypt>::NULL_TYPE, u32);
-    assert_eq!(<&Age as Encrypt>::NULL_TYPE, u32);
-    assert_eq!(<Status as Encrypt>::NULL_TYPE, u32);
+    let sealed_u32 = SealedNull::Typed(u32.expect("fixed"));
+    assert_eq!(
+        <Age as EncryptNull>::SEALED_NULL,
+        sealed_u32,
+        "a newtype has its inner type's null"
+    );
+    assert_eq!(
+        <&Age as EncryptNull>::SEALED_NULL,
+        sealed_u32,
+        "by reference too"
+    );
+    assert_eq!(
+        <Status as EncryptNull>::SEALED_NULL,
+        sealed_u32,
+        "an enum is a u32"
+    );
     assert!(<Age as Decrypt>::reads_null(u32.expect("fixed")));
     assert!(<Status as Decrypt>::reads_null(u32.expect("fixed")));
     // An absent enum is not one of its variants.
@@ -373,6 +439,8 @@ impl Encrypt for AbsentMillis {
     }
 }
 
+impl EncryptNull for AbsentMillis {}
+
 /// A target that declares a millisecond timestamp's null reads its `None`
 /// back from the nanosecond null it is sealed as, and from a millisecond
 /// null sealed before timestamps were sealed in nanoseconds.
@@ -423,4 +491,62 @@ fn a_millisecond_target_reads_its_none_in_either_unit() {
     )
     .expect("decrypts");
     assert_eq!(read, Some(Millis(5)));
+}
+
+mod given_a_hand_written_fixed_width_type {
+    use super::*;
+    use recipher_aead::plaintext::{depth, Physical};
+    use recipher_aead::{EncryptRef, ValueKind};
+
+    /// A temperature, sealed as an `i32`. Its author writes the null of the
+    /// type once, for the type.
+    struct Celsius(i32);
+
+    impl EncryptNull for Celsius {
+        const SEALED_NULL: SealedNull = ValueKind::Int32.sealed_null();
+    }
+
+    impl Encrypt for Celsius {
+        const DEPTH: Option<usize> = depth::SCALAR;
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(None, Physical::Int(self.0.into()))
+        }
+    }
+
+    impl Encrypt for &Celsius {
+        const DEPTH: Option<usize> = depth::SCALAR;
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(None, Physical::Int(self.0.into()))
+        }
+    }
+
+    #[test]
+    fn a_borrowed_none_seals_to_the_bytes_of_an_owned_none() {
+        let owned = sealed(None::<Celsius>);
+        assert_eq!(
+            owned.len(),
+            sealed(Celsius(21)).len(),
+            "an owned None should be as long as a value"
+        );
+        assert_eq!(
+            owned.first(),
+            Some(&tags::TYPED_NULL),
+            "an owned None should be a typed null"
+        );
+        assert_eq!(
+            sealed(&None::<Celsius>),
+            owned,
+            "a borrowed None should seal to the bytes of an owned None"
+        );
+        assert_eq!(
+            sealed(None::<&Celsius>),
+            owned,
+            "a None of a borrow should seal to the bytes of an owned None"
+        );
+        assert_eq!(
+            sealed(None::<Celsius>.lend()),
+            owned,
+            "a lent None should seal to the bytes of an owned None"
+        );
+    }
 }

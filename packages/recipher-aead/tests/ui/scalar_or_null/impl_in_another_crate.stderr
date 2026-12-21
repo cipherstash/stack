@@ -1,7 +1,7 @@
 error[E0277]: `ScalarOrNull` cannot be implemented for `Reading`
-  --> tests/ui/scalar_or_null/impl_in_another_crate.rs:17:23
+  --> tests/ui/scalar_or_null/impl_in_another_crate.rs:19:23
    |
-17 | impl ScalarOrNull for Reading {
+19 | impl ScalarOrNull for Reading {
    |                       ^^^^^^^ `ScalarOrNull` is implemented only in `recipher-aead`
    |
 help: the trait `recipher_aead::Scalar` is not implemented for `Reading`

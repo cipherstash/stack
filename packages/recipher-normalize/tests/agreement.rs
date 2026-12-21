@@ -9,8 +9,8 @@ use recipher_aead::frame::MAX_DEPTH;
 use recipher_aead::plaintext::{render, AnySink, TakesPassthrough, TakesSeq};
 use recipher_aead::seal::Cipher;
 use recipher_aead::{
-    Context, Encrypt, EncryptError, EncryptRef, Logical, MapSink, Physical, Raw, SeqSink,
-    SourceError, Unencryptable,
+    Context, Encrypt, EncryptError, EncryptNull, EncryptRef, Logical, MapSink, Physical, Raw,
+    SeqSink, SourceError, Unencryptable,
 };
 use recipher_normalize::{encrypt_with_terms, terms, NormalizeError, Term, TermError};
 use vitaminc_protected::{Controlled, Protected};
@@ -105,6 +105,8 @@ impl<P: Encrypt> Encrypt for Users<P> {
     }
 }
 
+impl<P: Encrypt> EncryptNull for Users<P> {}
+
 /// A map that gives `k` twice.
 #[derive(Clone)]
 struct Dup;
@@ -117,6 +119,8 @@ impl Encrypt for Dup {
         map.end()
     }
 }
+
+impl EncryptNull for Dup {}
 
 /// A container with one passthrough in it and nothing sealed.
 #[derive(Clone)]
@@ -137,6 +141,8 @@ impl Encrypt for OnlyPass {
         }
     }
 }
+
+impl EncryptNull for OnlyPass {}
 
 /// A container whose source takes a child sink and drops it unused.
 #[derive(Clone)]
@@ -160,6 +166,8 @@ impl Encrypt for DropsAChild {
     }
 }
 
+impl EncryptNull for DropsAChild {}
+
 /// A passthrough that opens a container and never ends it.
 #[derive(Clone)]
 struct Unclosed;
@@ -174,6 +182,8 @@ impl Encrypt for Unclosed {
     }
 }
 
+impl EncryptNull for Unclosed {}
+
 /// `inner` as a passthrough, beside a sealed sibling.
 struct Passes<P>(P);
 
@@ -186,6 +196,8 @@ impl<P: EncryptRef> Encrypt for Passes<P> {
     }
 }
 
+impl<P: EncryptRef> EncryptNull for Passes<P> {}
+
 /// A source whose getter throws.
 #[derive(Clone)]
 struct Throws;
@@ -197,6 +209,8 @@ impl Encrypt for Throws {
         ))
     }
 }
+
+impl EncryptNull for Throws {}
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -236,6 +250,8 @@ impl Encrypt for Nest {
         }
     }
 }
+
+impl EncryptNull for Nest {}
 
 /// A passthrough is lent, so a source a test passes through walks by
 /// reference too, as the value it is.

@@ -178,7 +178,7 @@ fn source_record(mut row: RawFields, plan: &Plan) -> Result<SourceRecord, Error>
             // null on any other type, and on a field with a term other than
             // equality's, which a null has.
             Some(NullMode::Sealed) if value.frame().is_null() => {
-                match field.field_type().and_then(ValueKind::sealed_null) {
+                match field.field_type().map(ValueKind::sealed_null) {
                     Some(SealedNull::Typed(ty)) => OwnedFrame::typed_null(ty),
                     _ => value,
                 }

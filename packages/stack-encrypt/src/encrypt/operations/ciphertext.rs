@@ -31,6 +31,18 @@ pub struct Ciphertext;
 /// text or a number, or a null. The output is the sealed value, under the
 /// key `c`.
 ///
+/// # A null
+///
+/// Every null is sealed, and requests a key, as a value does. So a key
+/// request does not show whether a value is a null.
+/// [`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL) of the
+/// type says how its null is sealed.
+///
+/// | The value | What is stored under `c` |
+/// |---|---|
+/// | `None::<u32>`, or the `None` of another fixed-width type | A typed null, as long as a value of the type |
+/// | `None::<bool>`, `None::<String>`, or the `None` of bytes or a JSON document | The null leaf, one byte: as long as a bool, an empty text, or empty bytes |
+///
 /// A ciphertext takes no sequence, no map, and no value in the clear. To
 /// encrypt a sequence, such as a `Vec`, use
 /// [`sequence()`](crate::encrypt::sequence()). To encrypt a value with
@@ -488,6 +500,17 @@ mod tests {
             assert!(
                 staged.is_some(),
                 "the sink should keep the plaintext of the null"
+            );
+        }
+
+        #[test]
+        fn keeps_one_plaintext_for_a_null_of_text() {
+            let (taken, staged) = kept(Option::<String>::None);
+
+            assert!(taken, "the sink should take a null");
+            assert!(
+                staged.is_some(),
+                "the sink should keep the plaintext of the null leaf"
             );
         }
 

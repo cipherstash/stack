@@ -8,8 +8,8 @@ use stack_encrypt::sealed::{MapReader, Reader, SequenceReader, Transcode, Visito
 use stack_encrypt::target::{self, Borrowed, DecryptSource, EncryptTarget};
 use stack_encrypt::{
     nonempty, CipherText, ContextPiece, DecryptField, DecryptFrom, Decryptable, Decryption,
-    Encrypt, EncryptInto, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty, PassthroughFrame,
-    SealedValue, StackCipherText, Term,
+    Encrypt, EncryptInto, EncryptNull, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty,
+    PassthroughFrame, SealedValue, StackCipherText, Term,
 };
 use std::sync::atomic::Ordering;
 use zeroize::Zeroize;
@@ -237,6 +237,8 @@ impl Encrypt for WithoutSerde {
         self.0.visit(sink)
     }
 }
+
+impl EncryptNull for WithoutSerde {}
 impl Encrypt for &WithoutSerde {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (&self.0).visit(sink)

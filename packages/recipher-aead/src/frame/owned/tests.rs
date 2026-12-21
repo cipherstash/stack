@@ -6,6 +6,7 @@ use crate::plaintext::{
     AnySink, EncryptRef, Error as _, Int, Raw, TakesMap, TakesScalar, TakesSeq, TimeUnit,
     ValueKind, Width,
 };
+use crate::EncryptNull;
 
 /// A value of any shape, to walk into the frame's sinks.
 #[derive(Clone)]
@@ -80,6 +81,8 @@ impl Encrypt for V {
         (&self).visit(sink)
     }
 }
+
+impl EncryptNull for V {}
 
 fn frame(value: &V) -> OwnedFrame {
     OwnedFrame::of(value).expect("in the model")
@@ -343,6 +346,8 @@ fn an_opened_container_holds_the_children_it_said_it_had() {
             }
         }
     }
+
+    impl crate::EncryptNull for Says {}
     for map in [false, true] {
         assert!(Says(1, map).visit(OwnedFrame::sink().checked()).is_ok());
         assert!(matches!(
@@ -399,12 +404,16 @@ fn a_failing_source_is_refused_with_its_error() {
             Err(S::Error::source(SourceError::msg("getter threw")))
         }
     }
+
+    impl crate::EncryptNull for Fails {}
     struct HidesFails;
     impl Encrypt for &HidesFails {
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             Fails.visit_ref(sink.passthrough()?)
         }
     }
+
+    impl crate::EncryptNull for HidesFails {}
     assert!(matches!(
         OwnedFrame::of(&Fails),
         Err(FrameWriteError::Source(ref source)) if source.to_string() == "getter threw"

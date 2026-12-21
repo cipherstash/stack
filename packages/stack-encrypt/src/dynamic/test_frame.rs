@@ -12,7 +12,7 @@ use recipher_aead::plaintext::{
     visit_map, visit_seq, AnySink, Error as _, FixedType, Float, Int, Logical, MapSink, Physical,
     SeqSink, Sink, SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
-use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, EncryptRef, Frame};
+use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, EncryptNull, EncryptRef, Frame};
 use vitaminc_protected::Controlled;
 
 /// A value as a test spells it: each scalar at its own width, a logical
@@ -201,6 +201,8 @@ impl Encrypt for Tree {
         (&self).visit(sink)
     }
 }
+
+impl EncryptNull for Tree {}
 
 /// What a walk opens into, read back as a tree.
 impl Decrypt for Tree {

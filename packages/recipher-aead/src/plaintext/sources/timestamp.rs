@@ -5,8 +5,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::decrypt::FromScalar;
 use crate::plaintext::{
-    depth, AnySink, Encrypt, FixedType, Int, Logical, Physical, Scalar, TakesScalar, TimeUnit,
-    Width,
+    depth, AnySink, Encrypt, EncryptNull, Int, Logical, Physical, Scalar, SealedNull, TakesScalar,
+    TimeUnit, ValueKind,
 };
 
 /// A UTC instant that is wiped when dropped, and always encrypts.
@@ -114,10 +114,13 @@ impl From<Timestamp> for jiff::Timestamp {
 /// `Timestamp` always has one, so this never fails for its own sake.
 impl Encrypt for Timestamp {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = <&Timestamp as Encrypt>::NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for Timestamp {
+    const SEALED_NULL: SealedNull = ValueKind::Timestamp.sealed_null();
 }
 
 impl Scalar for Timestamp {
@@ -128,8 +131,6 @@ impl Scalar for Timestamp {
 
 impl Encrypt for &Timestamp {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> =
-        FixedType::new(Some(Logical::Timestamp(TimeUnit::Nanos)), Width::I128);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }

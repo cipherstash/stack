@@ -258,6 +258,8 @@ mod tests {
                 map.end()
             }
         }
+
+        impl crate::EncryptNull for Doc {}
         assert_eq!(
             round_trip(Doc),
             [

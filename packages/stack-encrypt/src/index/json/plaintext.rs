@@ -1,14 +1,14 @@
 //! A JSON document as a plaintext: [`JsonPlaintext`].
 
 use recipher_aead::plaintext::{depth, AnySink, Error as _, Scalar, SourceError, TakesScalar};
-use recipher_aead::{FixedType, FromScalar, Logical, Physical};
+use recipher_aead::{FromScalar, Logical, Physical, SealedNull, ValueKind};
 use serde_json::Value;
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use super::text::{nests_within, parse_text, to_wiped_text, MAX_DEPTH};
 use super::{plain, JsonTextError};
-use crate::Encrypt;
+use crate::{Encrypt, EncryptNull};
 
 /// A JSON document that is wiped when it is dropped.
 ///
@@ -396,7 +396,6 @@ const TOO_DEEP: &str = "a JSON document nested deeper than 127 levels";
 /// that would not open is a source error here and is never sealed.
 impl Encrypt for &JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = None;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -432,10 +431,13 @@ impl Scalar for &JsonPlaintext {
 /// wiped.
 impl Encrypt for JsonPlaintext {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = None;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for JsonPlaintext {
+    const SEALED_NULL: SealedNull = ValueKind::Json.sealed_null();
 }
 
 impl Scalar for JsonPlaintext {
@@ -477,7 +479,35 @@ mod tests {
         assert_eq!(sealed, r#"{"a":"é","b":[1,2.5,null]}"#);
         assert_eq!(text(document), sealed, "the owned form");
         assert_eq!(<&JsonPlaintext as Encrypt>::DEPTH, depth::SCALAR);
-        assert_eq!(<JsonPlaintext as Encrypt>::NULL_TYPE, None);
+        assert_eq!(
+            <JsonPlaintext as EncryptNull>::SEALED_NULL,
+            ValueKind::Json.sealed_null(),
+            "a document seals its null as the JSON kind says"
+        );
+        assert_eq!(
+            <JsonPlaintext as EncryptNull>::SEALED_NULL,
+            SealedNull::Plain,
+            "the null of a document is the null leaf"
+        );
+    }
+
+    /// The length of the one leaf that `value` seals to.
+    fn sealed_len<P: Encrypt>(value: P) -> usize {
+        use vitaminc_protected::Controlled as _;
+        match recipher_aead::plan::<_, core::convert::Infallible>(value) {
+            Ok(recipher_aead::CipherText::Single(leaf)) => leaf.risky_ref().len(),
+            _ => panic!("not one leaf"),
+        }
+    }
+
+    /// The null of a document is the one-byte null leaf. The shortest
+    /// document is one character of JSON text, such as `0`, and its leaf
+    /// is the text tag and that character: two bytes. So the length of a
+    /// sealed null of a document is one byte shorter than any document.
+    #[test]
+    fn the_null_of_a_document_is_one_byte_shorter_than_the_shortest_document() {
+        assert_eq!(sealed_len(None::<JsonPlaintext>), 1);
+        assert_eq!(sealed_len(JsonPlaintext::from(json!(0))), 2);
     }
 
     #[test]

@@ -732,3 +732,312 @@ mod given_an_encrypted_record_that_lacks_a_field {
 
 // A record does not encrypt a value that is not a map: the compiler refuses
 // it. `tests/ui/wrong_shape_to_encrypt.rs` has that call.
+
+mod given_fields_that_can_be_a_null {
+    use super::*;
+
+    #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+    struct Profile {
+        email: String,
+        phone: Option<String>,
+        age: Option<u32>,
+        verified: Option<bool>,
+    }
+
+    /// A profile with no phone number, no age, and no answer for
+    /// `verified`.
+    fn no_answers() -> Profile {
+        Profile {
+            email: String::from("ada@example.com"),
+            phone: None,
+            age: None,
+            verified: None,
+        }
+    }
+
+    /// A profile with every answer.
+    fn answers() -> Profile {
+        Profile {
+            email: String::from("ada@example.com"),
+            phone: Some(String::from("+61 400 000 000")),
+            age: Some(36),
+            verified: Some(true),
+        }
+    }
+
+    fn profiles() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<Profile>
+           + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+           + Decrypts<Profile> {
+        record()
+            .path(segment!("profiles"))
+            .field("email", ciphertext().path(segment!("email")))
+            .field("phone", ciphertext().path(segment!("phone")))
+            .field("age", ciphertext().path(segment!("age")))
+            .field("verified", ciphertext().path(segment!("verified")))
+    }
+
+    /// The names of the fields of an encrypted record, in order.
+    fn field_names(encrypted: &StackCipherText) -> Vec<&str> {
+        match encrypted {
+            CipherText::Map(fields) => fields.iter().map(|(name, _)| name.as_str()).collect(),
+            other => panic!("expected a map of fields, got: {other:?}"),
+        }
+    }
+
+    /// The length of the stored bytes of the sealed value of the field
+    /// `name`.
+    fn sealed_len(encrypted: &StackCipherText, name: &str) -> usize {
+        let CipherText::Map(fields) = encrypted else {
+            panic!("expected a map of fields, got: {encrypted:?}");
+        };
+        let Some((_, CipherText::Map(outputs))) = fields.iter().find(|(key, _)| key == name) else {
+            panic!("expected the field `{name}` in the encrypted record");
+        };
+        match outputs.as_slice() {
+            [(key, CipherText::Single(sealed))] if key == "c" => sealed.to_bytes().len(),
+            other => panic!("expected one sealed value under `c`, got: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn writes_an_entry_for_every_field() {
+        let (cipher, _) = recording_cipher().await;
+
+        let encrypted = profiles()
+            .encrypt(no_answers(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        assert_eq!(
+            field_names(&encrypted),
+            ["email", "phone", "age", "verified"],
+            "every null should be sealed, so every field should have an entry"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_a_null_of_text_as_long_as_an_empty_text() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let with_nulls = profiles()
+            .encrypt(no_answers(), &keyset)
+            .await
+            .expect("the record should encrypt");
+        let with_empty_text = profiles()
+            .encrypt(
+                Profile {
+                    phone: Some(String::new()),
+                    ..no_answers()
+                },
+                &keyset,
+            )
+            .await
+            .expect("the record should encrypt");
+
+        assert_eq!(
+            sealed_len(&with_nulls, "phone"),
+            sealed_len(&with_empty_text, "phone"),
+            "the null of text should be sealed as long as an empty text"
+        );
+    }
+
+    #[tokio::test]
+    async fn requests_a_key_for_each_null_as_for_a_value() {
+        let (with_nulls, sent_for_nulls) = recording_cipher().await;
+        let (with_values, sent_for_values) = recording_cipher().await;
+
+        profiles()
+            .encrypt(no_answers(), &with_nulls.default_keyset())
+            .await
+            .expect("the record should encrypt");
+        profiles()
+            .encrypt(answers(), &with_values.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let for_nulls = sent_for_nulls.lock().expect("lock").generated();
+        let for_values = sent_for_values.lock().expect("lock").generated();
+        assert_eq!(
+            for_nulls, for_values,
+            "a null should request a key under the descriptor of its field, as a value does"
+        );
+        assert_eq!(for_nulls.len(), 4, "one key for each field");
+    }
+
+    #[tokio::test]
+    async fn decrypts_each_null_into_none() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = profiles()
+            .encrypt(no_answers(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let opened: Profile = profiles()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the record should decrypt");
+
+        assert_eq!(
+            opened,
+            no_answers(),
+            "each null should decrypt back into `None`"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_a_typed_null_as_long_as_a_value() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let with_nulls = profiles()
+            .encrypt(no_answers(), &keyset)
+            .await
+            .expect("the record should encrypt");
+        let with_values = profiles()
+            .encrypt(answers(), &keyset)
+            .await
+            .expect("the record should encrypt");
+
+        assert_eq!(
+            sealed_len(&with_nulls, "age"),
+            sealed_len(&with_values, "age"),
+            "the null of a `u32` should be sealed as long as a `u32`"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_the_null_of_a_bool_as_long_as_a_bool() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let with_nulls = profiles()
+            .encrypt(no_answers(), &keyset)
+            .await
+            .expect("the record should encrypt");
+        let with_values = profiles()
+            .encrypt(answers(), &keyset)
+            .await
+            .expect("the record should encrypt");
+
+        assert_eq!(
+            sealed_len(&with_nulls, "verified"),
+            sealed_len(&with_values, "verified"),
+            "the null of a `bool` should be sealed as long as a `bool`"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_every_answer_that_it_encrypted() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = profiles()
+            .encrypt(answers(), &cipher.default_keyset())
+            .await
+            .expect("the record should encrypt");
+
+        let opened: Profile = profiles()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the record should decrypt");
+
+        assert_eq!(
+            opened,
+            answers(),
+            "each value should decrypt back into itself"
+        );
+    }
+}
+
+mod given_a_field_that_is_a_null {
+    use stack_encrypt::{Descriptor, NonEmpty, Protected};
+    use vitaminc_protected::Controlled as _;
+
+    use super::*;
+
+    #[derive(Encrypt, Decrypt, Zeroize)]
+    struct Profile {
+        email: String,
+        phone: Option<String>,
+    }
+
+    #[derive(Encrypt, Decrypt, Zeroize)]
+    struct ProtectedProfile {
+        email: String,
+        phone: Protected<Option<String>>,
+    }
+
+    /// A record whose field `phone` has a unique ID of `len` characters.
+    fn profiles(
+        len: usize,
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<Profile> {
+        let unique = NonEmpty::new("u".repeat(len)).expect("the unique ID is not empty");
+        record()
+            .path(segment!("profiles"))
+            .field("email", ciphertext().path(segment!("email")))
+            .field(
+                "phone",
+                ciphertext().path(segment!("phone")).bind(UniqueId(unique)),
+            )
+    }
+
+    #[tokio::test]
+    async fn refuses_the_context_of_the_field_as_it_does_for_a_value() {
+        let (cipher, sent) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let profile = |phone| Profile {
+            email: String::from("ada@example.com"),
+            phone,
+        };
+
+        let with_a_value = profiles(Descriptor::MAX_LEN)
+            .encrypt(profile(Some(String::from("+61 400 000 000"))), &keyset)
+            .await
+            .err();
+        let with_a_null = profiles(Descriptor::MAX_LEN)
+            .encrypt(profile(None), &keyset)
+            .await
+            .err();
+
+        assert!(
+            matches!(with_a_value, Some(Error::DescriptorTooLong { .. })),
+            "expected `Error::DescriptorTooLong` for a value, got: {with_a_value:?}"
+        );
+        assert!(
+            matches!(with_a_null, Some(Error::DescriptorTooLong { .. })),
+            "a null should be refused for the context of its field too, got: {with_a_null:?}"
+        );
+        assert!(
+            sent.lock().expect("lock").generated().is_empty(),
+            "no key should be requested for a record that is refused"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypts_a_protected_null_into_a_protected_none() {
+        let (cipher, _) = recording_cipher().await;
+        let declaration = || {
+            record()
+                .path(segment!("profiles"))
+                .field("email", ciphertext().path(segment!("email")))
+                .field("phone", ciphertext().path(segment!("phone")))
+        };
+        let encrypted = declaration()
+            .encrypt(
+                ProtectedProfile {
+                    email: String::from("ada@example.com"),
+                    phone: Protected::new(None),
+                },
+                &cipher.default_keyset(),
+            )
+            .await
+            .expect("the record should encrypt");
+
+        let opened = declaration()
+            .decrypt::<ProtectedProfile, _>(encrypted, &cipher)
+            .await
+            .map(|opened| opened.phone.risky_ref().is_none());
+
+        assert!(
+            matches!(opened, Ok(true)),
+            "a protected null should decrypt back into a protected `None`, got: {opened:?}"
+        );
+    }
+}

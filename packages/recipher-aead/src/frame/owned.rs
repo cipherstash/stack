@@ -11,8 +11,8 @@ use crate::decrypt::{DecodeError, Decrypt};
 use crate::leaf::tags;
 use crate::leaf::{self, typed_null_len};
 use crate::plaintext::{
-    AnySink, Encrypt, FixedType, Logical, MapSink, Physical, SeqSink, Sink, SourceError, TakesMap,
-    TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    AnySink, Encrypt, EncryptNull, FixedType, Logical, MapSink, Physical, SeqSink, Sink,
+    SourceError, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 
 /// One value as a transport frame, in a [`Buffer`] of its own: a value
@@ -133,6 +133,8 @@ impl Encrypt for OwnedFrame {
         self.frame().visit(sink)
     }
 }
+
+impl EncryptNull for OwnedFrame {}
 
 /// What a ciphertext opens into: the opened value written straight into
 /// one buffer.

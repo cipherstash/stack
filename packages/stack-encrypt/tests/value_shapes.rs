@@ -31,6 +31,17 @@ use zeroize::Zeroize;
 /// The value that the tests seal.
 const EMAIL: &str = "ada@example.com";
 
+/// The length of the stored bytes of the sealed value under `c`.
+fn sealed_len(outputs: &StackCipherText) -> usize {
+    let CipherText::Map(entries) = outputs else {
+        panic!("the outputs of a ciphertext should be a map");
+    };
+    let Some((_, CipherText::Single(sealed))) = entries.iter().find(|(key, _)| key == "c") else {
+        panic!("the outputs of a ciphertext should have a sealed value under `c`");
+    };
+    sealed.to_bytes().len()
+}
+
 #[derive(Encrypt, Decrypt, Zeroize)]
 struct User {
     email: String,
@@ -77,6 +88,88 @@ mod given_a_ciphertext {
             .expect("the ciphertext should decrypt into an `Option`");
 
         assert_eq!(opened, None);
+    }
+
+    #[tokio::test]
+    async fn seals_an_option_of_text_that_has_no_value_as_long_as_an_empty_text() {
+        let (cipher, recorder) = recording_cipher().await;
+        let email = || ciphertext().path(segment!("users")).path(segment!("email"));
+        let keyset = cipher.default_keyset();
+        let encrypted = email()
+            .encrypt(None::<String>, &keyset)
+            .await
+            .expect("an `Option` with no value should encrypt");
+        let empty = email()
+            .encrypt(Some(String::new()), &keyset)
+            .await
+            .expect("an empty text should encrypt");
+
+        assert_eq!(
+            sealed_len(&encrypted),
+            sealed_len(&empty),
+            "the null of text should be as long as an empty text"
+        );
+        assert_eq!(
+            recorder.lock().expect("lock").generated().len(),
+            2,
+            "the null should request a key, as the empty text does"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_an_option_of_a_number_that_has_no_value_as_a_typed_null() {
+        let (cipher, _) = recording_cipher().await;
+        let age = || ciphertext().path(segment!("users")).path(segment!("age"));
+        let keyset = cipher.default_keyset();
+        let encrypted = age()
+            .encrypt(None::<u32>, &keyset)
+            .await
+            .expect("an `Option` with no value should encrypt");
+        let a_value = age()
+            .encrypt(Some(7u32), &keyset)
+            .await
+            .expect("an `Option` with a value should encrypt");
+
+        assert_eq!(
+            sealed_len(&encrypted),
+            sealed_len(&a_value),
+            "a typed null should be as long as a sealed value of its type"
+        );
+        let opened: Option<u32> = age()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the typed null should decrypt into an `Option`");
+        assert_eq!(opened, None, "a typed null should decrypt into `None`");
+    }
+
+    #[tokio::test]
+    async fn seals_an_option_of_a_bool_that_has_no_value_as_the_null_leaf() {
+        let (cipher, _) = recording_cipher().await;
+        let verified = || {
+            ciphertext()
+                .path(segment!("users"))
+                .path(segment!("verified"))
+        };
+        let keyset = cipher.default_keyset();
+        let encrypted = verified()
+            .encrypt(None::<bool>, &keyset)
+            .await
+            .expect("an `Option` with no value should encrypt");
+        let a_value = verified()
+            .encrypt(Some(true), &keyset)
+            .await
+            .expect("an `Option` with a value should encrypt");
+
+        assert_eq!(
+            sealed_len(&encrypted),
+            sealed_len(&a_value),
+            "the null leaf should be as long as a sealed bool"
+        );
+        let opened: Option<bool> = verified()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the null leaf should decrypt into an `Option`");
+        assert_eq!(opened, None, "the null leaf should decrypt into `None`");
     }
 
     #[tokio::test]

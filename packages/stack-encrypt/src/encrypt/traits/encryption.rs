@@ -231,6 +231,8 @@ mod tests {
         }
     }
 
+    impl crate::EncryptNull for Fails {}
+
     /// A map that gives the key `a` twice.
     struct RepeatsAKey;
 
@@ -246,6 +248,8 @@ mod tests {
         }
     }
 
+    impl crate::EncryptNull for RepeatsAKey {}
+
     /// Text that says it is a date. The text is not a valid date.
     struct NotADate;
 
@@ -257,6 +261,8 @@ mod tests {
             self.visit_scalar(sink)
         }
     }
+
+    impl crate::EncryptNull for NotADate {}
 
     impl Scalar for NotADate {
         fn visit_scalar<S>(self, sink: S) -> Result<S::Ok, S::Error>
@@ -279,6 +285,8 @@ mod tests {
         }
     }
 
+    impl crate::EncryptNull for InTheClear {}
+
     /// A map that takes the sink of an entry and writes no value into it.
     struct DropsAnEntry;
 
@@ -292,6 +300,8 @@ mod tests {
             map.end()
         }
     }
+
+    impl crate::EncryptNull for DropsAnEntry {}
 
     /// A declaration that can encrypt whatever is inside it, and that takes
     /// a value of any shape.

@@ -98,8 +98,8 @@ pub trait FromScalar: Sized {
     /// type it reads a value of, for the built-in targets, so a `u64`
     /// field reads a `u32` field's `None` as it reads its values. Only a
     /// target that refuses zero needs this, to read its own `None`: a
-    /// fieldless enum with no variant at zero sets it to its
-    /// [`Encrypt::NULL_TYPE`](crate::Encrypt::NULL_TYPE).
+    /// fieldless enum with no variant at zero sets it to the type of its
+    /// typed [`EncryptNull::SEALED_NULL`](crate::EncryptNull::SEALED_NULL).
     const NULL_TYPE: Option<FixedType> = None;
     /// Convert a physical value with its logical annotation, or return `None`
     /// for a wrong kind, unsupported annotation, or out-of-range value.
@@ -432,5 +432,13 @@ impl<T: DecryptProtected> Decrypt for Protected<T> {
 
     fn reads_null(ty: FixedType) -> bool {
         T::reads_null(ty)
+    }
+
+    /// A struct field of a `Protected` type that the stored map lacks is
+    /// what `T` gives for it: `None` in a `Protected` for an `Option`. A
+    /// missing field has no plaintext, so the value that `T` gives contains
+    /// no secret.
+    fn missing_field(key: &'static str) -> Result<Self, DecodeError> {
+        T::missing_field(key).map(Protected::new)
     }
 }

@@ -5,7 +5,7 @@ use recipher_aead::plaintext::AnySink;
 use stack_encrypt::encrypt::{
     ciphertext, record, Declaration as _, EncryptionDeclaration as _, RecordDeclaration as _,
 };
-use stack_encrypt::{segment, Encrypt, KeysetCipher, Seq};
+use stack_encrypt::{segment, Encrypt, EncryptNull, KeysetCipher, Seq};
 
 #[derive(Encrypt)]
 struct User {
@@ -22,6 +22,8 @@ impl Encrypt for OfAnyShape {
         7u64.visit(sink)
     }
 }
+
+impl EncryptNull for OfAnyShape {}
 
 fn user() -> User {
     User {

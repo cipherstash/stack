@@ -1,4 +1,4 @@
-use crate::plaintext::{AnySink, Encrypt, EncryptRef, FixedType};
+use crate::plaintext::{AnySink, Encrypt, EncryptNull, EncryptRef, SealedNull};
 
 /// A borrowed plaintext as an [`Encrypt`] source: what
 /// [`EncryptRef::lend`] returns. It walks exactly as `&T` does.
@@ -13,10 +13,14 @@ impl<T: ?Sized> Copy for Lent<'_, T> {}
 
 impl<T: ?Sized + EncryptRef> Encrypt for Lent<'_, T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit_ref(sink)
     }
+}
+
+/// A `Lent` has the null of what it lends.
+impl<T: ?Sized + EncryptNull> EncryptNull for Lent<'_, T> {
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 /// A borrow of a `Lent` walks as the `Lent` does, so a `Lent` is itself
@@ -24,7 +28,6 @@ impl<T: ?Sized + EncryptRef> Encrypt for Lent<'_, T> {
 /// (`&Vec<Lent<T>>`) or in a derived struct's field.
 impl<T: ?Sized + EncryptRef> Encrypt for &Lent<'_, T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit_ref(sink)
     }

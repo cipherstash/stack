@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use recipher_aead::decrypt::{DecodeError, Never};
 use recipher_aead::plaintext::{
-    visit_seq, AnySink, Encrypt, EncryptRef, FixedType, Int, Logical, Physical, SeqSink, Sink,
-    TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    visit_seq, AnySink, Encrypt, EncryptNull, EncryptRef, FixedType, Int, Logical, Physical,
+    SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::{to_frame, OwnedFrame};
 
@@ -86,6 +86,8 @@ impl Encrypt for Value<'_> {
         }
     }
 }
+
+impl EncryptNull for Value<'_> {}
 
 /// The value of a label, read from the frame in its node. It is `None`
 /// when the bytes are not the frame of a value that [`frame_of`] writes.

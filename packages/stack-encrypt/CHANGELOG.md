@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`stack_encrypt::EncryptNull`.** The crate re-exports the trait of
+  `recipher-aead` that says how a null of a type is sealed. A type that
+  implements `Encrypt` needs an impl of it. With the re-export, a caller
+  who imports `Encrypt` from `stack_encrypt` can write that impl too.
+
 - **A declaration encrypts and decrypts a value or a record, under a
   context.** A declaration says how a value is sealed, and under which
   context. The value is walked once.

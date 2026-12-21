@@ -5,7 +5,7 @@
 //! with no `DecryptField` cannot open.
 use stack_encrypt::context::{AeadContext, RequiredContext};
 use stack_encrypt::target::{DecryptSource, Decryptable, EncryptTarget, Encryption};
-use stack_encrypt::{Encrypt, StackCipherText};
+use stack_encrypt::{Encrypt, EncryptNull, StackCipherText};
 use recipher_aead::plaintext::AnySink;
 use zeroize::Zeroize;
 
@@ -17,6 +17,8 @@ impl Encrypt for Name {
         self.0.visit(sink)
     }
 }
+
+impl EncryptNull for Name {}
 impl Encrypt for &Name {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.0.visit(sink)

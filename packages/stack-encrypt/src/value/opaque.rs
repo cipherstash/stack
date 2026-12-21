@@ -86,8 +86,10 @@ pub(crate) mod sealed {
 /// A `None` of a fixed-width type, such as `Option<i64>`, is encrypted as a
 /// null that is padded to the type's width. So its ciphertext is as long as
 /// the ciphertext of a `Some`, and the length does not show whether a value
-/// was present. Text has no fixed width, so the ciphertext of an
-/// `Option<String>` that is `None` is shorter than one that is `Some`.
+/// was present. Text and bytes have no fixed width. The `None` of an
+/// `Option<String>` is sealed as the one-byte null, which is as long as the
+/// ciphertext of an empty text. So its length shows only what the length of
+/// any text shows.
 ///
 /// ```
 /// # async fn example() -> Result<(), stack_encrypt::Error> {

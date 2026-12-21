@@ -4,7 +4,7 @@ use recipher_aead::plaintext::{
     Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
 };
 use recipher_aead::{EncryptError, ScalarOrNull};
-use recipher_normalize::Terms;
+use recipher_normalize::{Normalized, Terms};
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
@@ -203,29 +203,138 @@ impl IndexDeclaration for Equality {
     where
         K: 'static,
     {
-        let EqualityStaged { mut terms, refused } = staged;
-        if let Some(refused) = refused {
-            return Pending::failed(cipher, refused.into());
+        let EqualityStaged { terms, refused } = staged;
+        // The context is checked once, before the term of the value. So a
+        // declaration is refused for its context whatever its value.
+        outer
+            .check()
+            // The paths and the partitions. A bind is never in it.
+            .and_then(|()| {
+                outer
+                    .term()
+                    .ok_or_else(|| Error::Other(Box::new(EmptyError)))
+            })
+            .and_then(|context| refused.map_or(Ok(context), |refused| Err(refused.into())))
+            .and_then(|context| one_term(terms).map(|normalized| (normalized, context)))
+            .map(|(normalized, context)| {
+                // The view of the call shows the term's context beside the
+                // context of the ciphertext that it is stored with.
+                let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
+                cipher
+                    .equality_term_under(normalized, context.clone())
+                    .under_context(context, stored)
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// The normalized scalar of the one term of a value: a term at the root.
+/// A value with an equality domain is one scalar, and gives one term. A
+/// null gives the term of a null. A boolean gives no term. The rule is the
+/// one that every other equality term follows (`index::normalized`).
+fn one_term(mut terms: Vec<recipher_normalize::Term>) -> Result<Normalized, Error> {
+    match (terms.pop(), terms.is_empty()) {
+        (Some(term), true) if term.path.steps().is_empty() => Ok(term.normalized),
+        _ => Err(TermError::NoEqualityTerm.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kms::FakeDataKeySource;
+    use crate::tests::{cipher, with_paths};
+    use crate::{Encrypt, StackCipher};
+
+    // A declaration that can run has a component in its context, so no public
+    // call reaches a context with none. The tests call the step itself.
+
+    /// The term of `value`, derived under `outer`.
+    async fn derive(
+        cipher: &StackCipher<FakeDataKeySource>,
+        value: impl Encrypt,
+        outer: OuterContext,
+    ) -> Result<EqualityTerm, Error> {
+        let mut staged = EqualityStaged::default();
+        let walked = value.visit(equality().sink(&mut staged).checked()).is_ok();
+        assert!(walked, "the walk should take the value");
+        equality()
+            .derive_term(staged, &cipher.default_keyset(), &outer)
+            .await
+    }
+
+    /// Whether `result` is the refusal of a context with no component.
+    fn has_no_component<T>(result: &Result<T, Error>) -> bool {
+        matches!(result, Err(Error::Other(error)) if error.is::<EmptyError>())
+    }
+
+    mod given_a_context_with_no_component {
+        use super::*;
+
+        #[tokio::test]
+        async fn refuses_a_value() {
+            let cipher = cipher().await;
+
+            let refused = derive(&cipher, "ada@example.com", OuterContext::empty()).await;
+
+            assert!(
+                has_no_component(&refused),
+                "a term with no context should be refused, got: {refused:?}"
+            );
         }
-        // One term, at the root: the value is one scalar with an equality
-        // domain. A boolean gives no term. The rule is the one that every
-        // other equality term follows (`index::normalized`).
-        let normalized = match (terms.pop(), terms.is_empty()) {
-            (Some(term), true) if term.path.steps().is_empty() => term.normalized,
-            _ => return Pending::failed(cipher, TermError::NoEqualityTerm.into()),
-        };
-        if let Err(error) = outer.check() {
-            return Pending::failed(cipher, error);
+
+        #[tokio::test]
+        async fn refuses_a_null_of_text() {
+            let cipher = cipher().await;
+
+            let refused = derive(&cipher, None::<String>, OuterContext::empty()).await;
+
+            assert!(
+                has_no_component(&refused),
+                "a declaration should be refused for its context whatever its value, got: {refused:?}"
+            );
         }
-        // The paths and the partitions. A bind is never in it.
-        let Some(context) = outer.term() else {
-            return Pending::failed(cipher, Error::Other(Box::new(EmptyError)));
-        };
-        // The view of the call shows the term's context beside the context
-        // of the ciphertext that it is stored with.
-        let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
-        cipher
-            .equality_term_under(normalized, context.clone())
-            .under_context(context, stored)
+
+        #[tokio::test]
+        async fn refuses_a_bool_for_its_context_first() {
+            let cipher = cipher().await;
+
+            let refused = derive(&cipher, true, OuterContext::empty()).await;
+
+            assert!(
+                has_no_component(&refused),
+                "the context should be checked before the term of the value, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_text_that_it_cannot_normalize_for_its_context_first() {
+            let cipher = cipher().await;
+
+            // Unicode 16 assigns no character to U+0378.
+            let refused = derive(&cipher, "\u{0378}", OuterContext::empty()).await;
+
+            assert!(
+                has_no_component(&refused),
+                "the context should be checked before the text is normalized, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_a_null_of_text {
+        use super::*;
+
+        #[tokio::test]
+        async fn derives_the_term_of_a_null() {
+            let cipher = cipher().await;
+
+            let text = derive(&cipher, None::<String>, with_paths(["users"])).await;
+            let number = derive(&cipher, None::<u32>, with_paths(["users"])).await;
+
+            assert!(
+                matches!((&text, &number), (Ok(text), Ok(number)) if text == number),
+                "a null of text should have the term of every other null, got: {text:?} and {number:?}"
+            );
+        }
     }
 }

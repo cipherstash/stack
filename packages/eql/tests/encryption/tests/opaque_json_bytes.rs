@@ -34,8 +34,8 @@ use serde_json::{json, Value};
 use stack_encrypt::dynamic::{self, frame::OwnedFrame, record};
 use stack_encrypt::sealed::{Reader, Visitor};
 use stack_encrypt::{
-    AsProtectedRef as _, CipherText, Encrypt, EncryptInto, NonEmpty, SealedValue, StackCipher,
-    StackCipherText,
+    AsProtectedRef as _, CipherText, Encrypt, EncryptInto, EncryptNull, NonEmpty, SealedValue,
+    StackCipher, StackCipherText,
 };
 use stack_kms::{
     DataKey, DataKeySource, DataKeyWithTag, DeterministicSource, GenerateKeyPayload, IdentifiedBy,
@@ -277,6 +277,8 @@ fn row(value: OwnedFrame) -> OwnedFrame {
             recipher_aead::plaintext::visit_map(sink, Some(1), [("profile", &self.0)])
         }
     }
+
+    impl EncryptNull for Row {}
     frame(Row(value))
 }
 

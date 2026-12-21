@@ -1158,3 +1158,154 @@ mod given_a_record_with_an_indexed_field {
         );
     }
 }
+
+mod given_a_null {
+    use super::*;
+
+    /// `phone`, with an equality term, under a labelled path.
+    fn phone() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<Option<&'static str>>
+           + Queries<
+        op::Eq,
+        Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+                   + Encrypts<Option<&'static str>>,
+    > + Clone {
+        ciphertext()
+            .index(equality())
+            .path(label(segment!("users")))
+            .path(label(segment!("phone")))
+    }
+
+    #[tokio::test]
+    async fn writes_a_ciphertext_a_label_and_a_term_for_a_null_of_text() {
+        let cipher = stack_cipher().await;
+
+        let encrypted = phone()
+            .encrypt(None, &cipher.default_keyset())
+            .await
+            .expect("the null should encrypt");
+
+        assert_eq!(
+            keys(&encrypted),
+            ["c", "path", "eq"],
+            "a null of text should be sealed, with the label of its path and its term, as a value is"
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_the_term_of_a_typed_null_beside_its_ciphertext() {
+        let cipher = stack_cipher().await;
+
+        let encrypted = ciphertext()
+            .index(equality())
+            .path(segment!("users"))
+            .path(segment!("age"))
+            .encrypt(None::<u32>, &cipher.default_keyset())
+            .await
+            .expect("the typed null should encrypt");
+
+        assert_eq!(
+            keys(&encrypted),
+            ["c", "eq"],
+            "a typed null should be sealed, and its term written"
+        );
+    }
+
+    #[tokio::test]
+    async fn gives_a_query_that_matches_the_term_of_a_stored_null() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let stored = phone()
+            .encrypt(None, &keyset)
+            .await
+            .expect("the null should encrypt");
+        let query = phone()
+            .query::<op::Eq>()
+            .encrypt(None::<&str>, &keyset)
+            .await
+            .expect("the query of a null should encrypt");
+
+        assert_eq!(
+            term(&query),
+            term(&stored),
+            "the query of a null should find a stored null of text"
+        );
+    }
+
+    #[tokio::test]
+    async fn keeps_the_place_of_a_null_of_text_in_a_sequence() {
+        let cipher = stack_cipher().await;
+        let tags = || sequence().each(ciphertext().index(equality()).path(segment!("tags")));
+
+        let encrypted = tags()
+            .encrypt(vec![Some("admin"), None], &cipher.default_keyset())
+            .await
+            .expect("each element should be sealed");
+        let CipherText::Sequence(elements) = &encrypted else {
+            panic!("expected a sequence, got: {encrypted:?}");
+        };
+        let each: Vec<Vec<String>> = elements.iter().map(keys).collect();
+        let opened: Vec<Option<String>> = tags()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the sequence should decrypt");
+
+        assert_eq!(
+            each,
+            [
+                vec!["c".to_owned(), "eq".to_owned()],
+                vec!["c".to_owned(), "eq".to_owned()]
+            ],
+            "a null of text should be sealed in its place, with its term"
+        );
+        assert_eq!(
+            opened,
+            [Some("admin".to_owned()), None],
+            "the null should decrypt into `None`"
+        );
+    }
+
+    #[tokio::test]
+    async fn writes_an_entry_for_a_null_of_text_in_a_record() {
+        #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
+        struct User {
+            email: String,
+            phone: Option<String>,
+        }
+        let cipher = stack_cipher().await;
+        let users = || {
+            record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("email")))
+                .field(
+                    "phone",
+                    ciphertext().index(equality()).path(segment!("phone")),
+                )
+        };
+        let user = User {
+            email: EMAIL.to_owned(),
+            phone: None,
+        };
+
+        let encrypted = users()
+            .encrypt(&user, &cipher.default_keyset())
+            .await
+            .expect("the record should be sealed");
+        let names: Vec<String> = match &encrypted {
+            CipherText::Map(fields) => fields.iter().map(|(name, _)| name.clone()).collect(),
+            other => panic!("expected a map of fields, got: {other:?}"),
+        };
+        let opened: User = users()
+            .decrypt(encrypted, &cipher)
+            .await
+            .expect("the record should open");
+
+        assert_eq!(
+            names,
+            ["email", "phone"],
+            "an indexed field whose value is a null of text should have an entry"
+        );
+        assert_eq!(opened, user, "the null should open as `None`");
+    }
+}

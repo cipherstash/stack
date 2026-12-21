@@ -12,23 +12,26 @@ use std::collections::{BTreeMap, HashMap};
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected, ProtectedRef};
 use zeroize::Zeroize;
 
-use crate::plaintext::kinds::{FixedType, Float, Logical, Physical, Width};
+use crate::plaintext::kinds::{FixedType, Float, Logical, Physical};
 use crate::plaintext::sealed::Sealed;
 use crate::plaintext::{
-    depth, visit_seq, AnySink, Encrypt, EncryptMap, EncryptRef, EncryptSeq, MapSink, Scalar,
-    ScalarOrNull, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
-    Transparent,
+    depth, visit_seq, AnySink, Encrypt, EncryptMap, EncryptNull, EncryptRef, EncryptSeq, MapSink,
+    Scalar, ScalarOrNull, SealedNull, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough,
+    TakesScalar, TakesSeq, Transparent, ValueKind,
 };
 
 macro_rules! int {
-    ($($ty:ty => $width:ident),* $(,)?) => {
+    ($($ty:ty => $kind:ident),* $(,)?) => {
         $(
             impl Encrypt for $ty {
                 const DEPTH: Option<usize> = depth::SCALAR;
-                const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::$width);
                 fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                     self.visit_scalar(sink)
                 }
+            }
+
+            impl EncryptNull for $ty {
+                const SEALED_NULL: SealedNull = ValueKind::$kind.sealed_null();
             }
 
             impl Scalar for $ty {
@@ -39,7 +42,6 @@ macro_rules! int {
 
             impl Encrypt for &$ty {
                 const DEPTH: Option<usize> = depth::SCALAR;
-                const NULL_TYPE: Option<FixedType> = <$ty as Encrypt>::NULL_TYPE;
                 fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                     self.visit_scalar(sink)
                 }
@@ -55,8 +57,8 @@ macro_rules! int {
 }
 
 int! {
-    i8 => I8, i16 => I16, i32 => I32, i64 => I64, i128 => I128,
-    u16 => U16, u32 => U32, u64 => U64, u128 => U128,
+    i8 => Int8, i16 => Int16, i32 => Int32, i64 => Int64, i128 => Int128,
+    u16 => UInt16, u32 => UInt32, u64 => UInt64, u128 => UInt128,
 }
 
 impl Encrypt for bool {
@@ -64,6 +66,10 @@ impl Encrypt for bool {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for bool {
+    const SEALED_NULL: SealedNull = ValueKind::Bool.sealed_null();
 }
 
 impl Scalar for bool {
@@ -74,10 +80,13 @@ impl Scalar for bool {
 
 impl Encrypt for f32 {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::F32);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for f32 {
+    const SEALED_NULL: SealedNull = ValueKind::Float32.sealed_null();
 }
 
 impl Scalar for f32 {
@@ -88,10 +97,13 @@ impl Scalar for f32 {
 
 impl Encrypt for f64 {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::F64);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl EncryptNull for f64 {
+    const SEALED_NULL: SealedNull = ValueKind::Float64.sealed_null();
 }
 
 impl Scalar for f64 {
@@ -107,7 +119,6 @@ macro_rules! by_ref {
         $(
             impl Encrypt for &$ty {
                 const DEPTH: Option<usize> = depth::SCALAR;
-                const NULL_TYPE: Option<FixedType> = <$ty as Encrypt>::NULL_TYPE;
                 fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
                     self.visit_scalar(sink)
                 }
@@ -123,6 +134,12 @@ macro_rules! by_ref {
 }
 
 by_ref!(bool, f32, f64);
+
+/// A `str` is text. Only its borrow is a source. The borrow takes this
+/// answer.
+impl EncryptNull for str {
+    const SEALED_NULL: SealedNull = ValueKind::String.sealed_null();
+}
 
 impl Encrypt for &str {
     const DEPTH: Option<usize> = depth::SCALAR;
@@ -148,6 +165,10 @@ impl Encrypt for String {
     }
 }
 
+impl EncryptNull for String {
+    const SEALED_NULL: SealedNull = ValueKind::String.sealed_null();
+}
+
 impl Scalar for String {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         Protected::new(self).visit_scalar(sink)
@@ -165,6 +186,12 @@ impl Scalar for &String {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Text(self))
     }
+}
+
+/// A `[u8]` is bytes. Only its borrow is a source. The borrow takes this
+/// answer.
+impl EncryptNull for [u8] {
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
 }
 
 impl Encrypt for &[u8] {
@@ -189,6 +216,10 @@ impl Encrypt for Vec<u8> {
     }
 }
 
+impl EncryptNull for Vec<u8> {
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
+}
+
 impl Scalar for Vec<u8> {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         Protected::new(self).visit_scalar(sink)
@@ -200,6 +231,10 @@ impl<const N: usize> Encrypt for [u8; N] {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+impl<const N: usize> EncryptNull for [u8; N] {
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
 }
 
 impl<const N: usize> Scalar for [u8; N] {
@@ -248,6 +283,10 @@ impl Encrypt for Bytes<'_> {
     }
 }
 
+impl EncryptNull for Bytes<'_> {
+    const SEALED_NULL: SealedNull = ValueKind::Bytes.sealed_null();
+}
+
 impl Scalar for Bytes<'_> {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Bytes(self.0))
@@ -279,6 +318,8 @@ impl Encrypt for Raw<'_> {
         self.visit_scalar(sink)
     }
 }
+
+impl EncryptNull for Raw<'_> {}
 
 impl Scalar for Raw<'_> {
     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -334,7 +375,6 @@ scalar! {
 /// inside a `Protected`: each field is then visited as `&&'a str`.
 impl<T: ?Sized + EncryptRef> Encrypt for &&T {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         (**self).visit_ref(sink)
     }
@@ -361,15 +401,18 @@ impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
 /// `42i32`, `Some(vec![1u8, 2])` is one bytes leaf, and
 /// `Some(vec![1i32, 2])` is a sequence of two int leaves.
 ///
-/// A `None` is always one leaf, whatever `T` is. When `T` has a
-/// [`NULL_TYPE`](Encrypt::NULL_TYPE) type (an int, a float, a date, a timestamp,
-/// a decimal, a uuid), that leaf is a typed null, which the encrypting
-/// sink pads to the length of a `Some`, to prevent differentiating between
-/// an absent value and a present value.
+/// A `None` is always one null, whatever `T` is.
+/// [`SEALED_NULL`](EncryptNull::SEALED_NULL) of `T` says which:
 ///
-/// Otherwise (text, bytes, a bool, a container) it is the plain
-/// null, the same leaf as a host null. An `Option<Option<T>>` has `T`'s
-/// type too, so its two `None`s seal alike, as they always have.
+/// - For an int, a float, a date, a timestamp, a decimal, or a UUID, it is a
+///   typed null. The encrypting sink pads it to the length of a `Some`. So
+///   the length does not show which values are absent.
+/// - For a bool, text, bytes and a container, it is the plain null, the
+///   same leaf as a host null. The plain null is one byte: as long as a
+///   bool's leaf, and as long as the leaf of an empty text or bytes.
+///
+/// An `Option<Option<T>>` has `T`'s null too, so its two `None`s seal
+/// alike, as they always have.
 ///
 /// An `Option<T>` is not a [`Scalar`], even when `T` is: its walk is one
 /// leaf, but a caller that bounds on `Scalar` asks for a value that is
@@ -412,13 +455,15 @@ impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
 ///
 /// // `Option<String>` and `Option<Vec<u8>>`: a `String` or a `Vec<u8>` is
 /// // a text or bytes leaf, the tag and the bytes, and so is a `Some`. A
-/// // `None` is the one-byte plain null; there is no width to hide.
+/// // `None` is the one-byte plain null, as long as an empty text or bytes.
 /// assert!(leaf(String::from("hi"))? == shape(tags::STRING, 3));
 /// assert!(leaf(Some(String::from("hi")))? == shape(tags::STRING, 3));
 /// assert!(leaf(vec![1u8, 2])? == shape(tags::BYTES, 3));
 /// assert!(leaf(Some(vec![1u8, 2]))? == shape(tags::BYTES, 3));
 /// assert!(leaf(None::<String>)? == shape(tags::NULL, 1));
+/// assert!(leaf(String::new())? == shape(tags::STRING, 1));
 /// assert!(leaf(None::<Vec<u8>>)? == shape(tags::NULL, 1));
+/// assert!(leaf(Vec::<u8>::new())? == shape(tags::BYTES, 1));
 ///
 /// // `Option<Vec<i32>>`: a `Some` is a sequence with one int leaf per
 /// // element, two here, and a `None` is still the one plain null leaf.
@@ -435,7 +480,6 @@ impl<'b, T: ?Sized + EncryptRef> Transparent for &&'b T {
 /// ```
 impl<T: Encrypt> Encrypt for Option<T> {
     const DEPTH: Option<usize> = T::DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(v) => v.visit(sink),
@@ -444,27 +488,31 @@ impl<T: Encrypt> Encrypt for Option<T> {
     }
 }
 
+/// An `Option<T>` has the null of `T`, so its two `None`s seal alike.
+impl<T: EncryptNull> EncryptNull for Option<T> {
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
+}
+
 impl<T: EncryptRef> Encrypt for &Option<T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(v) => v.visit_ref(sink),
-            None => null_of(T::REF_NULL_TYPE, sink),
+            None => null_of(T::SEALED_NULL, sink),
         }
     }
 }
 
-/// The null an absent `T` walks as: typed if `T` is fixed width.
+/// The null an absent `T` walks as: the null that `T::SEALED_NULL` says.
 fn null<T: Encrypt, S: TakesNull>(sink: S) -> Result<S::Ok, S::Error> {
-    null_of(T::NULL_TYPE, sink)
+    null_of(T::SEALED_NULL, sink)
 }
 
-/// The null of a value whose fixed type is `fixed`.
-fn null_of<S: TakesNull>(fixed: Option<FixedType>, sink: S) -> Result<S::Ok, S::Error> {
-    match fixed {
-        Some(ty) => sink.typed_null(ty),
-        None => sink.null(),
+/// The null that `sealed` names: a typed null or the plain null.
+fn null_of<S: TakesNull>(sealed: SealedNull, sink: S) -> Result<S::Ok, S::Error> {
+    match sealed {
+        SealedNull::Typed(ty) => sink.typed_null(ty),
+        SealedNull::Plain => sink.null(),
     }
 }
 
@@ -510,7 +558,7 @@ where
     fn visit_scalar_or_null<S: TakesScalar + TakesNull>(self, sink: S) -> Result<S::Ok, S::Error> {
         match self {
             Some(value) => value.visit_scalar(sink),
-            None => null_of(T::REF_NULL_TYPE, sink),
+            None => null_of(T::SEALED_NULL, sink),
         }
     }
 }
@@ -520,11 +568,15 @@ where
 /// zeroized when the wrapper drops at the end of it.
 impl<T: Zeroize + EncryptRef> Encrypt for Protected<T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_ref(sink)
         // `self` drops here and zeroizes the whole value.
     }
+}
+
+/// A protected value has the null of what it wraps.
+impl<T: Zeroize + EncryptNull> EncryptNull for Protected<T> {
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 /// A protected scalar is the scalar it wraps, walked as a borrow.
@@ -542,7 +594,6 @@ where
 /// does the wiping.
 impl<T: Zeroize + EncryptRef> Encrypt for &Protected<T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_ref(sink)
     }
@@ -581,10 +632,14 @@ where
 /// nothing, because nothing wipes it.
 impl<T: ?Sized + EncryptRef> Encrypt for ProtectedRef<'_, T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.risky_ref().visit_ref(sink)
     }
+}
+
+/// A protected borrow has the null of what it borrows.
+impl<T: ?Sized + EncryptNull> EncryptNull for ProtectedRef<'_, T> {
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
 }
 
 /// A protected borrow of a scalar is that scalar.
@@ -601,7 +656,6 @@ where
 /// `ProtectedRef` field, or an `&Option<ProtectedRef<_>>`, walks it this way.
 impl<T: ?Sized + EncryptRef> Encrypt for &ProtectedRef<'_, T> {
     const DEPTH: Option<usize> = T::REF_DEPTH;
-    const NULL_TYPE: Option<FixedType> = T::REF_NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         // `ProtectedRef` is not `Copy`, so walk the borrow it wraps, which
         // is what the owned impl does.
@@ -800,6 +854,9 @@ impl<T: Encrypt> Encrypt for Vec<T> {
     }
 }
 
+// Bounded on `T`, so that it does not overlap the impl for `Vec<u8>`.
+impl<T: EncryptNull> EncryptNull for Vec<T> {}
+
 impl<T: Encrypt> EncryptSeq for Vec<T> {
     fn visit_seq<S: TakesSeq>(self, sink: S) -> Result<S::Ok, S::Error> {
         let len = Some(self.len());
@@ -947,6 +1004,10 @@ impl<T: EncryptRef> EncryptSeq for &Vec<T> {
     }
 }
 
+/// A slice of any other source is a sequence. Bounded on `T`, so that it
+/// does not overlap the impl for `[u8]`.
+impl<T: EncryptNull> EncryptNull for [T] {}
+
 impl<T: EncryptRef> Encrypt for &[T] {
     const DEPTH: Option<usize> = depth::container(T::REF_DEPTH);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -1037,6 +1098,8 @@ where
     }
 }
 
+impl<I> EncryptNull for Seq<I> {}
+
 impl<I> EncryptSeq for Seq<I>
 where
     I: IntoIterator,
@@ -1056,6 +1119,8 @@ impl<K: AsRef<str>, V: Encrypt> Encrypt for HashMap<K, V> {
     }
 }
 
+impl<K, V> EncryptNull for HashMap<K, V> {}
+
 impl<K: AsRef<str>, V: Encrypt> EncryptMap for HashMap<K, V> {
     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
         let mut map = sink.map(Some(self.len()))?;
@@ -1072,6 +1137,8 @@ impl<K: AsRef<str>, V: Encrypt> Encrypt for BTreeMap<K, V> {
         self.visit_map(sink)
     }
 }
+
+impl<K, V> EncryptNull for BTreeMap<K, V> {}
 
 impl<K: AsRef<str>, V: Encrypt> EncryptMap for BTreeMap<K, V> {
     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -1130,10 +1197,13 @@ mod jiff_sources {
 
     impl Encrypt for Date {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Date), Width::I32);
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.visit_scalar(sink)
         }
+    }
+
+    impl EncryptNull for Date {
+        const SEALED_NULL: SealedNull = ValueKind::Date.sealed_null();
     }
 
     impl Scalar for Date {
@@ -1152,11 +1222,13 @@ mod jiff_sources {
     /// built instead.
     impl Encrypt for Timestamp {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const NULL_TYPE: Option<FixedType> =
-            FixedType::new(Some(Logical::Timestamp(TimeUnit::Nanos)), Width::I128);
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.visit_scalar(sink)
         }
+    }
+
+    impl EncryptNull for Timestamp {
+        const SEALED_NULL: SealedNull = ValueKind::Timestamp.sealed_null();
     }
 
     impl Scalar for Timestamp {
@@ -1173,7 +1245,6 @@ mod jiff_sources {
 
     impl Encrypt for &Date {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const NULL_TYPE: Option<FixedType> = Date::NULL_TYPE;
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.visit_scalar(sink)
         }
@@ -1187,7 +1258,6 @@ mod jiff_sources {
 
     impl Encrypt for &Timestamp {
         const DEPTH: Option<usize> = depth::SCALAR;
-        const NULL_TYPE: Option<FixedType> = <Timestamp as Encrypt>::NULL_TYPE;
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             self.visit_scalar(sink)
         }
@@ -1207,11 +1277,15 @@ mod jiff_sources {
 impl Encrypt for rust_decimal::Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
     /// Every scale shares the one typed null: the scale is in the payload.
-    const NULL_TYPE: Option<FixedType> =
-        FixedType::new(Some(Logical::Decimal { scale: 0 }), Width::I128);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+#[cfg(feature = "rust_decimal")]
+#[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
+impl EncryptNull for rust_decimal::Decimal {
+    const SEALED_NULL: SealedNull = ValueKind::Decimal.sealed_null();
 }
 
 #[cfg(feature = "rust_decimal")]
@@ -1230,7 +1304,6 @@ impl Scalar for rust_decimal::Decimal {
 #[cfg_attr(docsrs, doc(cfg(feature = "rust_decimal")))]
 impl Encrypt for &rust_decimal::Decimal {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = <rust_decimal::Decimal as Encrypt>::NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
@@ -1253,10 +1326,15 @@ impl Encrypt for uuid::Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
     /// Sixteen bytes under the uuid type: the one bytes leaf whose width is
     /// fixed.
-    const NULL_TYPE: Option<FixedType> = FixedType::new(Some(Logical::Uuid), Width::Bytes16);
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }
+}
+
+#[cfg(feature = "uuid")]
+#[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
+impl EncryptNull for uuid::Uuid {
+    const SEALED_NULL: SealedNull = ValueKind::Uuid.sealed_null();
 }
 
 #[cfg(feature = "uuid")]
@@ -1271,7 +1349,6 @@ impl Scalar for uuid::Uuid {
 #[cfg_attr(docsrs, doc(cfg(feature = "uuid")))]
 impl Encrypt for &uuid::Uuid {
     const DEPTH: Option<usize> = depth::SCALAR;
-    const NULL_TYPE: Option<FixedType> = <uuid::Uuid as Encrypt>::NULL_TYPE;
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit_scalar(sink)
     }

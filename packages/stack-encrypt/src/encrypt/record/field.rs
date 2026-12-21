@@ -1032,6 +1032,8 @@ mod tests {
         }
     }
 
+    impl crate::EncryptNull for User {}
+
     fn ada() -> User {
         User {
             email: "ada@example.com",
@@ -1050,6 +1052,8 @@ mod tests {
             self.visit_map(sink)
         }
     }
+
+    impl crate::EncryptNull for OnlyEmail {}
 
     /// The value is a map, so a record encrypts it.
     impl EncryptMap for OnlyEmail {

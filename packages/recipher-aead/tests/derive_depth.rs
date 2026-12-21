@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use recipher_aead::frame::MAX_DEPTH;
 use recipher_aead::plaintext::{depth, AnySink, EncryptRef, TakesPassthrough};
-use recipher_aead::{plan, Encrypt, EncryptError, MapSink, Unencryptable};
+use recipher_aead::{plan, Encrypt, EncryptError, EncryptNull, MapSink, Unencryptable};
 use vitaminc_protected::Protected;
 
 type V2<T> = Vec<Vec<T>>;
@@ -126,6 +126,8 @@ impl Encrypt for PassesThroughDeeper {
         map.end()
     }
 }
+
+impl EncryptNull for PassesThroughDeeper {}
 
 #[test]
 fn the_walk_agrees_with_depth_at_the_limit_for_passthrough() {

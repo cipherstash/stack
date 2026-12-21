@@ -227,6 +227,8 @@ fn the_subtree_of_a_passthrough_where_a_record_should_be_is_read_so_a_source_fai
         }
     }
 
+    impl crate::EncryptNull for FailsInAPassthrough {}
+
     for (in_a_batch, row) in [(false, None), (true, Some(1))] {
         let failed = into_raw_fields(&FailsInAPassthrough { in_a_batch })
             .err()
@@ -331,6 +333,8 @@ fn a_source_failure_names_the_field_and_row_it_was_reading() {
         }
     }
 
+    impl crate::EncryptNull for Fails {}
+
     let failed = into_raw_fields(&Fails {
         rows: 3,
         after_the_record: false,
@@ -416,6 +420,8 @@ fn a_source_failure_names_only_the_field_and_row_still_open() {
             }
         }
     }
+
+    impl crate::EncryptNull for At {}
     for (at, field, row) in [
         (At::BetweenFields, None, Some(0)),
         (At::InsideAList, Some("tags"), Some(0)),
@@ -458,6 +464,8 @@ fn a_batch_element_left_unwritten_is_refused_naming_its_row() {
             seq.end()
         }
     }
+
+    impl crate::EncryptNull for DropsARow {}
     for dropped in [0, 1] {
         let refused = into_raw_fields(&DropsARow { dropped })
             .err()
@@ -485,6 +493,8 @@ fn an_unwritten_entry_is_refused_naming_it() {
             map.end()
         }
     }
+
+    impl crate::EncryptNull for DropsAnEntry {}
     let refused = into_raw_fields(&DropsAnEntry).err().expect("refused");
     assert_eq!(
         refused.field.as_deref(),
@@ -512,6 +522,8 @@ fn a_row_that_is_a_known_logical_over_a_null_is_a_null() {
             seq.end()
         }
     }
+
+    impl crate::EncryptNull for Rows {}
     let Ok(OneOrMany::Many(rows)) = into_raw_fields(&Rows) else {
         panic!("a batch");
     };

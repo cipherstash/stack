@@ -399,7 +399,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use recipher_aead::plaintext::AnySink;
-    use recipher_aead::{Encrypt, Int};
+    use recipher_aead::{Encrypt, EncryptNull, Int};
     use vitaminc_protected::Controlled;
 
     use super::*;
@@ -432,6 +432,8 @@ mod tests {
         }
     }
 
+    impl EncryptNull for Scalar<'_> {}
+
     /// `.0` arrays, each inside the one before. The innermost is empty.
     struct Nested(usize);
 
@@ -444,6 +446,8 @@ mod tests {
             seq.end()
         }
     }
+
+    impl EncryptNull for Nested {}
 
     #[test]
     fn scalars_are_written_as_json() {
@@ -607,6 +611,8 @@ mod tests {
                 "in the clear".visit(sink.passthrough()?)
             }
         }
+
+        impl EncryptNull for Clear {}
         let fault = text_within(Clear, 127).expect_err("a passthrough");
         assert_eq!(fault.refusal(), None);
         assert!(!fault.reason().contains("in the clear"));

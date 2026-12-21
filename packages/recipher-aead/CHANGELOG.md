@@ -56,6 +56,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Every type that was a `ScalarOrNull` through this crate's impls still is one. `Scalar`, `EncryptSeq`, and `EncryptMap` stay open.
   The first decision record of the crate has an amendment for the traits of each shape.
 
+- **Breaking:** one rule says how a null of a type is sealed.
+  Every null is sealed. AES-GCM keeps the length of the plaintext, so the rule picks the null whose length shows the least.
+  - `EncryptNull::SEALED_NULL`, a `SealedNull`, takes the place of `Encrypt::NULL_TYPE` and of `EncryptRef::REF_NULL_TYPE`.
+    The value is `ValueKind::sealed_null()` of the type's kind:
+    - `SealedNull::Typed`, a typed null as long as a value, for an int, a float, a decimal, a date, a timestamp, or a UUID;
+    - `SealedNull::Plain`, the one-byte null leaf, for a bool, text, bytes, a container, or a JSON document.
+    The null leaf is as long as the leaf of a bool, of an empty text, and of empty bytes. So the length of a null of text or bytes shows only what the length of any value of the type shows.
+    Before, `NULL_TYPE` was the `FixedType` of the typed null, and `None` meant the plain null.
+    Change `const NULL_TYPE: Option<FixedType> = FixedType::plain(Width::I32);` to `const SEALED_NULL: SealedNull = ValueKind::Int32.sealed_null();`, and move it into an impl of `EncryptNull`. Change `const NULL_TYPE: Option<FixedType> = None;` to an impl of `EncryptNull` with no items: the default is `SealedNull::Plain`.
+  - `ValueKind::sealed_null()` is new, and returns a `SealedNull`. `ValueKind::is_fixed_width()` is new: it is true for a bool and for each kind with a typed null.
+  - `EncryptNull` is a new trait, and a supertrait of `Encrypt` and of `EncryptRef`. Its one item is `SEALED_NULL`. This crate implements it for `&T`, for every `T`, with the answer of `T`. So a borrow has no answer of its own. `None::<T>`, `&None::<T>`, `None::<&T>`, `Protected<Option<T>>`, and a lent `Option<T>` seal their `None` alike.
+    Before, a type had two answers: `NULL_TYPE` in its impl of `Encrypt` for `T`, and `NULL_TYPE` in its impl of `Encrypt` for `&T`. `REF_NULL_TYPE` was the second, and a borrowed or protected `Option<T>` read it. A hand-written type could set only the first. Its borrowed `None` was then a one-byte null, and its owned `None` a typed null as long as a value.
+    Every hand-written impl of `Encrypt` for an owned type compiled before with no other impl. It now needs an impl of `EncryptNull` for that type: `impl EncryptNull for Blob {}` for a type whose null is the null leaf. So does a type whose only impl is for its borrow. Remove each `NULL_TYPE` from an impl of `Encrypt` for `&T`. The constant is not a member of `Encrypt` any more. The borrow takes the answer of `T`.
+  - A test checks the constant of each Rust type of this crate against the rule of its kind. Another checks that a sealed `None::<String>` is as long as a sealed `""`, and a sealed `None::<Vec<u8>>` as long as sealed empty bytes.
+  - A null of a container is the one-byte null leaf. An empty sequence or map is a marker with an empty plaintext. So a sealed null of a container is one byte longer than a sealed empty container. The null of a JSON document is the null leaf too. It is one byte shorter than the shortest document.
+  - `FromScalar::NULL_TYPE` does not change. The constant says which typed null a target reads as `None`.
+  - A struct field of a `Protected` type that the stored map lacks is what the type in it gives. So a missing `Protected<Option<T>>` field is a protected `None`, as a missing `Option<T>` field is `None`. Before, `Protected<T>` refused every missing field with `DecodeError::MissingField`.
+  - The wire format does not change, so every stored value still opens. One value is sealed with new bytes. A hand-written type with a typed null sealed its borrowed `None` as the one-byte null leaf. It now seals it as its typed null, so the bytes and the length of that `None` change.
+
 ### Added
 
 - `Seq<I>` makes an iterator a sequence: `Seq(rows.map(..))`. `Seq` takes a value that has `into_iter`. Each item is one element, in the order of the iterator. `Seq` is an `Encrypt` and an `EncryptSeq`, and nothing else. The walk of a `Seq` gives the elements that a `Vec` of the same items gives, so the stored form is the same (#2123).

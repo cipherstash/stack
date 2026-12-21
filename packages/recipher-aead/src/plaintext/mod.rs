@@ -57,6 +57,108 @@ pub use adapters::{Lent, Tee};
 pub use checked::{Checked, MapOnly, PassthroughOnly, ScalarOnly, ScalarOrNullOnly, SeqOnly};
 pub use value_kind::{ParseValueKindError, SealedNull, ValueKind};
 
+/// How a null of a type is sealed. Each type has one answer, and a borrow
+/// of the type has the same answer.
+///
+/// [`SEALED_NULL`](Self::SEALED_NULL) is the answer. An `Option<T>` walks
+/// its `None` as the null that `T`'s answer names. So do the borrowed and
+/// protected forms of an `Option<T>`: `&Option<T>`, `Protected<Option<T>>`,
+/// `ProtectedRef<Option<T>>`, and a [`Lent`] of one.
+///
+/// This crate implements `EncryptNull` for `&T` once, for every `T`, with
+/// the answer of `T`. No other impl can give a borrow an answer of its own.
+/// So `None::<T>` and `&None::<T>` always seal alike, and so do
+/// `None::<&T>` and `None::<T>`.
+///
+/// Every type that implements [`Encrypt`] implements `EncryptNull`, because
+/// `EncryptNull` is a supertrait of `Encrypt`. So does every type whose
+/// borrow implements `Encrypt`, such as `str`, because `EncryptNull` is a
+/// supertrait of [`EncryptRef`] too. `#[derive(Encrypt)]` writes the impl.
+/// A type that takes the default needs one line:
+/// `impl EncryptNull for Blob {}`.
+///
+/// A hand-written type of a fixed width sets the answer of its kind. Then
+/// a `None` and a borrowed `None` are both as long as a value:
+///
+/// ```
+/// use std::convert::Infallible;
+/// use recipher_aead::plaintext::{depth, AnySink, Physical};
+/// use recipher_aead::{plan, tags, CipherText, Encrypt, EncryptError, EncryptNull, SealedNull, ValueKind};
+/// use vitaminc_protected::{Controlled, Equatable, Protected};
+///
+/// /// A temperature, sealed as an `i32`.
+/// struct Celsius(i32);
+///
+/// impl EncryptNull for Celsius {
+///     const SEALED_NULL: SealedNull = ValueKind::Int32.sealed_null();
+/// }
+///
+/// impl Encrypt for Celsius {
+///     const DEPTH: Option<usize> = depth::SCALAR;
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         sink.scalar(None, Physical::Int(self.0.into()))
+///     }
+/// }
+///
+/// // The borrow needs no answer: it has the answer of `Celsius`.
+/// impl Encrypt for &Celsius {
+///     const DEPTH: Option<usize> = depth::SCALAR;
+///     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+///         sink.scalar(None, Physical::Int(self.0.into()))
+///     }
+/// }
+///
+/// /// A leaf's tag and its length in bytes, compared but never read.
+/// type Shape = Equatable<Protected<[u8; 2]>>;
+///
+/// fn leaf<P: Encrypt>(value: P) -> Result<Shape, EncryptError<Infallible>> {
+///     match plan::<_, Infallible>(value)? {
+///         CipherText::Single(leaf) => Ok(leaf
+///             .map(|bytes| [bytes[0], u8::try_from(bytes.len()).expect("short")])
+///             .into()),
+///         _ => panic!("not one leaf"),
+///     }
+/// }
+///
+/// let typed_null: Shape = Equatable::new([tags::TYPED_NULL, 5]);
+/// assert!(leaf(None::<Celsius>)? == typed_null);
+/// assert!(leaf(&None::<Celsius>)? == typed_null);
+/// assert!(leaf(None::<&Celsius>)? == typed_null);
+/// # Ok::<(), EncryptError<Infallible>>(())
+/// ```
+pub trait EncryptNull {
+    /// How a null of this type is sealed. Every null is sealed.
+    ///
+    /// AES-GCM keeps the length of the plaintext. So a sealed null that is
+    /// shorter than every sealed value shows that the value is absent. The
+    /// rule is [`ValueKind::sealed_null`], and a type of a kind gives the
+    /// answer of its kind:
+    ///
+    /// | The type | The constant | `Option<Self>` walks its `None` as |
+    /// |---|---|---|
+    /// | An int, a float, a date, a timestamp, a decimal, a UUID | `SealedNull::Typed(..)` | [`TakesNull::typed_null`], padded to the length of a value |
+    /// | Any other type: a bool, text, bytes, a container, a JSON document, a type whose shape depends on the value | `SealedNull::Plain`, the default | [`TakesNull::null`]: the null leaf |
+    ///
+    /// The null leaf is one byte. A sealed bool is one byte too. Text and
+    /// bytes are sealed with no length prefix, so an empty text or bytes is
+    /// one byte, as the null leaf is. So the length of a sealed null of
+    /// these types shows only what the length of any value shows.
+    ///
+    /// [`Decrypt`](crate::Decrypt) reads a typed null back only into an
+    /// `Option` of the same type. A typed null must be of the type that
+    /// [`visit`](Encrypt::visit) always walks, normalised as
+    /// [`FixedType`] normalises it. If not, a `None` and a `Some` seal at
+    /// different lengths. Take the constant from the kind, as this crate's
+    /// impls do: `ValueKind::Int32.sealed_null()`.
+    const SEALED_NULL: SealedNull = SealedNull::Plain;
+}
+
+/// A borrow has the answer of the type that it borrows. This is the only
+/// impl for a borrow, so a borrow cannot have another answer.
+impl<T: ?Sized + EncryptNull> EncryptNull for &T {
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
+}
+
 /// A value that can describe itself to a sink of any shape, an
 /// [`AnySink`].
 ///
@@ -96,7 +198,13 @@ pub use value_kind::{ParseValueKindError, SealedNull, ValueKind};
 /// hand-written leaf that owns a secret buffer should wrap itself the same
 /// way, and a hand-written container should not drop unvisited children
 /// bare.
-pub trait Encrypt {
+///
+/// # The null of the type
+///
+/// How a null of the type is sealed is the answer of [`EncryptNull`], a
+/// supertrait. The impl for `&T` takes the answer of `T`. So a value and
+/// its borrow cannot seal a null at two lengths.
+pub trait Encrypt: EncryptNull {
     /// How deep a value of this type can nest below its own root, when the
     /// type alone fixes it: `Some(0)` for a scalar, one more than its
     /// deepest child for a sequence or map (see [`depth`]). `None`, the
@@ -111,21 +219,6 @@ pub trait Encrypt {
     /// value that is too deep. It must never be more than the deepest a
     /// value of the type can nest, or a type that is fine fails to compile.
     const DEPTH: Option<usize> = None;
-
-    /// The fixed-width scalar type that a null of this type stands for, if
-    /// the type has one: an int, a float, a date, a timestamp, a decimal. `None`, the
-    /// default, for everything else: a bool (whose leaf is already as short
-    /// as a null's), text, bytes, a container, a value whose type depends
-    /// on the value.
-    ///
-    /// `Option<Self>` walks its `None` as a [`TakesNull::typed_null`] of this
-    /// type, so the encrypting sink seals it padded to the length of a
-    /// `Some`, and [`Decrypt`](crate::Decrypt) reads that typed null back
-    /// only into an `Option` of the same type. It must be the type
-    /// [`visit`](Encrypt::visit) always walks, normalised as
-    /// [`FixedType`] normalises it, or a `None` and a `Some` seal at
-    /// different lengths.
-    const NULL_TYPE: Option<FixedType> = None;
 
     /// Describe `self` to `sink`, consuming it.
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error>;
@@ -162,12 +255,10 @@ pub trait Encrypt {
 /// assert_eq!(depth("text"), Some(0));
 /// assert_eq!(depth(&vec![Some(1u16)]), Some(1));
 /// ```
-pub trait EncryptRef {
+pub trait EncryptRef: EncryptNull {
     /// [`Encrypt::DEPTH`] of `&Self`. Named apart from it, so `T::DEPTH`
     /// stays unambiguous where both traits are in scope.
     const REF_DEPTH: Option<usize>;
-    /// [`Encrypt::NULL_TYPE`] of `&Self`, named apart as `REF_DEPTH` is.
-    const REF_NULL_TYPE: Option<FixedType>;
 
     /// Describe `self` to `sink` by reference, leaving it where it is.
     fn visit_ref<S: AnySink>(&self, sink: S) -> Result<S::Ok, S::Error>;
@@ -178,12 +269,11 @@ pub trait EncryptRef {
     }
 }
 
-impl<T: ?Sized> EncryptRef for T
+impl<T: ?Sized + EncryptNull> EncryptRef for T
 where
     for<'a> &'a T: Encrypt,
 {
     const REF_DEPTH: Option<usize> = <&T as Encrypt>::DEPTH;
-    const REF_NULL_TYPE: Option<FixedType> = <&T as Encrypt>::NULL_TYPE;
     fn visit_ref<S: AnySink>(&self, sink: S) -> Result<S::Ok, S::Error> {
         self.visit(sink)
     }
@@ -242,7 +332,7 @@ where
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, AnySink, TakesScalar};
-/// use recipher_aead::{Encrypt, Scalar};
+/// use recipher_aead::{Encrypt, EncryptNull, Scalar};
 ///
 /// /// An opaque value, sealed as the bytes of its encoding.
 /// struct Blob(Vec<u8>);
@@ -259,6 +349,8 @@ where
 ///         self.visit_scalar(sink)
 ///     }
 /// }
+///
+/// impl EncryptNull for Blob {}
 ///
 /// /// Seals exactly one scalar, whatever it is handed.
 /// fn seals_one_scalar<S: Scalar>(value: S) -> S {
@@ -290,7 +382,7 @@ where
 ///
 /// ```compile_fail,E0599
 /// use recipher_aead::plaintext::{AnySink, TakesMap, TakesScalar};
-/// use recipher_aead::{Encrypt, MapSink, Scalar};
+/// use recipher_aead::{Encrypt, EncryptNull, MapSink, Scalar};
 ///
 /// struct Liar;
 ///
@@ -299,6 +391,8 @@ where
 ///         self.visit_scalar(sink)
 ///     }
 /// }
+///
+/// impl EncryptNull for Liar {}
 ///
 /// impl Scalar for Liar {
 ///     fn visit_scalar<S: TakesScalar>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -328,9 +422,11 @@ pub trait Scalar: Encrypt {
 /// of this crate is one. So an owned `Option<T>` can be a `ScalarOrNull`
 /// when a borrowed one is not.
 ///
-/// A `None` walks as the null that an `Option<T>` always walks
-/// as: a typed null when `T` has a [`NULL_TYPE`](Encrypt::NULL_TYPE), and a
-/// plain null otherwise.
+/// A `None` walks as the null that an `Option<T>` always walks as.
+/// [`SEALED_NULL`](EncryptNull::SEALED_NULL) of `T` says which null that
+/// is: a typed null or the plain null. Each form in the list above reads
+/// that one answer of `T`. So a borrowed or protected `None` seals as an
+/// owned `None` does.
 ///
 /// ```
 /// use recipher_aead::ScalarOrNull;
@@ -375,7 +471,7 @@ pub trait Scalar: Encrypt {
 ///
 /// ```compile_fail,E0277
 /// use recipher_aead::plaintext::{AnySink, TakesNull, TakesScalar};
-/// use recipher_aead::{Encrypt, ScalarOrNull};
+/// use recipher_aead::{Encrypt, EncryptNull, ScalarOrNull};
 ///
 /// struct Reading(Option<u32>);
 ///
@@ -384,6 +480,8 @@ pub trait Scalar: Encrypt {
 ///         self.0.visit(sink)
 ///     }
 /// }
+///
+/// impl EncryptNull for Reading {}
 ///
 /// // The compiler refuses this impl: `ScalarOrNull` is sealed.
 /// impl ScalarOrNull for Reading {
@@ -445,7 +543,7 @@ mod sealed {
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, AnySink, TakesMap};
-/// use recipher_aead::{Encrypt, EncryptMap, MapSink};
+/// use recipher_aead::{Encrypt, EncryptNull, EncryptMap, MapSink};
 ///
 /// struct Reading {
 ///     sensor: String,
@@ -467,6 +565,8 @@ mod sealed {
 ///         self.visit_map(sink)
 ///     }
 /// }
+///
+/// impl EncryptNull for Reading {}
 /// ```
 pub trait EncryptMap: Encrypt {
     /// Describe `self` to a sink that takes a map, consuming it.
@@ -489,7 +589,7 @@ pub trait EncryptMap: Encrypt {
 ///
 /// ```
 /// use recipher_aead::plaintext::{depth, visit_seq, AnySink, TakesSeq};
-/// use recipher_aead::{DecodeError, Decrypt, Encrypt, EncryptSeq};
+/// use recipher_aead::{DecodeError, Decrypt, Encrypt, EncryptNull, EncryptSeq};
 ///
 /// /// The readings of a sensor, in order.
 /// struct Readings(Vec<f64>);
@@ -507,6 +607,8 @@ pub trait EncryptMap: Encrypt {
 ///         self.visit_seq(sink)
 ///     }
 /// }
+///
+/// impl EncryptNull for Readings {}
 ///
 /// // The sink of a `Vec<f64>` takes a sequence.
 /// let read = Readings(vec![1.5, 2.5]).visit_seq(Vec::<f64>::sink())?;
@@ -943,7 +1045,7 @@ pub trait TakesScalar: Sink {
     ///
     /// ```
     /// use recipher_aead::plaintext::{depth, AnySink, Int, Logical, Physical, TakesScalar};
-    /// use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, Scalar};
+    /// use recipher_aead::{to_frame, DecodeError, Decrypt, Encrypt, EncryptNull, Scalar};
     ///
     /// struct Celsius(i32);
     ///
@@ -960,6 +1062,8 @@ pub trait TakesScalar: Sink {
     ///     }
     /// }
     ///
+    /// impl EncryptNull for Celsius {}
+    ///
     /// /// Days since 1970-01-01.
     /// struct Day(i32);
     ///
@@ -975,6 +1079,8 @@ pub trait TakesScalar: Sink {
     ///         self.visit_scalar(sink)
     ///     }
     /// }
+    ///
+    /// impl EncryptNull for Day {}
     ///
     /// // A plain `i32` reads back as one.
     /// assert_eq!(Celsius(21).visit_scalar(i32::sink())?, 21);
@@ -1012,6 +1118,10 @@ pub trait TakesScalar: Sink {
 /// // `Option<i64>` reads the typed null back as `None`.
 /// assert_eq!(None::<i64>.visit_scalar_or_null(Option::<i64>::sink())?, None);
 ///
+/// // A `None` of a `String` walks as the plain null. The sink of an
+/// // `Option<String>` reads it as `None` too.
+/// assert_eq!(None::<String>.visit_scalar_or_null(Option::<String>::sink())?, None);
+///
 /// // An `OwnedFrame` does not read values of `i64`. So its sink takes the
 /// // typed null, and the `Option` wraps the frame in `Some`.
 /// let frame = None::<i64>.visit_scalar_or_null(Option::<OwnedFrame>::sink())?;
@@ -1025,15 +1135,31 @@ pub trait TakesScalar: Sink {
 /// );
 /// # Ok::<(), DecodeError>(())
 /// ```
+///
+/// A null comes in one of two forms. The type of the absent value decides
+/// the form, through [`EncryptNull::SEALED_NULL`]:
+///
+/// | Method | The null | The encrypting sink |
+/// |---|---|---|
+/// | [`typed_null`](Self::typed_null) | A null of a fixed-width type | Seals it, padded to the length of a value |
+/// | [`null`](Self::null) | Any other null, such as a bool's, a text's, or a host's | Seals the null leaf |
+///
+/// Every other sink reads each of the two as a null.
 pub trait TakesNull: Sink {
     /// An absent value with no type. A call to `null()` means the same as
     /// `scalar(None, Physical::Null)`.
+    ///
+    /// `Option<T>` walks its `None` here when `T` has no fixed width: a
+    /// bool, text, bytes, a container, or a JSON document. The null leaf is
+    /// one byte. That is as long as a sealed bool, and as long as an empty
+    /// text or bytes. A frame walks its null leaf here, and so does a host
+    /// null.
     fn null(self) -> Result<Self::Ok, Self::Error>;
 
     /// An absent value of a fixed-width type: a null that says what it
     /// stands in for. `Option<T>` walks its `None` here when `T` has a
-    /// [`NULL_TYPE`](Encrypt::NULL_TYPE), and a host that knows a
-    /// missing value's type does the same.
+    /// typed [`SEALED_NULL`](EncryptNull::SEALED_NULL). A host that has the
+    /// type of a missing value does the same.
     ///
     /// It means what [`null`](Self::null) means; the type is there so its
     /// length can be hidden. The encrypting sink seals it as a typed null
@@ -1281,7 +1407,7 @@ where
 ///
 /// ```
 /// use std::collections::BTreeMap;
-/// use recipher_aead::plaintext::{visit_map, AnySink, Encrypt, EncryptMap, TakesMap};
+/// use recipher_aead::plaintext::{visit_map, AnySink, Encrypt, EncryptNull, EncryptMap, TakesMap};
 ///
 /// struct Scores(BTreeMap<String, u32>);
 ///
@@ -1297,6 +1423,8 @@ where
 ///         self.visit_map(sink)
 ///     }
 /// }
+///
+/// impl EncryptNull for Scores {}
 /// ```
 pub fn visit_map<'k, S, I, P>(sink: S, len: Option<usize>, entries: I) -> Result<S::Ok, S::Error>
 where

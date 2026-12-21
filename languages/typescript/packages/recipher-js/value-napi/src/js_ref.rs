@@ -63,7 +63,7 @@ use napi::{Env, Status, ValueType};
 use recipher_aead::frame::FrameWriteError;
 use recipher_aead::plaintext::{AnySink, Error as _, SourceError};
 use recipher_aead::{
-    to_frame, Encrypt, Float, Logical, MapSink, Physical, SeqSink, Sink, TimeUnit,
+    to_frame, Encrypt, EncryptNull, Float, Logical, MapSink, Physical, SeqSink, Sink, TimeUnit,
 };
 use vitaminc_protected::Buffer;
 
@@ -128,6 +128,8 @@ impl Encrypt for JsRef<'_> {
         js_walk(self.value, self.depth, Model::Value, sink)
     }
 }
+
+impl EncryptNull for JsRef<'_> {}
 
 /// A frame writer's refusal as the fault to hand back.
 pub(crate) fn frame_error(error: FrameWriteError) -> JsFault {

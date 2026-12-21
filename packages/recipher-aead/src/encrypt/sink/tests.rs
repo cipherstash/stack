@@ -7,6 +7,7 @@ use crate::plaintext::{
 };
 use crate::seal::leaves_with_aad;
 use crate::seal::mock::{Mock, Refused};
+use crate::EncryptNull;
 use crate::Tee;
 use std::collections::BTreeMap;
 
@@ -25,12 +26,16 @@ fn a_source_error_inside_a_passthrough_stays_a_source_error() {
             Err(S::Error::source(SourceError::new(core::fmt::Error)))
         }
     }
+
+    impl EncryptNull for Throws {}
     struct Doc;
     impl Encrypt for Doc {
         fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
             Throws.visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Doc {}
     assert!(matches!(plan::<_, ()>(Doc), Err(EncryptError::Source(_))));
 }
 
@@ -95,6 +100,8 @@ fn a_timestamp_and_its_null_are_sealed_in_nanoseconds() {
             }
         }
     }
+
+    impl EncryptNull for Millis {}
     let leaf = |p: Millis| {
         let leaves = leaves_with_aad(planned(p).expect("plans"), &"ctx".into_aad());
         leaves[0].0.risky_ref().to_vec()
@@ -147,6 +154,8 @@ fn an_all_passthrough_container_is_refused() {
             "public".visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for Pass {}
     assert_eq!(
         refusal(planned(vec![Pass])),
         refused(Unencryptable::SequenceHasNothingSealed, "")
@@ -167,6 +176,8 @@ fn an_all_passthrough_container_is_refused() {
             seq.end()
         }
     }
+
+    impl EncryptNull for Mixed {}
     let node = planned(Mixed).expect("plans");
     match node {
         CipherText::Sequence(items) => {
@@ -198,6 +209,8 @@ fn a_source_error_stops_the_walk() {
             Err(S::Error::source(SourceError::msg("getter threw")))
         }
     }
+
+    impl EncryptNull for Failing {}
     match encrypt(Failing, &Mock, ()) {
         Err(EncryptError::Source(e)) => assert_eq!(e.to_string(), "getter threw"),
         other => panic!("{other:?}"),
@@ -316,6 +329,8 @@ fn a_length_hint_is_only_a_hint() {
             )
         }
     }
+
+    impl EncryptNull for Unsized {}
     let node = planned(Unsized).expect("plans");
     assert_eq!(leaves_with_aad(node, &"ctx".into_aad()).len(), 2);
 }
@@ -342,6 +357,8 @@ impl Encrypt for DropsAChild {
     }
 }
 
+impl EncryptNull for DropsAChild {}
+
 #[test]
 fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
     for map in [false, true] {
@@ -364,6 +381,8 @@ fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
             seq.end()
         }
     }
+
+    impl EncryptNull for DropsThenWrites {}
     assert_eq!(
         refusal(planned(DropsThenWrites)),
         refused(Unencryptable::DroppedChild, "")
@@ -392,6 +411,8 @@ fn a_dropped_child_sink_is_refused_as_the_frame_writer_refuses_it() {
             DropsAPassthrough { map: false }.visit_ref(sink.passthrough()?)
         }
     }
+
+    impl EncryptNull for InTheClear {}
     assert_eq!(
         refusal(planned(InTheClear)),
         refused(Unencryptable::UnframablePassthrough, ""),
@@ -429,6 +450,8 @@ impl Encrypt for DropsAPassthrough {
     }
 }
 
+impl EncryptNull for DropsAPassthrough {}
+
 /// A passthrough that opens a container and never ends it.
 #[derive(Clone)]
 struct Unclosed;
@@ -450,6 +473,8 @@ impl Encrypt for Unclosed {
     }
 }
 
+impl EncryptNull for Unclosed {}
+
 #[test]
 fn a_passthrough_that_does_not_frame_is_refused_at_encryption() {
     struct Doc;
@@ -461,6 +486,8 @@ fn a_passthrough_that_does_not_frame_is_refused_at_encryption() {
             seq.end()
         }
     }
+
+    impl EncryptNull for Doc {}
     assert!(matches!(
         crate::frame::to_frame(Unclosed),
         Err(FrameWriteError::Unfinished)
@@ -518,6 +545,8 @@ impl Encrypt for Nest {
     }
 }
 
+impl EncryptNull for Nest {}
+
 #[test]
 fn depth_is_bounded_as_the_transport_decoder_bounds_it() {
     // The path names the node one level too deep; a passthrough that
@@ -546,6 +575,8 @@ fn depth_is_bounded_as_the_transport_decoder_bounds_it() {
             seq.end()
         }
     }
+
+    impl EncryptNull for Wrapped {}
     assert!(planned(Wrapped(MAX_DEPTH - 2)).is_ok());
     assert_eq!(
         refusal(planned(Wrapped(MAX_DEPTH - 1))),
@@ -569,6 +600,8 @@ impl<P: Encrypt> Encrypt for Users<P> {
     }
 }
 
+impl<P: Encrypt> EncryptNull for Users<P> {}
+
 /// A map that gives `k` twice.
 struct Dup;
 
@@ -580,6 +613,8 @@ impl Encrypt for Dup {
         map.end()
     }
 }
+
+impl EncryptNull for Dup {}
 
 /// A container with one passthrough in it and nothing sealed.
 #[derive(Clone)]
@@ -600,6 +635,8 @@ impl Encrypt for OnlyPass {
         }
     }
 }
+
+impl EncryptNull for OnlyPass {}
 
 #[test]
 fn a_refusal_names_the_node_below_the_root() {

@@ -311,6 +311,27 @@ date. [A declaration](#a-declaration) has the detail:
 - The depth of a type, and the type that its null stands for, stay on
   `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
   December 2026 that they are in a trait with no sink.
+  - Changed for the null on 20 December 2026: a borrow has the null of
+    the type that it borrows. `SEALED_NULL` moves to `EncryptNull`, a
+    supertrait of `Encrypt` and of `EncryptRef`, and the impl for `&T`
+    takes the answer of `T`. Before, the impl for `&T` had an answer of
+    its own. So a hand-written type could give a borrowed `None` a
+    shorter null than an owned one. `DEPTH` stays on `Encrypt`.
+- One rule says how a null of a type is sealed. Decided on 19 December
+  2026, and changed on 20 December 2026. Every null is sealed:
+  - `NULL_TYPE` becomes `SEALED_NULL`, a `SealedNull`. A typed null, of
+    a fixed width, is sealed as long as a value. The null of any other
+    type is sealed as the null leaf, one byte. That is as long as a
+    sealed `bool`, an empty text, and empty bytes.
+    `ValueKind::sealed_null` gives the answer for each kind.
+  - Each null requests a key, as a value does. So ZeroKMS cannot count
+    the nulls of a column.
+  - On 19 December 2026 the rule stored nothing for a null of text,
+    bytes, a container, or a JSON document. That was reversed on 20
+    December 2026. A null that is not stored requests no key, so the
+    audit log of ZeroKMS would show which rows have a value.
+  - The amendment to ADR 0001 of `recipher-aead` records why, and what
+    it costs.
 - A passthrough subtree is a fourth shape, with a sink trait of its own,
   `TakesPassthrough`. The method of that trait takes no value. The method
   returns the sink that the subtree is walked into. Decided on 15 December
@@ -1226,9 +1247,9 @@ that is written by hand.
 | The data form uses the same declarations | It walks a value into `checked()` of the sink. So it refuses a wrong shape when the code runs, with the same refusals. A value in the data form has no type for the compiler. That is the reason for this one difference from the static side |
 | A declaration says which target types it decrypts into | A declaration implements `Decrypts<T>`, a trait with no method. Each impl has a bound on the sink of the target, such as `T::Sink: TakesScalar` for `ciphertext()`. The decrypt fold returns the opened tree, and the call walks that tree into `checked()` of the sink |
 | A declaration is `'static` | It has no borrowed value in it. A sequence, `zip`, and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration. The walk of a value does not need it |
-| The depth of a type, and the type that its null stands for, stay on `Encrypt` | They are `DEPTH` and `NULL_TYPE`. The derive reads `DEPTH` to refuse a type that nests too deep. A recursive type has no fixed depth, and the walk checks it |
+| The depth of a type stays on `Encrypt`. The null of a type is on `EncryptNull`, a supertrait | They are `DEPTH` and `SEALED_NULL`. `SEALED_NULL` was `NULL_TYPE` until 19 December 2026, and was on `Encrypt` until 20 December 2026. The impl of `EncryptNull` for `&T` takes the answer of `T`, so a borrow cannot have a null of its own. The derive reads `DEPTH` to refuse a type that nests too deep. A recursive type has no fixed depth, and the walk checks it |
 | A container with a type parameter names no sink | `Vec<T>` has the bound `T: Encrypt`. It walks each element into the sink of the element, which is an `AnySink`. The derive writes the same bound for a struct with a type parameter |
-| A null is a capability of its own | `TakesNull` has `null` and `typed_null`. An `Option<T>` is a `ScalarOrNull` only when `T` is a `Scalar`. So `Option<User>` at the top of a record call is a compile error, and `ciphertext()` does not decrypt into an `Option<User>`. A `None` in a field with a ciphertext is sealed as a null. A `None` in a field with a record, or with a sequence, is refused when the code runs |
+| A null is a capability of its own | `TakesNull` has `null` and `typed_null`. An `Option<T>` is a `ScalarOrNull` only when `T` is a `Scalar`. So `Option<User>` at the top of a record call is a compile error, and `ciphertext()` does not decrypt into an `Option<User>`. A `None` in a field with a ciphertext is sealed as the null that `SEALED_NULL` of its type says. A `None` in a field with a record, or with a sequence, is refused when the code runs |
 | A sink keeps its own refusal | `Checked::refusing(sink, ..)` takes the error that the sink gave before the change, such as "expected a sequence". So no error value changes |
 | A value by reference has the same form | `EncryptRef` is as it is today. The derive writes the trait of the shape for `&User` as well as for `User` |
 | A passthrough subtree is a fourth shape | `TakesPassthrough` has one method. The method takes no value, and returns the sink that the source walks the subtree into. A sink with no use for a passthrough subtree does not implement the trait. The decrypt target of a passthrough field implements `TakesPassthrough` only |

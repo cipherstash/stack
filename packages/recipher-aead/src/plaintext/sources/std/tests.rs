@@ -1,5 +1,5 @@
 use super::*;
-use crate::plaintext::kinds::Int;
+use crate::plaintext::kinds::{Int, Width};
 use crate::plaintext::record::{record, Event, Owned, RecordError};
 use crate::plaintext::{
     AnySink, Discard, EncryptRef, Error, SeqSink, SourceError, TakesMap, TakesNull,
@@ -177,6 +177,8 @@ impl Encrypt for Counted {
     }
 }
 
+impl EncryptNull for Counted {}
+
 impl Encrypt for &Counted {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
         sink.scalar(None, Physical::Null)
@@ -284,8 +286,8 @@ fn a_protected_ref_walks_as_the_borrowed_protected_value() {
 /// The borrow carries the borrowed type's depth and fixed type.
 #[test]
 fn a_protected_ref_keeps_the_borrowed_metadata() {
-    fn meta<P: Encrypt>() -> (Option<usize>, Option<FixedType>) {
-        (P::DEPTH, P::NULL_TYPE)
+    fn meta<P: Encrypt>() -> (Option<usize>, SealedNull) {
+        (P::DEPTH, P::SEALED_NULL)
     }
     type R<'a, T> = ProtectedRef<'a, T>;
     assert_eq!(meta::<R<'_, u32>>(), meta::<&Protected<u32>>());
@@ -302,7 +304,7 @@ fn a_protected_ref_keeps_the_borrowed_metadata() {
     assert_eq!(meta::<R<'_, [u8]>>(), meta::<&[u8]>());
     assert_eq!(
         meta::<R<'_, u32>>().1,
-        FixedType::plain(Width::U32),
+        SealedNull::Typed(FixedType::plain(Width::U32).expect("fixed")),
         "fixed width survives the borrow"
     );
     assert_eq!(meta::<R<'_, Vec<Vec<u8>>>>().0, Some(1));
@@ -348,6 +350,8 @@ impl Encrypt for Tracked {
         sink.scalar(None, Physical::Null)
     }
 }
+
+impl EncryptNull for Tracked {}
 
 impl Encrypt for &Tracked {
     fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
@@ -551,8 +555,17 @@ fn borrowed_containers_are_sources() {
 #[test]
 fn option_none_is_null() {
     assert_eq!(record(None::<String>).expect("ok"), [scalar(Owned::Null)]);
-    assert_eq!(record(None::<bool>).expect("ok"), [scalar(Owned::Null)]);
+    assert_eq!(
+        record(None::<bool>).expect("ok"),
+        [scalar(Owned::Null)],
+        "a bool's null is as short as a bool"
+    );
     assert_eq!(record(None::<Vec<u32>>).expect("ok"), [scalar(Owned::Null)]);
+    assert_eq!(record(None::<Vec<u8>>).expect("ok"), [scalar(Owned::Null)]);
+    assert_eq!(
+        record(None::<BTreeMap<String, i32>>).expect("ok"),
+        [scalar(Owned::Null)]
+    );
     assert_eq!(
         record(Some(1u32)).expect("ok"),
         [scalar(Owned::Int(Int::U32(1)))]
@@ -602,6 +615,7 @@ fn an_option_of_a_scalar_walks_as_a_scalar_or_a_null() {
         )]
     );
     assert_eq!(walked(None::<&str>), [Event::Scalar(None, Owned::Null)]);
+    assert_eq!(walked(None::<bool>), [Event::Scalar(None, Owned::Null)]);
     assert_eq!(walked(Some(7u32)), record(7u32).expect("ok"));
     assert_eq!(walked(7u32), record(7u32).expect("ok"));
 }
@@ -660,6 +674,8 @@ impl Encrypt for Failing {
         Err(S::Error::source(SourceError::msg("getter threw")))
     }
 }
+
+impl EncryptNull for Failing {}
 
 #[test]
 fn a_source_can_stop_the_walk_with_its_own_error() {
@@ -729,6 +745,82 @@ fn uuid_is_sixteen_bytes() {
             Owned::Bytes(vec![3; 16])
         )]
     );
+}
+
+mod given_a_kind_of_value {
+    use super::*;
+    use crate::plaintext::ValueKind;
+
+    /// `SEALED_NULL` of each Rust type that this crate gives of `kind`.
+    /// A kind with no such type here gives an empty list.
+    fn sealed_nulls_of(kind: ValueKind) -> Vec<SealedNull> {
+        match kind {
+            ValueKind::Bool => vec![bool::SEALED_NULL, <&bool>::SEALED_NULL],
+            ValueKind::Int8 => vec![i8::SEALED_NULL],
+            ValueKind::Int16 => vec![i16::SEALED_NULL],
+            ValueKind::Int32 => vec![i32::SEALED_NULL, <&i32>::SEALED_NULL],
+            ValueKind::Int64 => vec![i64::SEALED_NULL],
+            ValueKind::Int128 => vec![i128::SEALED_NULL],
+            // A `u8` is not a source: a `Vec<u8>` is bytes.
+            ValueKind::UInt8 => vec![],
+            ValueKind::UInt16 => vec![u16::SEALED_NULL],
+            ValueKind::UInt32 => vec![u32::SEALED_NULL, Protected::<u32>::SEALED_NULL],
+            ValueKind::UInt64 => vec![u64::SEALED_NULL],
+            ValueKind::UInt128 => vec![u128::SEALED_NULL],
+            ValueKind::Float32 => vec![f32::SEALED_NULL],
+            ValueKind::Float64 => vec![f64::SEALED_NULL],
+            #[cfg(feature = "rust_decimal")]
+            ValueKind::Decimal => vec![
+                rust_decimal::Decimal::SEALED_NULL,
+                crate::Decimal::SEALED_NULL,
+            ],
+            #[cfg(feature = "jiff")]
+            ValueKind::Date => vec![::jiff::civil::Date::SEALED_NULL, crate::Date::SEALED_NULL],
+            #[cfg(feature = "jiff")]
+            ValueKind::Timestamp => vec![
+                ::jiff::Timestamp::SEALED_NULL,
+                crate::Timestamp::SEALED_NULL,
+            ],
+            #[cfg(feature = "uuid")]
+            ValueKind::Uuid => vec![uuid::Uuid::SEALED_NULL, crate::Uuid::SEALED_NULL],
+            #[cfg(not(feature = "rust_decimal"))]
+            ValueKind::Decimal => vec![],
+            #[cfg(not(feature = "jiff"))]
+            ValueKind::Date | ValueKind::Timestamp => vec![],
+            #[cfg(not(feature = "uuid"))]
+            ValueKind::Uuid => vec![],
+            ValueKind::String => vec![
+                String::SEALED_NULL,
+                <&str>::SEALED_NULL,
+                Protected::<String>::SEALED_NULL,
+            ],
+            ValueKind::Bytes => vec![
+                Vec::<u8>::SEALED_NULL,
+                <&[u8]>::SEALED_NULL,
+                <[u8; 4]>::SEALED_NULL,
+                Bytes::SEALED_NULL,
+            ],
+            ValueKind::Array => vec![Vec::<i32>::SEALED_NULL, Vec::<String>::SEALED_NULL],
+            ValueKind::Object => vec![
+                BTreeMap::<String, i32>::SEALED_NULL,
+                HashMap::<String, u32>::SEALED_NULL,
+            ],
+            // The JSON document type is `stack-encrypt`'s, and its test
+            // checks it against this kind.
+            ValueKind::Json => vec![],
+        }
+    }
+
+    /// The one rule: every Rust type seals its null as its kind says. So a
+    /// declaration and a host value of the same kind store the same null.
+    #[test]
+    fn each_type_seals_its_null_as_its_kind_says() {
+        for kind in ValueKind::ALL {
+            for sealed in sealed_nulls_of(kind) {
+                assert_eq!(sealed, kind.sealed_null(), "{kind}");
+            }
+        }
+    }
 }
 
 /// An iterator that gives `1` and `2`, then `None`, then `3` and `4`, then
@@ -856,7 +948,7 @@ mod given_an_iterator_in_a_seq {
         type Rows = Seq<std::vec::IntoIter<Vec<u32>>>;
 
         assert_eq!(<Rows as Encrypt>::DEPTH, <Vec<Vec<u32>> as Encrypt>::DEPTH);
-        assert_eq!(<Rows as Encrypt>::NULL_TYPE, None);
+        assert_eq!(<Rows as EncryptNull>::SEALED_NULL, SealedNull::Plain);
     }
 
     #[test]
@@ -956,6 +1048,8 @@ impl Encrypt for Item {
         }
     }
 }
+
+impl EncryptNull for Item {}
 
 /// What a walk of four items did: how many items were walked, how many
 /// element sinks the sink gave out, and the error.

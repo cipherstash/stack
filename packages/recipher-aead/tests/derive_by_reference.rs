@@ -87,6 +87,8 @@ impl Encrypt for &Label {
     }
 }
 
+impl recipher_aead::EncryptNull for Label {}
+
 #[derive(Encrypt)]
 struct Labelled {
     #[aead(passthrough)]

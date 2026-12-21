@@ -94,12 +94,15 @@ pub enum ValueKind {
     Json,
 }
 
-/// How an absent value of a [`ValueKind`] is sealed so that it is as long
-/// as a present one. See [`ValueKind::sealed_null`].
+/// How an absent value of a [`ValueKind`] is sealed. Every null is sealed.
+/// See [`ValueKind::sealed_null`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SealedNull {
-    /// The plain null leaf, which is already as long as a value: a boolean's
-    /// leaf is its tag alone, one byte, as the plain null's is.
+    /// The plain null leaf: one byte, its tag alone. A boolean's leaf is
+    /// one byte too. Text and bytes are sealed with no length prefix, so
+    /// the leaf of an empty text or bytes is one byte, as the plain null
+    /// is. The length of a sealed null of these kinds shows only what the
+    /// length of any value shows.
     Plain,
     /// A typed null of this type
     /// ([`TakesNull::typed_null`](crate::plaintext::TakesNull::typed_null)), padded
@@ -244,15 +247,17 @@ impl ValueKind {
         })
     }
 
-    /// How an absent value of this kind is sealed so that it is as long as
-    /// a present one, or `None` for a kind of no fixed length (text, bytes,
-    /// an array, an object, a JSON document), whose absence no padding can
-    /// hide.
+    /// How an absent value of this kind is sealed. Every kind has an
+    /// answer: every null is sealed.
     ///
     /// AES-GCM keeps the plaintext's length, so a null sealed as the plain
-    /// null leaf (one byte) beside dates (five bytes) shows which rows have
-    /// no date. A null of a type with a fixed length is sealed as a typed
-    /// null of that length instead.
+    /// null leaf (one byte) beside dates (five bytes) would show which rows
+    /// have no date. A null of a kind with a fixed length is sealed as a
+    /// typed null of that length instead.
+    ///
+    /// Any other kind (a boolean, text, bytes, an array, an object, a JSON
+    /// document) seals the plain null leaf, one byte. That is as long as a
+    /// boolean, and as long as an empty text or bytes.
     ///
     /// Use the kind the column declares, not a type the null arrived with:
     /// a null whose own type disagreed with the column's would be padded to
@@ -261,18 +266,36 @@ impl ValueKind {
     /// ```
     /// use recipher_aead::plaintext::{SealedNull, ValueKind};
     ///
-    /// assert_eq!(ValueKind::Bool.sealed_null(), Some(SealedNull::Plain));
-    /// assert!(matches!(ValueKind::Date.sealed_null(), Some(SealedNull::Typed(_))));
-    /// assert_eq!(ValueKind::String.sealed_null(), None);
+    /// assert_eq!(ValueKind::Bool.sealed_null(), SealedNull::Plain);
+    /// assert!(matches!(ValueKind::Date.sealed_null(), SealedNull::Typed(_)));
+    /// assert_eq!(ValueKind::String.sealed_null(), SealedNull::Plain);
     /// ```
-    pub const fn sealed_null(self) -> Option<SealedNull> {
-        match self {
-            ValueKind::Bool => Some(SealedNull::Plain),
-            _ => match self.fixed_type() {
-                Some(fixed) => Some(SealedNull::Typed(fixed)),
-                None => None,
-            },
+    pub const fn sealed_null(self) -> SealedNull {
+        match self.fixed_type() {
+            Some(fixed) => SealedNull::Typed(fixed),
+            None => SealedNull::Plain,
         }
+    }
+
+    /// Whether every value of this kind seals to a leaf of one length: a
+    /// boolean, an int, a float, a decimal, a date, a timestamp or a UUID.
+    /// A null of such a kind seals to that length too, so the length of a
+    /// leaf of the kind shows nothing.
+    ///
+    /// Text, bytes, an array, an object and a JSON document are not of a
+    /// fixed width. Their null is the plain null leaf. It is as long as an
+    /// empty text or bytes, but the length of each value of the kind
+    /// differs.
+    ///
+    /// ```
+    /// use recipher_aead::plaintext::ValueKind;
+    ///
+    /// assert!(ValueKind::Bool.is_fixed_width());
+    /// assert!(ValueKind::Date.is_fixed_width());
+    /// assert!(!ValueKind::String.is_fixed_width());
+    /// ```
+    pub const fn is_fixed_width(self) -> bool {
+        matches!(self, ValueKind::Bool) || self.fixed_type().is_some()
     }
 
     /// Whether a value of kind `found` is a value of this declared kind:
@@ -487,8 +510,8 @@ mod tests {
         assert_eq!(ValueKind::of(Some(unknown), &int(1)), None);
     }
 
-    /// `json` holds text and bytes besides itself, and has no zero and no
-    /// sealed null: a document has no fixed length. Every other kind holds
+    /// `json` holds text and bytes besides itself, and has no zero, and
+    /// its null is the plain null: a document has no fixed length. Every other kind holds
     /// itself alone, and no kind holds a value with none. (No value is of
     /// kind `json`, since `of` never gives it, so `json` holding itself
     /// is never reached by a value.)
@@ -496,7 +519,7 @@ mod tests {
     fn json_holds_text_and_bytes_and_has_no_fixed_length() {
         assert_eq!(ValueKind::Json.name(), "json");
         assert_eq!(ValueKind::Json.zero(), None);
-        assert_eq!(ValueKind::Json.sealed_null(), None);
+        assert_eq!(ValueKind::Json.sealed_null(), SealedNull::Plain);
         assert!(ValueKind::Json.holds(Some(ValueKind::String)));
         assert!(ValueKind::Json.holds(Some(ValueKind::Bytes)));
         assert!(!ValueKind::Json.holds(Some(ValueKind::Object)));
@@ -519,9 +542,10 @@ mod tests {
     /// have, so a change here changes stored bytes.
     #[test]
     fn sealed_null_widths() {
-        let plain = |width| Some(SealedNull::Typed(FixedType::plain(width).expect("fixed")));
+        let plain = |width| SealedNull::Typed(FixedType::plain(width).expect("fixed"));
+        let typed = |ty: Option<FixedType>| SealedNull::Typed(ty.expect("fixed"));
         let cases = [
-            (ValueKind::Bool, Some(SealedNull::Plain)),
+            (ValueKind::Bool, SealedNull::Plain),
             (ValueKind::Int8, plain(Width::I8)),
             (ValueKind::Int16, plain(Width::I16)),
             (ValueKind::Int32, plain(Width::I32)),
@@ -536,30 +560,56 @@ mod tests {
             (ValueKind::Float64, plain(Width::F64)),
             (
                 ValueKind::Decimal,
-                FixedType::new(Some(Logical::Decimal { scale: 0 }), Width::I128)
-                    .map(SealedNull::Typed),
+                typed(FixedType::new(
+                    Some(Logical::Decimal { scale: 0 }),
+                    Width::I128,
+                )),
             ),
             (
                 ValueKind::Date,
-                FixedType::new(Some(Logical::Date), Width::I32).map(SealedNull::Typed),
+                typed(FixedType::new(Some(Logical::Date), Width::I32)),
             ),
             (
                 ValueKind::Timestamp,
-                FixedType::new(Some(Logical::Timestamp(TimeUnit::Nanos)), Width::I128)
-                    .map(SealedNull::Typed),
+                typed(FixedType::new(
+                    Some(Logical::Timestamp(TimeUnit::Nanos)),
+                    Width::I128,
+                )),
             ),
-            (ValueKind::String, None),
-            (ValueKind::Bytes, None),
-            (ValueKind::Array, None),
-            (ValueKind::Object, None),
+            (ValueKind::String, SealedNull::Plain),
+            (ValueKind::Bytes, SealedNull::Plain),
+            (ValueKind::Array, SealedNull::Plain),
+            (ValueKind::Object, SealedNull::Plain),
             (
                 ValueKind::Uuid,
-                FixedType::new(Some(Logical::Uuid), Width::Bytes16).map(SealedNull::Typed),
+                typed(FixedType::new(Some(Logical::Uuid), Width::Bytes16)),
             ),
-            (ValueKind::Json, None),
+            (ValueKind::Json, SealedNull::Plain),
         ];
         for (kind, want) in cases {
             assert_eq!(kind.sealed_null(), want, "{kind}");
+        }
+    }
+
+    /// The fixed-width kinds are a boolean and the kinds with a typed null.
+    #[test]
+    fn a_fixed_width_kind_is_a_boolean_or_has_a_typed_null() {
+        for kind in ValueKind::ALL {
+            let typed = matches!(kind.sealed_null(), SealedNull::Typed(_));
+            assert_eq!(
+                kind.is_fixed_width(),
+                kind == ValueKind::Bool || typed,
+                "{kind}"
+            );
+        }
+        for kind in [
+            ValueKind::String,
+            ValueKind::Bytes,
+            ValueKind::Array,
+            ValueKind::Object,
+            ValueKind::Json,
+        ] {
+            assert!(!kind.is_fixed_width(), "{kind}");
         }
     }
 
@@ -568,7 +618,7 @@ mod tests {
     #[test]
     fn a_typed_null_is_as_long_as_its_zero() {
         for kind in ValueKind::ALL {
-            let Some(SealedNull::Typed(fixed)) = kind.sealed_null() else {
+            let SealedNull::Typed(fixed) = kind.sealed_null() else {
                 continue;
             };
             let (logical, value) = kind.zero().expect("a fixed type has a zero");
@@ -611,7 +661,7 @@ mod tests {
             ValueKind::Uuid.zero(),
             Some((Some(Logical::Uuid), Physical::Bytes(&[0; 16])))
         );
-        let Some(SealedNull::Typed(fixed)) = ValueKind::Uuid.sealed_null() else {
+        let SealedNull::Typed(fixed) = ValueKind::Uuid.sealed_null() else {
             panic!("a UUID's null is typed");
         };
         assert_eq!(fixed.logical(), Some(Logical::Uuid));

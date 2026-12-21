@@ -226,7 +226,7 @@ use crate::index::json::{
     parse_text, ChildLabel, JsonChildPlaintext, JsonNode, JsonOptions, JsonPath, JsonPlaintext,
     JsonSubtreeKey,
 };
-use crate::{DecryptFrom, Encrypt, KeysetCipher, Pending};
+use crate::{DecryptFrom, Encrypt, EncryptNull, KeysetCipher, Pending};
 use recipher_aead::frame::{Frame, OwnedFrame};
 
 /// The SQL type a JSON operand binds as.
@@ -887,6 +887,8 @@ impl Encrypt for ChildField<'_> {
     }
 }
 
+impl EncryptNull for ChildField<'_> {}
+
 /// `{"key": text, "json": bytes}` for a member, `{"index": u64, "json":
 /// bytes}` for an element.
 impl Encrypt for &OpenedChild<'_> {
@@ -902,6 +904,8 @@ impl Encrypt for &OpenedChild<'_> {
         )
     }
 }
+
+impl crate::EncryptNull for OpenedChild<'_> {}
 
 /// The opened groups as a frame: a list per group of each value's JSON
 /// text, as bytes. Each value is wiped when it is dropped, here, once its

@@ -3,6 +3,7 @@ status: accepted
 amended:
   - 2026-12-18, the trait `Sink` is split by shape, and `ScalarOrNull` is sealed
   - 2026-12-18, a derived newtype states the type that it wraps, in `Transparent`
+  - 2026-12-19, a missing `Option<T>` field reads as `None`, and one rule says how each null is sealed
 ---
 
 # Describe plaintext once and consume it with sinks
@@ -22,6 +23,12 @@ amended:
 > shape impl of this crate for a generic borrow, `Box<T>`, or `Pin<T>`
 > goes through `Transparent` too. The rest of the decision stands. The
 > section [A newtype states the type that it wraps](#amended-2026-12-18-2127-a-newtype-states-the-type-that-it-wraps)
+> has what changed, and why.
+>
+> **Amended 2026-12-19.** A missing `Option<T>` field reads as `None`.
+> Every null is sealed, and one rule, `ValueKind::sealed_null`, says how.
+> The rest of the decision stands. The section
+> [One rule says how each null is sealed](#amended-2026-12-19-one-rule-says-how-each-null-is-sealed)
 > has what changed, and why.
 
 When this was decided, Stack Encrypt was unreleased, so vitaminc's
@@ -1530,3 +1537,153 @@ has a method that only refuses for each other shape. Such a sink is its own
 - The sink of a host value in `stack-guest-abi`, and the sink of JSON
   text in the TypeScript value bridge, take every shape except a
   passthrough.
+
+## Amended 2026-12-19: one rule says how each null is sealed
+
+Section 5 says that the sink of a derived struct refuses a missing
+`Option<T>` field. That rule changed. This amendment records the change,
+and a rule for the null of each type. Section 5 keeps the old text, so the
+record shows what was decided first.
+
+### A missing `Option<T>` field reads as `None`
+
+`#[derive(Decrypt)]` reads a missing field of an `Option` type as `None`.
+Any other missing field is still refused. The derived code asks the type
+of the field, through the hidden method `Decrypt::missing_field`. A
+database query can select some of the columns of a row. So a stored record
+can lack a field, and the field of an `Option` type takes that column.
+
+### What the length of a sealed null shows
+
+AES-GCM keeps the length of the plaintext. A sealed int, float, decimal,
+date, timestamp, or UUID has a fixed length. Its typed null is padded to
+that length, so its length shows nothing.
+
+The null leaf is one byte: the null tag. A bool's leaf is one byte too,
+so the null of a bool shows nothing.
+
+Text and bytes have no fixed length. A leaf has no length prefix, so the
+leaf of an empty text is one byte, the text tag. The leaf of empty bytes
+is one byte too. So the null leaf of text is as long as an empty text. Its
+length shows only what the length of any text shows: that the text is
+short.
+
+A container and a JSON document differ. An empty sequence or map is a
+marker whose plaintext is empty, so its null leaf is one byte longer than
+an empty container. A JSON document is one text leaf of its JSON text,
+and the shortest document, such as `0`, is two bytes. So the null leaf of
+a document is one byte shorter than any document.
+
+Two tables gave the answer for a type. `Encrypt::NULL_TYPE` named the
+typed null of a fixed-width type, and `None` meant the plain null.
+`ValueKind::sealed_null` gave the answer for a host value. The two could
+disagree. A bool had no entry in the first.
+
+### The rule now
+
+Every null is sealed. The type of a value decides how, through one rule:
+
+```rust
+pub enum SealedNull {
+    /// The null leaf, one byte: as long as a bool or an empty text.
+    Plain,
+    /// A typed null, padded to the length of a value of the type.
+    Typed(FixedType),
+}
+
+impl ValueKind {
+    /// `Typed` for a kind with a fixed width, and `Plain` for the rest.
+    pub const fn sealed_null(self) -> SealedNull;
+}
+
+pub trait EncryptNull {
+    /// The kind's answer: `ValueKind::Int32.sealed_null()` for an `i32`.
+    const SEALED_NULL: SealedNull = SealedNull::Plain;
+}
+
+/// A borrow has the answer of the type that it borrows.
+impl<T: ?Sized + EncryptNull> EncryptNull for &T {
+    const SEALED_NULL: SealedNull = T::SEALED_NULL;
+}
+
+pub trait Encrypt: EncryptNull {
+    // ...
+}
+
+pub trait EncryptRef: EncryptNull {
+    // ...
+}
+```
+
+`Option<T>` walks its `None` as `SEALED_NULL` of `T` says: a typed null
+to `typed_null`, and the plain null to `null`. A test checks the constant
+of each Rust type of this crate against the rule of its kind. Another
+checks that a sealed `None::<String>` is as long as a sealed `""`.
+
+Each null requests a key, as a value does. In `stack-encrypt`, the
+descriptor of each request names the column, and each partition and bind
+of the context. ZeroKMS writes each request to its audit log. Because a
+null requests a key, the log cannot count the nulls of a column. When a
+bind is the ID of a row, the log cannot name the rows that have a value.
+
+### A rule that was decided and reversed
+
+On 19 December 2026 the first form of this rule stored nothing for a null
+of text, bytes, a container, or a JSON document. `SEALED_NULL` was an
+`Option<SealedNull>`, and `None` meant that the null is not stored.
+`TakesNull` had a third method, `omitted_null`. A record wrote no entry
+for such a field. A lone ciphertext gave `None`, and an index wrote no
+term.
+
+The aim was to hide the length of the null leaf. It was reversed on 20
+December 2026, for two reasons:
+
+- A null that is not stored requests no key. So ZeroKMS could count the
+  values of a column that are not null, and, when a bind is the ID of a
+  row, name those rows. That shows more than the length of a null.
+- For text and bytes, the length showed less than it seemed. The null
+  leaf is as long as an empty value, so it shows only what any short
+  value shows.
+
+A null that is not stored also looked the same in storage as a column
+that a query did not select, and as an entry that was deleted. Nothing
+was stored in the time between, so no stored value changes.
+
+### A borrow has the null of the type
+
+The first form of this rule put `SEALED_NULL` on `Encrypt`, and
+`EncryptRef` had a copy, `REF_SEALED_NULL`. The copy was `SEALED_NULL` of
+the impl for `&T`. So a type had two answers, one in the impl for `T` and
+one in the impl for `&T`. The borrowed and protected forms of an `Option`
+read the second.
+
+A hand-written type could set the first answer and forget the second. A
+temperature that is sealed as an `i32` then had two nulls:
+
+- `None::<Celsius>` sealed as a typed null of five bytes;
+- `&None::<Celsius>` sealed as the null leaf of one byte.
+
+The length of the second shows that the value is absent.
+
+The answer is now on a trait of its own, `EncryptNull`. It is a supertrait
+of `Encrypt` and of `EncryptRef`. This crate implements it for `&T` once,
+for every `T`, with the answer of `T`. So no impl can give a borrow an
+answer of its own. `REF_SEALED_NULL` is gone.
+
+Every form of an
+`Option<T>` reads the answer of `T`: `Option<T>`, `&Option<T>`,
+`Option<&T>`, `Protected<Option<T>>`, `ProtectedRef<Option<T>>`, and a
+`Lent` of one.
+
+A type with no owned impl of `Encrypt`, such as `str`, implements
+`EncryptNull` too. Its borrow is a source, and the borrow takes its
+answer.
+
+What it costs: every type that implements `Encrypt` needs an impl of
+`EncryptNull`. The derive writes it. A hand-written type that takes the
+default writes one line, `impl EncryptNull for Blob {}`. A type that
+leaves it out does not compile, and the error names the missing trait.
+
+`DEPTH` keeps its two forms: `DEPTH` for `T`, and `REF_DEPTH` for `&T`. The depth of `&T`
+may differ from the depth of `T`. A wrong depth fails a compile check or
+a walk. It cannot change the length of a stored value.
