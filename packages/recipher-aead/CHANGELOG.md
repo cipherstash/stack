@@ -73,7 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - A null of a container is the one-byte null leaf. An empty sequence or map is a marker with an empty plaintext. So a sealed null of a container is one byte longer than a sealed empty container. The null of a JSON document is the null leaf too. It is one byte shorter than the shortest document.
   - `FromScalar::NULL_TYPE` does not change. The constant says which typed null a target reads as `None`.
   - A struct field of a `Protected` type that the stored map lacks is what the type in it gives. So a missing `Protected<Option<T>>` field is a protected `None`, as a missing `Option<T>` field is `None`. Before, `Protected<T>` refused every missing field with `DecodeError::MissingField`.
-  - The wire format does not change, so every stored value still opens. One value is sealed with new bytes. A hand-written type with a typed null sealed its borrowed `None` as the one-byte null leaf. It now seals it as its typed null, so the bytes and the length of that `None` change.
+  - The wire format does not change, so every stored value still opens. One value is sealed with new bytes. A hand-written type with a typed null sealed its borrowed `None` as the one-byte null leaf. It now seals it as its typed null, so the bytes and the length of that `None` change. A hand-written type whose impl for `&T` set a typed null, and whose impl for `T` did not, changes the other way. Its borrowed `None` is now the one-byte null leaf, so it is shorter and shows that the value is absent. To keep the typed null, set `SEALED_NULL` to a typed answer on `T`. That changes the owned `None` too.
 
 ### Added
 
