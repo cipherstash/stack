@@ -1285,6 +1285,72 @@ fn a_walked_array_that_grows_leaves_no_plaintext_on_the_heap() {
     });
 }
 
+/// A query of a JSON tree that a declaration seals stages its document,
+/// or its path and its value, and wipes them. A query that is refused wipes
+/// them too. The key in each path is plaintext, so each path names a marked
+/// key.
+#[test]
+fn a_query_of_a_declared_json_tree_leaves_no_plaintext_on_the_heap() {
+    use serde_json::json;
+    use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+    use stack_encrypt::index::json::{JsonPath, JsonPlaintext};
+    use stack_encrypt::{op, segment};
+
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let key = marked("json key");
+    let path = format!("$[\"{key}\"]");
+    let ordered = JsonPath::parse(path.as_str()).expect("the marked key is a path");
+    let profile = json_tree().ordered([ordered]).path(segment!("users"));
+
+    let document = JsonPlaintext::from(json!({ key.clone(): marked("contains") }));
+    let query = profile.query::<op::Contains>();
+    watched("query of a declared JSON tree (contains)", || {
+        rt.block_on(async { query.encrypt(document, &keyset).await.unwrap() })
+    });
+
+    let document = json!({ key.clone(): [marked("contained by")] });
+    let query = profile.query::<op::ContainedBy>();
+    watched("query of a declared JSON tree (contained by)", || {
+        rt.block_on(async { query.encrypt(document, &keyset).await.unwrap() })
+    });
+
+    let (at, value) = (path.clone(), marked("equal"));
+    let query = profile.query::<op::AtPath<op::Eq>>();
+    watched("query of a declared JSON tree (equality at a path)", || {
+        rt.block_on(async { query.encrypt((at, value), &keyset).await.unwrap() })
+    });
+
+    let (at, value) = (path.clone(), marked("greater"));
+    let query = profile.query::<op::AtPath<op::Gt>>();
+    watched("query of a declared JSON tree (ordering at a path)", || {
+        rt.block_on(async { query.encrypt((at, value), &keyset).await.unwrap() })
+    });
+
+    let (at, low, high) = (path.clone(), marked("low"), marked("high"));
+    let query = profile.query::<op::AtPath<op::Between>>();
+    watched("query of a declared JSON tree (range at a path)", || {
+        rt.block_on(async { query.encrypt((at, (low, high)), &keyset).await.unwrap() })
+    });
+
+    // The value at a path that is not ordered: refused before any key.
+    let (at, value) = (format!("$[\"{}\"]", marked("other key")), marked("refused"));
+    let query = profile.query::<op::AtPath<op::Lt>>();
+    watched("query of a declared JSON tree (refused)", || {
+        let refused = rt.block_on(async { query.encrypt((at, value), &keyset).await });
+        assert!(
+            matches!(
+                refused,
+                Err(stack_encrypt::Error::Term(
+                    stack_encrypt::index::TermError::JsonPathNotOrdered
+                ))
+            ),
+            "an ordering at a path that is not ordered is refused, got: {refused:?}"
+        );
+    });
+}
+
 /// A call built through a default keyset that the cipher has not loaded
 /// yet keeps what it needs of its plaintext until the pending has loaded
 /// the keyset: a normalized scalar, a copy of a match text, an order
@@ -1481,6 +1547,50 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
                     json_tree()
                         .path(stack_encrypt::segment!("users"))
                         .encrypt(document, &keyset)
+                        .pending()
+                        .with_credential(credential())
+                        .await
+                })
+                .unwrap();
+        },
+    );
+
+    let cipher = not_loaded();
+    let keyset = cipher.default_keyset();
+    let document = serde_json::json!({ "name": marked("queried json") });
+    watched(
+        "containment query of a declared JSON tree (keyset not loaded)",
+        || {
+            use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+            let _ = rt
+                .block_on(async {
+                    json_tree()
+                        .path(stack_encrypt::segment!("users"))
+                        .query::<stack_encrypt::op::Contains>()
+                        .encrypt(document, &keyset)
+                        .pending()
+                        .with_credential(credential())
+                        .await
+                })
+                .unwrap();
+        },
+    );
+
+    let cipher = not_loaded();
+    let keyset = cipher.default_keyset();
+    let bounds = (marked("low json"), marked("high json"));
+    watched(
+        "range query of a declared JSON tree (keyset not loaded)",
+        || {
+            use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+            let name = stack_encrypt::index::json::JsonPath::parse("$.name").expect("a path");
+            let _ = rt
+                .block_on(async {
+                    json_tree()
+                        .ordered([name])
+                        .path(stack_encrypt::segment!("users"))
+                        .query::<stack_encrypt::op::AtPath<stack_encrypt::op::Between>>()
+                        .encrypt(("$.name", bounds), &keyset)
                         .pending()
                         .with_credential(credential())
                         .await
