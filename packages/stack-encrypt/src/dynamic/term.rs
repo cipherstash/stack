@@ -941,7 +941,7 @@ fn spec_operation<'s, K: 'static, M: WipeSource<'s, OwnedFrame>>(
             };
             match derive(cipher, source.view(), &spec, context, side) {
                 Ok(pending) => pending.under_context(query, stored),
-                Err(error) => Pending::failed(cipher, error.into_crate()),
+                Err(error) => Pending::failed(cipher, error.into()),
             }
         },
     )

@@ -6,9 +6,10 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{IntoPath, Labelled, OuterContext, PathSegment};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{
     BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    PartitionDeclaration, WalkError,
+    PartitionDeclaration,
 };
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -59,8 +60,8 @@ where
     where
         Self: 's;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        self.0.sink(staged)
+    fn sink(&self) -> Self::Sink<'_> {
+        self.0.sink()
     }
 
     fn fold_encrypt<'a, K>(
@@ -84,8 +85,8 @@ where
     A: Encrypts<V>,
     P: IntoPath,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        self.0.stage(value, staged)
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+        self.0.stage(value)
     }
 }
 

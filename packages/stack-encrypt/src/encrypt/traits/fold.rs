@@ -27,17 +27,35 @@ pub trait EncryptFold: Declaration {
     /// The plaintext that one walk leaves, in the form that the
     /// declaration needs. Nothing in it is sealed.
     ///
+    /// Only a walk makes one: it is what the [`Sink`](Self::Sink) returns.
+    /// So the type has no value for a declaration that the walk has not
+    /// reached, and no `Default`.
+    ///
     /// A plaintext in it is wiped when the value is dropped.
-    type StagedPlaintext: Default + 'static;
+    type StagedPlaintext: 'static;
 
-    /// The sink that a value is walked into. It writes to a
-    /// [`StagedPlaintext`](Self::StagedPlaintext).
-    type Sink<'s>: Sink<Error = WalkError>
+    /// The sink that a value is walked into. When the walk ends, the sink
+    /// returns what it staged.
+    ///
+    /// | Declaration | Its sink |
+    /// |---|---|
+    /// | A `ciphertext()`, an index | Returns the plaintext of the one scalar or null |
+    /// | A `passthrough()` | Returns the frame of the value |
+    /// | `a.index(i)` | Gives the walk to the sinks of `a` and of `i`, and returns the pair of what they return |
+    /// | A query | Returns what the sink of its index returns |
+    /// | A record | Returns what the sink of each field returns, once the walk has given every field |
+    /// | A sequence | Returns what the sink of each element returns, in the order of the elements |
+    /// | An adapter | Is the sink of the declaration inside it |
+    ///
+    /// A record and a sequence keep a place for each child. A source drops
+    /// what the sink of a child returns, so the child writes into its
+    /// place, with [`IntoSlot`](recipher_aead::plaintext::IntoSlot).
+    type Sink<'s>: Sink<Ok = Self::StagedPlaintext, Error = WalkError>
     where
         Self: 's;
 
-    /// The sink that stages a value in `staged`.
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s>;
+    /// The sink of this declaration.
+    fn sink(&self) -> Self::Sink<'_>;
 
     /// Fold this declaration into the pending encryption of what the walk
     /// staged, under `outer`.
@@ -83,17 +101,4 @@ pub trait EncryptFold: Declaration {
     ) -> Pending<'a, StackCipherText, K>
     where
         K: 'static;
-
-    /// The row that the call was reading when it refused the value, for a
-    /// declaration that encrypts many rows in one call.
-    ///
-    /// `staged` is what the call had kept when it stopped. The rows are
-    /// counted from 0.
-    ///
-    /// Only a [`sequence()`](crate::encrypt::sequence()) has rows. Every
-    /// other declaration returns `None`.
-    #[doc(hidden)]
-    fn row_in_progress(_staged: &Self::StagedPlaintext) -> Option<usize> {
-        None
-    }
 }

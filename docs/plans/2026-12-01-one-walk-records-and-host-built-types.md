@@ -720,12 +720,18 @@ stands. Each table says what is built.
 A declaration is a value that says how a plaintext becomes a target. To
 encrypt, it has two steps:
 
-1. **A sink.** The plaintext is walked into it once. The sink stages what
+1. **A sink.** The plaintext is walked into it once. The sink returns what
    the target needs: the plaintext tree to seal, and the normalized scalar
    of each term. Nothing is sealed or keyed. The sink has no context.
-2. **A finishing step.** It is handed what the walk staged, the cipher, and
-   the context that the adapters built. It requests the keys, seals the
-   leaves, keys the terms, and builds the target.
+2. **A finishing step.** It is handed what the sink returned, the cipher,
+   and the context that the adapters built. It requests the keys, seals
+   the leaves, keys the terms, and builds the target.
+
+The staged value exists only when the walk made it, so the finishing step
+has no "not walked" case. A record and a sequence have a place for each
+field or element. A source drops what the sink of a child returns, so the
+sink of a child writes into its place. A record or a sequence refuses the
+walk when a place is still empty at the end.
 
 In the code, the two steps are the trait `EncryptFold`. The step of
 decryption is the trait `DecryptFold`.

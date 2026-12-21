@@ -1623,7 +1623,7 @@ fn open_child<T: zeroize::Zeroize + 'static, K: 'static>(
                 crate::error::refusal::Error::bad_source(
                     crate::error::refusal::Reason::JsonPathWildcard,
                 )
-                .into_crate(),
+                .into(),
             )
         }
     };

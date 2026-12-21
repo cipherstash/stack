@@ -53,7 +53,7 @@ pub use sources::{Bytes, Discard, Raw, Seq};
 pub mod __private {
     pub use super::sources::discard_one;
 }
-pub use adapters::{Lent, Tee};
+pub use adapters::{IntoSlot, Lent, Slot, Tee};
 pub use checked::{Checked, MapOnly, PassthroughOnly, ScalarOnly, ScalarOrNullOnly, SeqOnly};
 pub use value_kind::{ParseValueKindError, SealedNull, ValueKind};
 

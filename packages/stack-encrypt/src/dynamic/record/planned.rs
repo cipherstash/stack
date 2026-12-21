@@ -223,8 +223,8 @@ impl<'p, P, R> Zeroize for Planned<'p, P, Frame<'_>, R> {
 
 /// A dynamic refusal as the owned path reports it. A binding on a query is
 /// the crate's own refusal, [`PlanError::BindInQuery`], as the typed query
-/// reports it. Every other refusal is as [`Error::into_crate`] reports it: a
-/// cipher error passes through, and a refusal of the input is
+/// reports it. Every other refusal becomes the crate's error through
+/// [`From`]: a cipher error passes through, and a refusal of the input is
 /// [`crate::Error::Input`].
 fn wrap(error: Error) -> crate::Error {
     match error {
@@ -232,7 +232,7 @@ fn wrap(error: Error) -> crate::Error {
             reason: Reason::BindInQuery,
             ..
         } => PlanError::BindInQuery.into(),
-        other => other.into_crate(),
+        other => other.into(),
     }
 }
 

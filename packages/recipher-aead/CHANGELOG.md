@@ -77,6 +77,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `plaintext::IntoSlot` and `plaintext::Slot`. An `IntoSlot` is a sink whose result goes into a `Slot` when the sink finishes. It forwards every call to the sink inside it.
+  A container that has a place for each child uses it. A source drops what the sink of a child returns, so the child writes into that place instead. `&mut Option<T>` is a slot.
+  A sequence, a map, or a subtree in the clear that an `IntoSlot` opens puts the result when it ends. A sink that fails puts nothing. A hand-written `Encrypt::visit` can still return an error of its own after its sink has put the result.
+- `frame::OwnedFrameSink` and `frame::OwnedFrameContainer` have a type parameter for the error of the walk. Its default is `DecodeError`, so code that names them does not change. `OwnedFrameSink::new()` makes a sink.
+  With `EncryptError<E>`, the sink keeps the frame of a value that an encrypting walk gives it. It refuses a value for the reasons that the encrypting sink gives, as a `FrameWriter` with that error does.
 - `Seq<I>` makes an iterator a sequence: `Seq(rows.map(..))`. `Seq` takes a value that has `into_iter`. Each item is one element, in the order of the iterator. `Seq` is an `Encrypt` and an `EncryptSeq`, and nothing else. The walk of a `Seq` gives the elements that a `Vec` of the same items gives, so the stored form is the same (#2123).
   The walk opens the sequence with no length. The `size_hint` of an iterator can be wrong, and the frame writer refuses a wrong length.
   A `Seq` walks with `plaintext::visit_seq`, as a `Vec` does, so the two fail in the same way. When the walk fails, the walk still draws the items that are left, up to the first `None`. The walk gives each to a sink that discards it. So the owned scalars among them are wiped, as for a `Vec`.

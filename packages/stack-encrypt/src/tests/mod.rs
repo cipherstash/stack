@@ -53,9 +53,9 @@ pub(crate) async fn seal<D>(
 where
     D: EncryptFold,
 {
-    let mut staged = D::StagedPlaintext::default();
-    let walked = 7u64.visit(declaration.sink(&mut staged).checked()).is_ok();
-    assert!(walked, "the walk should take the value");
+    let staged = 7u64
+        .visit(declaration.sink().checked())
+        .expect("the walk should take the value");
     declaration
         .fold_encrypt(staged, &cipher.default_keyset(), outer)
         .await

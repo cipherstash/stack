@@ -1,11 +1,7 @@
 //! The [`EncryptionDeclaration`] trait.
 
-use recipher_aead::plaintext::Step;
-use recipher_aead::{EncryptError, Unencryptable};
-
-use crate::encrypt::{EncryptCall, EncryptFold, Encrypts, WalkError};
-use crate::error::refusal::{self, Reason};
-use crate::{Encrypt, Error, KeysetCipher, Unspecified};
+use crate::encrypt::{EncryptCall, EncryptFold, Encrypts};
+use crate::{Encrypt, KeysetCipher};
 
 /// A declaration that can encrypt: each ciphertext in it has a context.
 ///
@@ -71,7 +67,7 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// | When | What happens |
     /// |---|---|
-    /// | `encrypt` is called | The value is walked once into the declaration's sink, with [`stage`](Encrypts::stage) |
+    /// | `encrypt` is called | The value is walked once into the declaration's [`sink`](EncryptFold::sink) |
     /// | The call has every given value, and it is awaited or made a [`Pending`](crate::Pending) | [`fold_encrypt`](EncryptFold::fold_encrypt) starts with no component in the outer context. Each adapter adds its component. A record or a sequence folds each declaration inside it. Each [`ciphertext()`](crate::encrypt::ciphertext) makes its key request, and a [`passthrough()`](crate::encrypt::passthrough) makes none |
     /// | The `Pending` is awaited | The keys are requested, as one batch. Each `ciphertext()` then seals what the walk staged |
     ///
@@ -106,7 +102,7 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// The call resolves to:
     ///
-    /// - [`Error::Input`] when the walk refuses the value. The refusal is
+    /// - [`Error::Input`](crate::Error::Input) when the walk refuses the value. The refusal is
     ///   the one that a record described as data gives. What the walk
     ///   staged is dropped, and that wipes it:
     ///
@@ -116,7 +112,7 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///   | A map with a key twice | The reason `repeated_key` |
     ///   | Any other value that cannot be encrypted | The reason `unframeable` |
     ///
-    /// - [`Error::DescriptorTooLong`] when the context, with the values that
+    /// - [`Error::DescriptorTooLong`](crate::Error::DescriptorTooLong) when the context, with the values that
     ///   the caller gave, is too long for a key descriptor. No key is
     ///   requested;
     /// - any error of [`fold_encrypt`](EncryptFold::fold_encrypt).
@@ -145,78 +141,37 @@ where
     D: Encrypts<V>,
     K: 'static,
 {
-    let mut staged = D::StagedPlaintext::default();
-    let staged = match declaration.stage(value, &mut staged) {
-        Ok(()) => Ok(staged),
-        Err(error) => Err(walk_refusal(error, D::row_in_progress(&staged))),
-    };
+    let staged = declaration.stage(value).map_err(crate::Error::from);
     EncryptCall::new(declaration, staged, cipher)
-}
-
-/// The error of a walk, as the refusal that a record described as data
-/// gives for the same value.
-///
-/// A refusal of a record names the field that it is about: an entry that
-/// no field takes, or a field that the value lacks.
-///
-/// `row` is the row of a batch that the call was reading when the call
-/// stopped. When the call refused the value for its shape, the error
-/// names that row. A value's own error names no row, because the value
-/// can fail between two rows.
-pub(crate) fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
-    let refused = match error {
-        EncryptError::Source(cause) => refusal::Error::SourceFailed {
-            field: None,
-            row: None,
-            cause,
-        },
-        EncryptError::Shape(shape) => {
-            let (reason, names_a_field) = match shape.reason() {
-                Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
-                Unencryptable::UnknownKey => (Reason::UnknownField, true),
-                Unencryptable::MissingKey => (Reason::FieldMissing, true),
-                // A record, a sequence, and a ciphertext do not know the
-                // name of a field. `InField` adds the name when the whole
-                // value of a field has the wrong shape.
-                Unencryptable::NotAMap => (Reason::NotAnObject, true),
-                Unencryptable::NotASequence => (Reason::NotAnArray, true),
-                Unencryptable::NotAScalar => (Reason::NotAScalar, true),
-                _ => (Reason::Unframeable, false),
-            };
-            let refused = refusal::Error::bad_source(reason);
-            let refused = match shape.path().steps().last() {
-                Some(Step::Key(field)) if names_a_field => refused.in_field(field),
-                _ => refused,
-            };
-            match row {
-                Some(row) => refused.in_row(row),
-                None => refused,
-            }
-        }
-        // A walk uses no cipher. So a walk does not give this error.
-        EncryptError::Cipher(Unspecified) => return Error::Aead,
-    };
-    refused.into_crate()
 }
 
 #[cfg(test)]
 mod tests {
     use recipher_aead::plaintext::{
-        AnySink, Error as _, Logical, MapSink as _, Physical, SourceError, TakesScalar,
+        AnySink, Error as _, Logical, MapSink as _, Physical, SeqSink as _, SourceError, Step,
+        TakesScalar, TakesSeq,
     };
-    use recipher_aead::Scalar;
+    use recipher_aead::{EncryptError, EncryptSeq, Scalar, Unencryptable};
 
     use super::*;
     use crate::context::OuterContext;
-    use crate::encrypt::traits::stage_any_shape;
-    use crate::encrypt::{ciphertext, passthrough, record, Declaration, RecordDeclaration as _};
+    use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
+    use crate::encrypt::{
+        ciphertext, passthrough, record, sequence, Declaration, RecordDeclaration as _, WalkError,
+    };
+    use crate::error::refusal::{self, Reason};
     use crate::tests::cipher;
-    use crate::{segment, CipherText, Encrypt};
+    use crate::{segment, CipherText, Encrypt, Error, Unspecified};
     use crate::{Pending, StackCipherText};
 
     /// The error of a call that was not reading a row of a batch.
     fn walk_refusal_of(error: WalkError) -> Error {
-        walk_refusal(error, None)
+        Error::from(WalkRefusal::of(error))
+    }
+
+    /// The error of a call that stopped in `row` of a batch.
+    fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
+        WalkRefusal::of(error).in_row(row).into()
     }
 
     /// A value whose walk fails before it writes anything.
@@ -303,6 +258,34 @@ mod tests {
 
     impl crate::EncryptNull for DropsAnEntry {}
 
+    /// A sequence of three values that takes the sink of the second element
+    /// and writes no value into it.
+    struct DropsTheSecondElement;
+
+    impl Encrypt for DropsTheSecondElement {
+        fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: AnySink,
+        {
+            self.visit_seq(sink)
+        }
+    }
+
+    impl EncryptSeq for DropsTheSecondElement {
+        fn visit_seq<S>(self, sink: S) -> Result<S::Ok, S::Error>
+        where
+            S: TakesSeq,
+        {
+            let mut seq = sink.seq(Some(3))?;
+            7u64.visit(seq.element()?).map(drop)?;
+            drop(seq.element()?);
+            7u64.visit(seq.element()?).map(drop)?;
+            seq.end()
+        }
+    }
+
+    impl crate::EncryptNull for DropsTheSecondElement {}
+
     /// A declaration that can encrypt whatever is inside it, and that takes
     /// a value of any shape.
     struct Unchecked<A>(A);
@@ -327,8 +310,8 @@ mod tests {
         where
             Self: 's;
 
-        fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-            self.0.sink(staged)
+        fn sink(&self) -> Self::Sink<'_> {
+            self.0.sink()
         }
 
         fn fold_encrypt<'a, K>(
@@ -353,8 +336,8 @@ mod tests {
         A: EncryptFold,
         V: Encrypt,
     {
-        fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-            stage_any_shape(self, value, staged)
+        fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+            stage_any_shape(self, value)
         }
     }
 
@@ -543,6 +526,22 @@ mod tests {
                 refusal_of(&refused).and_then(refusal::Error::reason),
                 Some(Reason::Unframeable),
                 "expected the reason `unframeable`, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn is_refused_as_unframeable_in_its_row_by_a_sequence() {
+            let cipher = cipher().await;
+
+            let refused = sequence()
+                .each(ciphertext().path(segment!("tags")))
+                .encrypt(DropsTheSecondElement, &cipher.default_keyset())
+                .await;
+
+            assert_eq!(
+                refusal_of(&refused).map(|refusal| (refusal.reason(), refusal.row())),
+                Some((Some(Reason::Unframeable), Some(1))),
+                "expected the reason `unframeable` in row 1, got: {refused:?}"
             );
         }
 

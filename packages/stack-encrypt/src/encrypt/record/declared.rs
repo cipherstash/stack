@@ -132,7 +132,7 @@ impl DeclaredRecord {
         if let Some((_, field)) = named_twice {
             return Err(refusal::Error::bad_plan(Reason::DuplicateField)
                 .in_field(field.name)
-                .into_crate());
+                .into());
         }
         let one_context = self.fields.iter().enumerate().find(|(place, field)| {
             field.context.is_some() && earlier(*place).any(|other| other.context == field.context)
@@ -140,7 +140,7 @@ impl DeclaredRecord {
         match one_context {
             Some((_, field)) => Err(refusal::Error::bad_plan(Reason::SharedIdentity)
                 .in_field(field.name)
-                .into_crate()),
+                .into()),
             None => Ok(()),
         }
     }

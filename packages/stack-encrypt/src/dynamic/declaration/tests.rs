@@ -243,6 +243,35 @@ mod given_data_for_a_passthrough {
     }
 }
 
+mod given_a_staged_value_of_the_other_operation {
+    use super::*;
+
+    // No public call reaches this case: the sink of the same data stages
+    // the value. The test calls the fold itself.
+
+    #[tokio::test]
+    async fn refuses_it_as_an_internal_error() {
+        let cipher = cipher().await;
+        let data = read(json!({ "ciphertext": { "path": ["users"] } })).expect("the data is read");
+        let staged = DynamicDeclaration::Passthrough
+            .stage(7u64)
+            .expect("a passthrough takes every value");
+
+        let refused = data
+            .fold_encrypt(staged, &cipher.default_keyset(), OuterContext::empty())
+            .await;
+
+        assert!(
+            matches!(
+                &refused,
+                Err(Error::Other(error))
+                    if matches!(error.downcast_ref::<refusal::Error>(), Some(refusal::Error::Internal))
+            ),
+            "a staged value of a passthrough should not be folded as a ciphertext, got: {refused:?}"
+        );
+    }
+}
+
 mod given_one_declaration_in_rust_and_as_data {
     use super::*;
 

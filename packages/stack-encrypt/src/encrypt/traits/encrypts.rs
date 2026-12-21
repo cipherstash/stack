@@ -1,8 +1,11 @@
 //! The [`Encrypts`] trait.
 
-use recipher_aead::plaintext::Sink as _;
+use recipher_aead::plaintext::{Sink as _, Step};
+use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptFold, WalkError};
+use crate::error::refusal::{self, Reason};
+use crate::{Error, Unspecified};
 
 /// A declaration that encrypts a value of the type `V`: the value has the
 /// shape that the declaration takes.
@@ -167,21 +170,111 @@ use crate::encrypt::{EncryptFold, WalkError};
     note = "`passthrough()` takes a value of any shape"
 )]
 pub trait Encrypts<V>: EncryptFold {
-    /// Walk `value` into the sink of this declaration, which stages it in
-    /// `staged`.
+    /// Walk `value` into the sink of this declaration, and return what the
+    /// sink staged.
     ///
     /// Only [`encrypt`](super::EncryptionDeclaration::encrypt) and an
-    /// adapter call this method.
+    /// adapter call this method. Only this crate implements the trait. So
+    /// the method is hidden from the docs, and code outside this crate
+    /// cannot name its error.
     ///
     /// # Errors
     ///
     /// The refusal of the walk: the value's own error, or the reason that
-    /// the sink refuses the value for.
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError>;
+    /// the sink refuses the value for. For a
+    /// [`sequence()`](crate::encrypt::sequence()), the refusal has the row
+    /// that the walk stopped in.
+    #[doc(hidden)]
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal>;
 }
 
-/// Walks `value` into the checked sink of `declaration`. The sink keeps
-/// what it stages in `staged`.
+/// The refusal of a walk, and the row of a batch that the walk stopped in.
+///
+/// It is `pub` because the hidden method [`Encrypts::stage`] returns it.
+/// Its module is visible only in this crate. So code outside this crate
+/// cannot name `WalkRefusal`.
+#[derive(Debug)]
+pub struct WalkRefusal {
+    error: WalkError,
+    row: Option<usize>,
+}
+
+impl WalkRefusal {
+    /// The refusal `error`, in no row.
+    pub(crate) fn of(error: WalkError) -> Self {
+        Self { error, row: None }
+    }
+
+    /// This refusal, in `row`. The rows are counted from 0.
+    pub(crate) fn in_row(self, row: Option<usize>) -> Self {
+        Self { row, ..self }
+    }
+}
+
+/// The refusal of a walk, as the refusal that a record described as data
+/// gives for the same value.
+///
+/// A refusal of a record names the field that it is about: an entry that
+/// no field takes, or a field that the value lacks.
+///
+/// When the walk refused the value for its shape, the refusal names the
+/// row that the walk stopped in. A value's own error names no row, because
+/// the value can fail between two rows.
+///
+/// Hidden from the docs: code outside this crate cannot name
+/// `WalkRefusal`.
+#[doc(hidden)]
+impl From<WalkRefusal> for refusal::Error {
+    fn from(WalkRefusal { error, row }: WalkRefusal) -> Self {
+        match error {
+            EncryptError::Source(cause) => refusal::Error::SourceFailed {
+                field: None,
+                row: None,
+                cause,
+            },
+            EncryptError::Shape(shape) => {
+                let (reason, names_a_field) = match shape.reason() {
+                    Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
+                    Unencryptable::UnknownKey => (Reason::UnknownField, true),
+                    Unencryptable::MissingKey => (Reason::FieldMissing, true),
+                    // A record, a sequence, and a ciphertext do not know the
+                    // name of a field. `InField` adds the name when the whole
+                    // value of a field has the wrong shape.
+                    Unencryptable::NotAMap => (Reason::NotAnObject, true),
+                    Unencryptable::NotASequence => (Reason::NotAnArray, true),
+                    Unencryptable::NotAScalar => (Reason::NotAScalar, true),
+                    _ => (Reason::Unframeable, false),
+                };
+                let refused = refusal::Error::bad_source(reason);
+                let refused = match shape.path().steps().last() {
+                    Some(Step::Key(field)) if names_a_field => refused.in_field(field),
+                    _ => refused,
+                };
+                match row {
+                    Some(row) => refused.in_row(row),
+                    None => refused,
+                }
+            }
+            // A walk uses no cipher. So a walk does not give this error.
+            EncryptError::Cipher(Unspecified) => refusal::Error::Cipher(Error::Aead),
+        }
+    }
+}
+
+/// The refusal of a walk, as the crate's error: the refusal that a record
+/// described as data gives for the same value.
+///
+/// Hidden from the docs: code outside this crate cannot name
+/// `WalkRefusal`.
+#[doc(hidden)]
+impl From<WalkRefusal> for Error {
+    fn from(refused: WalkRefusal) -> Self {
+        refusal::Error::from(refused).into()
+    }
+}
+
+/// Walks `value` into the checked sink of `declaration`, and returns what
+/// the sink staged.
 ///
 /// Call this function from an impl of [`Encrypts`] that takes a value of
 /// any shape, such as the impl for a declaration that is data. The checked
@@ -192,13 +285,12 @@ pub trait Encrypts<V>: EncryptFold {
 pub(crate) fn stage_any_shape<D, V>(
     declaration: &D,
     value: V,
-    staged: &mut D::StagedPlaintext,
-) -> Result<(), WalkError>
+) -> Result<D::StagedPlaintext, WalkRefusal>
 where
     D: EncryptFold,
     V: crate::Encrypt,
 {
-    // The walk's `Ok` value can borrow `declaration` and `staged`, so the
-    // function drops that value here.
-    value.visit(declaration.sink(staged).checked()).map(drop)
+    value
+        .visit(declaration.sink().checked())
+        .map_err(WalkRefusal::of)
 }

@@ -2,16 +2,17 @@
 
 use std::marker::PhantomData;
 
+use recipher_aead::plaintext::{IntoSlot, Slot};
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
+use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
-    PathLabelling, WalkError,
+    PathLabelling,
 };
-use crate::error::refusal;
 use crate::field_reference::QueryInput;
 use crate::op::{One, Operator, Supports};
 use crate::target::Index;
@@ -116,21 +117,34 @@ where
 }
 
 /// What the call of the query stages: what the index stages from the
-/// walk, and what the index's [`Supports`] impl said about the value.
-pub struct QueryStaged<I: IndexDeclaration> {
-    /// What the walk of the value staged for the index.
-    index: I::StagedPlaintext,
-    /// `Ok` when the index's [`Supports::prepare`] accepted the value, or
-    /// why it refused the value. `None` before the value is staged.
-    prepared: Option<Result<(), Error>>,
+/// walk, or why the index's [`Supports`] impl refused the value.
+pub enum QueryStaged<I: IndexDeclaration> {
+    /// The index accepted the value, and the walk staged it.
+    Staged(I::StagedPlaintext),
+    /// Why the index's [`Supports::prepare`] refused the value. The value
+    /// is not walked.
+    Refused(Error),
 }
 
-impl<I: IndexDeclaration> Default for QueryStaged<I> {
-    fn default() -> Self {
-        Self {
-            index: I::StagedPlaintext::default(),
-            prepared: None,
+impl<I: IndexDeclaration> QueryStaged<I> {
+    /// What the walk staged, or why the index refused the value.
+    fn into_result(self) -> Result<I::StagedPlaintext, Error> {
+        match self {
+            Self::Staged(index) => Ok(index),
+            Self::Refused(error) => Err(error),
         }
+    }
+}
+
+/// The slot of a query's sink: what the sink of the index returns, as what
+/// the query staged.
+pub struct AsQueryStaged<I>(PhantomData<fn() -> I>);
+
+impl<I: IndexDeclaration> Slot<I::StagedPlaintext> for AsQueryStaged<I> {
+    type Ok = QueryStaged<I>;
+
+    fn put(self, staged: I::StagedPlaintext) -> QueryStaged<I> {
+        QueryStaged::Staged(staged)
     }
 }
 
@@ -141,12 +155,12 @@ where
 {
     type StagedPlaintext = QueryStaged<I>;
     type Sink<'s>
-        = I::Sink<'s>
+        = IntoSlot<I::Sink<'s>, AsQueryStaged<I>>
     where
         Self: 's;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        self.index.sink(&mut staged.index)
+    fn sink(&self) -> Self::Sink<'_> {
+        IntoSlot::new(self.index.sink(), AsQueryStaged(PhantomData))
     }
 
     /// Check the context, then derive the term under the paths and the
@@ -162,18 +176,13 @@ where
     where
         K: 'static,
     {
-        let QueryStaged { index, prepared } = staged;
-        prepared
-            // Every call stages the value with `stage` before it folds. A
-            // query is not the declaration of an element, a field, or an
-            // index. So no other declaration walks a value into the sink of
-            // a query alone.
-            .unwrap_or_else(|| Err(refusal::Error::Internal.into_crate()))
-            .and_then(|()| outer.check())
+        staged
+            .into_result()
+            .and_then(|index| outer.check().map(|()| index))
             // Each label of the context, as the stored value writes it: the
             // path, then each partition. A query has no bind.
-            .and_then(|()| outer.label_frames())
-            .map(|labels| {
+            .and_then(|index| outer.label_frames().map(|labels| (index, labels)))
+            .map(|(index, labels)| {
                 let output_key = self.index.spec().key();
                 self.index
                     .derive_term(index, cipher, &outer)
@@ -206,17 +215,13 @@ where
         + Supports<Op, V::Value, Verifier = (), Query = <I as IndexDeclaration>::Term>
         + Index<V::Value, Term = <I as IndexDeclaration>::Term>,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
+    fn stage(&self, value: V) -> Result<QueryStaged<I>, WalkRefusal> {
         let mut owned = value.into_value();
         match Supports::<Op, V::Value>::prepare(&self.index, &owned) {
-            Ok(()) => {
-                staged.prepared = Some(Ok(()));
-                self.index.stage(owned, &mut staged.index)
-            }
+            Ok(()) => self.index.stage(owned).map(QueryStaged::Staged),
             Err(error) => {
                 owned.zeroize();
-                staged.prepared = Some(Err(error));
-                Ok(())
+                Ok(QueryStaged::Refused(error))
             }
         }
     }

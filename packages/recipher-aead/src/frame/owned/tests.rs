@@ -3,8 +3,7 @@ use crate::frame::{FrameMap, FrameSeq};
 use crate::plaintext::kinds::{MAX_DATE_DAYS, MAX_TIMESTAMP_NANOS};
 use crate::plaintext::record::{record, Event, Owned};
 use crate::plaintext::{
-    AnySink, EncryptRef, Error as _, Int, Raw, TakesMap, TakesScalar, TakesSeq, TimeUnit,
-    ValueKind, Width,
+    AnySink, EncryptRef, Int, Raw, TakesMap, TakesScalar, TakesSeq, TimeUnit, ValueKind, Width,
 };
 use crate::EncryptNull;
 
@@ -501,4 +500,58 @@ fn an_opened_containers_children_write_into_it() {
     let _: FrameSeq<'_> = FrameWriter::new(&mut out).seq(None).expect("opens");
     let mut out = Buffer::new();
     let _: FrameMap<'_> = FrameWriter::new(&mut out).map(None).expect("opens");
+}
+
+/// The error of an encrypting walk. The sink reports it when it is part
+/// of that walk.
+type WalkError = crate::EncryptError<crate::Unspecified>;
+
+/// What a sink that reports the error of an encrypting walk keeps from
+/// `value`.
+fn kept_by_a_walk(value: &V) -> Result<OwnedFrame, WalkError> {
+    value.visit(OwnedFrameSink::<WalkError>::new())
+}
+
+/// The reason that an encrypting walk gives for `error`, when it is about
+/// the shape of the value.
+fn shape_reason(error: &WalkError) -> Option<crate::Unencryptable> {
+    match error {
+        crate::EncryptError::Shape(refusal) => Some(refusal.reason()),
+        _ => None,
+    }
+}
+
+/// With the error of another walk, the sink writes the frame that it
+/// writes for a decrypt target.
+#[test]
+fn a_sink_of_another_walk_writes_the_same_frame() {
+    let value = every_variant();
+
+    let kept = kept_by_a_walk(&value).expect("the walk should keep the value");
+
+    assert_eq!(kept.frame(), frame(&value).frame());
+}
+
+/// With the error of an encrypting walk, a writer's refusal is the reason
+/// that the encrypting sink gives for the same value.
+#[test]
+fn a_sink_of_an_encrypting_walk_refuses_with_its_reasons() {
+    let repeated = V::Map(vec![("k", V::Null), ("k", V::Null)]);
+
+    assert_eq!(
+        kept_by_a_walk(&V::DropsAChild)
+            .err()
+            .as_ref()
+            .and_then(shape_reason),
+        Some(crate::Unencryptable::DroppedChild),
+        "a child sink dropped unwritten should be a dropped child"
+    );
+    assert_eq!(
+        kept_by_a_walk(&repeated)
+            .err()
+            .as_ref()
+            .and_then(shape_reason),
+        Some(crate::Unencryptable::DuplicateKey),
+        "a repeated key should be a duplicate key"
+    );
 }

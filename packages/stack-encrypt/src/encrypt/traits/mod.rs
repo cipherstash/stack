@@ -8,10 +8,8 @@ mod queries;
 
 pub use declaration::Declaration;
 pub(crate) use encryption::walk;
-#[cfg(test)]
-pub(crate) use encryption::walk_refusal;
 pub use encryption::EncryptionDeclaration;
-pub(crate) use encrypts::stage_any_shape;
 pub use encrypts::Encrypts;
+pub(crate) use encrypts::{stage_any_shape, WalkRefusal};
 pub use fold::{EncryptFold, WalkError};
 pub use queries::Queries;

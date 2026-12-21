@@ -111,7 +111,7 @@ pub(crate) fn join(
             outputs.extend(more);
             Ok(CipherText::Map(outputs))
         }
-        _ => Err(refusal::Error::Internal.into_crate()),
+        _ => Err(refusal::Error::Internal.into()),
     }
 }
 
@@ -369,7 +369,7 @@ fn split_entry(entries: Entries, key: &str) -> Result<(Option<StackCipherText>, 
 
 /// A refusal of the caller's encrypted value.
 fn refused(reason: Reason) -> Error {
-    refusal::Error::bad_record(reason).into_crate()
+    refusal::Error::bad_record(reason).into()
 }
 
 #[cfg(test)]

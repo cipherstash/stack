@@ -32,7 +32,7 @@ use crate::{ContextPiece, Error, PassthroughFrame};
 /// this crate builds an outer context from a value of any kind itself, as
 /// its tests do.
 pub(crate) fn frame_of(value: &ContextPiece<'static>) -> Result<PassthroughFrame, Error> {
-    let not_a_label = || refusal::Error::bad_context(Reason::LabelKind).into_crate();
+    let not_a_label = || Error::from(refusal::Error::bad_context(Reason::LabelKind));
     if !has_a_frame(value) {
         return Err(not_a_label());
     }

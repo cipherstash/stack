@@ -12,6 +12,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts};
+use crate::encrypt::traits::WalkRefusal;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
 };
@@ -88,30 +89,34 @@ impl Declaration for Ciphertext {
     }
 }
 
-/// Where a ciphertext keeps the value that it will seal.
+/// The sink of a ciphertext. It returns the value that the ciphertext will
+/// seal.
 ///
-/// A ciphertext seals one scalar, or a null. So this sink has a place for
-/// one plaintext, and no place for a sequence or a map. The type cannot
-/// contain more than one value.
+/// A ciphertext seals one scalar, or a null. So this sink takes a scalar
+/// or a null, and no sequence or map. What it returns cannot contain more
+/// than one value.
 ///
 /// To encrypt a sequence, use [`sequence()`](crate::encrypt::sequence()).
 /// To encrypt a value with named fields, use
 /// [`record()`](crate::encrypt::record()).
-pub struct CiphertextSink<'s>(&'s mut Option<Plaintext>);
+pub struct CiphertextSink;
 
-impl CiphertextSink<'_> {
-    /// Keep the plaintext of `leaf`, the node that the encrypting sink of
+/// What a ciphertext keeps from the walk of its value, until it seals it.
+///
+/// Only the sink of a ciphertext makes one, when the walk gives it a scalar
+/// or a null. The plaintext in it is wiped when it is dropped.
+pub struct CiphertextStaged(Plaintext);
+
+impl CiphertextStaged {
+    /// The plaintext of `leaf`, the node that the encrypting sink of
     /// `recipher-aead` wrote for one scalar or one null.
     ///
     /// That sink is the only code that writes the bytes of a leaf. The
     /// sink returns a tree. So this function takes the one plaintext out
     /// of the tree.
-    fn keep(self, leaf: Result<Node<Plaintext>, WalkError>) -> Result<(), WalkError> {
-        match leaf? {
-            CipherText::Single(plaintext) => {
-                *self.0 = Some(plaintext);
-                Ok(())
-            }
+    fn from_leaf(leaf: Node<Plaintext>) -> Result<Self, WalkError> {
+        match leaf {
+            CipherText::Single(plaintext) => Ok(Self(plaintext)),
             // The encrypting sink writes a scalar or a null as one leaf.
             // Any other node is refused, so that no sequence or map is kept.
             _ => Err(not_a_scalar()),
@@ -130,8 +135,8 @@ pub(crate) fn not_a_scalar() -> WalkError {
 /// A ciphertext takes a scalar or a null. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a scalar.
-impl Sink for CiphertextSink<'_> {
-    type Ok = ();
+impl Sink for CiphertextSink {
+    type Ok = CiphertextStaged;
     type Error = WalkError;
     type Checked = Checked<Self, ScalarOrNullOnly>;
 
@@ -140,30 +145,39 @@ impl Sink for CiphertextSink<'_> {
     }
 }
 
-impl TakesScalar for CiphertextSink<'_> {
-    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<(), WalkError> {
-        self.keep(EncryptSink::<Unspecified>::new().scalar(ty, value))
+impl TakesScalar for CiphertextSink {
+    fn scalar(
+        self,
+        ty: Option<Logical>,
+        value: Physical<'_>,
+    ) -> Result<CiphertextStaged, WalkError> {
+        EncryptSink::<Unspecified>::new()
+            .scalar(ty, value)
+            .and_then(CiphertextStaged::from_leaf)
     }
 }
 
-impl TakesNull for CiphertextSink<'_> {
-    fn null(self) -> Result<(), WalkError> {
-        self.keep(EncryptSink::<Unspecified>::new().null())
+impl TakesNull for CiphertextSink {
+    fn null(self) -> Result<CiphertextStaged, WalkError> {
+        EncryptSink::<Unspecified>::new()
+            .null()
+            .and_then(CiphertextStaged::from_leaf)
     }
 
-    fn typed_null(self, ty: FixedType) -> Result<(), WalkError> {
-        self.keep(EncryptSink::<Unspecified>::new().typed_null(ty))
+    fn typed_null(self, ty: FixedType) -> Result<CiphertextStaged, WalkError> {
+        EncryptSink::<Unspecified>::new()
+            .typed_null(ty)
+            .and_then(CiphertextStaged::from_leaf)
     }
 }
 
 impl EncryptFold for Ciphertext {
-    /// The plaintext of the one scalar, or `None` before the value is
-    /// read.
-    type StagedPlaintext = Option<Plaintext>;
-    type Sink<'s> = CiphertextSink<'s>;
+    /// The plaintext of the one scalar or null.
+    type StagedPlaintext = CiphertextStaged;
+    type Sink<'s> = CiphertextSink;
 
-    fn sink<'s>(&'s self, staged: &'s mut Self::StagedPlaintext) -> Self::Sink<'s> {
-        CiphertextSink(staged)
+    fn sink(&self) -> CiphertextSink {
+        CiphertextSink
     }
 
     fn fold_encrypt<'a, K>(
@@ -175,18 +189,19 @@ impl EncryptFold for Ciphertext {
     where
         K: 'static,
     {
-        staged
-            .ok_or(Error::Aead)
-            // Sealing takes a tree. A ciphertext gives it a tree of one leaf.
-            .and_then(|plaintext| {
-                Under::new(outer).map(|under| (CipherText::Single(plaintext), under))
-            })
-            .map(|(tree, under)| {
-                seal_pending(cipher, tree, under.aad, under.descriptor)
-                    .under_context(under.context.clone(), under.context)
-                    .map(move |sealed| {
-                        outputs::with_labels(outputs::ciphertext(sealed), under.labels)
-                    })
+        let CiphertextStaged(plaintext) = staged;
+        Under::new(outer)
+            .map(|under| {
+                // Sealing takes a tree. A ciphertext gives it a tree of one
+                // leaf.
+                seal_pending(
+                    cipher,
+                    CipherText::Single(plaintext),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
+                .map(move |sealed| outputs::with_labels(outputs::ciphertext(sealed), under.labels))
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
@@ -202,8 +217,10 @@ impl<V> Encrypts<V> for Ciphertext
 where
     V: ScalarOrNull,
 {
-    fn stage(&self, value: V, staged: &mut Self::StagedPlaintext) -> Result<(), WalkError> {
-        value.visit_scalar_or_null(self.sink(staged)).map(drop)
+    fn stage(&self, value: V) -> Result<CiphertextStaged, WalkRefusal> {
+        value
+            .visit_scalar_or_null(self.sink())
+            .map_err(WalkRefusal::of)
     }
 }
 
@@ -319,9 +336,9 @@ mod tests {
         outer: OuterContext,
     ) -> Result<StackCipherText, Error> {
         let declaration = ciphertext();
-        let mut staged = None;
-        let walked = 7u64.visit(declaration.sink(&mut staged).checked()).is_ok();
-        assert!(walked, "the walk should take the value");
+        let staged = 7u64
+            .visit(declaration.sink().checked())
+            .expect("the walk should take the value");
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), outer)
             .await
@@ -475,69 +492,119 @@ mod tests {
     mod given_the_sink {
         use super::*;
 
-        /// What the sink keeps when it is given `value`, and whether it
-        /// took the value.
-        fn kept(value: impl Encrypt) -> (bool, Option<Plaintext>) {
-            let declaration = ciphertext();
-            let mut staged = None;
-            let taken = value.visit(declaration.sink(&mut staged).checked()).is_ok();
-            (taken, staged)
+        /// What the sink returns when it is given `value`.
+        fn kept(value: impl Encrypt) -> Result<CiphertextStaged, WalkError> {
+            value.visit(ciphertext().sink().checked())
         }
 
         #[test]
         fn keeps_one_plaintext_for_a_scalar() {
-            let (taken, staged) = kept(7u64);
-
-            assert!(taken, "the sink should take a scalar");
-            assert!(staged.is_some(), "the sink should keep one plaintext");
+            assert!(
+                matches!(kept(7u64), Ok(CiphertextStaged(_))),
+                "the sink should take a scalar and keep one plaintext"
+            );
         }
 
         #[test]
-        fn keeps_one_plaintext_for_a_null() {
-            let (taken, staged) = kept(Option::<u64>::None);
-
-            assert!(taken, "the sink should take a null");
+        fn keeps_one_plaintext_for_a_typed_null() {
             assert!(
-                staged.is_some(),
-                "the sink should keep the plaintext of the null"
+                matches!(kept(Option::<u64>::None), Ok(CiphertextStaged(_))),
+                "the sink should take a null and keep the plaintext of the null"
+            );
+        }
+
+        #[test]
+        fn keeps_one_plaintext_for_the_null_of_a_bool() {
+            assert!(
+                matches!(kept(Option::<bool>::None), Ok(CiphertextStaged(_))),
+                "the sink should take a null and keep the plaintext of the null leaf"
             );
         }
 
         #[test]
         fn keeps_one_plaintext_for_a_null_of_text() {
-            let (taken, staged) = kept(Option::<String>::None);
-
-            assert!(taken, "the sink should take a null");
             assert!(
-                staged.is_some(),
-                "the sink should keep the plaintext of the null leaf"
+                matches!(kept(Option::<String>::None), Ok(CiphertextStaged(_))),
+                "the sink should take a null and keep the plaintext of the null leaf"
             );
         }
 
         #[test]
-        fn keeps_nothing_for_a_sequence() {
-            let (taken, staged) = kept(vec![7u64, 8]);
-
-            assert!(!taken, "the sink should refuse a sequence");
-            assert!(staged.is_none(), "the sink should keep no plaintext");
+        fn refuses_a_sequence() {
+            assert!(
+                kept(vec![7u64, 8]).is_err(),
+                "the sink should refuse a sequence"
+            );
         }
     }
 
-    mod given_no_walked_value {
+    mod given_a_null_of_text {
         use super::*;
+        use crate::context::{label, IntoPath as _};
+        use crate::segment;
+
+        /// The outputs of `None::<String>`, folded under `outer`.
+        async fn fold_none(
+            cipher: &StackCipher<FakeDataKeySource>,
+            outer: OuterContext,
+        ) -> Result<StackCipherText, Error> {
+            let declaration = ciphertext();
+            let staged = None::<String>
+                .visit(declaration.sink().checked())
+                .expect("the walk should take the null");
+            declaration
+                .fold_encrypt(staged, &cipher.default_keyset(), outer)
+                .await
+        }
 
         #[tokio::test]
-        async fn refuses_to_seal() {
+        async fn writes_the_sealed_null_and_the_label() {
+            let cipher = cipher().await;
+            let outer = label(segment!("users")).preceding(OuterContext::empty());
+
+            let folded = fold_none(&cipher, outer)
+                .await
+                .expect("the null should fold");
+
+            let keys: Vec<&str> = match &folded {
+                CipherText::Map(outputs) => outputs.iter().map(|(key, _)| key.as_str()).collect(),
+                _ => Vec::new(),
+            };
+            assert_eq!(
+                keys,
+                ["c", "path"],
+                "a null of text should be sealed under `c`, with its label, got: {folded:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn is_refused_for_a_context_with_no_component() {
             let cipher = cipher().await;
 
-            let refused = ciphertext()
-                .fold_encrypt(None, &cipher.default_keyset(), users())
-                .await
-                .err();
+            let refused = fold_none(&cipher, OuterContext::empty()).await.err();
 
             assert!(
-                matches!(refused, Some(Error::Aead)),
-                "expected `Error::Aead`, got: {refused:?}"
+                matches!(&refused, Some(Error::Other(error)) if error.is::<EmptyError>()),
+                "a declaration should be refused for its context whatever its value, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn decrypts_into_none() {
+            let cipher = cipher().await;
+            let encrypted = fold_none(&cipher, users())
+                .await
+                .expect("the null should fold");
+
+            let opened = ciphertext()
+                .fold_decrypt(encrypted, (&cipher).into(), users())
+                .await
+                .and_then(walk_opened::<Option<String>>);
+
+            assert_eq!(
+                opened.ok(),
+                Some(None),
+                "the sealed null of text should decrypt into `None`"
             );
         }
     }
