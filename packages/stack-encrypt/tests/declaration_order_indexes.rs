@@ -1239,7 +1239,7 @@ mod given_a_query_of_between {
 
     /// The two terms of the sequence under `key`: the low bound, then the
     /// high bound.
-    fn bounds(encrypted: &StackCipherText, key: &str) -> (Vec<u8>, Vec<u8>) {
+    pub(super) fn bounds(encrypted: &StackCipherText, key: &str) -> (Vec<u8>, Vec<u8>) {
         let CipherText::Map(outputs) = encrypted else {
             panic!("expected a map of outputs, got: {encrypted:?}");
         };
@@ -1556,6 +1556,188 @@ mod given_a_query_of_an_ordering_under_labels {
             label_nodes(&stored),
             "the query should write the label nodes of the stored value, with the same bytes \
              and in the same order"
+        );
+    }
+}
+
+mod given_an_integer_literal {
+    use super::given_a_query_of_between::bounds;
+    use super::*;
+
+    #[tokio::test]
+    async fn queries_at_the_declared_type() {
+        // A literal with no suffix takes the type of the order index: here
+        // `u32`, and not `i32`. So the query finds the stored value.
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let age = ciphertext()
+            .index(ore::<u32>())
+            .path(segment!("users"))
+            .path(segment!("age"));
+
+        let stored = stored(&keyset, age, 40u32).await;
+        let query = age
+            .query::<op::Lt>()
+            .encrypt(40, &keyset)
+            .await
+            .expect("the query should be derived");
+        let range = age
+            .query::<op::Between>()
+            .encrypt((40, 40), &keyset)
+            .await
+            .expect("the query should be derived");
+
+        assert_eq!(
+            term(&query, "ore"),
+            term(&stored, "ore"),
+            "the query of `40` should send the term of `40u32`"
+        );
+        assert_eq!(
+            bounds(&range, "ore"),
+            (term(&stored, "ore"), term(&stored, "ore")),
+            "each bound of `(40, 40)` should send the term of `40u32`"
+        );
+    }
+}
+
+/// A value whose type is known only at run time, such as the value of a
+/// field of a binding, is a frame. The walk gives each scalar of it at the
+/// type that the frame holds. The order index converts the scalar to its
+/// declared type.
+#[cfg(feature = "dynamic")]
+mod given_a_value_whose_type_is_known_at_run_time {
+    use std::collections::HashMap;
+
+    use super::*;
+    use common::frames::frame;
+    use stack_encrypt::dynamic::frame::OwnedFrame;
+
+    /// A record of users, with an order index over `u32` on the age.
+    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<HashMap<String, OwnedFrame>>
+           + Encrypts<Person> {
+        record().path(segment!("users")).field(
+            "age",
+            ciphertext().index(ore::<u32>()).path(segment!("age")),
+        )
+    }
+
+    /// A user, with the age of the declared type.
+    #[derive(Encrypt)]
+    struct Person {
+        age: u32,
+    }
+
+    /// A row of `users()` whose age is `age`, as a frame.
+    fn row(age: OwnedFrame) -> HashMap<String, OwnedFrame> {
+        HashMap::from([(String::from("age"), age)])
+    }
+
+    /// The ORE term of the field `age` in `encrypted`.
+    fn age_term(encrypted: &StackCipherText) -> Vec<u8> {
+        let CipherText::Map(fields) = encrypted else {
+            panic!("expected a map of fields, got: {encrypted:?}");
+        };
+        let (_, outputs) = fields
+            .iter()
+            .find(|(name, _)| name == "age")
+            .expect("the record should have the field `age`");
+        term(outputs, "ore")
+    }
+
+    #[tokio::test]
+    async fn derives_the_term_of_the_declared_type_in_a_field_of_a_record() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let declared = age_term(&stored(&keyset, users(), Person { age: 34 }).await);
+        let narrower = age_term(&stored(&keyset, users(), row(frame(34u16))).await);
+        let wider = age_term(&stored(&keyset, users(), row(frame(34u64))).await);
+
+        assert_eq!(
+            narrower, declared,
+            "a `u16` of 34 should have the term of `34u32`"
+        );
+        assert_eq!(
+            wider, declared,
+            "a `u64` of 34 should have the term of `34u32`"
+        );
+    }
+
+    #[tokio::test]
+    async fn derives_the_term_of_the_declared_type_for_each_element_of_a_sequence() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let ages = sequence().each(
+            ciphertext()
+                .index(ore::<u32>())
+                .path(segment!("users"))
+                .path(segment!("age")),
+        );
+        let declared = stored(
+            &keyset,
+            ciphertext()
+                .index(ore::<u32>())
+                .path(segment!("users"))
+                .path(segment!("age")),
+            34u32,
+        )
+        .await;
+
+        let encrypted = ages
+            .encrypt(vec![frame(34u16), frame(34u64)], &keyset)
+            .await
+            .expect("each element should be sealed");
+        let CipherText::Sequence(elements) = encrypted else {
+            panic!("expected a sequence, got: {encrypted:?}");
+        };
+
+        for element in &elements {
+            assert_eq!(
+                term(element, "ore"),
+                term(&declared, "ore"),
+                "34 of any width should have the term of `34u32`"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_a_value_that_does_not_convert_before_any_key_is_requested() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        for age in [frame(u64::MAX), frame(-1i32), frame("34"), frame(34.0f64)] {
+            let call = users().encrypt(row(age), &keyset).pending();
+
+            let failed = call.context().has_failed();
+            let refused = call.await.err();
+
+            assert!(failed, "the call should fail before any key is requested");
+            assert_eq!(
+                field_type(refused),
+                Some(Reason::FieldType),
+                "a value that does not convert to `u32` should be refused"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_an_element_that_does_not_convert_before_any_key_is_requested() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = sequence()
+            .each(ciphertext().index(ore::<u32>()).path(segment!("ages")))
+            .encrypt(vec![frame(34u32), frame(u64::MAX)], &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert_eq!(
+            field_type(refused),
+            Some(Reason::FieldType),
+            "an element that does not fit `u32` should be refused"
         );
     }
 }
