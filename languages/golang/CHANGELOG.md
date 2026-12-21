@@ -41,6 +41,16 @@ and `languages/golang/encrypt/encrypttest/vX.Y.Z` on the same commit.
 
 ### Added
 
+- **`Diagnostic.Place` names the place of a refused value** (#2157). It
+  returns the steps from the root to the value, as `encrypt.Step`s. A
+  step is a field or an element: read it with `Step.Field` and
+  `Step.Element`, and build one for a test with `encrypt.FieldStep` and
+  `encrypt.ElementStep`. `auth.Step` is the same type.
+  An error from this SDK names no place inside a field. So its place has
+  one step, the field that `Field` returns, or is nil when the error names
+  no field. In a batch, `Row` names the row. The refusals that `Seal`
+  makes itself name their place too.
+
 - **A ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
   beside the value that it is bound to.

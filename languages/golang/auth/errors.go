@@ -96,3 +96,8 @@ type Diagnostic = guest.Diagnostic
 // Message is a description the guest vouches for, never that library's own
 // text.
 type Cause = guest.Cause
+
+// Step is one step of a [Diagnostic]'s place: a field, by its name, or an
+// element, by its position counted from 0. [Diagnostic.Place] returns the
+// steps. It is the same type as encrypt.Step, by identity.
+type Step = guest.Step

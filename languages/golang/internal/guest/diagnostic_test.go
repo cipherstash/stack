@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -341,6 +343,75 @@ func TestRowAndFoundReadARefusedShape(t *testing.T) {
 	none := &guest.Diagnostic{Fields: map[string]any{"found": 7}}
 	if _, ok := none.Row(); ok || none.Found() != "" {
 		t.Error("Row or Found answered for an error that gives none")
+	}
+}
+
+// Place reads each step of the place from the decoded fields: a field as a
+// string, and an element as an integer in any width. An error with no
+// place, or with a step that is neither, gives nil.
+func TestPlaceReadsEachStep(t *testing.T) {
+	d := &guest.Diagnostic{Fields: map[string]any{
+		"field": "tags",
+		"place": []any{"tags", uint64(0)},
+		"row":   uint64(3),
+	}}
+	want := []guest.Step{guest.FieldStep("tags"), guest.ElementStep(0)}
+	if got := d.Place(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Place() = %v; want %v", got, want)
+	}
+	if row, ok := d.Row(); !ok || row != 3 {
+		t.Errorf("Row() = %d, %v; want 3: the row is not a step of the place", row, ok)
+	}
+	for _, position := range []any{int64(2), uint32(2), float64(2)} {
+		d := &guest.Diagnostic{Fields: map[string]any{"place": []any{"tags", position}}}
+		if got := d.Place(); len(got) != 2 || got[1] != guest.ElementStep(2) {
+			t.Errorf("Place() with %#v = %v; want the element [2] second", position, got)
+		}
+	}
+	for _, bad := range []any{nil, "tags", []any{}, []any{"tags", int64(-1)}, []any{true}, []any{"tags", float64(0.5)}} {
+		d := &guest.Diagnostic{Fields: map[string]any{"place": bad}}
+		if got := d.Place(); got != nil {
+			t.Errorf("Place() of %#v = %v; want nil", bad, got)
+		}
+	}
+}
+
+// A step is a field or an element, and the reader says which. A field
+// named "" is still a field, and the element at 0 is still an element. The
+// zero Step is neither, so it cannot be read as a field named "".
+func TestAStepSaysWhetherItIsAFieldOrAnElement(t *testing.T) {
+	for _, tc := range []struct {
+		step      guest.Step
+		name      string
+		isField   bool
+		position  int
+		isElement bool
+		text      string
+	}{
+		{guest.FieldStep("tags"), "tags", true, 0, false, `"tags"`},
+		{guest.FieldStep(""), "", true, 0, false, `""`},
+		{guest.ElementStep(0), "", false, 0, true, "[0]"},
+		{guest.ElementStep(7), "", false, 7, true, "[7]"},
+		{guest.Step{}, "", false, 0, false, ""},
+	} {
+		name, isField := tc.step.Field()
+		position, isElement := tc.step.Element()
+		if name != tc.name || isField != tc.isField || position != tc.position || isElement != tc.isElement {
+			t.Errorf("%q: Field() = %q, %v and Element() = %d, %v; want %q, %v and %d, %v",
+				tc.text, name, isField, position, isElement, tc.name, tc.isField, tc.position, tc.isElement)
+		}
+		if got := tc.step.String(); got != tc.text {
+			t.Errorf("String() = %q; want %q", got, tc.text)
+		}
+	}
+	if guest.FieldStep("") == (guest.Step{}) {
+		t.Error("a field named \"\" equals the zero Step; want them to differ")
+	}
+	if guest.ElementStep(0) == (guest.Step{}) || guest.ElementStep(0) == guest.FieldStep("") {
+		t.Error("the element at 0 equals another step; want it to differ")
+	}
+	if got := fmt.Sprint([]guest.Step{guest.FieldStep("tags"), guest.ElementStep(0)}); got != `["tags" [0]]` {
+		t.Errorf("a place prints as %s; want [\"tags\" [0]]", got)
 	}
 }
 
