@@ -240,6 +240,9 @@ pub async fn counting_cipher() -> (
 pub struct SentDescriptors {
     pub generate: Vec<Vec<String>>,
     pub retrieve: Vec<Vec<String>>,
+    /// How many times a keyset's index key was loaded. `init` loads the
+    /// index key of the default keyset, so the count is 1 after it.
+    pub index_loads: usize,
 }
 
 impl SentDescriptors {
@@ -316,6 +319,7 @@ impl IndexKeySource for RecordingSource {
         &self,
         keyset_id: Option<IdentifiedBy>,
     ) -> Result<(Uuid, IndexKey), stack_kms::Error> {
+        self.sent.lock().expect("lock").index_loads += 1;
         self.inner.load_index_key(keyset_id).await
     }
 }
