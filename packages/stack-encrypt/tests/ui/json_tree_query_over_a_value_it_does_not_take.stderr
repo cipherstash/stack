@@ -1,0 +1,132 @@
+error[E0277]: a query of `stack_encrypt::op::Contains` of a JSON document does not take a `u32`
+  --> tests/ui/json_tree_query_over_a_value_it_does_not_take.rs:12:18
+   |
+12 |         .encrypt(34u32, keyset);
+   |          ------- ^^^^^ the value of the query
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `JsonTreeQueryValue<stack_encrypt::op::Contains>` is not implemented for `u32`
+   = note: `op::Contains` and `op::ContainedBy` take a document: a `JsonPlaintext` or a `serde_json::Value`
+   = note: `op::AtPath` takes the path as text and the value: `("$.name", "Ada")` for `op::Eq`, and `("$.age", 30)` for an ordering. `op::Between` takes two bounds: `("$.age", (30, 40))`. A JSON `null` is `()`: `("$.left_at", ())`
+   = help: the following other types implement trait `JsonTreeQueryValue<Op>`:
+             `(P, ())` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Eq>>`
+             `(P, (V, V))` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Between>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Eq>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Gt>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Gte>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Lt>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Lte>>`
+             `JsonPlaintext` implements `JsonTreeQueryValue<stack_encrypt::op::ContainedBy>`
+           and $N others
+   = note: required for `JsonTreeQuery<stack_encrypt::op::Contains>` to implement `Encrypts<u32>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTreeQuery<stack_encrypt::op::Contains>, stack_encrypt::context::PathSegment>` to implement `Encrypts<u32>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: `bool` is not a value an ordering compares
+  --> tests/ui/json_tree_query_over_a_value_it_does_not_take.rs:18:18
+   |
+18 |         .encrypt(("$.active", true), keyset);
+   |          ------- ^^^^^^^^^^^^^^^^^^ a `bool`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `JsonOrdered` is not implemented for `bool`
+   = note: an ordering at a path takes an integer, an `f64`, or a string. Ask for a boolean or a null with equality at the path. A path has `eq` and `is_null`. A query of `op::AtPath<op::Eq>` takes the value, or `()` for a null
+   = help: the following other types implement trait `JsonOrdered`:
+             &std::string::String
+             &str
+             f64
+             i16
+             i32
+             i64
+             i8
+             std::string::String
+           and $N others
+   = note: required for `(&str, bool)` to implement `JsonTreeQueryValue<AtPath<stack_encrypt::op::Gt>>`
+   = note: required for `JsonTreeQuery<AtPath<stack_encrypt::op::Gt>>` to implement `Encrypts<(&str, bool)>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTreeQuery<AtPath<stack_encrypt::op::Gt>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<(&str, bool)>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: `u32` is not the text of a JSON path
+  --> tests/ui/json_tree_query_over_a_value_it_does_not_take.rs:24:18
+   |
+24 |         .encrypt((7u32, "Ada"), keyset);
+   |          ------- ^^^^^^^^^^^^^ the path of the query
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `PathText` is not implemented for `u32`
+   = note: a query at a path takes the path as JSONPath text, in the syntax of a field reference's `at_text_path`. It takes the text as a `&str`, a `String`, or a `&String`: `("$.age", 30)`
+help: the following other types implement trait `PathText`
+  --> src/encrypt/operations/json_query.rs
+   |
+   | impl PathText for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+   | impl PathText for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+   | impl PathText for &String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+   = note: required for `(u32, &str)` to implement `JsonTreeQueryValue<AtPath<stack_encrypt::op::Eq>>`
+   = note: required for `JsonTreeQuery<AtPath<stack_encrypt::op::Eq>>` to implement `Encrypts<(u32, &str)>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTreeQuery<AtPath<stack_encrypt::op::Eq>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<(u32, &str)>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: a query of `AtPath<stack_encrypt::op::Eq>` of a JSON document does not take a `&str`
+  --> tests/ui/json_tree_query_over_a_value_it_does_not_take.rs:30:18
+   |
+30 |         .encrypt("Ada", keyset);
+   |          ------- ^^^^^ the value of the query
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `JsonTreeQueryValue<AtPath<stack_encrypt::op::Eq>>` is not implemented for `&str`
+   = note: `op::Contains` and `op::ContainedBy` take a document: a `JsonPlaintext` or a `serde_json::Value`
+   = note: `op::AtPath` takes the path as text and the value: `("$.name", "Ada")` for `op::Eq`, and `("$.age", 30)` for an ordering. `op::Between` takes two bounds: `("$.age", (30, 40))`. A JSON `null` is `()`: `("$.left_at", ())`
+   = help: the following other types implement trait `JsonTreeQueryValue<Op>`:
+             `(P, ())` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Eq>>`
+             `(P, (V, V))` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Between>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Eq>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Gt>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Gte>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Lt>>`
+             `(P, V)` implements `JsonTreeQueryValue<AtPath<stack_encrypt::op::Lte>>`
+             `JsonPlaintext` implements `JsonTreeQueryValue<stack_encrypt::op::ContainedBy>`
+           and $N others
+   = note: required for `JsonTreeQuery<AtPath<stack_encrypt::op::Eq>>` to implement `Encrypts<&str>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTreeQuery<AtPath<stack_encrypt::op::Eq>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<&str>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`

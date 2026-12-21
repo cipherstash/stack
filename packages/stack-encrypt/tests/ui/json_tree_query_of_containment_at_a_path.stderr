@@ -1,0 +1,46 @@
+error[E0277]: `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` has no index that answers `AtPath<stack_encrypt::op::Contains>`
+  --> tests/ui/json_tree_query_of_containment_at_a_path.rs:10:10
+   |
+10 |         .query::<op::AtPath<op::Contains>>();
+   |          ^^^^^ this declaration has no `query::<AtPath<stack_encrypt::op::Contains>>()`
+   |
+   = help: the trait `Queries<AtPath<stack_encrypt::op::Contains>>` is not implemented for `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>`
+   = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+   = note: a value in the clear, a JSON document, and a record take no index. A JSON tree, `json_tree()`, still has queries: it answers `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or of an ordering
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^
+
+error[E0277]: `stack_encrypt::op::Contains` is not a leaf operator, so it cannot be applied at a path
+  --> tests/ui/json_tree_query_of_containment_at_a_path.rs:10:18
+   |
+10 |         .query::<op::AtPath<op::Contains>>();
+   |          -----   ^^^^^^^^^^^^^^^^^^^^^^^^ `op::AtPath` takes a leaf operator
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `Leaf` is not implemented for `stack_encrypt::op::Contains`
+   = note: `op::AtPath` applies `op::Eq`, `Lt`, `Lte`, `Gt`, `Gte`, `Between` or `Matches` at a path; `op::Contains` and `op::ContainedBy` compare whole documents, and an accessor does not nest
+   = help: the following other types implement trait `Leaf`:
+             stack_encrypt::op::Between
+             stack_encrypt::op::Eq
+             stack_encrypt::op::Gt
+             stack_encrypt::op::Gte
+             stack_encrypt::op::Lt
+             stack_encrypt::op::Lte
+             stack_encrypt::op::Matches
+   = note: required for `AtPath<stack_encrypt::op::Contains>` to implement `Operator`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::query`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn query<Op>(&self) -> <Self as Queries<Op>>::Query
+   |        ----- required by a bound in this associated function
+   |     where
+   |         Op: Operator,
+   |             ^^^^^^^^ required by this bound in `Declaration::query`
