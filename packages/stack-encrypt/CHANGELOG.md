@@ -176,14 +176,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     too. The query of a field of a record is not built yet.
   - The view of a call (`Pending::context`) shows the context of a term
     beside the context of the ciphertext that it is stored with.
-  - The order and match indexes, and the JSON tree, are not declarations
-    yet. A declaration with an index has no form as data yet:
+  - The match index and the JSON tree are not declarations yet. The order
+    indexes are: see the next entry. A declaration with an index has no
+    form as data yet:
     `DynamicDeclaration::from_declaration` refuses it with
     `NotDynamic::Kind`.
   - `Declaration::zip`, with `encrypt::Zip` and `encrypt::ZipDeclaration`,
     is removed. The method was added after the last release, so no
     released code used it. A term joins a ciphertext with `index(..)`, and
     a record joins its fields with `field(..)`.
+
+- **A declaration takes the three order indexes: `ore()`, `ope()`, and
+  `ore_block()` (#2138).** A value that a declaration encrypted could not
+  be found by a range query. Now `index(..)` takes the index types `Ore`,
+  `Ope`, and `OreBlock`, beside the equality index.
+  - The term is stored beside the ciphertext, under the key that a plan
+    as data writes: `ore`, `ope`, or `ore_block`. The term is the frozen
+    encoding of the older index of the same scheme, byte for byte. A test
+    derives the frozen order terms of `stored_rows_v1.json`. No stored
+    term changes.
+  - The term of a value depends on the type of the value: a `u32` and an
+    `i32` of the same number have different terms. A query takes a value
+    of the type that the stored value has, such as `40u32` and not `40`.
+  - The compiler checks the value at the top of a call. An order index
+    takes one value of an `Orderable` type, and no `Option`, because a
+    null has no order term. A `bool`, an `i8`, bytes, or a uuid does not
+    compile, and the error says why. A uuid does not compile even when
+    another crate in the build turns on the `uuid` feature of vitaminc-ore.
+  - The compiler does not check the value of a field of a record, or of
+    an element of a sequence. There a null gets no order term, and the
+    ciphertext beside it still seals the null. A scalar with no order
+    term is refused with the new `TermError::NoOrderTerm`
+    (`stack_encrypt::no_order_term`), before any key is requested. Block
+    ORE refuses text that it cannot take before any key is requested too.
+  - A declaration takes one order index. Two do not compile, and the
+    compiler gives one error for that mistake, not one for each operator.
+    An order index does not answer `op::Eq`. With an equality index
+    beside it, each operator gets the index that answers it.
+  - `query::<Op>()` gives the query of `op::Lt`, `op::Lte`, `op::Gt`, and
+    `op::Gte` on an order index. The query of `op::Between` takes its two
+    bounds as a pair: `query::<op::Between>().encrypt((low, high), &keyset)`.
+    Under the key of the index, it writes a sequence of two terms: the
+    low bound, then the high bound. The terms are what the older code
+    sends in a `RangeQuery`. A refused bound requests no key.
+  - Decryption does not read the term. A stored value with no term
+    decrypts.
+  - `EncryptionDeclaration::encrypt` no longer needs the value to
+    implement `Encrypt`: `Self: Encrypts<V>` is the bound. That is what
+    lets a query take a pair. A record still refuses its fields before
+    its sink takes the value: `Encrypts::stage` gives that refusal now.
+  - A declaration with an order index has no form as data yet:
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
 
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
