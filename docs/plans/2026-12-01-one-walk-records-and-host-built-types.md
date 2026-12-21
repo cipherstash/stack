@@ -855,6 +855,36 @@ issue #2085. The owner has not yet confirmed that the path is given at
 the call, rather than built inside the declaration when the program
 runs.
 
+The second step of item 9 is #2171, on 22 December 2026. Each built-in
+target has a declaration with a path from the caller. It is in the
+hidden, sealed traits `DeclaredTarget` and `DeclaredSource`, in
+`packages/stack-encrypt/src/target/declared.rs`. A test compares each
+target with the older target: the key descriptor, the AAD, and every
+term.
+
+`JsonDocument` has a declaration too, under the default options. The
+hidden trait `DeclaredJsonTarget` takes other options, in the place of
+`JsonTarget`.
+
+These stay on the older traits:
+
+- `SealedValue`. Its context is optional, so it is not a path.
+- A `Vec` of `Option`s. No declaration stores nothing for an element.
+- The JSON targets that read a part of a document: `JsonExtracted`,
+  `JsonChild`, and `JsonSubtree`.
+- The sources that only the older traits take. `MatchTerms` takes any
+  `AsRef<str>` there, such as a `Box<str>`. Its declaration takes a
+  `String`, a `&str`, or a `&String`. A `Vec<u8>` is one value in both,
+  sealed into one ciphertext.
+
+A target from a stored value refuses a value that its declaration does
+not store. The error is an input error with a reason, such as
+`no_term_node` or `extra_node`, or a term error with its cause. It is
+not `OpenedType`, because no ciphertext is opened.
+
+A later step renames the two traits to `EncryptTarget` and
+`DecryptSource`, and deletes the older traits.
+
 With `given::<T>()`, the caller gives the value on the call, with
 `.with_partition(..)` or `.with_bind(..)`. The types of the call must match
 the `given` components of the declaration. A call that lacks a value does
@@ -2688,7 +2718,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). The JSON tree encrypts and decrypts, and has its queries (#2162). Not merged yet |
-| 9 | The targets, and the derives: items 6 and 7 of the list above | No |
+| 9 | The targets, and the derives: items 6 and 7 of the list above | The path from the caller is built (#2164). Each built-in target has a declaration (#2171). Not merged yet |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
 | 12 | The checks that no pull request has run yet: mutation tests on the changed lines, the Kani proofs, and Miri | No |

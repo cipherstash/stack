@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Each built-in term converts to the stored value of its index**
+  (#2171). `StackCipherText` implements `From` for `EqualityTerm`,
+  `MatchTerms<O>`, `OreTerm<T>`, `OpeTerm<T>`, and `OreBlockTerm<T>`.
+  The map has one entry: the term, under the key of its index.
+  - Each built-in target has a declaration with a path from the caller.
+    It is in traits that are hidden for now. They seal and open the
+    same bytes as the older traits, under the same key descriptor.
+  - `JsonDocument` has a declaration too. It seals under the default
+    options, or under the options of the caller. It is not encrypted
+    from an `Option`, because a `None` stores no document.
+  - These stay on the older traits: `SealedValue`, a `Vec` of `Option`s,
+    and `JsonExtracted`, `JsonChild`, and `JsonSubtree`. So do the
+    sources that only the older traits take, such as a `Box<str>` for
+    `MatchTerms`.
+  - An `Encrypted` of the equality term and the order term of an integer
+    or a date has no declaration, such as
+    `Encrypted<(EqualityTerm, OreTerm<u32>)>`. Each of its indexes
+    answers `op::Eq`, and a declaration has one index for each
+    operator. It stays on the older traits. An order term of text has a
+    declaration beside the equality term.
+- **Two reasons for a stored value that a declaration does not store**
+  (#2171). `Reason::NoTermNode` is a term that is missing.
+  `Reason::ExtraNode` is a node that the declaration does not write.
+  A built-in target refuses such a value with an `Error::Input`. A term
+  whose bytes are of another type is an `Error::Term` with the cause.
 - **A declaration takes a path from the caller at the call** (#2164).
   `label(given::<PathSegment>())` declares one segment of the path that
   the caller gives. A path can have at most four such segments.
