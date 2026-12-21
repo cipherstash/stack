@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.33.1
+
+### Patch Changes
+
+- 4217eb3: The native Node builds now offer a hybrid post-quantum key exchange first when
+  they connect to CTS and ZeroKMS. The ClientHello carries an `X25519MLKEM768`
+  key share beside the X25519 one. A server that chooses the hybrid group, which
+  the CTS and ZeroKMS load balancers will support, can agree on it in one round
+  trip. That protects traffic recorded today from being decrypted later by a
+  quantum computer. A server that prefers X25519, or does not support the hybrid
+  group, uses the X25519 share, as before.
+
+  Before this change the hybrid group was supported but listed last, with no key
+  share sent for it. Depending on the server, that gave either a classical key
+  exchange or an extra round trip on the first connection to each server. The WASM builds are
+  unchanged: they connect through the runtime's `fetch`, and its TLS.
+
+- 457b28e: The native binaries now use rustls 0.23.45, which fixes GHSA-2mjx-qc3c-rqvc
+  (affecting rustls 0.23.13 up to 0.23.44). The package's API is unchanged.
+- f7f1c76: The package's source links now point at its folder under
+  `languages/typescript/` in cipherstash/stack. The previous release linked to
+  its old folder under `packages/`, which no longer exists, so the README's
+  source links and the npm page's repository link returned 404.
+
 ## 0.33.0
 
 ### Minor Changes
