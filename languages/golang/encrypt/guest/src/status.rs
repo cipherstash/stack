@@ -440,7 +440,7 @@ mod tests {
     fn an_input_refusal_is_the_callers_input() {
         use stack_encrypt::error::refusal::{Error, Reason};
         let refused = Error::Source {
-            field: None,
+            place: Default::default(),
             row: None,
             reason: Reason::JsonPathNoWildcard,
             found: None,
@@ -549,9 +549,11 @@ mod tests {
     #[test]
     fn dynamic_input_errors_are_encoding_and_a_library_bug_is_internal() {
         use stack_encrypt::dynamic::{Error, Found, Reason};
+        use stack_encrypt::error::refusal::{Path, Step};
         use stack_encrypt::index::MatchOptions;
         use stack_encrypt::target::IndexSpec;
         let age = || Some("age".to_string());
+        let in_age = || Path::new(vec![Step::Key("age".to_string())]);
         for (label, err) in [
             (
                 "a bad context",
@@ -584,7 +586,7 @@ mod tests {
             (
                 "a bad source",
                 Error::Source {
-                    field: age(),
+                    place: in_age(),
                     row: None,
                     reason: Reason::FieldMissing,
                     found: None,
@@ -593,7 +595,7 @@ mod tests {
             (
                 "a source that failed while it was read",
                 Error::SourceFailed {
-                    field: age(),
+                    place: in_age(),
                     row: Some(2),
                     cause: stack_encrypt::dynamic::plaintext::SourceError::msg("getter threw"),
                 },

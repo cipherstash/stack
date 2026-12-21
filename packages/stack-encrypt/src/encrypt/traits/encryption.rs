@@ -422,11 +422,8 @@ mod tests {
             assert!(
                 matches!(
                     refusal_of(&refused),
-                    Some(refusal::Error::SourceFailed {
-                        field: None,
-                        row: None,
-                        ..
-                    })
+                    Some(refusal::Error::SourceFailed { place, row: None, .. })
+                        if place.steps().is_empty()
                 ),
                 "one value has no field and no row, got: {refused:?}"
             );

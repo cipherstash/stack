@@ -306,12 +306,7 @@ impl Plan {
             .into_iter()
             .any(|(op, _)| op == operator);
         if !answered {
-            return Err(Error::Source {
-                field: Some(field.to_owned()),
-                reason: Reason::OperatorNotAnswered,
-                found: None,
-                row: None,
-            });
+            return Err(Error::bad_source(Reason::OperatorNotAnswered).in_field(field));
         }
         Ok(QueryPlan {
             plan: self.clone(),

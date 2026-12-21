@@ -23,6 +23,7 @@
 use std::fmt;
 
 use recipher_aead::plaintext::ValueKind;
+pub use recipher_aead::plaintext::{Path, Step};
 
 use crate::target::IndexSpec;
 
@@ -55,7 +56,9 @@ mod tests;
 /// Each input error names the field it is about, where there is one: in the
 /// message and in the [`ErrorPayload`](crate::ErrorPayload) (`field`), so a
 /// binding's caller can tell a bad plan field from a bad record field
-/// without parsing text. A field is `None` where the error is about the
+/// without parsing text. A [`Source`](Error::Source) or
+/// [`SourceFailed`](Error::SourceFailed) error names a place, from which
+/// [`field`](Self::field) is read. See [`place`](Self::place). A field is `None` where the error is about the
 /// whole plan, value or record, or where the function that raised it never
 /// sees a field ([`context`](crate::dynamic::context()),
 /// [`read`](crate::dynamic::read)); [`in_field`](Self::in_field) names it
@@ -92,10 +95,28 @@ mod tests;
 /// - The engine could not copy a value in the row. For example, the value
 ///   repeats a map key, does not fit its logical type, or is nested too
 ///   deep.
+/// - A [`sequence()`](crate::encrypt::sequence()) refused the row. The
+///   error names the row with its field, and with each element inside the
+///   field.
 ///
-/// An error from comparing the fields of a row with the plan names the
-/// field and no row. Examples are a missing field, a field that the plan
-/// does not name, and a value of another type than the field declares.
+/// An error from comparing the fields of a row of a plan as data with the
+/// plan names the field and no row. Examples are a missing field, a field
+/// that the plan does not name, and a value of another type than the field
+/// declares.
+///
+/// A [`Source`](Error::Source) or [`SourceFailed`](Error::SourceFailed)
+/// error names the place of the value at fault: [`place`](Self::place).
+/// The place has each field and each element from the root, as [`Step`]s.
+/// In a batch, the place starts inside the row. For example, the place of
+/// the first element of the field `tags` is `["tags", 0]`. The place is in
+/// the message, as `field "tags"[0]`, and in the payload field `place`.
+///
+/// A step is the declared name of a field, or the position of an element.
+/// A step has no part of the value, except the key of an entry that no
+/// field takes ([`Reason::UnknownField`]). The caller gave that key.
+///
+/// A plan as data names only the field, as a place of one step. It does
+/// not name a place inside the field.
 ///
 /// Not every variant has a [`Reason`]. These variants have one:
 /// [`Context`](Error::Context), [`Plan`](Error::Plan),
@@ -174,7 +195,14 @@ pub enum Error {
     ///   different contexts. No plan allows either.
     #[error(
         "{}",
-        misfit_text("record plan is malformed", Subject::Plan, *reason, *found, None, field)
+        misfit_text(
+            "record plan is malformed",
+            Subject::Plan,
+            *reason,
+            *found,
+            None,
+            named_field(field)
+        )
     )]
     #[diagnostic(code(stack_encrypt::dynamic_plan))]
     Plan {
@@ -233,14 +261,18 @@ pub enum Error {
     /// - A page of values to verify contains a value of another type.
     /// - The statistics or the term are not the ones that
     ///   [`target_limit`](crate::dynamic::target_limit) reads.
-    #[error("{}", source_text(*reason, *found, *row, field))]
+    #[error("{}", source_text(*reason, *found, *row, place))]
     #[diagnostic(code(stack_encrypt::dynamic_source))]
     Source {
-        /// The source field at fault, if the fault is one field's.
-        field: Option<String>,
+        /// The place of the value at fault: each field and each element
+        /// from the root. In a batch, the place starts inside the row. No
+        /// steps when the fault is the whole row or value's. The first
+        /// step names the field ([`field`](Error::field)).
+        place: Path,
         /// The position of the row in a batch, counted from 0. `Some` when
-        /// the row is not an object, or when the engine could not copy a
-        /// value in the row.
+        /// the row is not an object, when the engine could not copy a value
+        /// in the row, or when a [`sequence()`](crate::encrypt::sequence())
+        /// refused the row. Never a step of `place`.
         row: Option<usize>,
         /// What was wrong with the source.
         reason: Reason,
@@ -263,15 +295,17 @@ pub enum Error {
     /// The message and `Debug` leave the cause out, because the text of the
     /// caller's error can include the value. `Debug` prints the cause as
     /// `SourceError(..)`. The reason is [`Reason::SourceFailed`].
-    #[error("{}", source_failed_text(*row, field))]
+    #[error("{}", source_failed_text(*row, place))]
     #[diagnostic(
         code(stack_encrypt::dynamic_source_failed),
         help("The error that the value returned is the cause of this error. The message leaves the cause out, because the text of the cause can include the value.")
     )]
     SourceFailed {
-        /// The field whose value the engine was reading. `None` when the
-        /// error happened outside the value of any field.
-        field: Option<String>,
+        /// The place of the value that the engine was reading. The first
+        /// step is the field. No steps when the error happened outside the
+        /// value of any field. A declaration's walk names no place here:
+        /// the value's own error does not pass the sinks that name one.
+        place: Path,
         /// The position of the row that the engine was reading, counted
         /// from 0. `None` when the source is one record, or when the error
         /// happened between two rows.
@@ -309,7 +343,7 @@ pub enum Error {
             *reason,
             *found,
             *row,
-            field
+            named_field(field)
         )
     )]
     #[diagnostic(code(stack_encrypt::dynamic_record))]
@@ -446,31 +480,56 @@ fn value_text(reason: Reason, found: Found) -> String {
     }
 }
 
-/// The end of the message of an error that can name a row and a field.
+/// How a message names a field: `field "age"`. `None` when there is no
+/// field.
+fn named_field(field: &Option<String>) -> Option<String> {
+    field.as_deref().map(|field| format!("field {field:?}"))
+}
+
+/// How a message names a place: `field "tags"[0]`, `field "profile"."name"`,
+/// or `element [2]` for a place that starts at an element. `None` for a
+/// place with no steps. A place of one field is named as
+/// [`named_field`] names the field.
+fn named_place(place: &Path) -> Option<String> {
+    let (first, rest) = place.steps().split_first()?;
+    let start = match first {
+        Step::Key(field) => format!("field {field:?}"),
+        Step::Index(position) => format!("element [{position}]"),
+    };
+    Some(rest.iter().fold(start, |text, step| match step {
+        Step::Key(key) => format!("{text}.{key:?}"),
+        Step::Index(position) => format!("{text}[{position}]"),
+    }))
+}
+
+/// The end of the message of an error that can name a row and a place.
 ///
 /// The text is ` (row 2, field "age")`, ` (row 2)`, ` (field "age")`, or an
-/// empty string when the error names neither.
-fn place_text(row: Option<usize>, field: &Option<String>) -> String {
-    match (row, field.as_deref()) {
-        (Some(row), Some(field)) => format!(" (row {row}, field {field:?})"),
+/// empty string when the error names neither. `place` is the place as
+/// [`named_place`] or [`named_field`] names it.
+fn place_text(row: Option<usize>, place: Option<String>) -> String {
+    match (row, place) {
+        (Some(row), Some(place)) => format!(" (row {row}, {place})"),
         (Some(row), None) => format!(" (row {row})"),
-        (None, _) => in_field_text(field),
+        (None, Some(place)) => format!(" ({place})"),
+        (None, None) => String::new(),
     }
 }
 
 /// The message of an [`Error::SourceFailed`].
 ///
-/// With a field, the message starts with "a value in the record to
-/// encrypt". Without a field, the error happened outside the value of any
+/// With a place, the message starts with "a value in the record to
+/// encrypt". Without a place, the error happened outside the value of any
 /// field, so the message starts with "the record to encrypt".
-fn source_failed_text(row: Option<usize>, field: &Option<String>) -> String {
-    let what = match field {
+fn source_failed_text(row: Option<usize>, place: &Path) -> String {
+    let place = named_place(place);
+    let what = match place {
         Some(_) => "a value in the record to encrypt",
         None => "the record to encrypt",
     };
     format!(
         "{what} returned an error while it was read{}",
-        place_text(row, field)
+        place_text(row, place)
     )
 }
 
@@ -492,12 +551,7 @@ fn source_failed_text(row: Option<usize>, field: &Option<String>) -> String {
 ///
 /// The message of an error with a [`Found`] has no such start. That message
 /// is the sentence that [`misfit_text`] writes.
-fn source_text(
-    reason: Reason,
-    found: Option<Found>,
-    row: Option<usize>,
-    field: &Option<String>,
-) -> String {
+fn source_text(reason: Reason, found: Option<Found>, row: Option<usize>, place: &Path) -> String {
     let what = if answers_a_query(reason) {
         "the query input does not match the field"
     } else if row.is_none() && either_input_can_cause(reason) {
@@ -505,7 +559,14 @@ fn source_text(
     } else {
         "the record to encrypt does not match the plan"
     };
-    misfit_text(what, Subject::Source, reason, found, row, field)
+    misfit_text(
+        what,
+        Subject::Source,
+        reason,
+        found,
+        row,
+        named_place(place),
+    )
 }
 
 /// Returns `true` when a record and a query can both cause `reason`.
@@ -574,27 +635,28 @@ enum Subject {
 ///   `row 2 of the records to encrypt is null, not an object of fields`.
 ///
 /// Without a [`Found`], the message is `what`, then the reason, then the
-/// row and the field if the error names them. An example is
+/// row and the place if the error names them. An example is
 /// `the record to encrypt does not match the plan: a field is given twice
-/// (field "age")`.
+/// (field "age")`. `place` is the place as [`named_place`] or
+/// [`named_field`] names it.
 fn misfit_text(
     what: &str,
     subject: Subject,
     reason: Reason,
     found: Option<Found>,
     row: Option<usize>,
-    field: &Option<String>,
+    place: Option<String>,
 ) -> String {
     let Some(found) = found else {
-        return format!("{what}: {reason}{}", place_text(row, field));
+        return format!("{what}: {reason}{}", place_text(row, place));
     };
     if reason == Reason::JsonVarsNotObject {
         return format!(
             "the vars of the match are {found}, not a JSON object{}",
-            place_text(row, field)
+            place_text(row, place)
         );
     }
-    let input = match (subject, row, field) {
+    let input = match (subject, row, &place) {
         (Subject::Plan, _, None) => "the plan".to_owned(),
         (Subject::Plan, _, Some(_)) => "the field's spec".to_owned(),
         (Subject::Source, None, _) => "the record to encrypt".to_owned(),
@@ -602,13 +664,16 @@ fn misfit_text(
         (Subject::Record, None, _) => "the record to decrypt".to_owned(),
         (Subject::Record, Some(row), _) => format!("row {row} of the records to decrypt"),
     };
-    let expected = match (subject, field) {
+    let expected = match (subject, &place) {
         (Subject::Plan, None) => "an object of field specs",
         (Subject::Plan, Some(_)) => "an object",
         (Subject::Source, _) => "an object of fields",
         (Subject::Record, _) => "an object of stored fields",
     };
-    format!("{input} is {found}, not {expected}{}", in_field_text(field))
+    format!(
+        "{input} is {found}, not {expected}{}",
+        place_text(None, place)
+    )
 }
 
 impl Error {
@@ -635,10 +700,10 @@ impl Error {
         }
     }
 
-    /// A source error with no field named yet.
+    /// A source error with no place named yet.
     pub(crate) fn bad_source(reason: Reason) -> Self {
         Self::Source {
-            field: None,
+            place: Path::default(),
             row: None,
             reason,
             found: None,
@@ -661,18 +726,25 @@ impl Error {
     /// [`read`](crate::dynamic::read) for a query value, [`context`](crate::dynamic::context()) for a field's
     /// context — and knows which field it was for. An error that already
     /// names a field, or is not an input error, comes back unchanged.
+    ///
+    /// For a [`Source`](Self::Source) or a
+    /// [`SourceFailed`](Self::SourceFailed) error, the field becomes the
+    /// place when the place has no steps yet. A place with a step is kept.
     pub fn in_field(mut self, name: &str) -> Self {
         match &mut self {
             Self::Context { field, .. }
             | Self::Term { field, .. }
             | Self::Plan { field, .. }
-            | Self::Source { field, .. }
-            | Self::SourceFailed { field, .. }
             | Self::Record { field, .. }
             | Self::Predicate { field, .. }
                 if field.is_none() =>
             {
                 *field = Some(name.to_owned());
+            }
+            Self::Source { place, .. } | Self::SourceFailed { place, .. }
+                if place.steps().is_empty() =>
+            {
+                *place = Path::new(vec![Step::Key(name.to_owned())]);
             }
             _ => {}
         }
@@ -691,19 +763,59 @@ impl Error {
     }
 
     /// The field an input error is about, if it names one.
+    ///
+    /// For a [`Source`](Self::Source) or a
+    /// [`SourceFailed`](Self::SourceFailed) error, the field is the first
+    /// step of the [`place`](Self::place), when that step is a field. In a
+    /// record inside a record, that is the field of the outer record.
     pub fn field(&self) -> Option<&str> {
         match self {
+            Self::Source { place, .. } | Self::SourceFailed { place, .. } => {
+                match place.steps().first() {
+                    Some(Step::Key(field)) => Some(field),
+                    _ => None,
+                }
+            }
             Self::Context { field, .. }
             | Self::Term { field, .. }
             | Self::Plan { field, .. }
-            | Self::Source { field, .. }
-            | Self::SourceFailed { field, .. }
             | Self::Record { field, .. }
             | Self::Predicate { field, .. } => field.as_deref(),
             Self::UntypedIndex { field } => Some(field),
             #[cfg(feature = "dynamic")]
             Self::Target(_) => None,
             Self::Value { .. } | Self::Internal | Self::Cipher(_) => None,
+        }
+    }
+
+    /// The place of the value at fault, for a [`Source`](Self::Source) or
+    /// a [`SourceFailed`](Self::SourceFailed) error. `None` for every other
+    /// error.
+    ///
+    /// The place has each field and each element from the root, as
+    /// [`Step`]s. A field is named by its declared name, and an element by
+    /// its position counted from 0. In a batch, the place starts inside the row, and
+    /// [`row`](Self::row) names the row. A place with no steps is the whole
+    /// row, or the whole value.
+    ///
+    /// For example, a record has the field `tags`, a sequence of
+    /// ciphertexts. The value `{"tags": [["admin"]]}` is refused for
+    /// [`Reason::NotAScalar`] at the place `["tags", 0]`. The error names
+    /// the position of the element. That position is not bound in what is
+    /// sealed: a sequence binds no position.
+    ///
+    /// A declaration's walk names the place of a refusal for a reason. A
+    /// value's own error ([`SourceFailed`](Self::SourceFailed)) has no
+    /// place there, because it does not pass the sinks that name one. A
+    /// plan as data names only the field, as a place of one step.
+    ///
+    /// An order index refuses two kinds of scalar after the walk: text with
+    /// no normal form, and an encoding that block ORE does not take. Each is
+    /// a [`crate::Error::Term`] with no place, not an error of this type.
+    pub fn place(&self) -> Option<&Path> {
+        match self {
+            Self::Source { place, .. } | Self::SourceFailed { place, .. } => Some(place),
+            _ => None,
         }
     }
 
@@ -738,11 +850,11 @@ impl Error {
     /// - A [`sequence()`](crate::encrypt::sequence()) refused the row for
     ///   its shape. The row is the element of the sequence. For example,
     ///   the row is not a map, the row lacks a field, or the element is not
-    ///   a scalar.
+    ///   a scalar. The [`place`](Self::place) names where in the row.
     ///
     /// `None` when the input is one record and not a batch, and for every
     /// other error. A `sequence()` names no row when a value in the row
-    /// returned an error of its own.
+    /// returned an error of its own. The row is never a step of the place.
     pub fn row(&self) -> Option<usize> {
         match self {
             Self::Source { row, .. }
@@ -812,6 +924,13 @@ impl crate::ErrorPayload for Error {
         };
         if let Some(field) = self.field() {
             let _ = fields.insert("field".to_owned(), field.into());
+        }
+        if let Some(place) = self.place().filter(|place| !place.steps().is_empty()) {
+            let steps = place.steps().iter().map(|step| match step {
+                Step::Key(field) => serde_json::Value::from(field.as_str()),
+                Step::Index(position) => serde_json::Value::from(*position as u64),
+            });
+            let _ = fields.insert("place".to_owned(), steps.collect());
         }
         if let Some(reason) = self.reason() {
             let _ = fields.insert("reason".to_owned(), reason.as_str().into());
@@ -883,8 +1002,9 @@ reasons! {
         /// stored value to decrypt. These errors call a sequence an
         /// array.
         ///
-        /// When the value to encrypt is the value of a record's field,
-        /// [`Error::field`] returns the field's name.
+        /// When the value to encrypt is in a record's field,
+        /// [`Error::field`] returns the field's name, and
+        /// [`Error::place`] the place of the value.
         NotAnArray => "not_an_array", "not an array where one is expected";
         /// A context value is of a kind a context cannot hold: a boolean,
         /// float, null, object or passthrough.
@@ -1031,8 +1151,10 @@ reasons! {
         /// takes a null, so a null does not have this reason there. For a
         /// `ciphertext()`, [`Error::found`] returns no kind.
         ///
-        /// When the value is the value of a record's field,
-        /// [`Error::field`] returns the field's name.
+        /// When the value is in a record's field, [`Error::field`] returns
+        /// the field's name, and [`Error::place`] the place of the value.
+        /// For example, the place of an element of a sequence field is
+        /// `["tags", 0]`.
         NotAScalar => "not_a_scalar", "the value is not a scalar, and one ciphertext contains one scalar";
         /// A stored field is not a map of outputs.
         OutputsNotMap => "outputs_not_map", "a stored field is not a map of outputs";

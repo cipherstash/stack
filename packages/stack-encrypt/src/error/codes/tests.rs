@@ -200,6 +200,7 @@ fn every_variant() -> Vec<Row> {
 #[cfg(feature = "dynamic")]
 fn dynamic_variants() -> Vec<Row> {
     use crate::dynamic::{Error, Found, Reason, TargetError, ValueKind};
+    use crate::error::refusal::{Path, Step};
     use crate::target::IndexSpec;
     let name = || "email".to_string();
     let target = || "TextEq".to_string();
@@ -215,7 +216,7 @@ fn dynamic_variants() -> Vec<Row> {
         Error::Source { .. } => Error::bad_source(Reason::FieldMissing),
         Error::Value { .. } => Error::bad_value(Reason::NotAScalar, Found::Null),
         Error::SourceFailed { .. } => Error::SourceFailed {
-            field: Some(name()),
+            place: Path::new(vec![Step::Key(name())]),
             row: None,
             cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
         },
@@ -558,6 +559,7 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
 #[cfg(feature = "dynamic")]
 fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
     use crate::dynamic::{Error, Reason, TargetError, ValueKind};
+    use crate::error::refusal::{Path, Step};
     use crate::target::IndexSpec;
     use serde_json::json;
     let name = || "email".to_string();
@@ -600,11 +602,26 @@ fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> 
         ),
         (
             Box::new(Error::SourceFailed {
-                field: Some(name()),
+                place: Path::new(vec![Step::Key(name())]),
                 row: Some(0),
                 cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
             }),
-            json!({ "field": "email", "reason": "source_failed", "row": 0 }),
+            json!({ "field": "email", "place": ["email"], "reason": "source_failed", "row": 0 }),
+        ),
+        (
+            // A field is a string. An element is an integer.
+            Box::new(Error::Source {
+                place: Path::new(vec![Step::Key(String::from("tags")), Step::Index(0)]),
+                row: Some(3),
+                reason: Reason::NotAScalar,
+                found: None,
+            }),
+            json!({ "field": "tags", "place": ["tags", 0], "reason": "not_a_scalar", "row": 3 }),
+        ),
+        (
+            // A place with no steps is left out.
+            Box::new(Error::bad_source(Reason::Unframeable)),
+            json!({ "reason": "unframeable" }),
         ),
         (
             // One value names no field, even after `in_field`.

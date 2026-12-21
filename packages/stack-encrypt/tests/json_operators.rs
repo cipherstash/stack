@@ -3160,7 +3160,12 @@ mod compiled_match {
                 let payload = stack_encrypt::ErrorPayload::payload(&error);
                 assert_eq!(
                     Value::Object(payload.clone()),
-                    json!({"field": "profile", "reason": "json_vars_not_object", "found": found}),
+                    json!({
+                        "field": "profile",
+                        "place": ["profile"],
+                        "reason": "json_vars_not_object",
+                        "found": found
+                    }),
                     "{vars}: the payload"
                 );
                 let message = error.to_string();

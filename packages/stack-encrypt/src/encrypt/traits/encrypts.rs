@@ -260,7 +260,7 @@ impl From<StageError> for refusal::Error {
         };
         match error {
             EncryptError::Source(cause) => refusal::Error::SourceFailed {
-                field: None,
+                place: Default::default(),
                 row: None,
                 cause,
             },
