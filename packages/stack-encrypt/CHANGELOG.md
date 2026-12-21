@@ -186,29 +186,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     released code used it. A term joins a ciphertext with `index(..)`, and
     a record joins its fields with `field(..)`.
 
-- **A declaration takes the three order indexes: `ore()`, `ope()`, and
-  `ore_block()` (#2138).** A value that a declaration encrypted could not
-  be found by a range query. Now `index(..)` takes the index types `Ore`,
-  `Ope`, and `OreBlock`, beside the equality index.
+- **A declaration takes the three order indexes: `ore::<T>()`,
+  `ope::<T>()`, and `ore_block::<T>()` (#2138).** A value that a
+  declaration encrypted could not be found by a range query. Now
+  `index(..)` takes an `OrderIndex` of a scheme and a type, beside the
+  equality index.
   - The term is stored beside the ciphertext, under the key that a plan
     as data writes: `ore`, `ope`, or `ore_block`. The term is the frozen
     encoding of the older index of the same scheme, byte for byte. A test
     derives the frozen order terms of `stored_rows_v1.json`. No stored
     term changes.
   - The term of a value depends on the type of the value: a `u32` and an
-    `i32` of the same number have different terms. A query takes a value
-    of the type that the stored value has, such as `40u32` and not `40`.
-  - The compiler checks the value at the top of a call. An order index
-    takes one value of an `Orderable` type, and no `Option`, because a
-    null has no order term. A `bool`, an `i8`, bytes, or a uuid does not
-    compile, and the error says why. A uuid does not compile even when
-    another crate in the build turns on the `uuid` feature of vitaminc-ore.
+    `i32` of the same number have different terms. So an order index
+    names the type of its value, as in `ore::<u32>()`. The types are
+    listed at `encrypt::OrderValue`: an integer of 16 bits or wider, a
+    float, `String`, `value::Date`, `value::Timestamp`, and
+    `value::Decimal`. `ore()` alone does not compile. A `bool`, an `i8`,
+    bytes, a uuid, an `Option`, or a reference does not compile either,
+    and the error says why.
+  - The compiler checks the value at the top of a call. The index takes
+    a value of its type, or a reference to one. An index of `String`
+    takes a `&str` too. A value of another type does not compile. An
+    integer literal takes the type of the index, so a query of `40` on
+    `ore::<u32>()` is a query of a `u32`.
   - The compiler does not check the value of a field of a record, or of
-    an element of a sequence. There a null gets no order term, and the
-    ciphertext beside it still seals the null. A scalar with no order
-    term is refused with the new `TermError::NoOrderTerm`
-    (`stack_encrypt::no_order_term`), before any key is requested. Block
-    ORE refuses text that it cannot take before any key is requested too.
+    an element of a sequence. There the index converts each scalar to its
+    type, as a record plan converts a value to the type of its field. A
+    frame of `34u16` and one of `34u64` both have the term of `34u32`. A
+    scalar that does not convert is refused with `Reason::FieldType`,
+    before any key is requested. A float is not converted to an integer.
+    A null gets no order term, and the ciphertext beside it still seals
+    the null. Block ORE refuses text that it cannot take before any key is
+    requested too.
+  - A null has no order term. So a query of a null is refused with the
+    new `TermError::NoOrderTerm` (`stack_encrypt::no_order_term`).
   - A declaration takes one order index. Two do not compile, and the
     compiler gives one error for that mistake, not one for each operator.
     An order index does not answer `op::Eq`. With an equality index

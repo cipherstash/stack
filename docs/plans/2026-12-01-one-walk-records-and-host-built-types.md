@@ -755,7 +755,7 @@ are the same thing.
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
 | Operation | `json_document(options)` | Seal a document as a JSON tree | No |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore()`, `ope()`, and `ore_block()`, in the pull request of #2138. Match and the JSON tree follow |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. Match and the JSON tree follow |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
@@ -2504,19 +2504,23 @@ step" below lists them.
      decision record 0009. See [A declaration](#a-declaration). The
      public `zip` is removed. Order, match, and the JSON tree follow, each
      in a pull request of its own.
-   - The order indexes are built, in the pull request of #2138: `ore()`,
-     `ope()`, and `ore_block()`, each returning its index type. Each term
+   - The order indexes are built, in the pull request of #2138:
+     `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, each returning
+     an `OrderIndex` of its scheme and the type `T`. Each term
      is the term of the older index of the same scheme, byte for byte. A
      test compares them for each `Orderable` type, and a declaration
      derives the frozen order terms of `stored_rows_v1.json`. A
      declaration takes the equality index and one order index. Two order
      indexes give one compile error.
-   - The compiler checks the value at the top of a call: it must be of an
-     `Orderable` type, so an `Option` does not compile. The compiler does not check
-     a field of a record or an element of a sequence. There, the term is
-     derived at the target of the type that the walk gives. A null has no
-     order term, so the index writes none. The ciphertext still seals the
-     null.
+   - An order index names the type of its value, because the term
+     depends on it. The compiler checks the value at the top of a call:
+     it must be a `T` or a reference to one, so an `Option` does not
+     compile. An integer literal takes the type `T`. The compiler does
+     not check a field of a record or an element of a sequence. There,
+     the scalar is converted to `T`, as a record plan converts a value to
+     the type of its field. A scalar that does not convert is refused
+     with `Reason::FieldType`. A null has no order term, so the index
+     writes none. The ciphertext still seals the null.
    - `IndexQuery` takes every operator of an exact index, with the
      index's `Supports` impl as its bound. The query calls `prepare`, and
      builds no `Label`, as for `op::Eq`. `query::<op::Lt>()`, `Lte`,
@@ -2636,7 +2640,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | Piece | Today | In a declaration |
 |---|---|---|
 | Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Built (#2136): its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
-| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))`. Built (#2138): `ore()`, `ope()`, and `ore_block()`. The sink takes the target of the type that the walk gives for the scalar, and keeps the order encoding. The fold derives the term through the scheme of the index |
+| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))`. Built (#2138): `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`. The sink takes the target of the declared type `T`, converts the scalar to it, and keeps the order encoding. The fold derives the term through the scheme of the index |
 | Match terms | No sink. `MatchTerms` takes text | An operation whose sink keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
 | A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` and the orderings the query sends the stored term, and calls no `Supports::query` (#2136, #2138). `between` sends the stored terms of its two bounds (#2138). An index whose query term is not its stored term, such as match, is not built |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |

@@ -25,7 +25,7 @@
 //! | [`sequence()`] | A sequence: what the declaration inside writes, for each element |
 //! | [`record()`] | A map: what each field's declaration writes, under the field's name |
 //! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index) |
-//! | [`ore()`], [`ope()`], [`ore_block()`] | One output under `ore`, `ope`, or `ore_block`: the order term of the value. None for a null. See [An index](#an-index) |
+//! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), [`ore_block::<T>()`](ore_block()) | One output under `ore`, `ope`, or `ore_block`: the order term of the value, as a `T`. None for a null. See [An index](#an-index) |
 //!
 //! A [`ciphertext()`] also writes one node for each
 //! [label](crate::context::label()) of its context, after its own output:
@@ -59,9 +59,9 @@
 //! | Index | Output key | The operators it answers | Its term |
 //! |---|---|---|---|
 //! | [`equality()`] | `eq` | `op::Eq` | [`Equality`](crate::target::Equality): two equal values under one context have one term |
-//! | [`ore()`] | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, `op::Between` | [`Ore`](crate::Ore) |
-//! | [`ope()`] | `ope` | The same as `ore()` | [`Ope`](crate::Ope) |
-//! | [`ore_block()`] | `ore_block` | The same as `ore()` | [`OreBlock`](crate::OreBlock) |
+//! | [`ore::<T>()`](ore()) | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, `op::Between` | [`Ore`](crate::Ore), of a `T` |
+//! | [`ope::<T>()`](ope()) | `ope` | The same as `ore()` | [`Ope`](crate::Ope), of a `T` |
+//! | [`ore_block::<T>()`](ore_block()) | `ore_block` | The same as `ore()` | [`OreBlock`](crate::OreBlock), of a `T` |
 //!
 //! The docs of each index type say what its term reveals. A declaration
 //! takes the equality index and one order index together.
@@ -160,13 +160,14 @@
 //! assert!(matches!(&stored, CipherText::Map(outputs) if outputs[2].0 == "ore"));
 //!
 //! // The ORE index answers `op::Lt`, and the equality index `op::Eq`.
-//! let younger = age.query::<op::Lt>().encrypt(40u32, &keyset).await?;
+//! // A literal takes the type of the order index: `40` is a `u32`.
+//! let younger = age.query::<op::Lt>().encrypt(40, &keyset).await?;
 //! assert!(matches!(&younger, CipherText::Map(outputs) if outputs[0].0 == "ore"));
 //! let exactly = age.query::<op::Eq>().encrypt(36u32, &keyset).await?;
 //! assert!(matches!(&exactly, CipherText::Map(outputs) if outputs[0].0 == "eq"));
 //!
 //! // A range takes its two bounds as a pair.
-//! let adults = age.query::<op::Between>().encrypt((18u32, 65u32), &keyset).await?;
+//! let adults = age.query::<op::Between>().encrypt((18, 65), &keyset).await?;
 //! assert!(matches!(
 //!     &adults,
 //!     CipherText::Map(outputs) if matches!(&outputs[0].1, CipherText::Sequence(bounds) if bounds.len() == 2)
@@ -176,20 +177,32 @@
 //! ```
 //!
 //! An order term depends on the type of the value, as well as on the
-//! value. A `u32` and a `u64` of the same number have two terms. So a
-//! query of an ordering takes a value of the type that the stored value
-//! has: `40u32` here, and not `40`. The compiler takes `40` as an `i32`,
-//! and that query finds nothing.
+//! value. A `u32` and a `u64` of the same number have two terms, and
+//! neither query finds the other. So an order index names the type of its
+//! value: `ore::<u32>()`. Each value and each query of the index is a
+//! `u32`, and the term of each is the term of a `u32`.
 //!
-//! The compiler checks the type of the value given to a call: an order
-//! index takes one value of an [`Orderable`](crate::Orderable) type. It
-//! takes no `Option`, because a null has no order term.
+//! The compiler checks the type of the value given to a call. The index
+//! takes a value of its type, or a reference to one. An index of
+//! `String` takes a `&str` too. A value of another type does not compile.
+//! An integer literal takes the type of the index.
+//!
+//! The compiler does not take the type of the index from a value, so
+//! `ore()` alone does not compile. The types are listed at
+//! [`OrderValue`]. An index takes no `Option`, because a null has no order
+//! term.
 //!
 //! In a field of a record, or an element of a sequence, the compiler does
-//! not check the value. There, the term is derived at the type that the
-//! walk gives for the scalar. A null gets no order term, and the ciphertext
-//! beside it still seals the null. A scalar of a kind that has no order
-//! term, such as a boolean, is refused before any key is requested.
+//! not check the value. A frame built at run time can hold `34` as a
+//! `u16` or as a `u64`. The index converts each scalar to its type, as a
+//! record plan converts a value to the type of its field. So both frames
+//! have the term of `34u32`.
+//!
+//! A scalar that does not convert is refused before any key is requested,
+//! with [`Reason::FieldType`](crate::error::refusal::Reason::FieldType).
+//! Text for a number is refused, as is a boolean or an integer that does
+//! not fit. A null gets no order term. The ciphertext beside it still
+//! seals the null.
 //!
 //! The rules come from the [`op`](crate::op) module, and the compiler
 //! checks them:
@@ -466,7 +479,7 @@
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ElementDeclaration`] | Can be the declaration of each element of a sequence | Every declaration but a [query](Declaration::query) |
 //! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |
-//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`], [`ore()`], [`ope()`], and [`ore_block()`] |
+//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`], and each [`OrderIndex`]: [`ore()`], [`ope()`], and [`ore_block()`] |
 //! | [`Queries<Op>`](Queries) | Has an index that answers the operator `Op`, and so a [`query`](Declaration::query) of it | A ciphertext with that index, and a path, a partition or a bind over one |
 //! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
@@ -490,7 +503,7 @@
 //! | [`sequence().each(a)`](sequence()) | A sequence, such as a `Vec` | A type that is built from a sequence, such as a `Vec` |
 //! | [`passthrough()`] | A value of any shape | Any type |
 //! | [`equality()`], alone or beside a ciphertext | One scalar, or an `Option` of one | A term alone decrypts into nothing. Beside a ciphertext, what the ciphertext decrypts into |
-//! | [`ore()`], [`ope()`], or [`ore_block()`], alone or beside a ciphertext | One value of an [`Orderable`](crate::Orderable) type | As for `equality()` |
+//! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), or [`ore_block::<T>()`](ore_block()), alone or beside a ciphertext | A `T`, or a reference to one. An index of `String` takes a `&str` too | As for `equality()` |
 //! | A declaration that is data | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277

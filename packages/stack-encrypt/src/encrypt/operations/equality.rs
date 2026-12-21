@@ -193,8 +193,8 @@ where
 impl<V> PrivateTrait<QueryOf<V>> for Equality where V: QueryInput {}
 
 /// A query of the equality index takes what a field reference's query
-/// takes ([`QueryInput`]), and holds it owned. The index answers the query
-/// itself.
+/// takes ([`QueryInput`]). The query stores the value owned. The index
+/// answers the query itself.
 impl<V> TakesQuery<V> for Equality
 where
     V: QueryInput,

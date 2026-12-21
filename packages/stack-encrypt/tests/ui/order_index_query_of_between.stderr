@@ -35,9 +35,9 @@ error[E0277]: a query of an order index over `u32` does not take a `(u32, u32)`
    |                                   required by a bound introduced by this call
    |
    = help: the trait `QueryValueOf<u32>` is not implemented for `(u32, u32)`
-   = note: the order term of a value depends on its type, and the terms of two types do not compare: give a `u32`
+   = note: the terms of two types do not compare: give a `u32`
    = note: an integer literal with no suffix, such as `65`, takes the type of the order index
-   = note: a query holds its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
+   = note: a query stores its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
 help: the trait `QueryValueOf<std::string::String>` is implemented for `&str`
   --> src/encrypt/operations/order.rs
    |

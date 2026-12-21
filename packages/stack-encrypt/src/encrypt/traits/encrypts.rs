@@ -24,8 +24,9 @@ use crate::{Error, Unspecified};
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
 /// | [`a.index(i)`](crate::encrypt::Declaration::index) | What both `a` and the index `i` take | |
 /// | [`equality()`](crate::encrypt::equality()), a term alone | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
-/// | [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()), or [`ore_block()`](crate::encrypt::ore_block()), a term alone | One value of a type that the older index of the same scheme takes | [`Orderable`](crate::Orderable) |
-/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
+/// | [`ore::<T>()`](crate::encrypt::ore()), [`ope::<T>()`](crate::encrypt::ope()), or [`ore_block::<T>()`](crate::encrypt::ore_block()), a term alone | A `T`, or a reference to one. An index of `String` takes a `&str` too | [`OrderValue`](crate::encrypt::OrderValue), for `T` |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of the equality index | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of an order index of `T` | A `T`. A reference to a `T` that can be copied, or a `&str` for `String` | |
 /// | [`a.query::<op::Between>()`](crate::encrypt::Declaration::query) | A pair of two bounds, each as for a query of one value | [`QueryInput`](crate::field_reference::QueryInput), for each bound |
 /// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///

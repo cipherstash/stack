@@ -57,8 +57,18 @@ use crate::{
 /// Alone, with a path, it is a declaration that writes the term only. The
 /// term equals the term that the same context stores beside a ciphertext.
 ///
-/// The type `T` is an [`OrderValue`]. A call takes a `T`, or a reference to
-/// one, and a declaration over `String` takes a `&str` too.
+/// The type `T` is an [`OrderValue`]. The term of a value depends on its
+/// type, so the caller names `T`, and `ore()` alone does not compile. A
+/// call takes a `T`, or a reference to one. An index of `String` takes a
+/// `&str` too. An integer literal takes the type `T`, so a query of `40`
+/// is a query of a `T`.
+///
+/// In a field of a record, or an element of a sequence, the compiler does
+/// not check the value. The index converts each scalar to `T`, as a record
+/// plan converts a value to the type of its field. A scalar that does not
+/// convert is refused with
+/// [`Reason::FieldType`], before
+/// any key is requested.
 pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
     OrderIndex::new(Ore)
 }
@@ -257,8 +267,8 @@ impl OrderStaged {
     /// The walk gives a scalar at the type of the value. A value of the
     /// declared type has the term that the older index derives for that
     /// type. A value of another type, such as a frame built at run time,
-    /// is converted exactly to `T`, as a record plan converts a value to
-    /// the type of its field:
+    /// is converted exactly to `T`. A record plan converts a value to the
+    /// type of its field in the same way:
     ///
     /// - An integer of any width takes the target of an integer `T`, if it
     ///   fits. `34u16` under `ore::<u32>()` has the term of `34u32`.
@@ -411,18 +421,20 @@ where
 /// [`ore_block::<T>()`](ore_block()).
 ///
 /// The types are the owned [`Orderable`] types whose target a declaration
-/// derives a term for ([`StagedTarget`]):
+/// derives a term for:
 ///
 /// | Kind | The types |
 /// |---|---|
 /// | An integer of 16 bits or wider | `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `i128`, `u128` |
 /// | A float | `f32`, `f64` |
 /// | Text | `String` |
-/// | A date, a timestamp, a decimal | [`value::Date`](crate::value::Date), [`value::Timestamp`](crate::value::Timestamp), [`value::Decimal`](crate::value::Decimal) |
+/// | A date and a timestamp, with the `jiff` feature | `value::Date`, `value::Timestamp` |
+/// | A decimal, with the `rust_decimal` feature | `value::Decimal` |
 ///
-/// A query holds its value, and wipes it. So the type is owned, and has
-/// [`Zeroize`]. A reference is not a declared type: `ore::<String>()`
-/// takes a `&str`, and `ore::<u32>()` takes a `&u32`.
+/// A query stores its own copy of the value, and wipes it after use. So
+/// the type is owned, with [`Zeroize`]. A reference is not a
+/// declared type. An index of `String` takes a `&str`, and an index of
+/// `u32` takes a `&u32`.
 ///
 /// A uuid is `Orderable` when another crate in the build turns on the
 /// `uuid` feature of vitaminc-ore. It is still not an `OrderValue`, so an
@@ -447,14 +459,14 @@ pub trait OrderValue:
     /// [`ore()`] returns an order index over `T::Declared`, and not over
     /// `T`. The compiler does not infer `T` through this type. So the
     /// caller names `T`, as in `ore::<u32>()`, and the compiler never takes
-    /// the type from a value. An integer literal would give an `i32`, and
-    /// its terms would not compare with the terms of a `u32`.
+    /// the type from a value. An integer literal would give an `i32`. Its
+    /// terms would not compare with the terms of a `u32`.
     type Declared: OrderValue;
 }
 
-/// Each type in the list is an [`OrderValue`]. The bounds of the trait
-/// check each one: its target is a [`StagedTarget`], and the type has
-/// [`Zeroize`].
+/// Each type in the list is an [`OrderValue`]. The compiler checks the
+/// bounds of the trait for each one. Its target is a [`StagedTarget`]. The
+/// type has [`Zeroize`].
 ///
 /// The list is written out, and not a blanket impl over [`Orderable`]. For
 /// a blanket impl, the compiler gives the message of a bound of the impl,
@@ -475,8 +487,8 @@ order_values!(crate::value::Decimal);
 /// A value that an order index over `T` takes: a `T`, or a reference to
 /// one. An order index over `String` takes a `&str` too.
 ///
-/// A literal takes the declared type. So `65` is a `u32` for an order
-/// index over `u32`, and `(18, 65)` is a pair of them.
+/// A literal takes the declared type. For an order index over `u32`, `65`
+/// is a `u32`. A pair such as `(18, 65)` is two of them.
 ///
 /// The text of the trait is the compiler's message for a value of another
 /// type. Only this crate implements this trait.
@@ -484,7 +496,7 @@ order_values!(crate::value::Decimal);
 #[diagnostic::on_unimplemented(
     message = "an order index over `{T}` does not take a `{Self}`",
     label = "the order index of this declaration is over `{T}`",
-    note = "the order term of a value depends on its type, and the terms of two types do not compare: give a `{T}`, or a reference to one",
+    note = "the terms of two types do not compare: give a `{T}`, or a reference to one",
     note = "an integer literal with no suffix, such as `65`, takes the type of the order index"
 )]
 pub trait OrderValueOf<T>: Encrypt + PrivateTrait<T> {}
@@ -511,12 +523,11 @@ where
 
 impl OrderValueOf<String> for &str {}
 
-/// A value of a query of an order index over `T`, as the owned `T` that
-/// the query holds and wipes: a `T`, a reference to a `T` that can be
-/// copied, or a `&str` for an index over `String`.
+/// A value that a query of an order index over `T` takes. The query stores
+/// it as an owned `T`, and wipes it after use. The query takes a `T`, a
+/// reference to a `T` that can be copied, or a `&str` for `String`.
 ///
-/// A [`value::Date`](crate::value::Date) and a
-/// [`value::Timestamp`](crate::value::Timestamp) cannot be copied. A query
+/// A `value::Date` and a `value::Timestamp` cannot be copied. A query
 /// takes one by value.
 ///
 /// Only this crate implements this trait.
@@ -524,9 +535,9 @@ impl OrderValueOf<String> for &str {}
 #[diagnostic::on_unimplemented(
     message = "a query of an order index over `{T}` does not take a `{Self}`",
     label = "the order index of this declaration is over `{T}`",
-    note = "the order term of a value depends on its type, and the terms of two types do not compare: give a `{T}`",
+    note = "the terms of two types do not compare: give a `{T}`",
     note = "an integer literal with no suffix, such as `65`, takes the type of the order index",
-    note = "a query holds its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value"
+    note = "a query stores its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value"
 )]
 pub trait QueryValueOf<T>: OrderValueOf<T> {
     /// The value as an owned `T`.
@@ -560,12 +571,12 @@ impl QueryValueOf<String> for &str {
     }
 }
 
-/// An order target that [`OrderStaged::target`] gives a scalar. The walk
-/// stages a scalar at one of these targets, and refuses every other.
+/// The order target of a declared type ([`OrderValue`]). The sink stages
+/// each scalar at one of these targets.
 ///
-/// `Bytes` and `Uuid` are not in the list. As in `OrderStaged::target`,
-/// the date and timestamp targets need the `jiff` feature of this crate.
-/// The decimal target needs its `rust_decimal` feature.
+/// `Bytes` and `Uuid` are not in the list. The date and timestamp targets
+/// need the `jiff` feature of this crate. The decimal target needs its
+/// `rust_decimal` feature.
 ///
 /// The module of the trait is private, so only this crate implements it.
 pub trait StagedTarget: vitaminc_ore::StaticTarget {}
@@ -708,7 +719,7 @@ where
 }
 
 /// A query of an order index over `T` takes a value of `T`, or a
-/// reference to one ([`QueryValueOf`]). The query holds the value as a
+/// reference to one ([`QueryValueOf`]). The query stores the value as a
 /// `T`. The scheme answers the query.
 impl<S, T, V> TakesQuery<V> for OrderIndex<S, T>
 where

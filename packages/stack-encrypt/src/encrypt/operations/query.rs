@@ -320,8 +320,9 @@ where
 }
 
 /// An index that a query takes `V` for: the value of a query of one value,
-/// or each bound of a pair. The index says the value that the query holds,
-/// and the index that answers the query ([`Supports`]).
+/// or each bound of a pair. The index names the type of the value that the
+/// query stores. It also names the index that answers the query
+/// ([`Supports`]).
 ///
 /// | Index | What a query takes | The index that answers |
 /// |---|---|---|
@@ -331,7 +332,7 @@ where
 /// Only this crate implements this trait.
 #[doc(hidden)]
 pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
-    /// The value that the query holds: the value it was given, owned. The
+    /// The value that the query stores: the value it was given, owned. The
     /// query wipes it when it is derived, refused, or dropped.
     type Value: Zeroize + 'static;
 
@@ -347,7 +348,7 @@ pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
 }
 
 /// What a query of `Op` through the index `I` stages from `V`, for the
-/// arity of `Op`: [`One`] stages one value, and [`Pair`] stages the two
+/// arity of `Op`. [`One`] stages one value. [`Pair`] stages the two
 /// bounds of a pair, `(low, high)`.
 ///
 /// The index prepares the query before any value is walked. So a refused

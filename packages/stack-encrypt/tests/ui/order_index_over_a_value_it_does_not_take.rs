@@ -28,7 +28,7 @@ fn seal<K: 'static>(keyset: &KeysetCipher<'_, K>) {
         .path(segment!("age"))
         .encrypt(Some(34u32), keyset);
 
-    // A reference: the declared type is `String`, which takes a `&str`.
+    // A reference. Declare `String`: an index of `String` takes a `&str`.
     let _ = ciphertext()
         .index(ore_block::<&'static str>())
         .path(segment!("name"))
