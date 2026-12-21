@@ -4,12 +4,11 @@
 use std::marker::PhantomData;
 
 use recipher_aead::plaintext::{
-    Checked, FixedType, Float, Int, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull,
-    TakesScalar,
+    Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
 };
 use recipher_aead::EncryptRef;
-use recipher_normalize::Terms;
-use vitaminc_ore::{Order, OrderPlaintext, OrderTarget};
+use recipher_normalize::{Normalize as _, NormalizeError};
+use vitaminc_ore::{Order, OrderPlaintext};
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
@@ -22,6 +21,7 @@ use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, WalkError,
 };
+use crate::error::refusal::{self, Reason};
 use crate::index::{ore_block_takes, target_of, TermError};
 use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, Operator, OperatorAnswer};
 use crate::target::{IndexSpec, Ope, Ore, OreBlock};
@@ -241,82 +241,70 @@ pub struct OrderStaged(Encoding);
 
 /// What the walk gave an order term.
 enum Encoding {
-    /// The order encoding of the one scalar, at the target of the type that
-    /// the scalar comes from. Its bytes are wiped when it is dropped.
+    /// The order encoding of the one scalar, at the target of the declared
+    /// type. Its bytes are wiped when it is dropped.
     Scalar(OrderPlaintext),
     /// A null. A null has no order term.
     Null,
     /// Why the index refused the value.
-    Refused(TermError),
+    Refused(Error),
 }
 
 impl OrderStaged {
-    /// What the sink of the scheme `S` stages for one scalar.
+    /// What the sink of the scheme `S` over the declared type `T` stages
+    /// for one scalar: its encoding at the target of `T`.
     ///
-    /// The index's own refusal does not stop the walk. It is kept, and the
-    /// fold refuses the value with it. Any other error stops the walk.
-    fn of_scalar<S: OrderScheme>(
+    /// The walk gives a scalar at the type of the value. A value of the
+    /// declared type has the term that the older index derives for that
+    /// type. A value of another type, such as a frame built at run time,
+    /// is converted exactly to `T`, as a record plan converts a value to
+    /// the type of its field:
+    ///
+    /// - An integer of any width takes the target of an integer `T`, if it
+    ///   fits. `34u16` under `ore::<u32>()` has the term of `34u32`.
+    /// - A float of either width takes the target of a float `T`.
+    /// - Text, a date, a timestamp, and a decimal take only a target of
+    ///   their own kind.
+    ///
+    /// A scalar that does not convert is refused with
+    /// [`Reason::FieldType`], the reason that a record plan gives. So is a
+    /// scalar with no order, such as a boolean. A float is not converted to
+    /// an integer, nor an integer to a float.
+    ///
+    /// The refusal does not stop the walk. It is kept, and the fold
+    /// refuses the value with it before any key is requested.
+    fn of_scalar<S: OrderScheme, T: OrderValue>(
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<Self, WalkError> {
-        let Some(target) = Self::target(ty, &value) else {
-            return Ok(Self(Encoding::Refused(TermError::NoOrderTerm)));
-        };
-        let mut terms = Vec::new();
-        match Terms::by(Order::new(target), &mut terms).scalar(ty, value) {
-            Ok(()) => Ok(Self::of_terms::<S>(terms)),
-            Err(error) => TermError::of_normalize(&error)
-                .map(|refused| Self(Encoding::Refused(refused)))
-                .ok_or(error),
+        match Order::new(target_of::<T>()).normalize(ty, value) {
+            Ok(encoding) => Ok(Self::of_encoding::<S>(encoding)),
+            Err(error) => Ok(Self(Encoding::Refused(Self::refusal(error)))),
         }
     }
 
-    /// The order target of one scalar: the target of the [`Orderable`]
-    /// type that the walk of the scalar comes from. A `u32` walks as a
-    /// `u32`, and a date as a date. So a value has the term that the older
-    /// index derives for its type. The `dynamic` path names the same type
-    /// for each scalar.
+    /// The refusal of a scalar that has no encoding at the declared
+    /// target, for `error`.
     ///
-    /// `None` for a scalar that no `Orderable` type gives: a boolean, an
-    /// 8-bit integer, bytes, or a logical type such as a uuid.
-    fn target(ty: Option<Logical>, value: &Physical<'_>) -> Option<OrderTarget> {
-        match ty {
-            None => {}
-            #[cfg(feature = "jiff")]
-            Some(Logical::Date) => return Some(target_of::<crate::value::Date>()),
-            #[cfg(feature = "jiff")]
-            Some(Logical::Timestamp(_)) => return Some(target_of::<crate::value::Timestamp>()),
-            #[cfg(feature = "rust_decimal")]
-            Some(Logical::Decimal { .. }) => return Some(target_of::<crate::value::Decimal>()),
-            Some(_) => return None,
+    /// A scalar of another kind, one that does not fit the declared width,
+    /// and one with no order are not of the declared type. Text with no
+    /// normal form, or a value that its logical type does not admit, keeps
+    /// the error of the normalizer.
+    fn refusal(error: NormalizeError) -> Error {
+        match error {
+            NormalizeError::Mismatch | NormalizeError::OutOfRange | NormalizeError::NoDomain => {
+                refusal::Error::bad_source(Reason::FieldType).into()
+            }
+            error => TermError::Normalize(error).into(),
         }
-        Some(match value {
-            Physical::Int(Int::I16(_)) => target_of::<i16>(),
-            Physical::Int(Int::I32(_)) => target_of::<i32>(),
-            Physical::Int(Int::I64(_)) => target_of::<i64>(),
-            Physical::Int(Int::I128(_)) => target_of::<i128>(),
-            Physical::Int(Int::U16(_)) => target_of::<u16>(),
-            Physical::Int(Int::U32(_)) => target_of::<u32>(),
-            Physical::Int(Int::U64(_)) => target_of::<u64>(),
-            Physical::Int(Int::U128(_)) => target_of::<u128>(),
-            Physical::Float(Float::F32(_)) => target_of::<f32>(),
-            Physical::Float(Float::F64(_)) => target_of::<f64>(),
-            Physical::Text(_) => target_of::<String>(),
-            _ => return None,
-        })
     }
 
-    /// What the walk staged from the order terms of one scalar: its one
-    /// encoding at the root, if the scheme `S` takes it.
-    fn of_terms<S: OrderScheme>(mut terms: Vec<recipher_normalize::Term<OrderPlaintext>>) -> Self {
-        match (terms.pop(), terms.is_empty()) {
-            (Some(term), true) if term.path.steps().is_empty() => {
-                match S::refusal(&term.normalized) {
-                    Ok(()) => Self(Encoding::Scalar(term.normalized)),
-                    Err(refused) => Self(Encoding::Refused(refused)),
-                }
-            }
-            _ => Self(Encoding::Refused(TermError::NoOrderTerm)),
+    /// What the walk staged from the encoding of one scalar: the encoding,
+    /// if the scheme `S` takes it.
+    fn of_encoding<S: OrderScheme>(encoding: OrderPlaintext) -> Self {
+        match S::refusal(&encoding) {
+            Ok(()) => Self(Encoding::Scalar(encoding)),
+            Err(refused) => Self(Encoding::Refused(refused.into())),
         }
     }
 
@@ -329,24 +317,25 @@ impl OrderStaged {
         match self.0 {
             Encoding::Scalar(encoding) => Ok(Some(encoding)),
             Encoding::Null => Ok(None),
-            Encoding::Refused(refused) => Err(refused.into()),
+            Encoding::Refused(refused) => Err(refused),
         }
     }
 }
 
-/// The sink of an order term of the scheme `S`: one scalar, or a null. It
-/// returns the order encoding of the scalar.
+/// The sink of an order term of the scheme `S` over the declared type
+/// `T`: one scalar, or a null. It returns the order encoding of the scalar
+/// at the target of `T`.
 ///
 /// A value that the index refuses does not stop the walk. The sink returns
 /// the reason, and the fold refuses the value with it before any key is
 /// requested. So the other sink of the walk, such as the sink of a
 /// ciphertext, still gets the value.
-pub struct OrderSink<S>(PhantomData<fn() -> S>);
+pub struct OrderSink<S, T>(PhantomData<fn() -> (S, T)>);
 
 /// An order term takes a scalar or a null. `checked()` returns a sink that
 /// refuses every other shape when the code runs, as the sink of a
 /// ciphertext does.
-impl<S: OrderScheme> Sink for OrderSink<S> {
+impl<S: OrderScheme, T: OrderValue> Sink for OrderSink<S, T> {
     type Ok = OrderStaged;
     type Error = WalkError;
     type Checked = Checked<Self, ScalarOrNullOnly>;
@@ -358,17 +347,17 @@ impl<S: OrderScheme> Sink for OrderSink<S> {
 
 /// A host walks its null as the scalar `(None, Physical::Null)`. That
 /// means what a call to `null()` means. So it has no order term either.
-impl<S: OrderScheme> TakesScalar for OrderSink<S> {
+impl<S: OrderScheme, T: OrderValue> TakesScalar for OrderSink<S, T> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<OrderStaged, WalkError> {
         match (ty, value) {
             (None, Physical::Null) => self.null(),
-            _ => OrderStaged::of_scalar::<S>(ty, value),
+            _ => OrderStaged::of_scalar::<S, T>(ty, value),
         }
     }
 }
 
 /// A null has no order term.
-impl<S: OrderScheme> TakesNull for OrderSink<S> {
+impl<S: OrderScheme, T: OrderValue> TakesNull for OrderSink<S, T> {
     fn null(self) -> Result<OrderStaged, WalkError> {
         Ok(OrderStaged(Encoding::Null))
     }
@@ -646,9 +635,9 @@ where
     T: OrderValue,
 {
     type StagedPlaintext = OrderStaged;
-    type Sink<'s> = OrderSink<S>;
+    type Sink<'s> = OrderSink<S, T>;
 
-    fn sink(&self) -> OrderSink<S> {
+    fn sink(&self) -> OrderSink<S, T> {
         OrderSink(PhantomData)
     }
 
@@ -913,23 +902,58 @@ mod tests {
     #[cfg(feature = "uuid")]
     assert_not_impl!(crate::value::Uuid: OrderValue);
 
-    mod given_a_scalar_of_a_kind_that_has_no_order_term {
+    mod given_a_scalar_of_another_type {
         use super::*;
 
+        /// The reason of `refused`, when it refuses an input.
+        fn reason(refused: &Result<Vec<u8>, Error>) -> Option<Reason> {
+            match refused {
+                Err(Error::Input(refusal)) => refusal.reason(),
+                _ => None,
+            }
+        }
+
         #[tokio::test]
-        async fn refuses_each_kind() {
+        async fn refuses_each_kind_that_is_not_the_declared_type() {
             let cipher = cipher().await;
 
             let refusals = [
                 derive(&cipher, ore::<u32>(), true, with_paths(["users"])).await,
-                derive(&cipher, ore::<u32>(), 7i8, with_paths(["users"])).await,
                 derive(&cipher, ore::<u32>(), vec![1u8, 2], with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), 1.5f64, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), "7", with_paths(["users"])).await,
+                derive(&cipher, ore::<f64>(), 7u32, with_paths(["users"])).await,
+                derive(&cipher, ore::<String>(), 7u32, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), -1i32, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), u64::MAX, with_paths(["users"])).await,
             ];
 
             for refused in refusals {
-                assert!(
-                    matches!(refused, Err(Error::Term(TermError::NoOrderTerm))),
-                    "a scalar of this kind has no order term, got: {refused:?}"
+                assert_eq!(
+                    reason(&refused),
+                    Some(Reason::FieldType),
+                    "a value that is not a `u32` should be refused, got: {refused:?}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn converts_an_integer_that_fits_to_the_declared_width() {
+            let cipher = cipher().await;
+            let declared = derive(&cipher, ore::<u32>(), 34u32, with_paths(["users"]))
+                .await
+                .expect("`34u32` should have a term");
+
+            for converted in [
+                derive(&cipher, ore::<u32>(), 34i8, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), 34u16, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), 34i64, with_paths(["users"])).await,
+                derive(&cipher, ore::<u32>(), 34u128, with_paths(["users"])).await,
+            ] {
+                let converted = converted.expect("34 of any width should have a term");
+                assert_eq!(
+                    converted, declared,
+                    "34 of any width should have the term of `34u32`"
                 );
             }
         }

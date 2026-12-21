@@ -23,6 +23,7 @@ use stack_encrypt::encrypt::{
     ciphertext, equality, ope, ore, ore_block, record, sequence, Declaration as _,
     EncryptionDeclaration, Encrypts, OrderValue, RecordDeclaration as _,
 };
+use stack_encrypt::error::refusal::Reason;
 use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm, TermError};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{
@@ -81,6 +82,15 @@ where
         .encrypt(value, keyset)
         .await
         .expect("the value should be sealed and its term derived")
+}
+
+/// The reason of `refused`, when it refuses an input. A value that is not
+/// of the declared type is refused with `Reason::FieldType`.
+fn field_type(refused: Option<Error>) -> Option<Reason> {
+    match refused {
+        Some(Error::Input(refusal)) => refusal.reason(),
+        _ => None,
+    }
 }
 
 /// The context of the older terms: the label of the paths `users`, `age`.
@@ -355,7 +365,7 @@ mod given_a_value_that_the_index_refuses {
     use super::*;
 
     #[tokio::test]
-    async fn refuses_a_boolean_in_a_record_before_any_key_is_requested() {
+    async fn refuses_a_boolean_in_a_record_as_not_of_the_declared_type() {
         #[derive(Encrypt)]
         struct Flags {
             flag: bool,
@@ -375,9 +385,10 @@ mod given_a_value_that_the_index_refuses {
         let refused = call.await.err();
 
         assert!(failed, "the call should fail before any key is requested");
-        assert!(
-            matches!(refused, Some(Error::Term(TermError::NoOrderTerm))),
-            "a boolean has no order term, got: {refused:?}"
+        assert_eq!(
+            field_type(refused),
+            Some(Reason::FieldType),
+            "a boolean is not a `u32`"
         );
     }
 
