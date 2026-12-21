@@ -35,8 +35,8 @@ describe('parseExpectedSurface (pinned bundle)', () => {
     for (const domain of expected.domains) {
       const scalar =
         /^public\.eql_v3_(.+_(?:eq|ord|ope|ore|match|search))$/.exec(domain)
-      // `eql_v3_json_search`'s query twin is `query_json` (reached via the
-      // bundle's cast), not `query_json_search` — skip it here.
+      // `eql_v3_json_search`'s query twin is `query_json` (reached through
+      // `eql_v3.to_ste_vec_query`), not `query_json_search` — skip it here.
       if (scalar && scalar[1] !== 'json_search') {
         expect(expected.domains).toContain(`eql_v3.query_${scalar[1]}`)
       }
@@ -96,10 +96,28 @@ describe('parseExpectedSurface (pinned bundle)', () => {
     expect(expected.operators.length).toBeGreaterThan(2000)
   })
 
-  it('extracts the cast', () => {
-    expect(expected.casts).toContain(
-      'public.eql_v3_json_search AS eql_v3.query_json',
+  it('extracts every cast the bundle creates', () => {
+    // Counted, not named. EQL 3.1.0 dropped the bundle's only cast, which
+    // PostgreSQL always ignored, so a pinned name fails on the next bundle.
+    const created = readInstallSql().match(/^CREATE CAST\b/gim) ?? []
+    expect(expected.casts).toHaveLength(created.length)
+  })
+})
+
+describe('parseExpectedSurface casts', () => {
+  it('extracts a cast as `<source> AS <target>`', () => {
+    // A fixture, because the pinned bundle may create no cast at all.
+    const surface = parseExpectedSurface(
+      [
+        'CREATE CAST (public.eql_v3_json_search AS eql_v3.query_json)',
+        '  WITH FUNCTION eql_v3.to_ste_vec_query(public.eql_v3_json_search)',
+        '  AS ASSIGNMENT;',
+        '',
+      ].join('\n'),
     )
+    expect(surface.casts).toEqual([
+      'public.eql_v3_json_search AS eql_v3.query_json',
+    ])
   })
 })
 
