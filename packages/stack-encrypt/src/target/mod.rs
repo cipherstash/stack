@@ -32,6 +32,21 @@
 //! Each required context is a [`RequiredContext`](crate::context::RequiredContext). A term implements
 //! [`EncryptTarget`] alone, because a term cannot be decrypted.
 //!
+//! # The declaration of each target
+//!
+//! Most built-in targets also have a declaration, with a path that the
+//! caller gives. It is in the hidden traits `DeclaredTarget` and
+//! `DeclaredSource`. The table in `src/target/declared.rs` lists each one.
+//! It lists what stays on the older traits too. That is `SealedValue`, a
+//! `Vec` of `Option`s, and the JSON targets that read part of a document.
+//! Some sources stay too, such as a `Box<str>` for `MatchTerms`.
+//!
+//! A term converts to the stored value of its index with `From`. A target
+//! from a stored value refuses one that its declaration does not store,
+//! with [`Error::Input`](crate::Error::Input). Its reason says what is
+//! wrong, such as a node that is missing or extra. A term with bytes of
+//! another type is an [`Error::Term`](crate::Error::Term) with the cause.
+//!
 //! # Records
 //!
 //! `#[derive(EncryptTarget, DecryptSource)]` composes the declarations of
@@ -162,12 +177,17 @@
 mod collections;
 mod conversion;
 pub(crate) mod core;
+mod declared;
 pub(crate) mod index;
 mod operations;
 mod source;
 
 pub(crate) use self::core::open_pending;
 pub use conversion::{DecryptFrom, DecryptSource, EncryptInto, EncryptTarget};
+#[doc(hidden)]
+pub use declared::{
+    CallerPath, DeclaredJsonTarget, DeclaredSource, DeclaredTarget, DeclaredTerm, DeclaredTerms,
+};
 #[doc(hidden)]
 pub use index::check_indexes;
 pub use index::{

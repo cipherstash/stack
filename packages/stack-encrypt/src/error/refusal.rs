@@ -1280,6 +1280,13 @@ reasons! {
         /// no `json` node, and only labels. A stored value that is neither
         /// is not a stored JSON document.
         NotJsonDocument => "not_json_document", "the stored value is not a stored JSON document";
+        /// The declaration stores a term, and the encrypted value has no
+        /// node for it.
+        NoTermNode => "no_term_node", "no node for a term that the declaration stores";
+        /// The encrypted value has a node that the declaration does not
+        /// store: a node under a key that it does not write, or a node of
+        /// another kind under a key that it writes.
+        ExtraNode => "extra_node", "a node that the declaration does not store";
         /// A plan takes its context from a field of each record, so a query on
         /// it has no context: the caller names the context, and sends the plan
         /// under it.

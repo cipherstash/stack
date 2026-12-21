@@ -38,6 +38,7 @@ pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
 pub use json::json_tree;
+pub(crate) use json::{stored_bytes, stored_document};
 #[doc(hidden)]
 pub use json::{DocumentText, DocumentValue};
 pub use json_query::JsonTreeQuery;

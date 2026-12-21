@@ -12,9 +12,9 @@ mod path;
 pub use bind::{Bind, BindDeclaration};
 #[doc(hidden)]
 pub use index::{
-    AddIndex, AnswerBeside, Found, FoundIndex, FoundTwice, IndexAnswering, JoinAnswer,
-    LastIndexAlone, NoIndex, OneIndexForEachOperator, OneOrderIndex, TakesEqualityBeside,
-    TakesIndex, TwoIndexes,
+    AddIndex, AnswerBeside, EachIndexAlone, Found, FoundIndex, FoundTwice, IndexAnswering,
+    JoinAnswer, LastIndexAlone, NoIndex, OneIndexForEachOperator, OneOrderIndex,
+    TakesEqualityBeside, TakesIndex, TwoIndexes,
 };
 pub use index::{IndexDeclaration, Indexed, TakesAnIndex};
 pub use partition::{Partition, PartitionDeclaration};

@@ -76,6 +76,14 @@ impl JsonTree {
         self
     }
 
+    /// This declaration with `options` in place of its own. The built-in
+    /// targets use it for the options of the caller.
+    #[must_use]
+    pub(crate) fn with_options(mut self, options: JsonOptions) -> Self {
+        self.options = options;
+        self
+    }
+
     /// The options of this declaration.
     pub(crate) fn options(&self) -> &JsonOptions {
         &self.options

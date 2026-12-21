@@ -154,8 +154,6 @@ impl MatchIndex {
     ///
     /// It is for code that has the options as a value, such as the options
     /// of a [`MatchConfig`].
-    // Only the tests of this crate call it so far.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn with_options(self, options: MatchOptions) -> Self {
         Self {
             expected_tokens: self.expected_tokens,

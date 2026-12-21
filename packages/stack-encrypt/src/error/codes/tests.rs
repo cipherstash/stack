@@ -680,6 +680,14 @@ fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> 
             json!({ "reason": "no_ciphertext_node" }),
         ),
         (
+            Box::new(Error::bad_record(Reason::NoTermNode)),
+            json!({ "reason": "no_term_node" }),
+        ),
+        (
+            Box::new(Error::bad_record(Reason::ExtraNode)),
+            json!({ "reason": "extra_node" }),
+        ),
+        (
             Box::new(Error::Record {
                 field: None,
                 row: Some(2),

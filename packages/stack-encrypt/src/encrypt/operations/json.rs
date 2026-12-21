@@ -887,7 +887,7 @@ impl EncryptFold for JsonTree {
 ///
 /// An internal error when the document cannot be written. A stored
 /// document has no plaintext. It is always written.
-fn stored_bytes(document: &JsonDocument) -> Result<Vec<u8>, Error> {
+pub(crate) fn stored_bytes(document: &JsonDocument) -> Result<Vec<u8>, Error> {
     serde_json::to_vec(document).map_err(|_| refusal::Error::Internal.into())
 }
 
@@ -897,7 +897,7 @@ fn stored_bytes(document: &JsonDocument) -> Result<Vec<u8>, Error> {
 ///
 /// `not_json_document` when the bytes are not the JSON text of a stored
 /// document.
-fn stored_document(bytes: &[u8]) -> Result<JsonDocument, Error> {
+pub(crate) fn stored_document(bytes: &[u8]) -> Result<JsonDocument, Error> {
     serde_json::from_slice(bytes)
         .map_err(|_| refusal::Error::bad_record(Reason::NotJsonDocument).into())
 }

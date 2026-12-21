@@ -650,6 +650,35 @@ impl Component {
 }
 
 impl GivenPath {
+    /// Nothing, when each segment follows the rule of a segment.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::PathSegment`] for the first segment that breaks the rule.
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        match self.first_refusal() {
+            Some(Refusal::Segment { index, why }) => Err(Error::PathSegment { index, why }),
+            _ => Ok(()),
+        }
+    }
+
+    /// The frame of the label of this path: what a ciphertext sealed under
+    /// it stores under `path`. The frame has the bytes of the label that a
+    /// declaration writes for the same segments.
+    ///
+    /// # Errors
+    ///
+    /// `label_kind` when the label has no frame. A label of text always
+    /// has one, so no call reaches this refusal.
+    pub(crate) fn into_label_frame(self) -> Result<PassthroughFrame, Error> {
+        let segments = self
+            .segments
+            .into_iter()
+            .map(|text| ContextPiece::Text(text.into()))
+            .collect();
+        frame_of(&ContextPiece::List(segments))
+    }
+
     /// Why the segments that the caller gave refuse an outer context: the
     /// first segment that breaks the rule of a segment. `None` when every
     /// segment follows it.

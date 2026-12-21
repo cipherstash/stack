@@ -578,7 +578,8 @@ where
 /// The bound checks the index that `index` adds, and not the indexes
 /// before it. Each of those was checked by the call that added it. So the
 /// compiler reports a mistake once, at that call, and not again at each
-/// call after it.
+/// call after it. A declaration whose type is named was not built by
+/// those calls: [`EachIndexAlone`] checks each of its indexes.
 ///
 /// The bound lists the operators that [`OperatorAnswer`] covers. The JSON
 /// index alone answers the JSON operators. A declaration does not take
@@ -606,11 +607,43 @@ impl<D> OneIndexForEachOperator for D where
 {
 }
 
+/// Each index of a declaration answers no operator that an index before
+/// it answers: [`OneIndexForEachOperator`] at each index, from the first.
+///
+/// A declaration built with [`index`](Declaration::index) was checked at
+/// each call. A declaration whose type is named, such as the declaration
+/// of a declared target, was not. So that declaration has this bound.
+///
+/// The compiler names this trait, or [`OneOrderIndex`], for two order
+/// indexes of a declared target: the impl of `OneOrderIndex` is not
+/// recommended. So each has the message of two order indexes.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "two indexes of this declaration answer the ordering operators",
+    label = "a declaration has at most one index for each operator",
+    note = "a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
+)]
+pub trait EachIndexAlone: PrivateTrait {}
+
+impl EachIndexAlone for Ciphertext {}
+
+impl<A, I> EachIndexAlone for Indexed<A, I>
+where
+    A: EachIndexAlone,
+    Self: OneIndexForEachOperator,
+{
+}
+
 /// The last index of a declaration answers no ordering operator that an
 /// index before it answers: `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and
 /// `op::Between`. A part of [`OneIndexForEachOperator`], whose text the
 /// compiler reports when this trait is not implemented.
 #[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "two indexes of this declaration answer the ordering operators",
+    label = "a declaration has at most one index for each operator",
+    note = "a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
+)]
 pub trait OneOrderIndex:
     LastIndexAlone<Lt>
     + LastIndexAlone<Lte>
