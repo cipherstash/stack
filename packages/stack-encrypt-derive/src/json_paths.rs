@@ -58,6 +58,7 @@ pub(crate) fn paths_type(record: &Ident, field: &Ident) -> Ident {
 /// the field declares none.
 pub(crate) fn accessors(
     krate: &Path,
+    accessor_names: &AccessorNames,
     vis: &Visibility,
     record: &Ident,
     field: &Ident,
@@ -67,6 +68,19 @@ pub(crate) fn accessors(
         return Ok(TokenStream::new());
     }
     let names = Names::new(json);
+    let AccessorNames {
+        place: w,
+        field: t,
+        scope: c,
+        takes: p,
+        element_query: q,
+        path_type: v,
+        reference,
+        members,
+        query,
+        ordered_check,
+        equality_check,
+    } = accessor_names;
     let field_name = unraw(field);
     let prefix = format!("{}{}", record, pascal(&field_name));
     let paths = format_ident!("{}Paths", prefix);
@@ -75,16 +89,16 @@ pub(crate) fn accessors(
     let json_mod = quote!(#krate::__private);
     let support = quote!(#json_mod::predicate_checks);
     let lookup_bounds = quote! {
-        W: #krate::__private::Place,
-        T: #krate::__private::JsonQueries,
-        C: #krate::__private::ScopeInput,
+        #w: #krate::__private::Place,
+        #t: #krate::__private::JsonQueries,
+        #c: #krate::__private::ScopeInput,
     };
     let mut lookups = Vec::new();
-    let reference = quote!(#krate::__private::FieldReference<W, T, C, P, #paths>);
+    let field_reference = quote!(#krate::__private::FieldReference<#w, #t, #c, #p, #paths>);
     let bounds = quote! {
-        W: #krate::__private::Place,
-        T: #krate::__private::JsonQueries,
-        C: #krate::__private::ScopeInput,
+        #w: #krate::__private::Place,
+        #t: #krate::__private::JsonQueries,
+        #c: #krate::__private::ScopeInput,
     };
     let constant = field_name.to_uppercase();
 
@@ -94,15 +108,15 @@ pub(crate) fn accessors(
     let types = json.ordered.iter().chain(&json.paths).map(|entry| {
         let ty = &entry.ty;
         if entry.ordered {
-            quote_spanned! {ty.span()=> let _ = ordered::<#ty>; }
+            quote_spanned! {ty.span()=> let _ = #ordered_check::<#ty>; }
         } else {
-            quote_spanned! {ty.span()=> let _ = unordered::<#ty>; }
+            quote_spanned! {ty.span()=> let _ = #equality_check::<#ty>; }
         }
     });
     let checks = quote! {
         const _: () = {
-            fn ordered<V: #json_mod::JsonPathType>() {}
-            fn unordered<V: #json_mod::JsonScalarType>() {}
+            fn #ordered_check<#v: #json_mod::JsonPathType>() {}
+            fn #equality_check<#v: #json_mod::JsonScalarType>() {}
             #(#types)*
         };
     };
@@ -134,7 +148,8 @@ pub(crate) fn accessors(
             text.value(),
             quote!(#ty)
         );
-        let output = quote_spanned!(ty.span()=> #json_mod::DeclaredPath<W, T, C, P, #ty, #order>);
+        let output =
+            quote_spanned!(ty.span()=> #json_mod::DeclaredPath<#w, #t, #c, #p, #ty, #order>);
         at_methods.push(quote! {
             #[doc = #doc]
             pub fn #method(self) -> #output {
@@ -146,14 +161,14 @@ pub(crate) fn accessors(
             #[automatically_derived]
             impl #support::PathLookup<#key> for #paths {
                 type Value = #ty;
-                type Accessor<W, T, C, P> = #json_mod::DeclaredPath<W, T, C, P, #ty, #order>;
-                fn path<W, T, C, P>(
-                    reference: #krate::__private::FieldReference<W, T, C, P, Self>,
-                ) -> Self::Accessor<W, T, C, P>
+                type Accessor<#w, #t, #c, #p> = #json_mod::DeclaredPath<#w, #t, #c, #p, #ty, #order>;
+                fn path<#w, #t, #c, #p>(
+                    #reference: #krate::__private::FieldReference<#w, #t, #c, #p, Self>,
+                ) -> Self::Accessor<#w, #t, #c, #p>
                 where
                     #lookup_bounds
                 {
-                    reference.at().#method()
+                    #reference.at().#method()
                 }
             }
         });
@@ -207,7 +222,7 @@ pub(crate) fn accessors(
         );
         element_methods.push(quote! {
             #[doc = #doc]
-            pub fn #method(self) -> #members_type<#json_mod::ArrayElements<W, T, C, P, #members_type>> {
+            pub fn #method(self) -> #members_type<#json_mod::ArrayElements<#w, #t, #c, #p, #members_type>> {
                 #members_type(#json_mod::ArrayElements::new(self.0, #array_text))
             }
         });
@@ -216,13 +231,13 @@ pub(crate) fn accessors(
             #[automatically_derived]
             impl #support::ArrayLookup<#key> for #paths {
                 type Array = #members_type;
-                fn array<W, T, C, P>(
-                    reference: #krate::__private::FieldReference<W, T, C, P, Self>,
-                ) -> #members_type<#json_mod::ArrayElements<W, T, C, P, #members_type>>
+                fn array<#w, #t, #c, #p>(
+                    #reference: #krate::__private::FieldReference<#w, #t, #c, #p, Self>,
+                ) -> #members_type<#json_mod::ArrayElements<#w, #t, #c, #p, #members_type>>
                 where
                     #lookup_bounds
                 {
-                    reference.elements().#method()
+                    #reference.elements().#method()
                 }
             }
         });
@@ -256,7 +271,7 @@ pub(crate) fn accessors(
                 "The member `{member_text}` of each element of `{array_text}`, which holds a `{}`. A condition on it holds of one element together with the predicate's other conditions.",
                 quote!(#ty)
             );
-            let output = quote_spanned!(ty.span()=> #json_mod::ElementMember<Q, #ty>);
+            let output = quote_spanned!(ty.span()=> #json_mod::ElementMember<#q, #ty>);
             member_methods.push(quote! {
                 #[doc = #doc]
                 pub fn #method(self) -> #output {
@@ -270,9 +285,9 @@ pub(crate) fn accessors(
                 #[automatically_derived]
                 impl #support::MemberLookup<#key> for #members_type {
                     type Value = #ty;
-                    type Accessor<Q> = #json_mod::ElementMember<Q, #ty>;
-                    fn member<Q>(members: #members_type<Q>) -> #json_mod::ElementMember<Q, #ty> {
-                        members.#method()
+                    type Accessor<#q> = #json_mod::ElementMember<#q, #ty>;
+                    fn member<#q>(#members: #members_type<#q>) -> #json_mod::ElementMember<#q, #ty> {
+                        #members.#method()
                     }
                 }
             });
@@ -285,19 +300,19 @@ pub(crate) fn accessors(
         array_items.push(quote! {
             #[doc = #doc]
             #[allow(dead_code)]
-            pub struct #members_type<Q = ()>(Q);
+            pub struct #members_type<#q = ()>(#q);
 
             #[automatically_derived]
             #[allow(dead_code)]
-            impl<Q> #members_type<Q> {
+            impl<#q> #members_type<#q> {
                 #(#member_methods)*
             }
 
             #[automatically_derived]
             impl #json_mod::ElementArray for #members_type {
-                type Members<Q> = #members_type<Q>;
-                fn members<Q>(query: Q) -> Self::Members<Q> {
-                    #members_type(query)
+                type Members<#q> = #members_type<#q>;
+                fn members<#q>(#query: #q) -> Self::Members<#q> {
+                    #members_type(#query)
                 }
             }
         });
@@ -331,11 +346,11 @@ pub(crate) fn accessors(
 
         #[doc = #at_doc]
         #[allow(dead_code)]
-        pub struct #at<W, T, C, P>(#reference);
+        pub struct #at<#w, #t, #c, #p>(#field_reference);
 
         #[automatically_derived]
         #[allow(dead_code)]
-        impl<W, T, C, P> #at<W, T, C, P>
+        impl<#w, #t, #c, #p> #at<#w, #t, #c, #p>
         where
             #bounds
         {
@@ -344,11 +359,11 @@ pub(crate) fn accessors(
 
         #[doc = #elements_doc]
         #[allow(dead_code)]
-        pub struct #elements<W, T, C, P>(#reference);
+        pub struct #elements<#w, #t, #c, #p>(#field_reference);
 
         #[automatically_derived]
         #[allow(dead_code)]
-        impl<W, T, C, P> #elements<W, T, C, P>
+        impl<#w, #t, #c, #p> #elements<#w, #t, #c, #p>
         where
             #bounds
         {
@@ -361,13 +376,13 @@ pub(crate) fn accessors(
 
         #[automatically_derived]
         impl #json_mod::DocumentPaths for #paths {
-            type At<W, T, C, P> = #at<W, T, C, P>;
-            type Elements<W, T, C, P> = #elements<W, T, C, P>;
-            fn at<W, T, C, P>(reference: #krate::__private::FieldReference<W, T, C, P, Self>) -> Self::At<W, T, C, P> {
-                #at(reference)
+            type At<#w, #t, #c, #p> = #at<#w, #t, #c, #p>;
+            type Elements<#w, #t, #c, #p> = #elements<#w, #t, #c, #p>;
+            fn at<#w, #t, #c, #p>(#reference: #krate::__private::FieldReference<#w, #t, #c, #p, Self>) -> Self::At<#w, #t, #c, #p> {
+                #at(#reference)
             }
-            fn elements<W, T, C, P>(reference: #krate::__private::FieldReference<W, T, C, P, Self>) -> Self::Elements<W, T, C, P> {
-                #elements(reference)
+            fn elements<#w, #t, #c, #p>(#reference: #krate::__private::FieldReference<#w, #t, #c, #p, Self>) -> Self::Elements<#w, #t, #c, #p> {
+                #elements(#reference)
             }
         }
         }
@@ -382,6 +397,59 @@ pub(crate) fn accessors(
 pub(crate) fn key_type(support: &TokenStream, text: &str) -> TokenStream {
     let chars = text.chars().map(|c| quote!(#support::Char<#c>));
     quote!((#(#chars,)*))
+}
+
+/// The generic parameters and the bindings that the accessors write. A
+/// declared type of a path is in their scope, so each one is a name that the
+/// input does not use. The comment of each field gives the name when the
+/// input does not use it.
+#[cfg_attr(test, derive(Debug))]
+pub(crate) struct AccessorNames {
+    /// The place of the field reference: `W`.
+    place: Ident,
+    /// The type of the field: `T`.
+    field: Ident,
+    /// The scope that the caller supplies: `C`.
+    scope: Ident,
+    /// The type that a query takes: `P`.
+    takes: Ident,
+    /// The query of the members of an element: `Q`.
+    element_query: Ident,
+    /// The declared type of a path, in its check: `V`.
+    path_type: Ident,
+    /// The field reference that a lookup is given: `reference`.
+    reference: Ident,
+    /// The members that a lookup is given: `members`.
+    members: Ident,
+    /// The query that the members of an array are built from: `query`.
+    query: Ident,
+    /// The function that checks the declared type of an ordered path:
+    /// `ordered_path`. A compile error names it, so its name is not
+    /// `ordered`: the key `ordered = {..}` would take that name.
+    ordered_check: Ident,
+    /// The function that checks the declared type of a path that equality
+    /// alone compares: `equality_path`.
+    equality_check: Ident,
+}
+
+impl AccessorNames {
+    /// The names that the accessors write, for an input with these
+    /// identifiers.
+    pub(crate) fn of(names: &crate::names::Names) -> Self {
+        Self {
+            place: names.ident("W"),
+            field: names.ident("T"),
+            scope: names.ident("C"),
+            takes: names.ident("P"),
+            element_query: names.ident("Q"),
+            path_type: names.ident("V"),
+            reference: names.ident("reference"),
+            members: names.ident("members"),
+            query: names.ident("query"),
+            ordered_check: names.ident("ordered_path"),
+            equality_check: names.ident("equality_path"),
+        }
+    }
 }
 
 /// One array a field declares through its ordered members.

@@ -2164,3 +2164,189 @@ mod given_paths_declared_without_an_ordering {
         );
     }
 }
+
+/// A document field whose declared types are aliases. Each alias has the name
+/// of a generic parameter of the accessors. The const parameters of the
+/// record have the names of the bindings of its JSON options. Each alias
+/// names its own type, and the record round-trips.
+mod given_names_that_the_derive_writes {
+    // The const parameters have the names of the bindings, in lower case.
+    #![allow(non_upper_case_globals)]
+
+    use super::*;
+
+    type W = String;
+    type T = u32;
+    type C = String;
+    type P = String;
+    type Q = u64;
+    type V = String;
+
+    #[derive(EncryptTarget, DecryptSource)]
+    #[stash(struct = Customer, scope = "customers")]
+    struct AliasedCustomer<const paths: usize, const options: usize> {
+        name: stack_encrypt::StackCipherText,
+        #[stash(json(
+            ordered = { "$.age": T, "$.visits[*].at": Q, "$.visits[*].place": V },
+            paths = { "$.name": W, "$.tags[*]": C, "$.city": P }
+        ))]
+        profile: JsonDocument,
+    }
+
+    type Aliased = AliasedCustomer<0, 0>;
+
+    /// A record whose const parameter alone has the name of the binding of
+    /// the paths: the field declares no `paths = {..}`.
+    #[derive(EncryptTarget, DecryptSource)]
+    #[stash(struct = Customer, scope = "customers")]
+    struct OrderedCustomer<const paths: usize> {
+        name: stack_encrypt::StackCipherText,
+        #[stash(json(ordered = { "$.age": T }))]
+        profile: JsonDocument,
+    }
+
+    #[tokio::test]
+    async fn a_const_parameter_alone_with_the_name_of_a_binding_round_trips() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let encrypted: OrderedCustomer<0> = customer().encrypt_into(&keyset).await.expect("seals");
+
+        let opened = Customer::decrypt_from(encrypted, &keyset)
+            .await
+            .expect("opens");
+        assert_eq!(
+            opened.profile.value(),
+            &profile(),
+            "the document should open"
+        );
+    }
+
+    #[tokio::test]
+    async fn each_alias_names_its_own_type() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let encrypted: Aliased = customer().encrypt_into(&keyset).await.expect("seals");
+
+        let age = Aliased::PROFILE
+            .at()
+            .age()
+            .eq(35)
+            .encrypt(&keyset)
+            .await
+            .expect("derives");
+        assert!(
+            age.matches(encrypted.profile.selector_set()),
+            "the query should find the age that the document stores"
+        );
+        let opened = Customer::decrypt_from(encrypted, &keyset)
+            .await
+            .expect("opens");
+        assert_eq!(
+            opened.profile.value(),
+            &profile(),
+            "the document should open"
+        );
+    }
+}
+
+/// A record that names the crate as `T`. `T` is also the name of a generic
+/// parameter of the accessors of a document field, so the derive picks
+/// another name for that parameter. The record round-trips, and its
+/// accessors derive a query.
+mod given_a_crate_path_with_the_name_of_a_parameter {
+    use super::*;
+    use stack_encrypt as T;
+
+    #[derive(EncryptTarget, DecryptSource)]
+    #[stash(crate = "T", struct = Customer, scope = "customers")]
+    struct PathCustomer {
+        // Not `T::StackCipherText`: then a field would name `T` too.
+        name: stack_encrypt::StackCipherText,
+        #[stash(json(ordered = { "$.age": u32 }))]
+        profile: JsonDocument,
+    }
+
+    #[tokio::test]
+    async fn the_record_round_trips_and_its_accessors_derive_a_query() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let encrypted: PathCustomer = customer().encrypt_into(&keyset).await.expect("seals");
+
+        let age = PathCustomer::PROFILE
+            .at()
+            .age()
+            .eq(35)
+            .encrypt(&keyset)
+            .await
+            .expect("derives");
+        assert!(
+            age.matches(encrypted.profile.selector_set()),
+            "the query should find the age that the document stores"
+        );
+        let opened = Customer::decrypt_from(encrypted, &keyset)
+            .await
+            .expect("opens");
+        assert_eq!(
+            opened.profile.value(),
+            &profile(),
+            "the document should open"
+        );
+    }
+}
+
+/// A document field whose declared types name constants. The constants
+/// have the names of the functions that check the declared types, so the
+/// derive picks other names for those functions. The record round-trips,
+/// and its accessors derive a query.
+mod given_constants_with_the_names_of_the_type_checks {
+    // The constants have the names of the checks, in lower case.
+    #![allow(non_upper_case_globals)]
+
+    use super::*;
+
+    const ordered_path: usize = 1;
+    const equality_path: usize = 2;
+
+    /// A `u32`, whatever the number.
+    type Number<const N: usize> = u32;
+    /// A `String`, whatever the number.
+    type Text<const N: usize> = String;
+
+    #[derive(EncryptTarget, DecryptSource)]
+    #[stash(struct = Customer, scope = "customers")]
+    struct CheckedCustomer {
+        name: stack_encrypt::StackCipherText,
+        #[stash(json(
+            ordered = { "$.age": Number<{ ordered_path }> },
+            paths = { "$.name": Text<{ equality_path }> }
+        ))]
+        profile: JsonDocument,
+    }
+
+    #[tokio::test]
+    async fn the_record_round_trips_and_its_accessors_derive_a_query() {
+        let cipher = cipher().await;
+        let keyset = cipher.default_keyset();
+        let encrypted: CheckedCustomer = customer().encrypt_into(&keyset).await.expect("seals");
+
+        let name = CheckedCustomer::PROFILE
+            .at()
+            .name()
+            .eq("Ada".to_string())
+            .encrypt(&keyset)
+            .await
+            .expect("derives");
+        assert!(
+            name.matches(encrypted.profile.selector_set()),
+            "the query should find the name that the document stores"
+        );
+        let opened = Customer::decrypt_from(encrypted, &keyset)
+            .await
+            .expect("opens");
+        assert_eq!(
+            opened.profile.value(),
+            &profile(),
+            "the document should open"
+        );
+    }
+}

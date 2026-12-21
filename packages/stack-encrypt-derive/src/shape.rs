@@ -9,19 +9,8 @@ use syn::{
 };
 
 use crate::attrs::{ContainerAttrs, FieldAttrs, JsonAttr};
-
-/// A generated lifetime must not shadow one the record declares. Append
-/// underscores until the name is free, preserving the user's parameters.
-pub(crate) fn fresh_lifetime(generics: &Generics, base: &str) -> Lifetime {
-    let mut name = base.to_owned();
-    while generics
-        .lifetimes()
-        .any(|declared| declared.lifetime.ident == name)
-    {
-        name.push('_');
-    }
-    Lifetime::new(&format!("'{name}"), Span::call_site())
-}
+use crate::json_paths::AccessorNames;
+use crate::names::Names;
 
 /// One field of a record.
 #[cfg_attr(test, derive(Debug))]
@@ -175,6 +164,112 @@ pub(crate) struct Record {
     /// name, each supplied by the caller or stored in the row.
     pub(crate) parts: Parts,
     pub(crate) fields: Vec<Field>,
+    /// The names that the derives write into the scope of the record.
+    pub(crate) written: Written,
+}
+
+/// The names that the derives write into the scope of the record: generic
+/// parameters, a lifetime, and bindings. Each one is a name that the input
+/// does not use, as [`Names`] picks it. The comment of each field gives the
+/// name when the input does not use it.
+#[cfg_attr(test, derive(Debug))]
+pub(crate) struct Written {
+    /// The plaintext type of a generic `DecryptSource` impl: `__P`.
+    pub(crate) plaintext: Ident,
+    /// The type of the context that `DecryptField` is given: `__Ctx`.
+    pub(crate) field_context: Ident,
+    /// The key source of an encryption or a decryption: `__K`.
+    pub(crate) key_source: Ident,
+    /// The plaintext type of a generic `EncryptTarget` impl: `__S`.
+    pub(crate) source: Ident,
+    /// The type that `query = ..` names: `__V`.
+    pub(crate) query: Ident,
+    /// The type of the plaintext field that `query = ..` is checked
+    /// against: `__F`.
+    pub(crate) query_field: Ident,
+    /// The function that checks `query = ..` against the plaintext field:
+    /// `__query_field`.
+    pub(crate) query_check: Ident,
+    /// The lifetime of an encryption: `'__source`.
+    pub(crate) source_lifetime: Lifetime,
+    /// The plaintext, in a closure of an encryption: `__source`.
+    pub(crate) source_value: Ident,
+    /// The parts of a struct that a `split` has not given out yet:
+    /// `__parts`.
+    pub(crate) parts: Ident,
+    /// The context of a decryption: `__context`.
+    pub(crate) context: Ident,
+    /// The context that `DecryptField` is given, and the context that a
+    /// check of the stored context gives: `context`.
+    pub(crate) given_context: Ident,
+    /// The error of a check of the context: `error`.
+    pub(crate) context_error: Ident,
+    /// The description of a record before its indexes are checked:
+    /// `__described`.
+    pub(crate) described: Ident,
+    /// The error of a check of the indexes: `__error`.
+    pub(crate) index_error: Ident,
+    /// The indexes of a record: `__indexes`.
+    pub(crate) indexes: Ident,
+    /// The context that a record stores: `__stored`.
+    pub(crate) stored: Ident,
+    /// The count of the decryptable fields: `__decryptable`.
+    pub(crate) decryptable: Ident,
+    /// The ordered paths of a JSON field: `paths`.
+    pub(crate) json_paths: Ident,
+    /// The options of a JSON field: `options`.
+    pub(crate) json_options: Ident,
+    /// The names that the accessors of declared JSON paths write.
+    pub(crate) accessors: AccessorNames,
+    names: Names,
+}
+
+impl Written {
+    /// The names that the derives write, for an input with these
+    /// identifiers.
+    fn of(names: Names) -> Self {
+        Self {
+            plaintext: names.ident("__P"),
+            field_context: names.ident("__Ctx"),
+            key_source: names.ident("__K"),
+            source: names.ident("__S"),
+            query: names.ident("__V"),
+            query_field: names.ident("__F"),
+            query_check: names.ident("__query_field"),
+            source_lifetime: names.lifetime("__source"),
+            source_value: names.ident("__source"),
+            parts: names.ident("__parts"),
+            context: names.ident("__context"),
+            given_context: names.ident("context"),
+            context_error: names.ident("error"),
+            described: names.ident("__described"),
+            index_error: names.ident("__error"),
+            indexes: names.ident("__indexes"),
+            stored: names.ident("__stored"),
+            decryptable: names.ident("__decryptable"),
+            json_paths: names.ident("paths"),
+            json_options: names.ident("options"),
+            accessors: AccessorNames::of(&names),
+            names,
+        }
+    }
+
+    /// The binding of the field at `index`: `__field_0`.
+    pub(crate) fn field_binding(&self, index: usize) -> Ident {
+        self.names.indexed("__field", index)
+    }
+
+    /// The binding of the group of fields at `index` that a decryption
+    /// opens: `__group_0`.
+    pub(crate) fn group_binding(&self, index: usize) -> Ident {
+        self.names.indexed("__group", index)
+    }
+
+    /// The binding of the field at `index` that a decryption may open:
+    /// `__candidate_0`.
+    pub(crate) fn candidate_binding(&self, index: usize) -> Ident {
+        self.names.indexed("__candidate", index)
+    }
 }
 
 /// The parts a record lists with `scope(..)` and `bind(..)`.
@@ -280,7 +375,8 @@ impl Record {
 
         // `ContainerAttrs::parse` has established that `scope` is present
         // exactly when `struct` is.
-        let fields = collect(&data.fields, attrs.scope.as_ref())?;
+        let written = Written::of(Names::of(input, &attrs.krate));
+        let fields = collect(&data.fields, attrs.scope.as_ref(), &written)?;
         if fields
             .iter()
             .filter(|f| matches!(f.kind, Kind::Context))
@@ -335,6 +431,7 @@ impl Record {
             context_type: attrs.context_type,
             parts,
             fields,
+            written,
         };
         // `ContainerAttrs::parse` has refused `context_type` beside `struct`;
         // the other shape that settles the context itself is checked here,
@@ -431,7 +528,7 @@ pub(crate) fn trait_impl(
 /// the pair `("<prefix>", "<from>")`; `identity` replaces the second half.
 /// `from` and `identity` reach into the plaintext, so they exist only with
 /// `struct = ..`.
-fn collect(fields: &Fields, prefix: Option<&LitStr>) -> Result<Vec<Field>> {
+fn collect(fields: &Fields, prefix: Option<&LitStr>, written: &Written) -> Result<Vec<Field>> {
     fields
         .iter()
         .enumerate()
@@ -621,7 +718,7 @@ fn collect(fields: &Fields, prefix: Option<&LitStr>) -> Result<Vec<Field>> {
             };
             Ok(Field {
                 member,
-                local: Ident::new(&format!("__field_{index}"), Span::call_site()),
+                local: written.field_binding(index),
                 ty: field.ty.clone(),
                 kind,
                 decrypt: attrs.decrypt,
@@ -664,11 +761,12 @@ impl Record {
     /// extended by it.
     pub(crate) fn context_expr(&self, field: &Field) -> TokenStream {
         let krate = &self.krate;
+        let context = &self.written.context;
         match field.field_context() {
-            FieldContext::Caller => quote!(::core::clone::Clone::clone(&__context)),
+            FieldContext::Caller => quote!(::core::clone::Clone::clone(&#context)),
             FieldContext::Own(own) => {
                 let own = own.expr(krate);
-                quote!(::core::clone::Clone::clone(&__context).under(#own))
+                quote!(::core::clone::Clone::clone(&#context).under(#own))
             }
         }
     }
@@ -769,11 +867,13 @@ pub(crate) fn struct_literal_path(plaintext: &Type) -> Result<Path> {
 /// The compile-time check that a record, or one plaintext field of it, has
 /// exactly one field that decryption opens.
 pub(crate) fn check(
-    krate: &Path,
+    record: &Record,
     name: &Ident,
     from: Option<&Member>,
     fields: &[&Field],
 ) -> TokenStream {
+    let krate = &record.krate;
+    let decryptable = &record.written.decryptable;
     let terms = fields.iter().map(|field| {
         let ty = &field.ty;
         // Spanned at the field type: a type that is not `Decryptable` is
@@ -791,7 +891,7 @@ pub(crate) fn check(
                 ),
                 Span::call_site(),
             );
-            quote!(::core::assert!(__decryptable <= 1, #several);)
+            quote!(::core::assert!(#decryptable <= 1, #several);)
         }
         Some(_) => TokenStream::new(),
     };
@@ -812,8 +912,8 @@ pub(crate) fn check(
     // record's generics from inside an inline `const`.
     quote! {
         {
-            let __decryptable: usize = 0 #(#terms)*;
-            ::core::assert!(__decryptable >= 1, #none);
+            let #decryptable: usize = 0 #(#terms)*;
+            ::core::assert!(#decryptable >= 1, #none);
             #several
         }
     }

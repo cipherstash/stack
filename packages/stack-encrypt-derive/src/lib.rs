@@ -327,9 +327,15 @@ use syn::{parse_macro_input, DeriveInput};
 
 mod attrs;
 mod json_paths;
+mod names;
+// The copy of `names` in `recipher-derive`, for the test that runs the same
+// inputs through both copies.
 mod owned_decrypt;
 mod owned_encrypt;
 mod predicate;
+#[cfg(test)]
+#[path = "../../recipher-derive/src/names.rs"]
+mod recipher_names;
 mod segment;
 mod shape;
 
