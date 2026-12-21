@@ -1,0 +1,73 @@
+error[E0277]: two indexes of this declaration answer the ordering operators
+  --> tests/ui/declared_target_two_indexes_for_one_operator.rs:12:13
+   |
+12 |     let _ = <Encrypted<(OreTerm<u32>, OpeTerm<u32>)> as DeclaredTarget<u32, Column>>::declaration();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a declaration has at most one index for each operator
+   |
+   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>`
+   = note: a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`
+help: the trait `DeclaredTarget<S, Segments>` is implemented for `Encrypted<Terms>`
+  --> src/target/declared.rs
+   |
+   | / impl<S, Segments, Terms> DeclaredTarget<S, Segments> for Encrypted<Terms>
+   | | where
+   | |     Terms: DeclaredTerms,
+   | |     Terms::On<Ciphertext>: EachIndexAlone,
+   | |     Segments: CallerPath,
+   | |     Segments::On<Terms::On<Ciphertext>>: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = Segments>
+   | |         + Encrypts<S>,
+   | |______________________^
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>` to implement `EachIndexAlone`
+   = note: required for `Encrypted<(OreTerm<u32>, OpeTerm<u32>)>` to implement `DeclaredTarget<u32, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`
+
+error[E0277]: two indexes of this declaration answer `stack_encrypt::op::Eq`
+  --> tests/ui/declared_target_two_indexes_for_one_operator.rs:16:13
+   |
+16 |     let _ = <Encrypted<(EqualityTerm, EqualityTerm)> as DeclaredTarget<String, Column>>::declaration();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a declaration has at most one index for each operator
+   |
+   = help: the trait `TwoIndexes<stack_encrypt::op::Eq, stack_encrypt::Equality>` is not implemented for `stack_encrypt::Equality`
+   = note: `stack_encrypt::Equality` answers `stack_encrypt::op::Eq`, and an index before it does too: remove one of the two
+help: the trait `DeclaredTarget<S, Segments>` is implemented for `Encrypted<Terms>`
+  --> src/target/declared.rs
+   |
+   | / impl<S, Segments, Terms> DeclaredTarget<S, Segments> for Encrypted<Terms>
+   | | where
+   | |     Terms: DeclaredTerms,
+   | |     Terms::On<Ciphertext>: EachIndexAlone,
+   | |     Segments: CallerPath,
+   | |     Segments::On<Terms::On<Ciphertext>>: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = Segments>
+   | |         + Encrypts<S>,
+   | |______________________^
+   = note: required for `stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>` to implement `TakesIndex<stack_encrypt::op::Eq, stack_encrypt::Equality>`
+   = note: required for `Yes` to implement `AnswerBeside<stack_encrypt::op::Eq, stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>, stack_encrypt::Equality>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `LastIndexAlone<stack_encrypt::op::Eq>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `EachIndexAlone`
+   = note: required for `Encrypted<(EqualityTerm, EqualityTerm)>` to implement `DeclaredTarget<std::string::String, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`
+
+error[E0277]: two indexes of this declaration answer the ordering operators
+  --> tests/ui/declared_target_two_indexes_for_one_operator.rs:22:13
+   |
+22 |     let _ = <Encrypted<(OreTerm<u32>, OpeTerm<u32>, EqualityTerm)> as DeclaredTarget<u32, Column>>::declaration();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a declaration has at most one index for each operator
+   |
+   = help: the trait `OneOrderIndex` is not implemented for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>`
+   = note: a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`
+help: the trait `DeclaredTarget<S, Segments>` is implemented for `Encrypted<Terms>`
+  --> src/target/declared.rs
+   |
+   | / impl<S, Segments, Terms> DeclaredTarget<S, Segments> for Encrypted<Terms>
+   | | where
+   | |     Terms: DeclaredTerms,
+   | |     Terms::On<Ciphertext>: EachIndexAlone,
+   | |     Segments: CallerPath,
+   | |     Segments::On<Terms::On<Ciphertext>>: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = Segments>
+   | |         + Encrypts<S>,
+   | |______________________^
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>` to implement `EachIndexAlone`
+   = note: 1 redundant requirement hidden
+   = note: required for `Indexed<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, OrderIndex<stack_encrypt::Ope, u32>>, stack_encrypt::Equality>` to implement `EachIndexAlone`
+   = note: required for `Encrypted<(OreTerm<u32>, OpeTerm<u32>, EqualityTerm)>` to implement `DeclaredTarget<u32, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`

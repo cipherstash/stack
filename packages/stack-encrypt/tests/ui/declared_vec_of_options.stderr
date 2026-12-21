@@ -1,0 +1,9 @@
+error[E0271]: type mismatch resolving `<Option<CipherText<SealedValue, PassthroughFrame>> as DeclaredTarget<Option<String>, (PathSegment, (PathSegment, ()))>>::Stored == CipherText<SealedValue, PassthroughFrame>`
+  --> tests/ui/declared_vec_of_options.rs:13:13
+   |
+13 |     let _ = <Vec<Option<StackCipherText>> as DeclaredTarget<Vec<Option<String>>, Column>>::declaration();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `CipherText<SealedValue, ...>`, found `Option<CipherText<SealedValue, ...>>`
+   |
+   = note: expected enum `CipherText<SealedValue, PassthroughFrame>`
+              found enum `Option<CipherText<SealedValue, PassthroughFrame>>`
+   = note: required for `Vec<Option<CipherText<SealedValue, PassthroughFrame>>>` to implement `DeclaredTarget<Vec<Option<std::string::String>>, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`

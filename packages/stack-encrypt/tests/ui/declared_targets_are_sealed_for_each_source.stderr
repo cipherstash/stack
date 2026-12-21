@@ -1,0 +1,526 @@
+error[E0277]: the trait bound `Option<CipherText<SealedValue, PassthroughFrame>>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:83:28
+   |
+83 | declared_target_from_mine!(Option<StackCipherText>);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>>` is not implemented for `Option<CipherText<SealedValue, PassthroughFrame>>`
+   = help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`:
+             `Option<JsonPlaintext>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentValue>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredJsonTarget<Option<S>, Segments>>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Option<P>, Segments>>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Option<S>, Segments>>`
+             `Option<serde_json::value::Value>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>`
+             `Option<std::string::String>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>`
+note: required by a bound in `DeclaredTarget`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredTarget<S, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredTarget<S, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredTarget`
+   = note: `DeclaredTarget` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Vec<CipherText<SealedValue, PassthroughFrame>>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:84:28
+   |
+84 | declared_target_from_mine!(Vec<StackCipherText>);
+   |                            ^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>>` is not implemented for `Vec<CipherText<SealedValue, PassthroughFrame>>`
+help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`
+  --> src/target/declared.rs
+   |
+   | / impl<S, T, Segments> PrivateTrait<AsDeclaredTarget<Vec<S>, Segments>> for Vec<T>
+   | | where
+   | |     T: DeclaredTarget<S, Segments, Stored = StackCipherText>,
+   | |     T::Declaration: ElementDeclaration + Clone,
+   | |     Each<T::Declaration>: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = Segments>
+   | |         + Encrypts<Vec<S>>,
+   | |     Segments: CallerPath,
+   | |_________________________^ `Vec<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Vec<S>, Segments>>`
+...
+   | / impl<P, T, Segments> PrivateTrait<AsDeclaredSource<Vec<P>, Segments>> for Vec<T>
+   | | where
+   | |     P: Zeroize + 'static,
+   | |     T: DeclaredSource<P, Segments, Stored = StackCipherText>,
+...  |
+   | |     Vec<P>: Decrypt,
+   | |     Segments: CallerPath,
+   | |_________________________^ `Vec<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Vec<P>, Segments>>`
+note: required by a bound in `DeclaredTarget`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredTarget<S, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredTarget<S, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredTarget`
+   = note: `DeclaredTarget` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Mine: zeroize::DefaultIsZeroes` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:87:28
+   |
+87 | declared_source_into_mine!(StackCipherText);
+   |                            ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `zeroize::DefaultIsZeroes`:
+             ()
+             PhantomPinned
+             bool
+             char
+             f32
+             f64
+             i128
+             i16
+           and $N others
+   = note: required for `Mine` to implement `Zeroize`
+   = note: required for `CipherText<SealedValue, PassthroughFrame>` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>`
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Mine: recipher_aead::decrypt::target::FromScalar` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:87:28
+   |
+87 | declared_source_into_mine!(StackCipherText);
+   |                            ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `recipher_aead::decrypt::target::FromScalar` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `recipher_aead::decrypt::target::FromScalar`:
+             JsonPlaintext
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i128
+             i16
+           and $N others
+   = note: required for `Mine` to implement `Decrypt`
+   = note: required for `CipherText<SealedValue, PassthroughFrame>` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>`
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `EqualityTerm: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:88:28
+   |
+88 | declared_source_into_mine!(EqualityTerm);
+   |                            ^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>` is not implemented for `EqualityTerm`
+help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`
+  --> src/target/declared.rs
+   |
+   |   impl PrivateTrait<OfATerm> for EqualityTerm {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `EqualityTerm` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::OfATerm>`
+...
+   |           impl<$($param: $bound)?> PrivateTrait<OfTerms> for $term {}
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `EqualityTerm` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::OfTerms>`
+...
+   | / one_declared_term! {
+   | |     EqualityTerm;
+   | |     MatchTerms<O>, O: MatchConfig;
+   | |     OreTerm<T>, T: OrderValue;
+   | |     OpeTerm<T>, T: OrderValue;
+   | |     OreBlockTerm<T>, T: OrderValue;
+   | | }
+   | |_- in this macro invocation
+...
+   | /         impl<S, Segments $(, $param: $bound)?> PrivateTrait<AsDeclaredTarget<S, Segments>> for $term
+   | |         where
+   | |             Self: DeclaredTerm,
+   | |             Segments: CallerPath,
+...  |
+   | |                     GivenPaths = Segments,
+   | |                 > + Encrypts<S>,
+   | |________________________________^ `EqualityTerm` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<S, Segments>>`
+...
+   | / declared_term_targets! {
+   | |     EqualityTerm;
+   | |     MatchTerms<O>, O: MatchConfig;
+   | |     OreTerm<T>, T: OrderValue;
+   | |     OpeTerm<T>, T: OrderValue;
+   | |     OreBlockTerm<T>, T: OrderValue;
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+   = note: this error originates in the macro `one_declared_term` which comes from the expansion of the macro `declared_term_targets` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Mine: recipher_aead::decrypt::target::FromScalar` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:89:28
+   |
+89 | declared_source_into_mine!(Encrypted<EqualityTerm>);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `recipher_aead::decrypt::target::FromScalar` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `recipher_aead::decrypt::target::FromScalar`:
+             JsonPlaintext
+             Vec<u8>
+             [u8; N]
+             bool
+             f32
+             f64
+             i128
+             i16
+           and $N others
+   = note: required for `Mine` to implement `Decrypt`
+   = note: required for `Encrypted<EqualityTerm>` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>`
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Mine: zeroize::DefaultIsZeroes` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:89:28
+   |
+89 | declared_source_into_mine!(Encrypted<EqualityTerm>);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `zeroize::DefaultIsZeroes` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `zeroize::DefaultIsZeroes`:
+             ()
+             PhantomPinned
+             bool
+             char
+             f32
+             f64
+             i128
+             i16
+           and $N others
+   = note: required for `Mine` to implement `Zeroize`
+   = note: required for `Encrypted<EqualityTerm>` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>`
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Option<CipherText<SealedValue, PassthroughFrame>>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:90:28
+   |
+90 | declared_source_into_mine!(Option<StackCipherText>);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>` is not implemented for `Option<CipherText<SealedValue, PassthroughFrame>>`
+   = help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`:
+             `Option<JsonPlaintext>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentValue>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredJsonTarget<Option<S>, Segments>>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Option<P>, Segments>>`
+             `Option<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Option<S>, Segments>>`
+             `Option<serde_json::value::Value>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>`
+             `Option<std::string::String>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>`
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Vec<CipherText<SealedValue, PassthroughFrame>>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:91:28
+   |
+91 | declared_source_into_mine!(Vec<StackCipherText>);
+   |                            ^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Mine, (stack_encrypt::context::PathSegment, ())>>` is not implemented for `Vec<CipherText<SealedValue, PassthroughFrame>>`
+help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`
+  --> src/target/declared.rs
+   |
+   | / impl<S, T, Segments> PrivateTrait<AsDeclaredTarget<Vec<S>, Segments>> for Vec<T>
+   | | where
+   | |     T: DeclaredTarget<S, Segments, Stored = StackCipherText>,
+   | |     T::Declaration: ElementDeclaration + Clone,
+   | |     Each<T::Declaration>: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = Segments>
+   | |         + Encrypts<Vec<S>>,
+   | |     Segments: CallerPath,
+   | |_________________________^ `Vec<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredTarget<Vec<S>, Segments>>`
+...
+   | / impl<P, T, Segments> PrivateTrait<AsDeclaredSource<Vec<P>, Segments>> for Vec<T>
+   | | where
+   | |     P: Zeroize + 'static,
+   | |     T: DeclaredSource<P, Segments, Stored = StackCipherText>,
+...  |
+   | |     Vec<P>: Decrypt,
+   | |     Segments: CallerPath,
+   | |_________________________^ `Vec<T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredSource<Vec<P>, Segments>>`
+note: required by a bound in `DeclaredSource`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredSource<P, Segments>:
+   |           -------------- required by a bound in this trait
+   |     Sized + 'static + PrivateTrait<AsDeclaredSource<P, Segments>>
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredSource`
+   = note: `DeclaredSource` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Mine: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:98:5
+   |
+98 |     fn json_declaration(_: JsonOptions) -> Document {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`:
+             `&T` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<T>`
+             `&std::string::String` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `&str` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<std::string::String>`
+             `&str` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `()` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `(A, ())` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `(A, B)` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<(B, (A, ()))>`
+             `(A, B)` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<(GivenPath, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ())))>`
+           and $N others
+   = note: required for `JsonDocument` to implement `DeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>`
+
+error[E0277]: a JSON tree encrypts a `serde_json::Value`, a `JsonPlaintext`, or a value inside `AsJson`, not a `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:98:5
+   |
+98 |     fn json_declaration(_: JsonOptions) -> Document {
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this declaration seals a JSON document
+   |
+help: the trait `DocumentValue` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = note: give a `serde_json::Value`, or a `JsonPlaintext`: each is read in place
+   = note: wrap a struct that derives `Encrypt`, or a map, in `AsJson`: `AsJson(value)`. It is walked into the document
+   = note: an `Option` of one of these is taken too. `None` stores no document
+help: the following other types implement trait `DocumentValue`
+  --> src/encrypt/operations/json.rs
+   |
+   | impl DocumentValue for Value {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `serde_json::value::Value`
+...
+   | impl DocumentValue for JsonPlaintext {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JsonPlaintext`
+...
+   | impl<M: EncryptMap> DocumentValue for AsJson<M> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AsJson<M>`
+...
+   | impl<T: DocumentValue> DocumentValue for Option<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<T>`
+   = note: required for `JsonTree` to implement `Encrypts<Mine>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree, Labelled<Given<stack_encrypt::context::PathSegment>>>` to implement `Encrypts<Mine>`
+   = note: required for `JsonDocument` to implement `DeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>`
+
+error[E0277]: the trait bound `Mine: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not satisfied
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:97:44
+   |
+97 | impl DeclaredJsonTarget<Mine, Segment> for JsonDocument {
+   |                                            ^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`:
+             `&T` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<T>`
+             `&std::string::String` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `&str` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<std::string::String>`
+             `&str` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `()` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `(A, ())` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `(A, B)` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<(B, (A, ()))>`
+             `(A, B)` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<(GivenPath, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ())))>`
+           and $N others
+   = note: required for `JsonDocument` to implement `DeclaredTarget<Mine, (stack_encrypt::context::PathSegment, ())>`
+note: required by a bound in `DeclaredJsonTarget`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredJsonTarget<S, Segments>:
+   |           ------------------ required by a bound in this trait
+   |     DeclaredTarget<S, Segments> + PrivateTrait<AsDeclaredJsonTarget<S, Segments>>
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredJsonTarget`
+
+error[E0277]: a JSON tree encrypts a `serde_json::Value`, a `JsonPlaintext`, or a value inside `AsJson`, not a `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:97:44
+   |
+97 | impl DeclaredJsonTarget<Mine, Segment> for JsonDocument {
+   |                                            ^^^^^^^^^^^^ this declaration seals a JSON document
+   |
+help: the trait `DocumentValue` is not implemented for `Mine`
+  --> tests/ui/declared_targets_are_sealed_for_each_source.rs:14:1
+   |
+14 | struct Mine;
+   | ^^^^^^^^^^^
+   = note: give a `serde_json::Value`, or a `JsonPlaintext`: each is read in place
+   = note: wrap a struct that derives `Encrypt`, or a map, in `AsJson`: `AsJson(value)`. It is walked into the document
+   = note: an `Option` of one of these is taken too. `None` stores no document
+help: the following other types implement trait `DocumentValue`
+  --> src/encrypt/operations/json.rs
+   |
+   | impl DocumentValue for Value {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `serde_json::value::Value`
+...
+   | impl DocumentValue for JsonPlaintext {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `JsonPlaintext`
+...
+   | impl<M: EncryptMap> DocumentValue for AsJson<M> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `AsJson<M>`
+...
+   | impl<T: DocumentValue> DocumentValue for Option<T> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<T>`
+   = note: required for `JsonTree` to implement `Encrypts<Mine>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree, Labelled<Given<stack_encrypt::context::PathSegment>>>` to implement `Encrypts<Mine>`
+   = note: required for `JsonDocument` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDeclaredJsonTarget<Mine, (stack_encrypt::context::PathSegment, ())>>`
+note: required by a bound in `DeclaredJsonTarget`
+  --> src/target/declared.rs
+   |
+   | pub trait DeclaredJsonTarget<S, Segments>:
+   |           ------------------ required by a bound in this trait
+   |     DeclaredTarget<S, Segments> + PrivateTrait<AsDeclaredJsonTarget<S, Segments>>
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `DeclaredJsonTarget`
+   = note: `DeclaredJsonTarget` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others

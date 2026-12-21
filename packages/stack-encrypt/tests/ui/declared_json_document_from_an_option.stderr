@@ -1,0 +1,49 @@
+error[E0277]: the trait bound `Option<JsonPlaintext>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not satisfied
+  --> tests/ui/declared_json_document_from_an_option.rs:14:13
+   |
+14 |     let _ = <JsonDocument as DeclaredTarget<Option<JsonPlaintext>, Column>>::declaration();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `PrivateTrait<target::declared::AsDocument>` is not implemented for `Option<JsonPlaintext>`
+      but trait `PrivateTrait<operations::json::AsDocumentText>` is implemented for it
+  --> src/encrypt/operations/json.rs
+   |
+   | impl PrivateTrait<AsDocumentText> for Option<JsonPlaintext> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `operations::json::AsDocumentText`, found `target::declared::AsDocument`
+   = note: required for `JsonDocument` to implement `DeclaredTarget<Option<JsonPlaintext>, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`
+
+error[E0277]: the trait bound `Option<serde_json::Value>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not satisfied
+  --> tests/ui/declared_json_document_from_an_option.rs:18:13
+   |
+18 |       let _ = <JsonDocument as DeclaredJsonTarget<Option<serde_json::Value>, Column>>::json_declaration(
+   |  _____________^
+19 | |         JsonOptions::new(),
+20 | |     );
+   | |_____^ unsatisfied trait bound
+   |
+help: the trait `PrivateTrait<target::declared::AsDocument>` is not implemented for `Option<serde_json::Value>`
+      but trait `PrivateTrait<operations::json::AsDocumentText>` is implemented for it
+  --> src/encrypt/operations/json.rs
+   |
+   | impl PrivateTrait<AsDocumentText> for Option<Value> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `operations::json::AsDocumentText`, found `target::declared::AsDocument`
+   = note: required for `JsonDocument` to implement `DeclaredTarget<Option<serde_json::Value>, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`
+
+error[E0277]: the trait bound `Option<JsonPlaintext>: stack_encrypt::__private::only_this_crate::PrivateTrait<target::declared::AsDocument>` is not satisfied
+  --> tests/ui/declared_json_document_from_an_option.rs:24:13
+   |
+24 |     let _ = <Vec<JsonDocument> as DeclaredTarget<Vec<Option<JsonPlaintext>>, Column>>::declaration();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `PrivateTrait<target::declared::AsDocument>` is not implemented for `Option<JsonPlaintext>`
+      but trait `PrivateTrait<operations::json::AsDocumentText>` is implemented for it
+  --> src/encrypt/operations/json.rs
+   |
+   | impl PrivateTrait<AsDocumentText> for Option<JsonPlaintext> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `operations::json::AsDocumentText`, found `target::declared::AsDocument`
+   = note: required for `JsonDocument` to implement `DeclaredTarget<Option<JsonPlaintext>, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`
+   = note: 1 redundant requirement hidden
+   = note: required for `Vec<JsonDocument>` to implement `DeclaredTarget<Vec<Option<JsonPlaintext>>, (stack_encrypt::context::PathSegment, (stack_encrypt::context::PathSegment, ()))>`

@@ -1,0 +1,27 @@
+error[E0277]: an order index of `u32` is an index for `op::Eq` too, so this declaration takes no `equality()`
+  --> tests/ui/declared_target_of_two_eq_indexes.rs:20:13
+   |
+20 |     let _ = declaration::<Encrypted<(EqualityTerm, OreTerm<u32>)>, u32>();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the order index of `u32` is an index for `op::Eq`, as `equality()` is
+   |
+   = help: the trait `TakesEqualityBeside` is not implemented for `u32`
+   = note: an order index of every type but text is an index for `op::Eq`: equal order terms mean equal equality terms
+   = note: remove `equality()`: `query::<op::Eq>()` uses the order index
+   = note: only an order index of text takes `equality()` beside it: its terms fold case and accents
+help: the trait `DeclaredTarget<S, Segments>` is implemented for `Encrypted<Terms>`
+  --> src/target/declared.rs
+   |
+   | / impl<S, Segments, Terms> DeclaredTarget<S, Segments> for Encrypted<Terms>
+   | | where
+   | |     Terms: DeclaredTerms,
+   | |     Terms::On<Ciphertext>: EachIndexAlone,
+   | |     Segments: CallerPath,
+   | |     Segments::On<Terms::On<Ciphertext>>: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = Segments>
+   | |         + Encrypts<S>,
+   | |______________________^
+   = note: required for `stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>` to implement `TakesIndex<stack_encrypt::op::Eq, OrderIndex<stack_encrypt::Ore, u32>>`
+   = note: required for `Yes` to implement `AnswerBeside<stack_encrypt::op::Eq, stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ore, u32>>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ore, u32>>` to implement `LastIndexAlone<stack_encrypt::op::Eq>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ore, u32>>` to implement `OneIndexForEachOperator`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ore, u32>>` to implement `EachIndexAlone`
+   = note: required for `Encrypted<(EqualityTerm, OreTerm<u32>)>` to implement `DeclaredTarget<u32, (stack_encrypt::context::PathSegment, ())>`
