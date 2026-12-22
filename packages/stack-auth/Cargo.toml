@@ -67,9 +67,8 @@ zeroize = { workspace = true }
 open = "5.3.2"
 jsonwebtoken = { workspace = true }
 tokio = { workspace = true }
-# RS256 verification of CTS access tokens (`token_verifier`). Already in the
-# native graph through `jsonwebtoken` and rustls; named directly so the
-# verifier does not depend on either.
+# RS256 verification of CTS access tokens (`token_verifier`). Named directly,
+# though rustls also brings it in, so the verifier does not depend on `http`.
 aws-lc-rs = "1.18"
 # The bundled clients' TLS configuration (`tls`): the platform verifier with
 # a compiled-in SPKI blocklist around it. Native only, since on wasm32 reqwest

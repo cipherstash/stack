@@ -169,6 +169,44 @@ mod given_a_token_signed_by_the_trusted_issuer {
     }
 }
 
+/// RFC 7515 §4.1.11: a token whose `crit` names an extension the verifier does
+/// not understand must be refused. This one understands none.
+mod given_a_token_with_a_crit_header {
+    use super::*;
+
+    #[tokio::test]
+    async fn it_is_refused_whatever_crit_holds() {
+        for crit in [
+            serde_json::json!(["https://ext.example/x"]),
+            serde_json::json!(["b64"]),
+            serde_json::json!([]),
+            serde_json::Value::Null,
+        ] {
+            let (cts, verifier) = serving_key_a();
+            let header = serde_json::json!({
+                "alg": "RS256",
+                "kid": "key-a",
+                "crit": crit,
+                "b64": true,
+                "https://ext.example/x": 1,
+            });
+
+            let checked = verifier
+                .check(&KEY_A.jwt_with_header(header, claims()))
+                .await;
+
+            assert!(
+                matches!(checked, Err(Failure::Rejected(Rejection::CriticalHeader))),
+                "crit = {crit} should be refused as a critical header"
+            );
+            assert!(
+                cts.requests().is_empty(),
+                "no key fetch for a token that cannot pass"
+            );
+        }
+    }
+}
+
 mod given_a_forged_or_altered_token {
     use super::*;
 
@@ -211,14 +249,16 @@ mod given_a_forged_or_altered_token {
 
     #[tokio::test]
     async fn an_hmac_token_is_refused_before_any_key_is_fetched() {
-        use jsonwebtoken::{encode, EncodingKey, Header};
+        use aws_lc_rs::hmac;
         let (cts, verifier) = serving_key_a();
-        let hs256 = encode(
-            &Header::default(),
-            &claims(),
-            &EncodingKey::from_secret(b"anyone-can-sign-this"),
-        )
-        .unwrap();
+        let signed = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256","typ":"JWT"}"#),
+            URL_SAFE_NO_PAD.encode(claims().to_string()),
+        );
+        let key = hmac::Key::new(hmac::HMAC_SHA256, b"anyone-can-sign-this");
+        let tag = hmac::sign(&key, signed.as_bytes());
+        let hs256 = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(tag));
 
         let refused = verdict(&verifier, hs256).await;
 
@@ -1163,9 +1203,12 @@ mod given_a_refusal {
         let reasons: Vec<String> = [
             Rejection::Malformed,
             Rejection::Algorithm,
+            Rejection::CriticalHeader,
             Rejection::Issuer,
             Rejection::Expired,
+            Rejection::NotYetValid,
             Rejection::Audience,
+            Rejection::Subject,
             Rejection::UnknownKey,
             Rejection::Signature,
         ]

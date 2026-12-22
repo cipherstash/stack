@@ -14,7 +14,9 @@
 //! issuer is *trusted*. For each token it checks, in this order:
 //!
 //! 1. the header names `RS256` (what CTS signs with) — nothing else,
-//!    `none` and the HMAC algorithms in particular, is accepted;
+//!    `none` and the HMAC algorithms in particular, is accepted — and has no
+//!    `crit` member: RFC 7515 §4.1.11 requires refusing a critical extension
+//!    the verifier does not understand, and this one understands none;
 //! 2. `iss` is the trusted issuer;
 //! 3. `exp` has not passed and `nbf`, when present, has (with
 //!    [`LEEWAY_SECS`] of clock skew allowed on each);
@@ -302,6 +304,9 @@ impl TokenVerifier {
         if parts.header.alg != ALGORITHM {
             return Err(Rejection::Algorithm.into());
         }
+        if parts.header.crit {
+            return Err(Rejection::CriticalHeader.into());
+        }
         let claims = &parts.claims;
         let issuer = Url::parse(&claims.iss)
             .map(crate::ensure_trailing_slash)
@@ -518,6 +523,7 @@ impl From<Rejection> for Failure {
 enum Rejection {
     Malformed,
     Algorithm,
+    CriticalHeader,
     Issuer,
     Expired,
     NotYetValid,
@@ -532,6 +538,9 @@ impl fmt::Display for Rejection {
         match self {
             Rejection::Malformed => f.write_str("the token is not a well-formed JWT"),
             Rejection::Algorithm => f.write_str("the token is not signed with RS256"),
+            Rejection::CriticalHeader => {
+                f.write_str("the token's header has a `crit` member, and no extension is supported")
+            }
             Rejection::Issuer => f.write_str("the token's issuer is not the trusted issuer"),
             Rejection::Expired => f.write_str("the token has expired"),
             Rejection::NotYetValid => f.write_str("the token is not valid yet"),
@@ -560,6 +569,15 @@ struct UnverifiedHeader {
     alg: String,
     #[serde(default)]
     kid: Option<String>,
+    /// Whether the header has a `crit` member, whatever its value.
+    #[serde(default, deserialize_with = "member_is_present")]
+    crit: bool,
+}
+
+/// `true` for a member of any JSON type. Unlike `Option`, it counts a `null`
+/// as present.
+fn member_is_present<'de, D: serde::Deserializer<'de>>(member: D) -> Result<bool, D::Error> {
+    <serde::de::IgnoredAny as serde::Deserialize>::deserialize(member).map(|_| true)
 }
 
 /// The claims verification checks, as the token states them. The rest are

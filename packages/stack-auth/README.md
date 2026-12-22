@@ -184,7 +184,8 @@ By default a strategy trusts the token CTS returns. Call `verify_tokens()` on
 a strategy builder to check every token before it is handed out: it must be
 signed with RS256 by a key that the trusted issuer publishes at
 `<issuer>/.well-known/jwks.json`, name that issuer as `iss`, and be within
-its `exp` and `nbf`. An access key strategy also requires `sub` to name its
+its `exp` and `nbf`. A token whose header has a `crit` member is refused, since
+no critical extension is supported. An access key strategy also requires `sub` to name its
 key (`CS|CSAK<key_id>`), so a real token issued to another key cannot stand
 in for this one, and with an `audience` the token must be for that audience.
 A token that fails is refused with [`AuthError::InvalidToken`]. As without
