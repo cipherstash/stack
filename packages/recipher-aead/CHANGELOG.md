@@ -103,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `decrypt::Nothing` and `decrypt::Never` have a type parameter for the error of the walk. Its default is `DecodeError`, so code that names `Nothing` or `Never<T>` does not change. A sink of another walk, such as a sink that encrypts, can now use them: `Nothing<EncryptError<E>>`.
   No sink in this crate gives the new reasons.
 - `Unencryptable` has two more reasons. A sink that takes only a sequence gives `NotASequence` for a value of another shape. A sink that takes only one scalar or a null gives `NotAScalar` for a value of another shape. No sink in this crate gives either reason.
+- `Unencryptable::WrongType` is a new reason. A sink that takes values of some types only gives it for a value of another type. A sink of order terms over integers is one: it takes no text. No sink in this crate gives the reason.
 
 ### Wire format
 

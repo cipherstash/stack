@@ -79,6 +79,11 @@ pub enum Unencryptable {
     /// The value is not a scalar or a null. The sink takes only those two.
     #[error("value is not a scalar")]
     NotAScalar,
+    /// The sink takes no value of this type. A sink that takes values of
+    /// some types only gives this reason. A sink of order terms over
+    /// integers is one: it takes no text.
+    #[error("value is of a type that the sink does not take")]
+    WrongType,
 }
 
 /// A value refused for its shape: the rule it broke, and where.
@@ -501,6 +506,19 @@ mod tests {
                 Unencryptable::NotAScalar.to_string(),
                 "value is not a scalar",
                 "the reason should say what the sink takes"
+            );
+        }
+    }
+
+    mod given_the_reason_of_a_sink_that_takes_some_types {
+        use super::*;
+
+        #[test]
+        fn says_the_reason_in_plain_words() {
+            assert_eq!(
+                Unencryptable::WrongType.to_string(),
+                "value is of a type that the sink does not take",
+                "the reason should say that the sink does not take the type"
             );
         }
     }
