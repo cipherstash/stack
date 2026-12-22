@@ -513,6 +513,361 @@ mod given_a_query_of_eq {
     }
 }
 
+/// An order index answers `op::Eq` only when its scheme decides two terms
+/// are equal exactly when the equality index ties the two values. These
+/// tests ask each scheme's own comparator, the one a store uses, about
+/// pairs of values. Each pair is tied by all four indexes, or by none.
+///
+/// The pairs are the ties that the equality index makes, adjacent values,
+/// and the extremes of each type.
+mod given_a_pair_of_values_each_scheme_decides_equality {
+    use super::*;
+    use std::cmp::Ordering::Equal;
+
+    /// Whether `$left` and `$right` are equal to each index: the equality
+    /// index, then ORE, OPE, and block ORE, each by its own comparator.
+    /// Each value is made once for each index.
+    macro_rules! equal_to_each_index {
+        ($keyset:expr, $ty:ty, $left:expr, $right:expr) => {{
+            let keyset = $keyset;
+            let at = |key: &str, encrypted: StackCipherText| term(&encrypted, key);
+            let equal = equality().path(segment!("value"));
+            let ore = ore::<$ty>().path(segment!("value"));
+            let ope = ope::<$ty>().path(segment!("value"));
+            let block = ore_block::<$ty>().path(segment!("value"));
+            let eq_of = |encrypted| at("eq", encrypted);
+            let ore_of =
+                |encrypted| OreTerm::<$ty>::from_bytes(at("ore", encrypted)).expect("an ORE term");
+            let ope_of =
+                |encrypted| OpeTerm::<$ty>::from_bytes(at("ope", encrypted)).expect("an OPE term");
+            let block_of = |encrypted| {
+                OreBlockTerm::<$ty>::from_bytes(at("ore_block", encrypted))
+                    .expect("a block ORE term")
+            };
+            [
+                eq_of(
+                    equal
+                        .encrypt($left, keyset)
+                        .await
+                        .expect("an equality term"),
+                ) == eq_of(
+                    equal
+                        .encrypt($right, keyset)
+                        .await
+                        .expect("an equality term"),
+                ),
+                ore_of(ore.encrypt($left, keyset).await.expect("an ORE term")).cmp(&ore_of(
+                    ore.encrypt($right, keyset).await.expect("an ORE term"),
+                )) == Equal,
+                ope_of(ope.encrypt($left, keyset).await.expect("an OPE term")).cmp(&ope_of(
+                    ope.encrypt($right, keyset).await.expect("an OPE term"),
+                )) == Equal,
+                block_of(
+                    block
+                        .encrypt($left, keyset)
+                        .await
+                        .expect("a block ORE term"),
+                )
+                .compare(&block_of(
+                    block
+                        .encrypt($right, keyset)
+                        .await
+                        .expect("a block ORE term"),
+                )) == Some(Equal),
+            ]
+        }};
+    }
+
+    /// Each pair, with whether its two values tie: every index should say
+    /// the same.
+    fn assert_each_index_agrees<const N: usize>(pairs: [(&str, [bool; 4], bool); N]) {
+        for (pair, decided, tied) in pairs {
+            assert_eq!(
+                decided,
+                [tied; 4],
+                "the equality index, ORE, OPE, and block ORE should each decide {pair} as tied = {tied}"
+            );
+        }
+    }
+
+    /// An integer is equal to itself only, the extremes included.
+    #[tokio::test]
+    async fn an_integer_is_equal_to_itself_only() {
+        let cipher = stack_cipher().await;
+        let keyset = &cipher.default_keyset();
+
+        assert_each_index_agrees([
+            (
+                "7 and 7",
+                equal_to_each_index!(keyset, i64, 7i64, 7i64),
+                true,
+            ),
+            (
+                "7 and 8",
+                equal_to_each_index!(keyset, i64, 7i64, 8i64),
+                false,
+            ),
+            (
+                "-1 and 0",
+                equal_to_each_index!(keyset, i64, -1i64, 0i64),
+                false,
+            ),
+            (
+                "the minimum and the one after it",
+                equal_to_each_index!(keyset, i64, i64::MIN, i64::MIN + 1),
+                false,
+            ),
+            (
+                "the maximum and the one before it",
+                equal_to_each_index!(keyset, i64, i64::MAX - 1, i64::MAX),
+                false,
+            ),
+            (
+                "the maximum and itself",
+                equal_to_each_index!(keyset, i64, i64::MAX, i64::MAX),
+                true,
+            ),
+            (
+                "the minimum and the maximum",
+                equal_to_each_index!(keyset, i64, i64::MIN, i64::MAX),
+                false,
+            ),
+        ]);
+    }
+
+    /// Every index ties `-0.0` and `0.0`, and every NaN. Each tells apart
+    /// two adjacent floats, the smallest subnormal and `0.0`, and the
+    /// extremes.
+    #[tokio::test]
+    async fn a_float_ties_what_the_equality_index_ties() {
+        let cipher = stack_cipher().await;
+        let keyset = &cipher.default_keyset();
+        let nan_payload = f64::from_bits(0x7ff8_0000_0000_0001);
+        let negative_nan = f64::from_bits(0xfff8_0000_0000_0000);
+        let after = |f: f64| f64::from_bits(f.to_bits() + 1);
+
+        assert_each_index_agrees([
+            (
+                "-0.0 and 0.0",
+                equal_to_each_index!(keyset, f64, -0.0f64, 0.0f64),
+                true,
+            ),
+            (
+                "two NaN payloads",
+                equal_to_each_index!(keyset, f64, f64::NAN, nan_payload),
+                true,
+            ),
+            (
+                "NaN and -NaN",
+                equal_to_each_index!(keyset, f64, f64::NAN, negative_nan),
+                true,
+            ),
+            (
+                "1.5 and 2.5",
+                equal_to_each_index!(keyset, f64, 1.5f64, 2.5f64),
+                false,
+            ),
+            (
+                "1.5 and the float after it",
+                equal_to_each_index!(keyset, f64, 1.5f64, after(1.5)),
+                false,
+            ),
+            (
+                "the smallest subnormal and 0.0",
+                equal_to_each_index!(keyset, f64, 5e-324f64, 0.0f64),
+                false,
+            ),
+            (
+                "the minimum and itself",
+                equal_to_each_index!(keyset, f64, f64::MIN, f64::MIN),
+                true,
+            ),
+            (
+                "the maximum and infinity",
+                equal_to_each_index!(keyset, f64, f64::MAX, f64::INFINITY),
+                false,
+            ),
+            (
+                "-infinity and the minimum",
+                equal_to_each_index!(keyset, f64, f64::NEG_INFINITY, f64::MIN),
+                false,
+            ),
+            (
+                "infinity and NaN",
+                equal_to_each_index!(keyset, f64, f64::INFINITY, f64::NAN),
+                false,
+            ),
+        ]);
+    }
+
+    /// A date is equal to itself only, the extremes included.
+    #[cfg(feature = "jiff")]
+    #[tokio::test]
+    async fn a_date_is_equal_to_itself_only() {
+        use stack_encrypt::value::Date;
+        let cipher = stack_cipher().await;
+        let keyset = &cipher.default_keyset();
+        let day = |d: i8| Date::new(jiff::civil::date(2024, 2, d));
+        let min = || Date::new(jiff::civil::Date::MIN);
+        let max = || Date::new(jiff::civil::Date::MAX);
+
+        assert_each_index_agrees([
+            (
+                "a day and itself",
+                equal_to_each_index!(keyset, Date, day(29), day(29)),
+                true,
+            ),
+            (
+                "two adjacent days",
+                equal_to_each_index!(keyset, Date, day(28), day(29)),
+                false,
+            ),
+            (
+                "the minimum and itself",
+                equal_to_each_index!(keyset, Date, min(), min()),
+                true,
+            ),
+            (
+                "the minimum and the day after it",
+                equal_to_each_index!(
+                    keyset,
+                    Date,
+                    min(),
+                    Date::new(jiff::civil::Date::MIN.tomorrow().expect("in range"))
+                ),
+                false,
+            ),
+            (
+                "the maximum and itself",
+                equal_to_each_index!(keyset, Date, max(), max()),
+                true,
+            ),
+            (
+                "the minimum and the maximum",
+                equal_to_each_index!(keyset, Date, min(), max()),
+                false,
+            ),
+        ]);
+    }
+
+    /// Every index ties two instants in one microsecond. Each tells apart
+    /// two adjacent microseconds, and the extremes.
+    #[cfg(feature = "jiff")]
+    #[tokio::test]
+    async fn a_timestamp_ties_what_the_equality_index_ties() {
+        use stack_encrypt::value::Timestamp;
+        let cipher = stack_cipher().await;
+        let keyset = &cipher.default_keyset();
+        let at = |seconds: i64, nanos: i32| {
+            Timestamp::new(jiff::Timestamp::new(seconds, nanos).expect("in range"))
+                .expect("in range")
+        };
+        let min = || Timestamp::new(jiff::Timestamp::MIN).expect("in range");
+        let max = || Timestamp::new(jiff::Timestamp::MAX).expect("in range");
+
+        assert_each_index_agrees([
+            (
+                "1 ns and 2 ns",
+                equal_to_each_index!(keyset, Timestamp, at(0, 1), at(0, 2)),
+                true,
+            ),
+            (
+                "0 ns and 999 ns",
+                equal_to_each_index!(keyset, Timestamp, at(0, 0), at(0, 999)),
+                true,
+            ),
+            (
+                "1 µs and 2 µs",
+                equal_to_each_index!(keyset, Timestamp, at(0, 1000), at(0, 2000)),
+                false,
+            ),
+            (
+                "1 s and 2 s",
+                equal_to_each_index!(keyset, Timestamp, at(1, 0), at(2, 0)),
+                false,
+            ),
+            (
+                "the minimum and itself",
+                equal_to_each_index!(keyset, Timestamp, min(), min()),
+                true,
+            ),
+            (
+                "the maximum and itself",
+                equal_to_each_index!(keyset, Timestamp, max(), max()),
+                true,
+            ),
+            (
+                "the minimum and the maximum",
+                equal_to_each_index!(keyset, Timestamp, min(), max()),
+                false,
+            ),
+        ]);
+    }
+
+    /// Every index ties `1.5` and `1.50`, and the three forms of zero. Each
+    /// tells `1.5` from `1.6`, and the extremes apart.
+    #[cfg(feature = "rust_decimal")]
+    #[tokio::test]
+    async fn a_decimal_ties_what_the_equality_index_ties() {
+        use stack_encrypt::value::Decimal;
+        let cipher = stack_cipher().await;
+        let keyset = &cipher.default_keyset();
+        let decimal =
+            |mantissa: i64, scale: u32| Decimal::new(rust_decimal::Decimal::new(mantissa, scale));
+        let negative_zero = || Decimal::new(-rust_decimal::Decimal::ZERO);
+        let max = || Decimal::new(rust_decimal::Decimal::MAX);
+        let min = || Decimal::new(rust_decimal::Decimal::MIN);
+
+        assert_each_index_agrees([
+            (
+                "1.5 and 1.50",
+                equal_to_each_index!(keyset, Decimal, decimal(15, 1), decimal(150, 2)),
+                true,
+            ),
+            (
+                "0 and -0",
+                equal_to_each_index!(keyset, Decimal, decimal(0, 0), negative_zero()),
+                true,
+            ),
+            (
+                "0 and 0.00",
+                equal_to_each_index!(keyset, Decimal, decimal(0, 0), decimal(0, 2)),
+                true,
+            ),
+            (
+                "1.5 and 1.6",
+                equal_to_each_index!(keyset, Decimal, decimal(15, 1), decimal(16, 1)),
+                false,
+            ),
+            (
+                "1.5 and 1.51",
+                equal_to_each_index!(keyset, Decimal, decimal(15, 1), decimal(151, 2)),
+                false,
+            ),
+            (
+                "the maximum and itself",
+                equal_to_each_index!(keyset, Decimal, max(), max()),
+                true,
+            ),
+            (
+                "the maximum and the one before it",
+                equal_to_each_index!(
+                    keyset,
+                    Decimal,
+                    max(),
+                    Decimal::new(rust_decimal::Decimal::MAX - rust_decimal::Decimal::ONE)
+                ),
+                false,
+            ),
+            (
+                "the minimum and the maximum",
+                equal_to_each_index!(keyset, Decimal, min(), max()),
+                false,
+            ),
+        ]);
+    }
+}
+
 mod given_a_value_that_the_index_refuses {
     use recipher_aead::plaintext::{AnySink, Logical, Physical};
 
