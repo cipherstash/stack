@@ -21,7 +21,7 @@ use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
     DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
 };
-use crate::encrypt::traits::{walk, WalkRefusal};
+use crate::encrypt::traits::{walk, StageError};
 use crate::encrypt::{
     Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
     EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
@@ -918,8 +918,8 @@ where
     Self: RecordEncryptFold + RecordFields,
     V: EncryptMap,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
-        value.visit_map(self.sink()).map_err(WalkRefusal::of)
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
+        value.visit_map(self.sink()).map_err(StageError::of)
     }
 }
 
@@ -1125,7 +1125,7 @@ mod tests {
     {
         let staged = value
             .visit(declaration.sink().checked())
-            .map_err(WalkRefusal::of)?;
+            .map_err(StageError::of)?;
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), OuterContext::empty())
             .await

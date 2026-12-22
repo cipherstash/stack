@@ -8,7 +8,7 @@ use zeroize::Zeroize;
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling,
@@ -215,7 +215,7 @@ where
         + Supports<Op, V::Value, Verifier = (), Query = <I as IndexDeclaration>::Term>
         + Index<V::Value, Term = <I as IndexDeclaration>::Term>,
 {
-    fn stage(&self, value: V) -> Result<QueryStaged<I>, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<QueryStaged<I>, StageError> {
         let mut owned = value.into_value();
         match Supports::<Op, V::Value>::prepare(&self.index, &owned) {
             Ok(()) => self.index.stage(owned).map(QueryStaged::Staged),

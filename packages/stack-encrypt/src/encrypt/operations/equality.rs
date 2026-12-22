@@ -10,7 +10,7 @@ use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::not_a_scalar;
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, WalkError,
@@ -181,10 +181,10 @@ impl<V> Encrypts<V> for Equality
 where
     V: ScalarOrNull,
 {
-    fn stage(&self, value: V) -> Result<EqualityStaged, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<EqualityStaged, StageError> {
         value
             .visit_scalar_or_null(self.sink())
-            .map_err(WalkRefusal::of)
+            .map_err(StageError::of)
     }
 }
 

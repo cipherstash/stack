@@ -185,21 +185,23 @@ pub trait Encrypts<V>: EncryptFold {
     /// [`sequence()`](crate::encrypt::sequence()), the refusal has the row
     /// that the walk stopped in.
     #[doc(hidden)]
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal>;
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError>;
 }
 
+/// The error that [`Encrypts::stage`] returns.
+///
 /// The refusal of a walk, and the row of a batch that the walk stopped in.
 ///
-/// It is `pub` because the hidden method [`Encrypts::stage`] returns it.
+/// It is `pub` because that hidden method returns it.
 /// Its module is visible only in this crate. So code outside this crate
-/// cannot name `WalkRefusal`.
+/// cannot name `StageError`.
 #[derive(Debug)]
-pub struct WalkRefusal {
+pub struct StageError {
     error: WalkError,
     row: Option<usize>,
 }
 
-impl WalkRefusal {
+impl StageError {
     /// The refusal `error`, in no row.
     pub(crate) fn of(error: WalkError) -> Self {
         Self { error, row: None }
@@ -222,10 +224,10 @@ impl WalkRefusal {
 /// the value can fail between two rows.
 ///
 /// Hidden from the docs: code outside this crate cannot name
-/// `WalkRefusal`.
+/// `StageError`.
 #[doc(hidden)]
-impl From<WalkRefusal> for refusal::Error {
-    fn from(WalkRefusal { error, row }: WalkRefusal) -> Self {
+impl From<StageError> for refusal::Error {
+    fn from(StageError { error, row }: StageError) -> Self {
         match error {
             EncryptError::Source(cause) => refusal::Error::SourceFailed {
                 field: None,
@@ -265,10 +267,10 @@ impl From<WalkRefusal> for refusal::Error {
 /// described as data gives for the same value.
 ///
 /// Hidden from the docs: code outside this crate cannot name
-/// `WalkRefusal`.
+/// `StageError`.
 #[doc(hidden)]
-impl From<WalkRefusal> for Error {
-    fn from(refused: WalkRefusal) -> Self {
+impl From<StageError> for Error {
+    fn from(refused: StageError) -> Self {
         refusal::Error::from(refused).into()
     }
 }
@@ -285,12 +287,12 @@ impl From<WalkRefusal> for Error {
 pub(crate) fn stage_any_shape<D, V>(
     declaration: &D,
     value: V,
-) -> Result<D::StagedPlaintext, WalkRefusal>
+) -> Result<D::StagedPlaintext, StageError>
 where
     D: EncryptFold,
     V: crate::Encrypt,
 {
     value
         .visit(declaration.sink().checked())
-        .map_err(WalkRefusal::of)
+        .map_err(StageError::of)
 }

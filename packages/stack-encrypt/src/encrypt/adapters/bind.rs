@@ -6,7 +6,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoBind, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -87,7 +87,7 @@ where
     B: IntoBind,
     B::Given<A::GivenBinds>: AtMostFour,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         self.0.stage(value)
     }
 }

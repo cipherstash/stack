@@ -12,7 +12,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts};
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
 };
@@ -217,10 +217,10 @@ impl<V> Encrypts<V> for Ciphertext
 where
     V: ScalarOrNull,
 {
-    fn stage(&self, value: V) -> Result<CiphertextStaged, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<CiphertextStaged, StageError> {
         value
             .visit_scalar_or_null(self.sink())
-            .map_err(WalkRefusal::of)
+            .map_err(StageError::of)
     }
 }
 

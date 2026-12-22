@@ -9,7 +9,7 @@ use crate::cipher::CipherRef;
 use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
-use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
+use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, Partition,
     PartitionDeclaration, Path, PathDeclaration, PathLabelling,
@@ -226,7 +226,7 @@ where
     I: Encrypts<V> + IndexDeclaration,
     V: Encrypt,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         stage_any_shape(self, value)
     }
 }

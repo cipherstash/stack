@@ -26,7 +26,7 @@ use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
 use crate::encrypt::record::{FieldContext, Has, TakesTheBind, TakesThePartition};
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     FieldDeclaration, IndexDeclaration, Indexed, Partition, Passthrough, Path, PathLabelling,
@@ -584,7 +584,7 @@ where
     ///
     /// The walk reads one element at a time, and stops at the first element
     /// that it refuses. A refusal names that element as its row.
-    fn stage(&self, value: V) -> Result<Vec<D::StagedPlaintext>, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Vec<D::StagedPlaintext>, StageError> {
         let rows = RowInProgress(Cell::new(None));
         let sink = SequenceSink {
             each: &self.0,
@@ -592,7 +592,7 @@ where
         };
         value
             .visit_seq(sink)
-            .map_err(|error| WalkRefusal::of(error).in_row(rows.0.get()))
+            .map_err(|error| StageError::of(error).in_row(rows.0.get()))
     }
 }
 
