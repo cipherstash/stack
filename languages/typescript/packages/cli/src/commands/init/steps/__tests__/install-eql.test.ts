@@ -17,6 +17,8 @@ vi.mock('../../../db/detect.js', async (importOriginal) => ({
   // detectSupabase / detectDrizzle / detectPrismaNext undefined for anything
   // else that imports it. Nothing needs them today; this keeps it that way.
   ...(await importOriginal<typeof import('../../../db/detect.js')>()),
+  // Not a Prisma Next preview project unless a test says so.
+  detectPrismaProject: vi.fn(() => false),
   detectSupabaseProject: vi.fn(() => ({
     hasConfigToml: false,
     hasMigrationsDir: false,
@@ -52,9 +54,13 @@ vi.mock('@clack/prompts', () => ({
 import * as p from '@clack/prompts'
 import { CliExit } from '../../../../cli/exit.js'
 import { isInteractive } from '../../../../config/tty.js'
+import { messages } from '../../../../messages.js'
 import { ensureEncryptionClient } from '../../../db/client-scaffold.js'
 import { offerStashConfig } from '../../../db/config-scaffold.js'
-import { detectSupabaseProject } from '../../../db/detect.js'
+import {
+  detectPrismaProject,
+  detectSupabaseProject,
+} from '../../../db/detect.js'
 import { installCommand } from '../../../db/install.js'
 import { eqlMigrationCommand } from '../../../eql/migration.js'
 import { findExistingEqlMigration } from '../../../eql/supabase-migration.js'
@@ -182,11 +188,12 @@ describe('installEqlStep', () => {
     )
   })
 
-  describe('Prisma Next (`--prisma`)', () => {
+  describe('Prisma 8 (`--prisma`)', () => {
     it('skips `stash eql install` when the provider is `prisma` (framework installs the bundle)', async () => {
-      // `--prisma` sets provider.name === 'prisma'. Prisma Next installs the EQL
-      // bundle via `prisma-next migrate`, so init must NOT run its own install —
-      // that would duplicate the install and race the framework's journal.
+      // The state has the `prisma-next` integration. The step recognises a
+      // Prisma run by that. Prisma 8 installs the EQL bundle with
+      // `prisma db migrate`, so init must not run its own install. A
+      // duplicate install would race with the framework's journal.
       const prismaProvider = { name: 'prisma' } as unknown as InitProvider
 
       const result = await installEqlStep.run(
@@ -198,6 +205,26 @@ describe('installEqlStep', () => {
       expect(installCommand).not.toHaveBeenCalled()
       expect(eqlMigrationCommand).not.toHaveBeenCalled()
       expect(result.eqlInstalled).toBe(false)
+    })
+
+    it('tells a project still on Prisma Next to upgrade before `prisma db migrate`', async () => {
+      // The preview has no `prisma db migrate`. If init reported the skip as
+      // a success and named that command, the user could not run it.
+      vi.mocked(detectPrismaProject).mockReturnValueOnce('preview')
+
+      const result = await installEqlStep.run(
+        { integration: 'prisma-next' } as unknown as InitState,
+        { name: 'prisma' } as unknown as InitProvider,
+      )
+
+      expect(installCommand).not.toHaveBeenCalled()
+      expect(result.eqlInstalled).toBe(false)
+      expect(p.log.success).not.toHaveBeenCalled()
+      const warning = String(vi.mocked(p.log.warn).mock.calls[0]?.[0])
+      expect(warning).toContain(messages.eql.prismaPreviewUpgrade)
+      expect(warning.indexOf('Upgrading from Prisma Next 0.17')).toBeLessThan(
+        warning.indexOf('prisma db migrate'),
+      )
     })
   })
 
@@ -577,9 +604,9 @@ describe('installEqlStep', () => {
     })
 
     it('keeps the Prisma skip when `--prisma` is combined with another flag', async () => {
-      // `--prisma --supabase` joins to 'prisma-supabase', which is not
-      // 'prisma', so the skip fell through and init ran a duplicate install
-      // that races `prisma-next migrate`'s journal.
+      // `--prisma --supabase` joins to 'prisma-supabase', not 'prisma'. The
+      // skip therefore did not apply. Init ran a duplicate install that races
+      // with the journal of `prisma db migrate`.
       const prismaSupabase = {
         name: 'prisma-supabase',
         selected: ['supabase', 'prisma'],

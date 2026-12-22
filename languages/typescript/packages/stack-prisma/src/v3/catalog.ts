@@ -69,14 +69,12 @@ export const V3_DOMAIN_META_BY_CODEC_ID: ReadonlyMap<string, V3DomainMeta> =
 
 export const V3_CODEC_IDS: readonly string[] = metaEntries.map(([id]) => id)
 
-export const V3_FACTORY_BY_NATIVE_TYPE: ReadonlyMap<
-  string,
-  (name: string) => AnyEncryptedV3Column
-> = new Map(
-  registryEntries.map(
-    ([, factory]) => [factory(PROBE).getEqlType(), factory] as const,
-  ),
-)
+export const V3_FACTORY_BY_CODEC_ID: ReadonlyMap<string, V3ColumnFactory> =
+  new Map(
+    registryEntries.map(
+      ([bareDomain, factory]) => [toV3CodecId(bareDomain), factory] as const,
+    ),
+  )
 
 export function isOrdOreDomain(bareDomain: string): boolean {
   return bareDomain.endsWith('_ord_ore')

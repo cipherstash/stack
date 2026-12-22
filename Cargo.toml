@@ -106,7 +106,13 @@ reqwest = { version = "0.13", default-features = false, features = [
 # verifier) and by stack-kms. They must stay the versions reqwest resolves:
 # `tls_backend_preconfigured` recognises a `ClientConfig` only from the
 # rustls reqwest itself links.
-rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+# `prefer-post-quantum` puts the hybrid group X25519MLKEM768 first in
+# aws-lc-rs's key exchange order, so the ClientHello carries an X25519MLKEM768
+# and an X25519 key share. A server that chooses the hybrid group can agree on
+# it without a HelloRetryRequest; one that prefers X25519 can still pick it. reqwest turns rustls's default features
+# off, which drops it; Cargo unifies features, so naming it here reaches
+# reqwest's rustls too.
+rustls = { version = "0.23.31", default-features = false, features = ["std", "tls12", "aws_lc_rs", "prefer-post-quantum"] }
 rustls-platform-verifier = "0.6"
 rustls-webpki = { version = "0.103", default-features = false, features = ["alloc"] }
 serde = { version = "1.0", features = ["derive"] }

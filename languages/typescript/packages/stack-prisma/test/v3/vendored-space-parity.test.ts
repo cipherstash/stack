@@ -1,30 +1,33 @@
 /**
- * Drift guard: the example app's vendored cipherstash contract space
- * (`languages/typescript/examples/prisma/migrations/cipherstash/`) must be byte-identical to
- * the artefacts this package ships.
+ * The example app's vendored copy of the cipherstash contract space must
+ * be byte-identical to the artefacts this package publishes. The copy is
+ * in `languages/typescript/examples/prisma/migrations/cipherstash/`.
  *
- * The CLI's seed phase copies the descriptor's migration packages into a
- * consumer repo only when missing — existing directories are never
- * refreshed — so a vendored copy that drifts from the package wedges
- * every subsequent `migration plan` with PN-MIG-5002. The example is our
- * in-repo consumer: this test makes that drift (or a stale leftover
- * directory from an earlier package version) a CI failure instead of a
- * latent breakage discovered by the next person to run `plan`.
+ * The seed phase of the CLI copies the descriptor's migration packages
+ * into a consumer repo only when they are missing. The seed phase never
+ * refreshes an existing directory. If a vendored copy differs from the
+ * package, every later `migration plan` fails with `PN-MIG-5002`.
  *
- * Byte-parity is the design's core property (see
- * `src/migration/eql-bundle-v3.ts`): the SQL is baked and digest-pinned
- * at emit, the descriptor wires artefacts verbatim, and the seed phase
- * therefore materialises copies identical to this package's committed
- * files. If this test fails after intentionally changing the package's
- * migrations, regenerate the example's copy:
+ * The example is our consumer inside this repo. This test fails in CI
+ * when the example's copy differs, or has a directory left over from an
+ * earlier package version. Without the test, the next person to run
+ * `plan` finds the failure.
+ *
+ * The design depends on byte parity (see
+ * `src/migration/eql-bundle-v3.ts`). The SQL is embedded and verified by
+ * digest at emit. The descriptor passes the artefacts on unchanged. The
+ * seed phase therefore writes copies identical to the files committed in
+ * this package.
+ *
+ * If this test fails after you change the package's migrations on
+ * purpose, regenerate the example's copy:
  *
  *   cd languages/typescript/examples/prisma && rm -rf migrations/cipherstash \
- *     && pnpm exec prisma-next migration plan --name sync   # then delete
- *                                                          # the planned
- *                                                          # app-space dir
+ *     && pnpm exec prisma migration plan --name sync
  *
- * (or simply copy the package's `migration.json` / `ops.json` pairs —
- * byte-parity makes plain `cp` a correct sync).
+ * Then delete the app-space directory that `plan` created. Because the
+ * copies are byte-identical, you can instead copy each `migration.json`
+ * and `ops.json` pair from the package with `cp`.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

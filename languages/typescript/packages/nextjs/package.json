@@ -1,6 +1,6 @@
 {
 	"name": "@cipherstash/nextjs",
-	"version": "4.4.0",
+	"version": "4.4.1",
 	"description": "Nextjs package for use with @cipherstash/stack",
 	"keywords": [
 		"encrypted",
@@ -52,10 +52,7 @@
 	"publishConfig": {
 		"access": "public"
 	},
-	"optionalDependencies": {
-		"@rollup/rollup-linux-x64-gnu": "4.67.4"
-	},
 	"dependencies": {
-		"jose": "^6.2.14"
+		"jose": "^6.3.0"
 	}
 }

@@ -1,9 +1,10 @@
 {
-  "from": "0c0734babd6eeb868fee1f281ca96963022475611560e9f170f465daa35f8599",
-  "to": "0c0734babd6eeb868fee1f281ca96963022475611560e9f170f465daa35f8599",
+  "formatVersion": 1,
+  "from": "64d4b64f45a5eed5da75f456d92729b2412d5c23b7d6f01bafaa8bdb542016de",
+  "to": "64d4b64f45a5eed5da75f456d92729b2412d5c23b7d6f01bafaa8bdb542016de",
   "providedInvariants": [
     "cipherstash:upgrade-eql-v3-bundle-3.0.2-v1"
   ],
   "createdAt": "2026-07-20T11:40:17.876Z",
-  "migrationHash": "0c56fe6b641c5839c82be72317b2af165fb574b0dcdfc4aa6b50425e371a9d0f"
+  "migrationHash": "3853c332e471856e76f14849e30707dc24573fd5c054af7a2afc5343d6665353"
 }

@@ -30,6 +30,7 @@ import {
   getOperator,
   JSON_CODEC_ID,
   makeV3Adapter,
+  registeredOperationNames,
   TABLE,
   TEXT_EQ_CODEC_ID,
   TEXT_STORAGE_CODEC_ID,
@@ -164,9 +165,7 @@ describe('v3 descriptor registration (decision 1b)', () => {
     // The execution context is what assembles the flat operation
     // registry from `queryOperations()` — a v3-only stack registers the
     // full `eql*` method set without collision.
-    const registered = Object.keys(
-      assembleV3ExecutionContext().queryOperations.entries(),
-    )
+    const registered = registeredOperationNames(assembleV3ExecutionContext())
     expect(registered).toEqual(
       expect.arrayContaining([...Object.keys(cipherstashV3QueryOperations())]),
     )

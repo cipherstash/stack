@@ -32,7 +32,7 @@ const ROWS: readonly JsonSeedRow[] = Object.entries(DOCUMENTS).map(
 /**
  * Shared live-PG contract for every first-party adapter that can express EQL
  * v3 typed JSON query operands. Keeping the assertions here prevents Drizzle
- * and Prisma Next from quietly claiming different JSON coverage.
+ * and Prisma 8 from quietly claiming different JSON coverage.
  */
 export function runJsonSuite(makeAdapter: () => JsonIntegrationAdapter): void {
   const adapter = makeAdapter()

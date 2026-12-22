@@ -101,8 +101,8 @@ describe('initCommand — integration flags', () => {
     await initCommand({ prisma: true }, {})
 
     expect(authRun).toHaveBeenCalledTimes(1)
-    // Steps receive the resolved provider as their second argument; `--prisma`
-    // must resolve to the Prisma Next provider whose referrer name is `prisma`.
+    // Steps receive the resolved provider as their second argument. `--prisma`
+    // must resolve to the Prisma 8 provider, whose referrer name is `prisma`.
     const providerArg = authRun.mock.calls[0][1]
     expect(providerArg.name).toBe('prisma')
   })
@@ -168,8 +168,8 @@ describe('initCommand — honest summary', () => {
   })
 
   it('completes (no throw) when EQL was not installed but the integration is prisma-next', async () => {
-    // Prisma Next installs EQL via `prisma-next migrate`, so eqlInstalled=false is
-    // expected there and must NOT be treated as an incomplete setup.
+    // Prisma 8 installs EQL with `prisma db migrate`, so `eqlInstalled=false`
+    // is expected there. Init must not treat it as an incomplete setup.
     eqlRun.mockImplementationOnce(async (s: InitState) => ({
       ...s,
       integration: 'prisma-next',

@@ -1,31 +1,34 @@
 /**
- * Behavioural tests for the v3 cell codec + per-domain runtime
- * descriptors.
+ * Behavioural tests for the v3 cell codec and the runtime descriptor of
+ * each domain.
  *
- * Pins:
- *   - one descriptor per catalog domain, keyed by the GA codec id
- *     (`cipherstash/eql-v3/eql_v3_*@1`) with the concrete
- *     `public.eql_v3_*` domain as native/target type — NOT the shared
- *     v2 `eql_v2_encrypted` composite;
- *   - traits derived from the domain's query capabilities
- *     (`v3TraitsForCapabilities`), including `cipherstash:searchable-json`
- *     for the json domain;
- *   - per-castAs envelope rendering (`EncryptedNumber` for number
- *     domains, `EncryptedBigInt` for bigint, `EncryptedJson` for json);
- *   - encode/decode over the plain-JSONB v3 wire, never the v2
- *     composite literal.
+ * The tests check:
+ *   - There is one descriptor for each catalog domain, keyed by the
+ *     general availability (GA) codec id, `cipherstash/eql-v3/eql_v3_*@1`.
+ *     The descriptor's data type is the concrete `public.eql_v3_*`
+ *     domain, not the shared v2 `eql_v2_encrypted` composite.
+ *   - The traits come from the domain's query capabilities
+ *     (`v3TraitsForCapabilities`). The traits include
+ *     `cipherstash:searchable-json` for the json domain.
+ *   - The rendered envelope depends on `castAs`: `EncryptedNumber` for
+ *     number domains, `EncryptedBigInt` for bigint, and `EncryptedJson`
+ *     for json.
+ *   - `toWire` and `fromWire` use the plain JSONB wire format of v3, never
+ *     the v2 composite literal.
  */
 
+import { renderSqlTypeName } from '@prisma/orm-family-sql/contract/data-type'
 import type { SqlCodecCallContext } from '@prisma/orm-family-sql/relational-core/ast'
 import type { CodecInstanceContext } from '@prisma/orm-framework/components/codec'
-import { isPostgresCodecDescriptor } from '@prisma/orm-target-postgres/target/codec-descriptor'
+import { PostgresCodecDescriptor } from '@prisma/orm-target-postgres/target/codec-descriptor'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EncryptedBigInt } from '../../src/execution/envelope-bigint'
 import { EncryptedJson } from '../../src/execution/envelope-json'
 import { EncryptedString } from '../../src/execution/envelope-string'
 import type { CipherstashSdk } from '../../src/execution/sdk'
+import { v3DataTypeForCodecId } from '../../src/extension-metadata/data-types'
 import { bulkEncryptMiddlewareV3 } from '../../src/v3/bulk-encrypt-v3'
-import { V3_CODEC_IDS } from '../../src/v3/catalog'
+import { V3_CODEC_IDS, V3_DOMAIN_META_BY_CODEC_ID } from '../../src/v3/catalog'
 import { createV3CodecDescriptors } from '../../src/v3/codec-runtime-v3'
 import { EncryptedNumber } from '../../src/v3/envelope-number'
 
@@ -55,29 +58,16 @@ describe('createV3CodecDescriptors — descriptor metadata', () => {
     expect(ds.map((d) => d.codecId).sort()).toEqual([...V3_CODEC_IDS].sort())
   })
 
-  it('native type = the concrete public.eql_v3_* domain (never eql_v2_encrypted)', () => {
+  it("data type = the domain's own, written as the concrete eql_v3_* domain", () => {
     const ds = createV3CodecDescriptors(emptySdk())
-    const textSearch = ds.find(
-      (d) => d.codecId === 'cipherstash/eql-v3/eql_v3_text_search@1',
-    )
-    expect(textSearch).toBeDefined()
-    expect(textSearch?.targetTypes).toEqual(['public.eql_v3_text_search'])
-    // 0.17: the `meta.db.sql.postgres.nativeType` channel is replaced by
-    // the postgres target-descriptor protocol (`nativeTypeFor`).
-    expect(isPostgresCodecDescriptor(textSearch)).toBe(true)
-    expect(
-      textSearch !== undefined && isPostgresCodecDescriptor(textSearch)
-        ? textSearch.nativeTypeFor({
-            codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-            typeParams: { castAs: 'string', capabilities: {} },
-          })
-        : undefined,
-    ).toBe('public.eql_v3_text_search')
-    expect(textSearch?.isParameterized).toBe(true)
     for (const d of ds) {
-      expect(d.targetTypes).toHaveLength(1)
-      expect(d.targetTypes[0]).toMatch(/^public\.eql_v3_/)
-      expect(d.targetTypes[0]).not.toBe('eql_v2_encrypted')
+      expect(d).toBeInstanceOf(PostgresCodecDescriptor)
+      expect(d.isParameterized).toBe(true)
+      const type = v3DataTypeForCodecId(d.codecId)
+      expect(d.dataType).toBe(type.id)
+      expect(renderSqlTypeName(type, {})).toBe(
+        V3_DOMAIN_META_BY_CODEC_ID.get(d.codecId)?.bareDomain,
+      )
     }
   })
 
@@ -110,10 +100,15 @@ describe('createV3CodecDescriptors — descriptor metadata', () => {
 
   it('renderOutputType maps castAs to the envelope class name', () => {
     const ds = createV3CodecDescriptors(emptySdk())
-    const render = (codecId: string) =>
-      ds
-        .find((d) => d.codecId === codecId)
-        ?.renderOutputType?.({ castAs: 'string', capabilities: {} })
+    // `render` calls the method detached, as Prisma's emitter does. The
+    // emitter stores the method from the descriptor and invokes it with no
+    // `this`.
+    const render = (codecId: string) => {
+      const renderOutputType = ds.find(
+        (d) => d.codecId === codecId,
+      )?.renderOutputType
+      return renderOutputType?.({ castAs: 'string', capabilities: {} })
+    }
     expect(render('cipherstash/eql-v3/eql_v3_text_search@1')).toBe(
       'EncryptedString',
     )
@@ -136,7 +131,7 @@ describe('createV3CodecDescriptors — descriptor metadata', () => {
   })
 })
 
-describe('CipherstashV3CellCodec — encode (plain JSONB)', () => {
+describe('CipherstashV3CellCodec — toWire (plain JSONB)', () => {
   const callCtx = {} as SqlCodecCallContext
 
   it("serialises an envelope's ciphertext to plain JSONB text", async () => {
@@ -150,7 +145,7 @@ describe('CipherstashV3CellCodec — encode (plain JSONB)', () => {
       column: 'email',
       sdk: emptySdk(),
     })
-    const encoded = await codec.encode(envelope, callCtx)
+    const encoded = await codec.toWire(envelope, callCtx)
     expect(encoded).toBe('{"c":"abc"}')
   })
 
@@ -165,33 +160,52 @@ describe('CipherstashV3CellCodec — encode (plain JSONB)', () => {
       column: 'email',
       sdk: emptySdk(),
     })
-    const encoded = await codec.encode(envelope, callCtx)
+    const encoded = await codec.toWire(envelope, callCtx)
     // Plain JSON text — not the v2 composite literal `("...")` with its
     // doubled-quote escaping.
     expect(encoded).toBe(JSON.stringify({ c: 'with "quotes"' }))
     expect(encoded as string).not.toMatch(/^\(/)
   })
 
-  it('passes a pre-serialised JSONB string through unchanged (middleware two-pass)', async () => {
+  it('passes the JSONB string the middleware left through unchanged', async () => {
     const codec = codecFor(
       createV3CodecDescriptors(emptySdk()),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
-    expect(await codec.encode('{"c":"enc"}', callCtx)).toBe('{"c":"enc"}')
+    expect(await codec.toWire('{"c":"enc"}', callCtx)).toBe('{"c":"enc"}')
   })
 
-  it('returns the envelope unchanged when it has no ciphertext yet (pre-encrypt sentinel)', async () => {
+  it('throws when an unencrypted envelope arrives although the middleware exists', async () => {
     const sdk = emptySdk()
-    // The sentinel path is only legitimate once the middleware is wired
-    // against this SAME sdk — that is what promises a second pass will
-    // fill in the ciphertext. Register it the way production does.
+    // The middleware runs in `beforeEncode`, before `toWire`, and replaces
+    // the envelope with a string. An envelope with no ciphertext here means
+    // the middleware did not run for this statement. Either it was left out
+    // of `postgres({ middleware })`, or the caller encodes without
+    // middleware, as `planContentHash` does. Returning the envelope would
+    // send its `toJSON` placeholder.
     bulkEncryptMiddlewareV3(sdk)
     const codec = codecFor(
       createV3CodecDescriptors(sdk),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
     const preEncrypt = EncryptedString.from('plaintext')
-    expect(await codec.encode(preEncrypt, callCtx)).toBe(preEncrypt)
+
+    const error = await codec.toWire(preEncrypt, callCtx).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    )
+
+    expect(error).toMatchObject({
+      code: 'RUNTIME.ENCODE_FAILED',
+      details: {
+        codecId: 'cipherstash/eql-v3/eql_v3_text_eq@1',
+        reason: 'cipherstash-bulk-encrypt-middleware-did-not-run',
+      },
+    })
+    const message = String((error as Error).message)
+    expect(message).toContain('middleware: cipherstash.middleware')
+    expect(message).toContain('planContentHash')
+    expect(message).not.toContain('plaintext')
   })
 
   it('throws a wiring diagnostic when the sdk has no bulk-encrypt middleware registered', async () => {
@@ -203,7 +217,7 @@ describe('CipherstashV3CellCodec — encode (plain JSONB)', () => {
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
     await expect(
-      codec.encode(EncryptedString.from('plaintext'), callCtx),
+      codec.toWire(EncryptedString.from('plaintext'), callCtx),
     ).rejects.toThrow(/bulkEncryptMiddlewareV3\(sdk\)/)
   })
 
@@ -220,13 +234,13 @@ describe('CipherstashV3CellCodec — encode (plain JSONB)', () => {
       column: 'email',
       sdk: emptySdk(),
     })
-    expect(await codec.encode(encrypted, callCtx)).toBe(
+    expect(await codec.toWire(encrypted, callCtx)).toBe(
       JSON.stringify({ c: 'abc' }),
     )
   })
 })
 
-describe('CipherstashV3CellCodec — decode', () => {
+describe('CipherstashV3CellCodec — fromWire', () => {
   const routedCtx = (table: string, name: string) =>
     ({ column: { table, name } }) as SqlCodecCallContext
 
@@ -246,7 +260,7 @@ describe('CipherstashV3CellCodec — decode', () => {
       createV3CodecDescriptors(sdk),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
-    const decoded = await codec.decode(
+    const decoded = await codec.fromWire(
       '{"c":"abc"}',
       routedCtx('users', 'email'),
     )
@@ -263,7 +277,7 @@ describe('CipherstashV3CellCodec — decode', () => {
       createV3CodecDescriptors(emptySdk()),
       'cipherstash/eql-v3/eql_v3_integer_ord@1',
     )
-    const decoded = await codec.decode({ c: 'abc' }, routedCtx('m', 'v'))
+    const decoded = await codec.fromWire({ c: 'abc' }, routedCtx('m', 'v'))
     expect(decoded).toBeInstanceOf(EncryptedNumber)
     expect((decoded as EncryptedNumber).expose().ciphertext).toEqual({
       c: 'abc',
@@ -275,12 +289,12 @@ describe('CipherstashV3CellCodec — decode', () => {
     const bigintDecoded = await codecFor(
       ds,
       'cipherstash/eql-v3/eql_v3_bigint_eq@1',
-    ).decode('{"c":"x"}', routedCtx('t', 'c'))
+    ).fromWire('{"c":"x"}', routedCtx('t', 'c'))
     expect(bigintDecoded).toBeInstanceOf(EncryptedBigInt)
     const jsonDecoded = await codecFor(
       ds,
       'cipherstash/eql-v3/eql_v3_json_search@1',
-    ).decode('{"c":"x"}', routedCtx('t', 'c'))
+    ).fromWire('{"c":"x"}', routedCtx('t', 'c'))
     expect(jsonDecoded).toBeInstanceOf(EncryptedJson)
   })
 
@@ -293,7 +307,7 @@ describe('CipherstashV3CellCodec — decode', () => {
       createV3CodecDescriptors(sdk),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
-    const decoded = await codec.decode(
+    const decoded = await codec.fromWire(
       '{"i":{"t":"users","c":"email"},"c":"abc"}',
       {} as SqlCodecCallContext,
     )
@@ -312,7 +326,7 @@ describe('CipherstashV3CellCodec — decode', () => {
       createV3CodecDescriptors(emptySdk()),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
-    const decoded = await codec.decode(
+    const decoded = await codec.fromWire(
       '{"i":{"t":"users","c":"email"},"c":"abc"}',
       routedCtx('other_table', 'other_column'),
     )
@@ -327,11 +341,11 @@ describe('CipherstashV3CellCodec — decode', () => {
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
     // Same mismatch twice → one warning (deduped, off the hot path).
-    await codec.decode(
+    await codec.fromWire(
       '{"i":{"t":"users","c":"email"},"c":"a"}',
       routedCtx('notes', 'body'),
     )
-    await codec.decode(
+    await codec.fromWire(
       '{"i":{"t":"users","c":"email"},"c":"b"}',
       routedCtx('notes', 'body'),
     )
@@ -340,7 +354,7 @@ describe('CipherstashV3CellCodec — decode', () => {
     expect(warnSpy.mock.calls[0]?.[0]).toContain('notes.body')
 
     // A different mismatch warns again.
-    await codec.decode(
+    await codec.fromWire(
       '{"i":{"t":"users","c":"ssn"},"c":"c"}',
       routedCtx('notes', 'body'),
     )
@@ -352,12 +366,12 @@ describe('CipherstashV3CellCodec — decode', () => {
       createV3CodecDescriptors(emptySdk()),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
-    await codec.decode(
+    await codec.fromWire(
       '{"i":{"t":"users","c":"email"},"c":"a"}',
       routedCtx('users', 'email'),
     )
     // …nor when there is no column context to disagree with (aggregates).
-    await codec.decode(
+    await codec.fromWire(
       '{"i":{"t":"users","c":"email"},"c":"b"}',
       {} as SqlCodecCallContext,
     )
@@ -370,56 +384,44 @@ describe('CipherstashV3CellCodec — decode', () => {
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
     await expect(
-      codec.decode('{"c":"abc"}', {} as SqlCodecCallContext),
+      codec.fromWire('{"c":"abc"}', {} as SqlCodecCallContext),
     ).rejects.toThrow(/routing key/)
   })
 })
 
-describe('CipherstashV3CellCodec — JSON plane', () => {
-  it('encodeJson renders the per-type opaque marker', () => {
-    const ds = createV3CodecDescriptors(emptySdk())
-    const codec = codecFor(ds, 'cipherstash/eql-v3/eql_v3_integer_ord@1')
-    expect(codec.encodeJson(EncryptedNumber.from(1))).toEqual({
-      $encryptedNumber: '<opaque>',
-    })
-  })
-
-  it('decodeJson builds a fully-routed envelope from the payload identifier', () => {
-    // The relation-`include()` path: the SQL runtime decodes cells nested
-    // in a `json_agg` / `json_build_object` document through `decodeJson`,
-    // with no column context. The payload's `i` supplies the routing key
-    // and the codec already closes over the SDK, so the envelope is
-    // indistinguishable from one built by `decode`.
+describe('CipherstashV3CellCodec — relation includes', () => {
+  it('builds a fully-routed envelope from a parsed payload document', async () => {
+    // On the relation `include()` path, the cell arrives already parsed,
+    // inside the parent row's JSON, with no column context. The payload's
+    // `i` supplies the routing key. The codec already closes over the SDK.
     const sdk = emptySdk()
     const codec = codecFor(
       createV3CodecDescriptors(sdk),
       'cipherstash/eql-v3/eql_v3_text_eq@1',
     )
-    const decoded = codec.decodeJson({
-      i: { t: 'users', c: 'email' },
-      c: 'abc',
-    })
+    const payload = { i: { t: 'users', c: 'email' }, c: 'abc' }
+    const decoded = await codec.fromWire(payload, {} as SqlCodecCallContext)
     expect(decoded).toBeInstanceOf(EncryptedString)
     const handle = (decoded as EncryptedString).expose()
-    expect(handle.ciphertext).toEqual({
-      i: { t: 'users', c: 'email' },
-      c: 'abc',
-    })
+    expect(handle.ciphertext).toEqual(payload)
     expect(handle.table).toBe('users')
     expect(handle.column).toBe('email')
     expect(handle.sdk).toBe(sdk)
   })
+})
 
-  it('decodeJson rejects a value carrying no EQL identifier', () => {
-    const codec = codecFor(
-      createV3CodecDescriptors(emptySdk()),
-      'cipherstash/eql-v3/eql_v3_integer_ord@1',
-    )
-    expect(() => codec.decodeJson({})).toThrow(/identifier/)
-    // An `encodeJson` marker is not a round-trip input — the two methods
-    // serve different planes.
-    expect(() => codec.decodeJson({ $encryptedNumber: '<opaque>' })).toThrow(
-      /identifier/,
-    )
+describe('CipherstashV3CellCodec — values stored in a contract', () => {
+  it('refuses a literal default without repeating its plaintext', () => {
+    const ds = createV3CodecDescriptors(emptySdk())
+    const codec = codecFor(ds, 'cipherstash/eql-v3/eql_v3_text_eq@1')
+    let error: unknown
+    try {
+      codec.toDataTypeValue(EncryptedString.from('alice@example.com'))
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toMatchObject({ code: 'RUNTIME.DECODE_FAILED' })
+    expect(String(error)).toContain('cannot store a value')
+    expect(JSON.stringify(error) + String(error)).not.toContain('alice')
   })
 })

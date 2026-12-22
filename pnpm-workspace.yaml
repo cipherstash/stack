@@ -38,7 +38,7 @@ packages:
 
 catalogs:
   repo:
-    '@types/node': 22.20.5
+    '@types/node': 22.20.7
     tsup: 8.5.1
     tsx: 4.23.15
     typescript: 5.9.3
@@ -50,9 +50,8 @@ catalogs:
     # groups both under `dev-dependencies` and will otherwise move one alone.
     '@vitest/coverage-v8': 4.1.12
   security:
-    '@clerk/nextjs': 7.9.23
-    next: 15.5.28
-    vite: 8.3.5
+    '@clerk/nextjs': 7.12.2
+    next: 15.5.29
 
 # Security overrides for Dependabot alerts on transitive deps that Dependabot
 # cannot PR against (it only PRs direct dependencies). Each selector is scoped
@@ -71,6 +70,13 @@ catalogs:
 # peer of claude-agent-sdk (`^1.29.0`), pinned by the same kind of explicit
 # wizard dependency.
 overrides:
+  # Code scanning #449; Dependabot #301 and #304:
+  # GHSA-ghv9-86vm-4v8m — "Command injection on Windows when spawning batch files".
+  # GHSA-m6qr-m48x-3xhh — "Argument injection on Windows via backslashes before a double quote".
+  # GHSA-w3gc-668g-rf8f / CVE-2026-137197 — "Command injection on Windows when
+  # the command is not a plain program name or path" (fixed in 7.1.1).
+  # Use 7.1.2 to also fix the Windows %~dp0 regression for batch files found on PATH.
+  'cross-spawn@>=7.0.0 <7.1.2': '7.1.2'
   # #96, #115-#127 — Next.js middleware bypass / SSRF / DoS / XSS batch
   # (GHSA-267c-6grr-h53f, GHSA-26hh-7cqf-hhc6, GHSA-36qx-fr4f-26g5, et al.)
   # #213, #214 GHSA-2xp9-vwfh-vxw4 / CVE-2026-75604 (CRITICAL) — patched 15.5.24.
@@ -95,7 +101,11 @@ overrides:
   # both of which declare ^1.x, so the pin is in range for every consumer.
   'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
   # #145 GHSA-fx2h-pf6j-xcff, #146 GHSA-v6wh-96g9-6wx3, #250-#252 GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw — vite dev server
-  'vite@>=7.0.0 <7.3.7': '~7.3.7'
+  # #308 GHSA-p4f5-76q4-ffq7 (CVE-2026-140097), fixed in 7.3.8. vite reaches the
+  # tree mainly as an auto-installed peer of vitest, and this override only
+  # rewrites peer ranges, so the root package.json also lists vite 7.3.8 as a
+  # peer-resolution pin. Remove both once vitest resolves vite >= 7.3.8 itself.
+  'vite@>=7.0.0 <7.3.8': '~7.3.8'
   # #142 GHSA-g7r4-m6w7-qqqr — esbuild dev server. 0.28.1 is the FIRST patched
   # release and sits outside tsup@8.5.1's declared ^0.27.0 (esbuild 0.x minors
   # are breaking). Exercised builds pass; retire by bumping tsup once a release

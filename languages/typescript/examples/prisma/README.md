@@ -1,6 +1,6 @@
 # @cipherstash/stack-prisma example
 
-End-to-end demo of [`@cipherstash/stack-prisma`](../../packages/stack-prisma/README.md): searchable application-layer encryption for Postgres with [Prisma Next](https://www.npmjs.com/package/prisma-next), using [`@cipherstash/stack`](../../packages/stack/README.md) as the encryption SDK — on **EQL v3**, where every encrypted column is a concrete `public.eql_v3_*` Postgres domain and the constructor you pick *is* the capability set.
+End-to-end demo of [`@cipherstash/stack-prisma`](../../packages/stack-prisma/README.md): searchable application-layer encryption for Postgres with [Prisma 8](https://www.npmjs.com/package/prisma), using [`@cipherstash/stack`](../../packages/stack/README.md) as the encryption SDK — on **EQL v3**, where every encrypted column is a concrete `public.eql_v3_*` Postgres domain and the constructor you pick *is* the capability set.
 
 A single `User` model with one column per plaintext family, exercised end-to-end: insert, equality, free-text token search, range, between, in-array, encrypted-order-term sort, JSON containment, and `decryptAll`-amortised read.
 
@@ -13,7 +13,7 @@ A single `User` model with one column per plaintext family, exercised end-to-end
 | `emailVerified` | `cipherstash.Boolean()`    | `public.eql_v3_boolean`     | storage-only (no operators)            |
 | `preferences`   | `cipherstash.Json()`       | `public.eql_v3_json_search`        | `eqlJsonContains` (`@>`)               |
 
-📖 See the [Prisma Next encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) for the full operator reference, security model, and known limitations.
+📖 See the [Prisma 8 encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) for the full operator reference, security model, and known limitations.
 
 ## Layout
 
@@ -21,11 +21,11 @@ A single `User` model with one column per plaintext family, exercised end-to-end
 | -------------------------- | --------------------------------------------------------------------------------------------- |
 | `docker-compose.yml`       | Local Postgres 16 on port 54338.                                                               |
 | `prisma/schema.prisma`     | Application schema (one `User` model exercising six cipherstash v3 domains).                  |
-| `prisma-next.config.ts`    | Wires `cipherstash` into `extensions`.                                                    |
-| `src/db.ts`                | One-call setup via `cipherstashFromStack({ contractJson })`.                                |
+| `prisma.config.ts`    | Wires `cipherstash` into `extensions`.                                                    |
+| `src/db.ts`                | One-call setup via `cipherstashFromStack({ contractJson })`, and the Prisma client.         |
 | `src/index.ts`             | The demo flow.                                                                                |
 | `src/prisma/contract.*`    | Emitted by `pnpm emit`.                                                                       |
-| `migrations/`              | Emitted by `pnpm migration:plan` (app space + the cipherstash EQL bundle baselines).          |
+| `migrations/`              | Written by `pnpm migration:plan`, and committed: `app/` creates the `users` table, `cipherstash/` installs EQL. |
 
 ## Prerequisites
 
@@ -41,9 +41,18 @@ stash auth login           # one-time, per developer
 docker compose up -d
 pnpm install
 pnpm emit                  # PSL → contract.{json,d.ts}
-pnpm migration:plan --name initial
-pnpm migration:apply       # installs the EQL bundles + your app schema in one sweep (runs `prisma-next migrate`)
+pnpm migration:apply       # installs the EQL bundle + the app schema in one sweep (runs `prisma db migrate`)
 pnpm start                 # runs the demo
+```
+
+The migrations are already in `migrations/`, so there is nothing to plan before
+the first run. After you change `prisma/schema.prisma`, emit and plan the change,
+then apply it:
+
+```bash
+pnpm emit
+pnpm migration:plan --name add_something
+pnpm migration:apply
 ```
 
 Teardown:
@@ -107,5 +116,5 @@ Two v3 behaviours worth noticing in that output:
 
 ## References
 
-- 📖 [Prisma Next encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — the canonical reference.
+- 📖 [Prisma 8 encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — the canonical reference.
 - [`@cipherstash/stack-prisma` package README](../../packages/stack-prisma/README.md) — install, subpath exports, quick start.

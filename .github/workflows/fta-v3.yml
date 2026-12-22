@@ -38,7 +38,8 @@ permissions:
 jobs:
   fta:
     name: Analyze v3 complexity
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 10
 
     steps:
       - name: Checkout Repo
@@ -52,7 +53,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no

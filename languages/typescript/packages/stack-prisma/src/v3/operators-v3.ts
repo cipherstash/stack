@@ -1,8 +1,9 @@
 /**
- * Cipherstash v3 query-operations registry — the EQL v3 twin of the v2
- * `../execution/operators.ts`, lowering to the canonical v3 dialect
- * (`languages/typescript/packages/stack-drizzle/src/v3/{operators,sql-dialect}.ts` is the
- * byte-for-byte reference):
+ * Cipherstash v3 query-operations registry, for EQL (Encrypt Query
+ * Language) v3. The v2 registry it replaced has been removed. The
+ * registry lowers each operation: it translates the operation to SQL in the
+ * canonical v3 dialect. The byte-for-byte reference is
+ * `languages/typescript/packages/stack-drizzle/src/{operators,sql-dialect}.ts`:
  *
  *     eql_v3.eq(<col>, $n::eql_v3.query_<domain>)      -- equality (eqlEq)
  *     eql_v3.gt(<col>, $n::eql_v3.query_<domain>)      -- comparison (eqlGt)
@@ -10,67 +11,78 @@
  *     <col> OPERATOR(public.@>) $n::eql_v3.query_json  -- JSON containment (eqlJsonContains)
  *     eql_v3.ord_term(<col>) / eql_v3.ord_term_ore(<col>) -- ordering (eqlAsc/eqlDesc)
  *
- * ## Operands are QUERY TERMS, not storage envelopes
+ * ## Operands are query terms, not storage envelopes
  *
- * Unlike v2 (where a WHERE operand is storage-encrypted by the
- * bulk-encrypt middleware and compared as a full `eql_v2_encrypted`
- * value), a v3 operand is a CIPHERTEXT-FREE query term minted by the
- * stack client's `encryptQuery`, cast to the column domain's
- * `eql_v3.query_<domain>` type. The cast is load-bearing: it reaches
- * the bundle's `(domain, query_<domain>)` overloads — the
- * storage-domain overload's CHECK demands the ciphertext `c` a query
- * term deliberately omits.
+ * In v2, the bulk-encrypt middleware encrypts a `WHERE` operand for
+ * storage, and the query compares it as a full `eql_v2_encrypted` value. A
+ * v3 operand is a query term with no ciphertext. The `encryptQuery` method
+ * of the stack client creates the term. The SQL casts the term to the
+ * `eql_v3.query_<domain>` type of the column's domain.
  *
- * At lowering time the operator therefore:
+ * The cast is required: with it, Postgres selects the
+ * `(domain, query_<domain>)` overloads in the bundle. The `CHECK` of the
+ * storage-domain overload requires the ciphertext `c`. A query term
+ * deliberately omits `c`.
  *
- *   1. wraps the plaintext in the per-castAs `Encrypted*` envelope and
- *      stamps the column's `(table, column)` routing key (same
- *      write-once contract as v2 — SELECT envelopes must arrive at the
- *      middleware already routing-keyed);
- *   2. marks the envelope as a QUERY TERM with its `queryType`
- *      (`markV3QueryTerm` / `v3QueryTermTypeOf`) — the seam Task 7's
- *      SDK adapter consumes to route the operand through
- *      `encryptQuery({ queryType })` instead of the storage
- *      `bulkEncrypt` path;
- *   3. binds the envelope as a `pg/text@1` `ParamRef`. Deliberately NOT
- *      the column's own v3 codec: the Postgres renderer emits
- *      `$N::<nativeType>` for any codec-bound param, and the column
- *      codec's nativeType is the STORAGE domain (`public.eql_v3_*`) —
- *      whose CHECK a query term fails. `pg/text@1` renders a bare `$N`
- *      (text is planner-inferrable), the template supplies the
- *      `::eql_v3.query_<domain>` cast, and the driver value at execute
- *      time is the query term's JSONB text — a string, so the codec is
- *      truthful. The `pg/text@1` codec id also keeps these params
- *      OUTSIDE the storage bulk-encrypt middleware's jurisdiction
- *      (it matches on the v3 codec-id set), which is exactly right:
- *      query terms must never be storage-encrypted.
+ * So at lowering time, the operator does three things:
+ *
+ *   1. The operator wraps the plaintext in the `Encrypted*` envelope for
+ *      the `castAs`, and sets the `(table, column)` routing key of the
+ *      column on that envelope. The write-once contract is the same as in
+ *      v2. A `SELECT` envelope must already have its routing key when it
+ *      reaches the middleware.
+ *   2. The operator marks the envelope as a query term, with its
+ *      `queryType` (`markV3QueryTerm` and `v3QueryTermTypeOf`). The v3 SDK
+ *      adapter reads that mark. The adapter then sends the operand through
+ *      `encryptQuery({ queryType })`, not through the storage `bulkEncrypt`
+ *      path.
+ *   3. The operator binds the envelope as a `pg/text@1` `ParamRef`,
+ *      deliberately not with the column's own v3 codec. The data type of
+ *      that codec is the storage domain (`public.eql_v3_*`). A param bound
+ *      to that codec is sent uncast, so Postgres parses it with the input
+ *      function of the domain (see `../extension-metadata/data-types.ts`).
+ *      A query term fails the `CHECK` of that domain.
+ *
+ *      `pg/text@1` also renders a bare `$N`, because the planner can infer
+ *      a text type. The template supplies the `::eql_v3.query_<domain>`
+ *      cast. At execute time, the driver value is the JSONB text of the
+ *      query term. That text is a string, so `pg/text@1` is the correct
+ *      codec for it.
+ *
+ *      The `pg/text@1` codec id also keeps these params out of the storage
+ *      bulk-encrypt middleware, because that middleware matches on the set
+ *      of v3 codec ids. Query terms must never be encrypted for storage.
  *
  * ## Capability gating
  *
- * Trait dispatch (`cipherstash:*` traits on the codec descriptors)
- * decides which METHODS are visible on a column; the per-domain gate
- * here decides whether the CONCRETE domain can answer the call, and
- * throws {@link EncryptionOperatorError} naming the column, domain,
- * operator, and missing capability. Both layers are needed: traits are
- * derivation-time metadata, while a caller can reach a descriptor's
- * `impl` through a custom builder with any column expression.
+ * Two layers gate a call. Trait dispatch uses the `cipherstash:*` traits on
+ * the codec descriptors to decide which methods are visible on a column.
+ * The per-domain gate in this module decides whether the concrete domain
+ * supports the call. If the domain does not, the gate throws
+ * {@link EncryptionOperatorError}. The error names the column, the domain,
+ * the operator, and the missing capability.
  *
- * ## v3 method names are EQL-derived (`eql*`), not `cipherstash*`
+ * Both layers are needed. Traits are metadata from derivation time. A
+ * caller can still reach the `impl` of a descriptor through a custom
+ * builder, with any column expression.
  *
- * The registered method names (`eqlEq`, `eqlGt`, `eqlMatch`, …) derive
- * from the `eql_v3.*` SQL functions they lower to, so the TS surface,
- * the SQL, and the EQL docs share one vocabulary (PR #655 review). The
- * `eql` prefix (rather than the bare `eq`/`gt`) is required: the
- * framework's native scope-field methods already claim `eq`, `neq`,
- * `gt`, `gte`, `lt`, `lte`, `in`, `notIn`, `like`, and those lower to
- * plain SQL comparisons — wrong for EQL ciphertexts. The v2 surface
- * keeps its historical `cipherstash*` names; the sets are disjoint, so
- * the v2 and v3 descriptors no longer share any registry key (the
- * never-co-registered stance of decision 1b still holds — a client is
- * v2 or v3 by construction, pinned in
- * `test/v3/operator-gating-v3.test.ts`). This module imports NO v2
- * codec/wire code — only the version-neutral envelope classes and the
- * shared trait constants.
+ * ## v3 method names come from EQL (`eql*`), not `cipherstash*`
+ *
+ * The registered method names, such as `eqlEq`, `eqlGt`, and `eqlMatch`,
+ * come from the `eql_v3.*` SQL functions they lower to. So the TypeScript
+ * API, the SQL, and the EQL docs use the same names (review of PR #655).
+ *
+ * The `eql` prefix is required. The framework's native scope-field methods
+ * already use the bare names `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`,
+ * `notIn`, and `like`. Those methods lower to plain SQL comparisons, and a
+ * plain SQL comparison is wrong for an EQL ciphertext.
+ *
+ * This package no longer has the v2 API. That API used `cipherstash*`
+ * names, and no v3 name matches one. The operators reject a column with a v2
+ * codec id, and `test/v3/operator-gating-v3.test.ts` pins that.
+ *
+ * This module imports no v2 codec code and no v2 wire code, only the
+ * version-neutral envelope classes and the shared trait constants.
  */
 
 import {
@@ -81,12 +93,11 @@ import {
   unsupportedLeafReason,
 } from '@cipherstash/stack/adapter-kit'
 import type {
-  SqlOperationDescriptor,
   SqlOperationDescriptors,
+  SqlOperationEntry,
 } from '@prisma/orm-family-sql/operations'
 import {
   type AnyExpression,
-  type CodecRef,
   type ColumnRef,
   OrderByItem,
   ParamRef,
@@ -98,7 +109,10 @@ import {
   type ScopeField,
   toExpr,
 } from '@prisma/orm-family-sql/relational-core/expression'
-import type { CodecTrait } from '@prisma/orm-framework/components/codec'
+import type {
+  CodecRef,
+  CodecTrait,
+} from '@prisma/orm-framework/components/codec'
 import {
   type EncryptedEnvelopeBase,
   setHandleRoutingKey,
@@ -411,7 +425,7 @@ function fixedArityOperator(
   gateSpec: GateSpec,
   queryType: V3QueryTermType,
   buildTemplate: (cast: string) => string,
-): SqlOperationDescriptor {
+): SqlOperationEntry {
   return {
     // Cipherstash trait identifiers (`cipherstash:equality`, …) live
     // outside the framework's closed `CodecTrait` union; the runtime
@@ -442,7 +456,6 @@ function fixedArityOperator(
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: buildTemplate(cast),
         },
       })
@@ -461,7 +474,7 @@ function fixedArityOperator(
 function membershipOperator(
   method: string,
   negate: boolean,
-): SqlOperationDescriptor {
+): SqlOperationEntry {
   return {
     // See `fixedArityOperator` for the cast rationale.
     self: {
@@ -503,7 +516,6 @@ function membershipOperator(
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: negate ? `NOT ${disjunction}` : disjunction,
         },
       })
@@ -569,7 +581,7 @@ function normalizeMatchNeedle(
  * (may false-positive). The needle is normalised and guarded by
  * {@link normalizeMatchNeedle} before encryption.
  */
-function matchOperator(): SqlOperationDescriptor {
+function matchOperator(): SqlOperationEntry {
   const method = 'eqlMatch'
   return {
     // See `fixedArityOperator` for the cast rationale.
@@ -593,7 +605,6 @@ function matchOperator(): SqlOperationDescriptor {
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: `eql_v3.matches({{self}}, {{arg0}}::${cast})`,
         },
       })
@@ -614,7 +625,7 @@ function matchOperator(): SqlOperationDescriptor {
  * This mirrors the Drizzle reference's `contains` under the v3 `eql*`
  * vocabulary. A containedBy direction is exposed by neither adapter.
  */
-function jsonContainsOperator(): SqlOperationDescriptor {
+function jsonContainsOperator(): SqlOperationEntry {
   const method = 'eqlJsonContains'
   return {
     // See `fixedArityOperator` for the cast rationale.
@@ -653,7 +664,6 @@ function jsonContainsOperator(): SqlOperationDescriptor {
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: '{{self}} OPERATOR(public.@>) {{arg0}}::eql_v3.query_json',
         },
       })
@@ -674,7 +684,7 @@ type JsonSelectorOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte'
 function jsonSelectorOperator(
   method: string,
   op: JsonSelectorOp,
-): SqlOperationDescriptor {
+): SqlOperationEntry {
   return {
     self: {
       traits: [
@@ -728,7 +738,6 @@ function jsonSelectorOperator(
           returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
           lowering: {
             targetFamily: 'sql',
-            strategy: 'function',
             template:
               op === 'eq'
                 ? contains
@@ -754,7 +763,6 @@ function jsonSelectorOperator(
         returns: { codecId: PG_BOOL_CODEC_ID, nullable: false },
         lowering: {
           targetFamily: 'sql',
-          strategy: 'function',
           template: `eql_v3.${op}({{self}} -> {{arg0}}::text, {{arg1}}::${queryCast})`,
         },
       })
@@ -915,7 +923,6 @@ function ordTermExpression(
     returns: { codecId: ctx.selfCodec.codecId, nullable: true },
     lowering: {
       targetFamily: 'sql',
-      strategy: 'function',
       template: `eql_v3.${fn}({{self}})`,
     },
   })
@@ -979,7 +986,6 @@ function jsonPathOrdTermExpression(
     returns: { codecId: ctx.selfCodec.codecId, nullable: true },
     lowering: {
       targetFamily: 'sql',
-      strategy: 'function',
       // The operator form is canonical and structurally matches functional
       // indexes on `eql_v3.ord_term(col -> selector)`. The explicit text cast
       // prevents PostgreSQL from resolving the native jsonb accessor instead.

@@ -18,7 +18,7 @@ An EQL v3 encrypted column is a **Postgres domain over `jsonb`** (`public.eql_v3
    expects a full storage envelope.
 
 This covers the `pg` and `postgres-js` drivers with no ORM — plain Node
-services, Hono, edge functions. If you use Drizzle, Prisma Next, or the
+services, Hono, edge functions. If you use Drizzle, Prisma 8, or the
 Supabase client, those integrations emit correct operands for you: see
 `stash-drizzle`, `stash-prisma`, `stash-supabase` instead.
 
@@ -182,7 +182,7 @@ package, whose source lives in
 A given `stash` release carries one resolved bundle, so the same CLI version
 always installs the same SQL. A *database*, though, is on whatever bundle was
 last applied to it, and different databases drift apart until each is upgraded
-— and the Prisma Next adapter never goes through the CLI at all, installing
+— and the Prisma 8 adapter never goes through the CLI at all, installing
 and upgrading the bundle pinned by `@cipherstash/stack-prisma` through its own
 migrations. Ask the database (3 below) rather than the client.
 

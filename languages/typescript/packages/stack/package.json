@@ -1,6 +1,6 @@
 {
 	"name": "@cipherstash/stack",
-	"version": "1.2.1",
+	"version": "1.3.0",
 	"description": "CipherStash Stack for TypeScript and JavaScript",
 	"keywords": [
 		"encrypted",
@@ -205,20 +205,20 @@
 	},
 	"devDependencies": {
 		"@cipherstash/eql": "workspace:^",
-		"@clack/prompts": "^1.8.1",
-		"@clerk/backend": "3.26.5",
-		"@supabase/postgrest-js": "2.118.0",
-		"@supabase/supabase-js": "^2.118.0",
+		"@clack/prompts": "^1.9.0",
+		"@clerk/backend": "3.36.2",
+		"@supabase/postgrest-js": "2.120.0",
+		"@supabase/supabase-js": "^2.120.0",
 		"@types/pg": "^8.23.1",
 		"@types/uuid": "^11.0.0",
 		"dotenv": "17.4.2",
 		"drizzle-orm": "^0.45.4",
 		"execa": "^9.5.2",
-		"fast-check": "^4.10.2",
+		"fast-check": "^4.11.0",
 		"fta-cli": "3.1.0",
 		"json-schema-to-typescript": "^15.0.2",
 		"pg": "8.23.1",
-		"postgres": "^3.4.8",
+		"postgres": "^3.4.10",
 		"tsup": "catalog:repo",
 		"tsx": "catalog:repo",
 		"typescript": "catalog:repo",
@@ -233,7 +233,7 @@
 		"@cipherstash/protect-ffi": "workspace:*",
 		"evlog": "1.11.0",
 		"uuid": "14.0.3",
-		"zod": "3.25.76"
+		"zod": "4.6.7"
 	},
 	"//optionalDependencies": "@cipherstash/auth ships per-platform native bindings as optional peerDependencies. pnpm does not auto-install platform-matched optional peer deps, so we declare them here as optionalDependencies — pnpm then picks the binary matching the host's os/cpu (from each sub-package's own package.json) and ignores the rest. Required because @cipherstash/stack re-exports the Node auth strategies (OidcFederationStrategy, AccessKeyStrategy, …). All seven are workspace packages in one changesets `fixed` group, so `workspace:*` packs the same exact version for each.",
 	"optionalDependencies": {
@@ -245,6 +245,6 @@
 		"@cipherstash/auth-win32-x64-msvc": "workspace:*"
 	},
 	"engines": {
-		"node": ">=22"
+		"node": ">=24"
 	}
 }

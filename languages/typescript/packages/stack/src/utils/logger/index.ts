@@ -14,19 +14,22 @@ export type LogLevel = 'debug' | 'info' | 'error'
 const validLevels: readonly LogLevel[] = ['debug', 'info', 'error'] as const
 
 function levelFromEnv(): LogLevel {
-  // `process` is absent in a Worker or Deno isolate. This module is reachable
-  // from `@cipherstash/stack/adapter-kit` (which re-exports `logger`), and the
-  // Supabase, Drizzle and Prisma Next adapters all value-import that entry — an
-  // unguarded read here is a ReferenceError at import time on those runtimes.
+  // `process` is absent in a Worker or Deno isolate. An unguarded read here
+  // is a `ReferenceError` at import time on those runtimes. The Supabase,
+  // Drizzle, and Prisma 8 adapters all value-import
+  // `@cipherstash/stack/adapter-kit`. That entry re-exports `logger`, so
+  // the adapters load this module.
   //
-  // The `!process.env` half only keeps THIS read safe; it does not make a
-  // partial polyfill (`globalThis.process = {}`) survive import. `initStackLogger()`
-  // runs at module scope below and calls evlog's `initLogger`, whose
-  // `detectEnvironment()` and `isDev()` guard `typeof process` but then read
-  // `process.env.NODE_ENV` — a TypeError under exactly that shape. So the guard
-  // is cheap local correctness, not support for partial polyfills; supporting
-  // those needs the evlog call site guarded too, and a `process: {}` case added
-  // to `__tests__/helpers/process-free-realm.mjs`.
+  // The `!process.env` half only makes this one read safe. A partial
+  // polyfill, `globalThis.process = {}`, still fails at import.
+  // `initStackLogger()` runs at module scope below and calls evlog's
+  // `initLogger`. In `initLogger`, `detectEnvironment()` and `isDev()` check
+  // `typeof process` and then read `process.env.NODE_ENV`. That read throws
+  // a `TypeError` when `process` is `{}`.
+  //
+  // The guard therefore does not support partial polyfills. To support
+  // them, guard the evlog call site too, and add a `process: {}` case to
+  // `__tests__/helpers/process-free-realm.mjs`.
   const env =
     typeof process === 'undefined' || !process.env
       ? undefined

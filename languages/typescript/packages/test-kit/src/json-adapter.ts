@@ -29,7 +29,7 @@ export type JsonTableSpec = Readonly<{
 /**
  * Adapter seam for the shared encrypted-JSON integration suite.
  *
- * Drizzle and Prisma Next implement the same containment, selector-comparison,
+ * Drizzle and Prisma 8 implement the same containment, selector-comparison,
  * and selector-ordering contract through their public surfaces. Supabase is
  * deliberately absent: EQL 3.0.2 typed JSON query operands cannot be expressed
  * through PostgREST, and its dedicated boundary suite asserts that rejection.

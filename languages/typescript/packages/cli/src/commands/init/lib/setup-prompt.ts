@@ -152,7 +152,7 @@ function readPathGuidance(integration: Integration): string {
     case 'supabase':
       return 'selects through the `encryptedSupabase` wrapper decrypt transparently'
     case 'prisma-next':
-      return 'the encrypted fields decrypt through the Prisma Next client'
+      return 'the encrypted fields decrypt through the Prisma 8 client'
     default:
       return 'call `decryptModel(row, usersSchema)` — or `bulkDecryptModels` for a set — before returning the value to callers'
   }
@@ -199,7 +199,7 @@ const SKILL_PURPOSES: Record<string, string> = {
   'stash-supabase':
     'Supabase-specific patterns: `encryptedSupabase` wrapper, encrypted query filters, transparent decryption, the rollout/cutover walkthrough',
   'stash-prisma':
-    'Prisma Next-specific patterns: `cipherstash.*` field constructors, migration flow, encrypted query operators',
+    'Prisma 8-specific patterns: `cipherstash.*` field constructors, migration flow, encrypted query operators',
   'stash-indexing':
     'index recipes for encrypted columns — the `eql_v3` extractor functional indexes, Supabase/managed-Postgres constraints, EXPLAIN verification',
   'stash-postgres':
@@ -523,7 +523,7 @@ function planSharedNotDoBlock(ctx: SetupPromptContext): string[] {
       // `supabase db reset` rather than `migration up`: it is the command an
       // agent on a local Supabase project would actually reach for, and it
       // drops the database — the most important one in a do-not-run list.
-      'Run schema migrations (`drizzle-kit migrate`, `supabase db reset`, `prisma migrate`, etc.).',
+      'Run schema migrations (`drizzle-kit migrate`, `supabase db reset`, `prisma db migrate`, etc.).',
     ),
     bullet(
       'Modify the placeholder encryption client beyond what is required to read it.',

@@ -54,10 +54,10 @@ describe('CLI live-Postgres CI contract', () => {
     const versions = runTests.strategy.matrix['postgres-version']
 
     expect(versions).toEqual([16, 17])
-    expect(runTests.strategy.matrix['node-version']).toEqual([22, 24])
+    expect(runTests.strategy.matrix['node-version']).toEqual([24, 26])
     expect(runTests.strategy.matrix.exclude).toEqual([
-      { 'node-version': 22, 'postgres-version': 17 },
-      { 'node-version': 24, 'postgres-version': 16 },
+      { 'node-version': 24, 'postgres-version': 17 },
+      { 'node-version': 26, 'postgres-version': 16 },
     ])
     expect(runTests.services.postgres.image).toContain(
       '$' + '{{ matrix.postgres-version }}',

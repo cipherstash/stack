@@ -34,11 +34,11 @@ The entry point, for humans and agents alike:
 ```bash
 npx stash init              # PostgreSQL / Drizzle / Prisma (auto-detected)
 npx stash init --supabase   # Supabase
-npx stash init --prisma     # Prisma Next
+npx stash init --prisma     # Prisma 8
 npx stash init --drizzle --supabase   # Drizzle on Supabase (the flags combine)
 ```
 
-`stash init` installs the CLI as a project dev dependency, so subsequent commands can drop the `npx`. The CLI is package-manager aware — before init, use whichever one-shot runner your project uses (`npx`, `pnpm dlx`, `bunx`, `yarn dlx`). Installs are **pinned to the exact `@cipherstash/*` versions this CLI release shipped with** (never bare dist-tags, which can lag behind a release), and init flags any already-installed `@cipherstash/*` package whose resolved version differs from the release's. The fix depends on direction, and init says which applies: an **older** install should be aligned to the release (init offers the exact command); a **newer** install must NOT be downgraded — update the `stash` CLI to the matching release instead (init prints that command too). **Non-interactively, an older ("behind") skew is fatal** — init refuses with a non-zero exit and the align command rather than scaffolding against mismatched packages and reporting a false success. Interactively it offers to align. **Init installs the agent skills first, before anything else.** The per-integration set — the `stash-*` skills bundled in the `stash` tarball, chosen by integration — is copied into `.claude/skills/` when Claude Code is detected — the `claude` binary on `PATH`, or a `.claude/` directory in the project — and into `.codex/skills/` for Codex, both when both are detected. `--target claude-code|codex` names the destination explicitly and skips detection. Skills install ahead of authentication deliberately: it is the only step needing neither network nor credentials, so the guidance survives a run that later fails at auth, at the database URL, or at EQL — which is when it is needed most. The summary reports the outcome either way, and `.cipherstash/context.json` records the names under `installedSkills`. When no agent is detected nothing is written and the summary says so, with the command that will install them. Likewise, if the EQL extension isn't installed at the end, init reports **"Setup incomplete"** and exits non-zero — it never claims a setup is complete when encryption would fail at query time. Integrations that install EQL through a migration are the exception and exit 0: **Prisma Next** installs it via the top-level `prisma-next migrate`, and the **Drizzle** and **local Supabase** flows (a Supabase project with a local `supabase/` directory — a hosted one with no CLI scaffolding installs directly) *generate* an EQL migration, which init reports honestly as "EQL migration generated — apply it with `drizzle-kit migrate`" (Supabase: `supabase db reset` locally, `supabase db push` remotely) rather than claiming the extension is already installed. Re-running init over a project whose install migration is already on disk reports "EQL migration **already present**" — same apply step, same zero exit, no claim that this run generated anything.
+`stash init` installs the CLI as a project dev dependency, so subsequent commands can drop the `npx`. The CLI is package-manager aware — before init, use whichever one-shot runner your project uses (`npx`, `pnpm dlx`, `bunx`, `yarn dlx`). Installs are **pinned to the exact `@cipherstash/*` versions this CLI release shipped with** (never bare dist-tags, which can lag behind a release), and init flags any already-installed `@cipherstash/*` package whose resolved version differs from the release's. The fix depends on direction, and init says which applies: an **older** install should be aligned to the release (init offers the exact command); a **newer** install must NOT be downgraded — update the `stash` CLI to the matching release instead (init prints that command too). **Non-interactively, an older ("behind") skew is fatal** — init refuses with a non-zero exit and the align command rather than scaffolding against mismatched packages and reporting a false success. Interactively it offers to align. **Init installs the agent skills first, before anything else.** The per-integration set — the `stash-*` skills bundled in the `stash` tarball, chosen by integration — is copied into `.claude/skills/` when Claude Code is detected — the `claude` binary on `PATH`, or a `.claude/` directory in the project — and into `.codex/skills/` for Codex, both when both are detected. `--target claude-code|codex` names the destination explicitly and skips detection. Skills install ahead of authentication deliberately: it is the only step needing neither network nor credentials, so the guidance survives a run that later fails at auth, at the database URL, or at EQL — which is when it is needed most. The summary reports the outcome either way, and `.cipherstash/context.json` records the names under `installedSkills`. When no agent is detected nothing is written and the summary says so, with the command that will install them. Likewise, if the EQL extension isn't installed at the end, init reports **"Setup incomplete"** and exits non-zero — it never claims a setup is complete when encryption would fail at query time. Integrations that install EQL through a migration are the exception and exit 0: **Prisma 8** installs it via the top-level `prisma db migrate`, and the **Drizzle** and **local Supabase** flows (a Supabase project with a local `supabase/` directory — a hosted one with no CLI scaffolding installs directly) *generate* an EQL migration, which init reports honestly as "EQL migration generated — apply it with `drizzle-kit migrate`" (Supabase: `supabase db reset` locally, `supabase db push` remotely) rather than claiming the extension is already installed. Re-running init over a project whose install migration is already on disk reports "EQL migration **already present**" — same apply step, same zero exit, no claim that this run generated anything.
 
 **If you are an agent, do this first:**
 
@@ -99,6 +99,39 @@ The working loop is:
    and every later command authenticates silently.
 4. To confirm, trust the event stream or run any authenticated command —
    never inspect `~/.cipherstash` (see "Never read these").
+
+**When to start it.** Start this loop yourself whenever local work stops on
+missing credentials. That includes a `stash` command, a test, or an SDK in any
+language (TypeScript, Rust, Go) reporting `NOT_AUTHENTICATED`, "no
+credentials", "no client key", or "run `stash auth login`", except a client
+built from `@cipherstash/stack/wasm-inline`. That one never reads the profile,
+so a login does not help it: it needs `clientId` and `clientKey` in its config
+(see `stash-edge`). It also includes a
+profile that exists but has no key for the workspace the code uses. A login
+gives a key for the workspace the user approves in the browser, and the
+command has no flag to choose it. So tell the user which workspace to
+approve: the one the error names, or the one in `CS_WORKSPACE_CRN`. After
+`device_bound`, run the failing command again to confirm it works. Do not
+stop the task to hand the problem back. Do not ask the user to paste `CS_*`
+values. And do not run `stash env` to get local credentials, because it mints
+a new access key each time it runs. The user only has to open one link.
+
+`stash` is a Node CLI, and needs Node 22 or later. If `npx` is not available
+where the code runs (a sandbox for a Go or Rust service, say), say so, and ask
+the user to install Node there or to run `stash auth login` in that
+environment themselves.
+
+**Choose the region; do not guess it.** With `--json`, without a terminal, or
+with `CI=true` (or `CI=1`), `auth login` needs `--region` (or
+`STASH_REGION`). Without either, it exits with "Cannot resolve a region
+without a prompt". A workspace lives in one region:
+
+- If a `CS_WORKSPACE_CRN` is in view, use the region it names
+  (`crn:<region>.<provider>:<workspace-id>`).
+- Otherwise ask the user, offering the slugs from
+  `npx stash auth regions --json`.
+
+A login in another region does not reach a workspace in this one.
 
 **Authenticate before `stash init`.** Init's authenticate step uses the interactive path, so an agent running `init` unauthenticated makes the CLI try to open a browser on the agent's machine — and in a non-TTY it exits with `region_required` unless `--region` or `STASH_REGION` is set. Once a valid token exists, init logs `Using workspace X (region)` and moves on silently.
 
@@ -213,9 +246,9 @@ export default defineConfig({
 | Option | Required | Default | Purpose |
 |---|---|---|---|
 | `databaseUrl` | yes | — | PostgreSQL connection string |
-| `client` | no | `./src/encryption/index.ts` | Encryption client, loaded by `eql validate`, `encrypt backfill` and `decrypt backfill` (`schema build` only writes here; `encrypt drop` and the other `decrypt` commands resolve against the database). **Not required in Prisma Next projects** — see below. |
+| `client` | no | `./src/encryption/index.ts` | Encryption client, loaded by `eql validate`, `encrypt backfill` and `decrypt backfill` (`schema build` only writes here; `encrypt drop` and the other `decrypt` commands resolve against the database). **Not required in Prisma 8 projects** — see below. |
 
-In a **Prisma Next** project there is deliberately no client file: encrypted columns are declared in the PSL contract. When the configured `client` path is missing, `encrypt backfill` — the only command that loads it — detects Prisma Next, reads the emitted `contract.json` (searched at `src/prisma/`, `prisma/`, then the project root), and derives the schemas with the adapter's own `deriveStackSchemasV3`, so the CLI's schema view matches the application's. (`encrypt status` and `encrypt drop` never read the client file; they resolve against the database.) Both `@cipherstash/stack-prisma` and `@cipherstash/stack` are resolved from *your* project, not the CLI's dependency tree. Run `prisma-next contract emit` first; if the contract declares no `cipherstash.*()` column, the command says so rather than reporting a missing client file.
+In a **Prisma 8** project there is deliberately no client file: encrypted columns are declared in the PSL contract. When the configured `client` path is missing, `encrypt backfill` — the only command that loads it — detects Prisma 8, reads the emitted `contract.json` (searched at `src/prisma/`, `prisma/`, then the project root), and derives the schemas with the adapter's own `deriveStackSchemasV3`, so the CLI's schema view matches the application's. (`encrypt status` and `encrypt drop` never read the client file; they resolve against the database.) Both `@cipherstash/stack-prisma` and `@cipherstash/stack` are resolved from *your* project, not the CLI's dependency tree. Run `prisma contract emit` first; if the contract declares no `cipherstash.*()` column, the command says so rather than reporting a missing client file.
 
 Resolved by walking up from `process.cwd()`, like `tsconfig.json`. `stash init` scaffolds it; `stash eql install` offers to.
 
@@ -237,18 +270,18 @@ Seven mechanical steps, no agent handoff. It prompts only when it can't pick a s
 1. **Install agent skills** — copies the per-integration `stash-*` skills into `.claude/skills/` and/or `.codex/skills/`, per detection or `--target`. First deliberately: it needs no network and no credentials, so the guidance survives a failure in any step below.
 2. **Authenticate** — silent when a valid token exists.
 3. **Resolve database** — per the resolution order above; verifies the connection.
-4. **Build schema** — auto-detects Drizzle, Supabase, and Prisma Next, writes the placeholder encryption client, and writes `.cipherstash/context.json`. **Prisma Next is the exception:** it derives schemas from `contract.json`, so no encryption-client file is written and none is needed.
+4. **Build schema** — auto-detects Drizzle, Supabase, and Prisma 8, writes the placeholder encryption client, and writes `.cipherstash/context.json`. **Prisma 8 is the exception:** it derives schemas from `contract.json`, so no encryption-client file is written and none is needed.
 5. **Install dependencies** — one combined prompt for `@cipherstash/stack` and `stash`.
-6. **Install EQL** — always EQL v3, migration-first wherever there is a migration history to land in. Drizzle generates `eql migration --drizzle`; a Supabase project with a local `supabase/` directory generates `eql migration --supabase`; Prisma Next installs through `prisma-next migrate`; everything else (including a hosted Supabase project with no CLI scaffolding) installs directly. The migration routes leave EQL **generated, not applied** — the summary says so, and you run the migrate step yourself.
+6. **Install EQL** — always EQL v3, migration-first wherever there is a migration history to land in. Drizzle generates `eql migration --drizzle`; a Supabase project with a local `supabase/` directory generates `eql migration --supabase`; Prisma 8 installs through `prisma db migrate`; everything else (including a hosted Supabase project with no CLI scaffolding) installs directly. The migration routes leave EQL **generated, not applied** — the summary says so, and you run the migrate step yourself.
 7. **Gather context** — summarises what was detected.
 
 Flags: `--supabase`, `--drizzle`, `--prisma`, `--region <slug>`, `--target <claude-code|codex>`.
 
-**The integration flags combine.** `stash init --drizzle --supabase` is a Drizzle project on Supabase: the EQL migration goes into your Drizzle migrations folder (drizzle-kit owns the history there) with the Supabase role grants appended, both adapter packages are installed, and the database-URL resolver may use `supabase status` to find a local stack. `--prisma` combined with another flag still takes the Prisma Next route. Combined flags are recorded together as the referrer (`drizzle-supabase`), exactly as `stash auth login --drizzle --supabase` does. This is `init` only — `eql migration` takes exactly one target (see below).
+**The integration flags combine.** `stash init --drizzle --supabase` is a Drizzle project on Supabase: the EQL migration goes into your Drizzle migrations folder (drizzle-kit owns the history there) with the Supabase role grants appended, both adapter packages are installed, and the database-URL resolver may use `supabase status` to find a local stack. `--prisma` combined with another flag still takes the Prisma 8 route. Combined flags are recorded together as the referrer (`drizzle-supabase`), exactly as `stash auth login --drizzle --supabase` does. This is `init` only — `eql migration` takes exactly one target (see below).
 
 | Generated file | Purpose |
 |---|---|
-| `./src/encryption/index.ts` | Placeholder encryption client — declare encrypted columns here, or let `plan`/`impl` do it. **Not written for Prisma Next** (`--prisma`), which derives schemas from `contract.json` |
+| `./src/encryption/index.ts` | Placeholder encryption client — declare encrypted columns here, or let `plan`/`impl` do it. **Not written for Prisma 8** (`--prisma`), which derives schemas from `contract.json` |
 | `.cipherstash/context.json` | Detected facts: integration, package manager, schemas, env key names, and the skills installed (`installedSkills`). CLI-owned; never hand-edit |
 | `.claude/skills/` or `.codex/skills/` | The per-integration `stash-*` skills, when an agent is detected or `--target` names one |
 | `stash.config.ts` | Scaffolded if missing |
@@ -392,11 +425,13 @@ Gets a project from zero to a direct EQL v3 install. It loads an existing `stash
 | `--supabase` | Supabase-compatible install; grants `anon`, `authenticated`, and `service_role` |
 | `--database-url <url>` | One-shot install (see below) |
 
+**In a Prisma project `eql install` stops and points at Prisma's migrations**, because Prisma installs the EQL bundle itself. In a Prisma 8 project the message names `prisma db migrate`. In a project still on the Prisma Next preview (a `prisma-next.config.*`, a `prisma-next` dependency, or an `@prisma/orm-*` package at 0.x) it names `prisma-next migrate`, and says to upgrade to Prisma 8, which current `@cipherstash/stack-prisma` releases need (the steps are in the `stash-prisma` skill). `--force` runs the standalone installer anyway.
+
 **Non-`postgres` roles.** The Supabase grants include three owner-scoped `ALTER DEFAULT PRIVILEGES FOR ROLE postgres` statements that only a member of `postgres` can run. When the connecting role is not a member (checked up front), the install still succeeds and is **complete**: the bundle and every plain `GRANT` are applied, covering all existing objects. The skipped statements are printed under "Optional SQL — requires postgres" purely as information — they only cover EQL objects `postgres` might later create outside stash tooling, and every `stash eql install`/`eql upgrade` re-grants all objects anyway (the generated Supabase migration wraps them in a membership guard, so it is safe for any role). Do not treat them as a required follow-up, and never work around a grants failure by disabling anything — the install itself is no longer rolled back by a grants failure (the bundle commits in its own transaction; grants run after it), and a plain re-run of `eql install` re-applies the grants on an already-installed database.
 
 The removed `--eql-version`, `--latest`, `--drizzle`, `--migration`, `--direct`, `--migrations-dir`, and `--exclude-operator-family` options fail clearly instead of being ignored. A request for EQL v2 points dump-recovery users to the upstream EQL 2.3.1 SQL release. New installs are EQL v3 only; its pinned bundle self-adapts when a database role cannot create the optional operator family.
 
-**`--database-url` is a one-shot.** It installs against that database and leaves the project untouched — no config is loaded, and none is scaffolded, nor is an encryption client. This lets `npx --package=stash@1.2.1 stash eql install --database-url 'postgres://...'` run in a bare project with no CipherStash dependencies while pinning the CLI to this skill's release. It also means the flag always wins: loading a config could pick up a parent-directory `databaseUrl` literal and install against the wrong database.
+**`--database-url` is a one-shot.** It installs against that database and leaves the project untouched — no config is loaded, and none is scaffolded, nor is an encryption client. This lets `npx --package=stash@1.3.0 stash eql install --database-url 'postgres://...'` run in a bare project with no CipherStash dependencies while pinning the CLI to this skill's release. It also means the flag always wins: loading a config could pick up a parent-directory `databaseUrl` literal and install against the wrong database.
 
 **The install verifies the bundle before it runs it.** Before connecting, `eql install` hashes the SQL it resolved from `@cipherstash/eql` and compares it against the `installSqlSha256` that release attests to. A mismatch refuses — naming both digests and the resolved path — rather than executing SQL the version number does not vouch for; nothing is opened and nothing is sent. In practice this only fires on a corrupt or tampered `node_modules`, since the bundle and its manifest are emitted by the same build.
 
@@ -434,7 +469,7 @@ stash eql migration --supabase             # supabase/migrations/<timestamp>_cip
 | Flag | Description |
 |---|---|
 | `--drizzle` | Emit a Drizzle custom migration (via `drizzle-kit generate --custom`, then inject the SQL). Requires `drizzle-kit`, and a `drizzle.config.ts` that can read `DATABASE_URL` — stash loads your `.env`/`.env.local` and passes the URL it resolves down to the child, so the usual `dotenv -e .env.local -- drizzle-kit …` wrapper is not needed. |
-| `--prisma` | **Not needed** — Prisma Next installs the EQL bundle through its own migration framework (the extension pack's `migrations/cipherstash/` contract space; run `prisma-next migrate`). The flag exists only to say so and point you there. |
+| `--prisma` | **Not needed** — Prisma 8 installs the EQL bundle through its own migration framework (the extension pack's `migrations/cipherstash/` contract space; run `prisma db migrate`). The flag exists only to say so and point you there. |
 | `--supabase` | Alone: write the install into `supabase/migrations/`, so it survives `supabase db reset`. With `--drizzle`: append the Supabase role grants (`eql_v3` + `eql_v3_internal` → `anon`, `authenticated`, `service_role`) instead. Harmless when you connect directly as `postgres`; needed when the same tables are reached via PostgREST/RLS. |
 | `--name <name>` | Migration name (Drizzle). Default `install-eql`. Letters, numbers, `-`, and `_` only — anything else is rejected. |
 | `--out <path>` | Where the migration is written. Drizzle: your `drizzle.config.ts` `out` decides that — stash follows the path drizzle-kit reports and warns if it differs from this flag. `--out` is only the fallback directory to search (default `drizzle`) when drizzle-kit reports no path. Supabase: leave it alone — see below. |
@@ -617,7 +652,7 @@ Chunked, resumable, idempotent. Walks the table in keyset-pagination order, encr
 
 Backfill requires a `public.eql_v3_*` target column, records version 3 and the `dropped` target phase in `.cipherstash/migrations.json`, then prints the next steps: switch the application to the encrypted column by name and run `stash encrypt drop`. A missing, plaintext, or legacy v2 target is rejected before encryption begins.
 
-**Prisma Next.** Works with no encryption client file — schemas come from the emitted `contract.json` (see [`client`](#configuration)). Backfill also bootstraps the `cipherstash.cs_migrations` tracking schema itself, since the Prisma Next flow installs EQL through the `prisma-next` migration graph rather than `stash eql install` (which is what creates that schema elsewhere). Both steps are idempotent.
+**Prisma 8.** Works with no encryption client file — schemas come from the emitted `contract.json` (see [`client`](#configuration)). Backfill also bootstraps the `cipherstash.cs_migrations` tracking schema itself, since the Prisma 8 flow installs EQL through the Prisma migration graph rather than `stash eql install` (which is what creates that schema elsewhere). Both steps are idempotent.
 
 **Dual-write precondition.** The application must already write both `<col>` and `<col>_encrypted` on every insert and update. Otherwise rows written *during* the backfill land in plaintext only, silently. The first run prompts (interactive) or requires `--confirm-dual-writes-deployed` (non-interactive), then records `dual_writing`. Resumes don't re-prompt.
 
@@ -662,7 +697,7 @@ The reverse lifecycle: moving encrypted columns back to plaintext, for leaving C
 `plan` with no flags is the read-only overview: each encrypted column, its proposed twin and type, and the next command. With `--table` (optionally `--column`, `--plaintext-column`) it generates the change that adds the twins, **nullable**:
 
 - **Drizzle:** prints the schema lines (`email: text('email'),`, `bigint(…, { mode: 'bigint' })`, `timestamp(…, { withTimezone: true })`, …) for `drizzle-kit generate`. It writes no file on purpose — a `--custom` ADD COLUMN never reaches drizzle-kit's snapshot, so the next `generate` would emit it again and fail with "column already exists".
-- **Everything else:** writes `<ts>_add_plaintext_<table>_<cols>.sql` (`ADD COLUMN IF NOT EXISTS`) into `--migrations-dir`. Prisma Next projects also get the contract change to make. `--dry-run` prints it instead.
+- **Everything else:** writes `<ts>_add_plaintext_<table>_<cols>.sql` (`ADD COLUMN IF NOT EXISTS`) into `--migrations-dir`. Prisma 8 projects also get the contract change to make. `--dry-run` prints it instead.
 
 When the twin already exists, `plan` adds nothing for it. If it already holds values, `plan` warns with the same text `decrypt backfill` refuses with (see below) and shows the backfill command with the flag still to choose. If it is the source column of a forward encryption that has not reached `dropped`, `plan` warns that the backfill will refuse it outright (see below).
 
@@ -694,7 +729,7 @@ The choice is recorded in `cs_migrations`. Later runs of the same reverse migrat
 
 **Whole first batch undecryptable → stop.** If the first chunk of a run decrypts nothing, the command stops before writing anything (`UndecryptableBatchError`): that is almost always credentials resolving to a different workspace or keyset. Re-run with `--continue-on-undecryptable` only when those rows really are lock-bound (or are the leftovers of an earlier run).
 
-**Credentials.** The backfill loads your encryption client exactly as `encrypt backfill` does — the client file, or the Prisma Next contract — so the **keyset precondition** above applies unchanged: export the `CS_*` values of the environment that wrote the data. Proxy-only deployments with no SDK client in the project cannot run it, exactly as they cannot run `encrypt backfill`.
+**Credentials.** The backfill loads your encryption client exactly as `encrypt backfill` does — the client file, or the Prisma 8 contract — so the **keyset precondition** above applies unchanged: export the `CS_*` values of the environment that wrote the data. Proxy-only deployments with no SDK client in the project cannot run it, exactly as they cannot run `encrypt backfill`.
 
 | Flag | Description |
 |---|---|
@@ -877,7 +912,7 @@ Required: `SUPERUSER`, **or** `CREATE` on the database *and* on the `public` sch
 
 ## Requirements
 
-- Node.js >= 22
+- Node.js >= 24
 - PostgreSQL with sufficient permissions (check with `stash eql preflight`)
 - `stash.config.ts` with a valid `databaseUrl` — or run `stash init` / `stash eql install` to scaffold it
 - Optional peer dependency: `@cipherstash/stack` >= 0.6.0 (required for the commands that load your encryption client)

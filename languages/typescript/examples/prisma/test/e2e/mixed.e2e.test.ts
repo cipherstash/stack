@@ -46,6 +46,7 @@ import {
 } from '@cipherstash/stack-prisma/v3'
 import { and } from '@prisma/orm-postgres/orm-client'
 import postgres from '@prisma/orm-postgres/runtime'
+import { contractFromJson } from '@prisma/orm-postgres/static'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Contract } from '../../src/prisma/contract.d'
 import contractJson from '../../src/prisma/contract.json' with { type: 'json' }
@@ -150,8 +151,8 @@ describe('Mixed-domain e2e (live PG + EQL v3 + ZeroKMS)', () => {
     const schemas = deriveStackSchemasV3(contractJson)
     const baseSdk = createCipherstashV3Sdk(encryptionClient, schemas)
     counting = wrapWithCounting(baseSdk)
-    db = postgres<Contract>({
-      contractJson,
+    db = postgres({
+      contract: contractFromJson<Contract>(contractJson),
       extensions: [createCipherstashV3RuntimeDescriptor({ sdk: counting.sdk })],
       middleware: [bulkEncryptMiddlewareV3(counting.sdk)],
     })

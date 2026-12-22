@@ -75,9 +75,9 @@ pub const STATUS_TERM: u32 = 11;
 /// only that — never a verdict on the value's integrity.
 pub const STATUS_FOREIGN_KEYSET: u32 = 12;
 
-// ---- The credential guest's codes (ADR-0005): `stack-profile`'s errors,
-// one number each, so a Go caller can tell a missing workspace from a
-// malformed file without parsing strings. `HomeDirNotFound` has no code:
+// ---- The credential guest's codes (stack-encrypt ADR-0005):
+// `stack-profile`'s errors, one number each, so a Go caller can tell a missing
+// workspace from a malformed file without parsing strings. `HomeDirNotFound` has no code:
 // the guest is given its directory and never resolves one.
 
 /// A profile file could not be read or written: the I/O error underneath

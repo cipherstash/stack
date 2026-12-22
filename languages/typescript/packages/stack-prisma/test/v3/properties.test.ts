@@ -58,7 +58,7 @@ import {
   EXPOSED_DOMAIN_ENTRIES,
   V3_CODEC_IDS,
   V3_DOMAIN_META_BY_CODEC_ID,
-  V3_FACTORY_BY_NATIVE_TYPE,
+  V3_FACTORY_BY_CODEC_ID,
   type V3CastAs,
   type V3DomainMeta,
 } from '../../src/v3/catalog'
@@ -202,7 +202,6 @@ describe('property: constructor ↔ domain totality (authoring namespace)', () =
     {
       output: {
         codecId: string
-        nativeType: string
         typeParams: { castAs: V3CastAs; capabilities: unknown }
       }
     }
@@ -215,7 +214,6 @@ describe('property: constructor ↔ domain totality (authoring namespace)', () =
           const ctor = ns[v3PascalName(meta.bareDomain)]
           expect(ctor).toBeDefined()
           expect(ctor?.output.codecId).toBe(codecId)
-          expect(ctor?.output.nativeType).toBe(meta.nativeType)
           expect(meta.nativeType.startsWith('public.')).toBe(true)
           expect(ctor?.output.typeParams.castAs).toBe(meta.castAs)
           // toEqual treats an absent searchableJson key as equal to an
@@ -459,13 +457,13 @@ describe('property: operator-gating totality (every domain × every operator)', 
 })
 
 describe('property: derivation round-trip (contract → deriveStackSchemasV3)', () => {
-  function contractFor(codecId: string, nativeType: string) {
+  function contractFor(codecId: string) {
     return {
       storage: {
         namespaces: {
           public: {
             entries: {
-              table: { user: { columns: { c: { codecId, nativeType } } } },
+              table: { user: { columns: { c: { codecId } } } },
             },
           },
         },
@@ -476,9 +474,7 @@ describe('property: derivation round-trip (contract → deriveStackSchemasV3)', 
   it('every codec id derives a column whose domain identity equals the original', () => {
     fc.assert(
       fc.property(fc.constantFrom(...ALL_DOMAIN_ENTRIES), ([codecId, meta]) => {
-        const tables = deriveStackSchemasV3(
-          contractFor(codecId, meta.nativeType),
-        )
+        const tables = deriveStackSchemasV3(contractFor(codecId))
         expect(tables).toHaveLength(1)
         const table = tables[0]
         expect(table?.tableName).toBe('user')
@@ -496,10 +492,10 @@ describe('property: derivation round-trip (contract → deriveStackSchemasV3)', 
   })
 
   it('(codec id) ⟺ (public.* domain) is bijective through the factory map', () => {
-    expect(V3_FACTORY_BY_NATIVE_TYPE.size).toBe(V3_CODEC_IDS.length)
+    expect(V3_FACTORY_BY_CODEC_ID.size).toBe(V3_CODEC_IDS.length)
     fc.assert(
-      fc.property(fc.constantFrom(...ALL_DOMAIN_ENTRIES), ([, meta]) => {
-        const factory = V3_FACTORY_BY_NATIVE_TYPE.get(meta.nativeType)
+      fc.property(fc.constantFrom(...ALL_DOMAIN_ENTRIES), ([codecId, meta]) => {
+        const factory = V3_FACTORY_BY_CODEC_ID.get(codecId)
         expect(factory).toBeDefined()
         expect(factory?.('c').getEqlType()).toBe(meta.nativeType)
       }),
@@ -512,9 +508,7 @@ describe('property: derivation round-trip (contract → deriveStackSchemasV3)', 
       fc.property(fc.string(), (codecId) => {
         fc.pre(!known.has(codecId))
         expect(isCipherstashV3CodecId(codecId)).toBe(false)
-        expect(
-          deriveStackSchemasV3(contractFor(codecId, 'public.eql_v3_text')),
-        ).toHaveLength(0)
+        expect(deriveStackSchemasV3(contractFor(codecId))).toHaveLength(0)
       }),
     )
   })

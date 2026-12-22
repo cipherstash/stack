@@ -13,15 +13,16 @@ This repository is the CipherStash Stack monorepo for JavaScript/TypeScript. It 
 | `stash` | CipherStash CLI |
 | `@cipherstash/nextjs` | Next.js helpers |
 | `@cipherstash/migrate` | Plaintext-to-encrypted column migration tooling |
-| `@cipherstash/stack-prisma` | Prisma Next integration (searchable field-level encryption for Postgres) |
+| `@cipherstash/manage` | Management SDK for CTS and ZeroKMS: access keys, members, OIDC providers, workspaces, keysets and clients |
+| `@cipherstash/stack-prisma` | Prisma 8 integration (searchable field-level encryption for Postgres) |
 | `@cipherstash/stack-drizzle` | Drizzle ORM integration for `@cipherstash/stack` (EQL v3) |
 | `@cipherstash/stack-supabase` | Supabase integration for `@cipherstash/stack` (EQL v3) |
 | `@cipherstash/wizard` | AI-powered encryption setup |
 | `@cipherstash/protect-ffi` | Native FFI bindings to the CipherStash Client SDK — the Rust core `@cipherstash/stack` encrypts and decrypts through |
 | `@cipherstash/protect-ffi-darwin-arm64`<br>`@cipherstash/protect-ffi-darwin-x64`<br>`@cipherstash/protect-ffi-linux-arm64-gnu`<br>`@cipherstash/protect-ffi-linux-x64-gnu`<br>`@cipherstash/protect-ffi-linux-x64-musl`<br>`@cipherstash/protect-ffi-win32-x64-msvc` | Prebuilt per-platform binaries for `@cipherstash/protect-ffi`. Installed as optional dependencies; one is selected at load time for the host platform |
-| `@cipherstash/auth` | Authentication strategies for CipherStash (napi-rs native binding, with a WASM build for edge runtimes) — imported from `cipherstash/cipherstash-suite` with the `stack-auth` crate it wraps |
+| `@cipherstash/auth` | Authentication strategies for CipherStash (napi-rs native binding, with a WASM build for edge runtimes, plus the `./next` and `./start` framework adapters) — imported from `cipherstash/cipherstash-suite` with the `stack-auth` crate it wraps |
 | `@cipherstash/auth-darwin-arm64`<br>`@cipherstash/auth-darwin-x64`<br>`@cipherstash/auth-linux-arm64-gnu`<br>`@cipherstash/auth-linux-x64-gnu`<br>`@cipherstash/auth-linux-x64-musl`<br>`@cipherstash/auth-win32-x64-msvc` | Prebuilt per-platform binaries for `@cipherstash/auth`. Installed as optional peer dependencies; one is selected at load time for the host platform |
-| `@cipherstash/eql` | Encrypt Query Language — the PostgreSQL SQL bundle (`eql_v3` schema: domains, operators, index-term extractors) that stores and queries encrypted payloads, plus its generated TypeScript types. Applied by `stash eql install` and by the Prisma Next adapter's migrations. Released in lockstep with the `eql-bindings` Rust crate, which emits the payloads this SQL reads |
+| `@cipherstash/eql` | Encrypt Query Language — the PostgreSQL SQL bundle (`eql_v3` schema: domains, operators, index-term extractors) that stores and queries encrypted payloads, plus its generated TypeScript types. Applied by `stash eql install` and by the Prisma 8 adapter's migrations. Released in lockstep with the `eql-bindings` Rust crate, which emits the payloads this SQL reads |
 
 This repository also carries the source of the **`eql-bindings`** Rust crate
 (`packages/eql/crates/eql-bindings`), published to crates.io and released in
@@ -208,14 +209,8 @@ against their union in a single equality; the separate lists feed separate
 predicates (only publishers' workflows have their sibling jobs held read-only).
 The jobs that may write to the repository are a reviewed allowlist that includes
 every OIDC holder. The distinction matters because OIDC is a transport, not itself a
-publishing capability: `claude-review.yml` exchanges its token with Anthropic
-for an inference-only API credential, while the registry-bound release
-workflows exchange theirs with npm or crates.io. `claude-review.yml` passes the
-job's own `GITHUB_TOKEN` to the action as `github_token`. Without that input
-the action makes a second exchange, for a Claude GitHub App installation token
-with write access to contents, pull requests and issues, which the job's
-`permissions:` block does not limit. With it, the job's `contents: read` and
-`pull-requests: write` are what a review can do on GitHub. Every grant remains
+publishing capability, so a job that exchanges it for anything other than a
+registry credential is listed apart from the publishers. Every grant remains
 per job, never at workflow level, and any new holder or writer must be
 justified in the same diff.
 

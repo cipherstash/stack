@@ -6,6 +6,11 @@ mod query_op;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
+// rustls is a dependency only for its `prefer-post-quantum` feature (see
+// Cargo.toml); nothing calls it directly.
+#[cfg(not(target_arch = "wasm32"))]
+use rustls as _;
+
 use client_options::NewClientOptions;
 #[cfg(not(target_arch = "wasm32"))]
 use client_options::{EnsureKeysetOpts, EnsureKeysetResult};
@@ -4060,5 +4065,24 @@ mod tests {
             }));
             assert!(msg.contains("missing field `plaintext`"), "{msg}");
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tls_tests {
+    use rustls::NamedGroup;
+
+    /// reqwest and stack-auth fall back to this provider when the process has
+    /// not installed one, and the addon installs none, so its first group is
+    /// the key share every request to CTS and ZeroKMS opens with.
+    #[test]
+    fn default_provider_offers_the_hybrid_post_quantum_group_first() {
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let groups: Vec<NamedGroup> = provider.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(
+            groups.first(),
+            Some(&NamedGroup::X25519MLKEM768),
+            "rustls's `prefer-post-quantum` feature is off; key exchange groups: {groups:?}"
+        );
     }
 }

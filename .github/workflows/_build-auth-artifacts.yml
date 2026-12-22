@@ -65,6 +65,26 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
+      # mise-action v4 unpacks its Windows download by running
+      # `unzip <archive> -d <directory>`. The windows-2025-vs2026 image has no
+      # `unzip`: not on the PATH an action runs with, and not in Git for
+      # Windows. The win32 build of the 0.45.0 release failed there twice on
+      # 21 December 2026. Windows ships its own `tar.exe`, which reads zip
+      # archives, so this step writes an `unzip.cmd` that calls it. The path
+      # to `tar.exe` is spelled out because bash's `tar` is GNU tar, and GNU
+      # tar cannot read a zip archive.
+      - name: Give mise-action an unzip (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        run: |
+          set -euo pipefail
+          shim_dir="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+          mkdir -p "$shim_dir"
+          printf '%s\r\n' \
+            '@echo off' \
+            '"%SystemRoot%\System32\tar.exe" -xf "%~1" -C "%~3"' \
+            > "$shim_dir/unzip.cmd"
+          cygpath -w "$shim_dir" >> "$GITHUB_PATH"
+
       # Rust 1.94.1 from the root mise.toml, the toolchain the crate is tested
       # with. `cache: false` is required here, not a default.
       - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151 # v4
@@ -91,7 +111,7 @@ jobs:
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           package-manager-cache: false
 
       - name: Install node-gyp
@@ -249,7 +269,7 @@ jobs:
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           package-manager-cache: false
 
       - name: Install node-gyp

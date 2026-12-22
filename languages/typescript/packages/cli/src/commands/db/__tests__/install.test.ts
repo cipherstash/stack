@@ -51,7 +51,7 @@ vi.mock('@/installer/installation-state.js', () => ({
     }),
 }))
 vi.mock('../detect.js', () => ({
-  detectPrismaNext: () => null,
+  detectPrismaProject: () => false,
   detectSupabase: () => false,
 }))
 

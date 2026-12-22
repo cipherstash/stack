@@ -21,7 +21,8 @@ jobs:
   # Tightening to fail on warnings is tracked in #625.
   lint:
     name: Lint (Biome)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 10
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v6
@@ -34,10 +35,10 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          # Node 22 is the supply-chain hardening baseline every pnpm-using job
+          # Node 24 is the supply-chain hardening baseline every pnpm-using job
           # must pin (enforced by e2e/tests/supply-chain.e2e.test.ts). Lint is
           # runtime-agnostic, so a single pinned version is fine.
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no
@@ -53,15 +54,16 @@ jobs:
 
   run-tests:
     name: Run Tests (Node ${{ matrix.node-version }})
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 25
     strategy:
       matrix:
-        node-version: [22, 24]
+        node-version: [24, 26]
         postgres-version: [16, 17]
         exclude:
-          - node-version: 22
-            postgres-version: 17
           - node-version: 24
+            postgres-version: 17
+          - node-version: 26
             postgres-version: 16
 
     # Postgres + EQL for the integration tests. Official EQL image —
@@ -127,7 +129,7 @@ jobs:
       # `index.node`, which nothing else in this job produces.
       #
       # NOT for protect-ffi's own suite, though vendoring it did add
-      # `@cipherstash/protect-ffi#test` to `turbo test --filter './languages/typescript/packages/*'`.
+      # `@cipherstash/protect-ffi#test` to `turbo test --filter './languages/typescript/packages/**' --filter './packages/**'`.
       # That suite must pass with no binding at all (its `build` is `tsc` and
       # its `test` is deliberately cargo-free), and `src/lintWiring.test.ts`
       # re-runs it here with the artifact hidden to keep that true — this job
@@ -237,10 +239,17 @@ jobs:
       - name: Typecheck (migrate)
         run: pnpm exec turbo run typecheck --filter @cipherstash/migrate
 
+      # tsup transpiles without typechecking, and the package's `test` does
+      # not run `tsc`. `typecheck` also compiles `src` a second time without
+      # the `node` condition, as a `moduleResolution: "bundler"` consumer
+      # resolves `@cipherstash/auth`; that guard runs nowhere else.
+      - name: Typecheck (manage)
+        run: pnpm exec turbo run typecheck --filter @cipherstash/manage
+
       - name: Typecheck (nextjs)
         run: pnpm exec turbo run typecheck --filter @cipherstash/nextjs
 
-      - name: Typecheck (languages/typescript/examples/prisma — guards the prisma-next importers)
+      - name: Typecheck (languages/typescript/examples/prisma — guards the stack-prisma importers)
         run: pnpm exec turbo run typecheck --filter @cipherstash/prisma-example
 
       - name: Typecheck (e2e)
@@ -397,7 +406,10 @@ jobs:
 
   e2e-tests:
     name: Run E2E Tests
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    # The migration harness's live Runs take most of this job's time; the
+    # limit covers them plus the job's other suites, with headroom.
+    timeout-minutes: 30
 
     # Auth-dependent suites in `e2e/` skip themselves unless these env vars
     # are set. We expose them at the job level so the wizard subprocess
@@ -423,7 +435,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty's install hook falls back to `node-gyp rebuild` when no
@@ -465,6 +477,24 @@ jobs:
         id: auth-binding
         uses: ./.github/actions/build-auth-binding
 
+      # Docker Hub refuses pulls without a login after too many from one
+      # address, and RunsOn machines reach that limit. With either secret empty,
+      # as on a fork's pull request, this step does nothing and pulls stay
+      # anonymous. scripts/__tests__/workflow-docker-hub-login.test.mjs
+      # requires it.
+      - name: Log in to Docker Hub
+        env:
+          DOCKER_HUB_USERNAME: ${{ secrets.DOCKER_HUB_USERNAME }}
+          DOCKER_HUB_PASSWORD: ${{ secrets.DOCKER_HUB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKER_HUB_USERNAME" ] || [ -z "$DOCKER_HUB_PASSWORD" ]; then
+            echo "No Docker Hub credentials, so image pulls stay anonymous."
+            exit 0
+          fi
+          printf '%s' "$DOCKER_HUB_PASSWORD" |
+            docker login --username "$DOCKER_HUB_USERNAME" --password-stdin
+
       # Run the standalone `e2e/` workspace via turbo so the `^build`
       # dep on the `test:e2e` task builds cli + wizard first. CLI's own
       # E2E (`languages/typescript/packages/cli/tests/e2e/**`) is covered by the `run-tests`
@@ -503,6 +533,17 @@ jobs:
         env:
           DATABASE_URL: ${{ steps.db.outputs.database-url }}
 
+      # Deterministic Fake Migrators only: no model credentials or token spend.
+      # The live suites read HARNESS_LIVE; migration-harness.yml runs the
+      # rest of the self-test on harness changes. These suites install Stack
+      # inside isolated containers. The tree-source case packs the JavaScript
+      # build produced by the earlier E2E task.
+      - name: Run the credentialed Migration Harness self-test
+        if: ${{ !cancelled() }}
+        run: pnpm exec turbo run harness:selftest --filter @cipherstash/e2e --env-mode=loose -- live.test.ts
+        env:
+          HARNESS_LIVE: '1'
+
       # Guarded on the project being set: if the stack never came up there is
       # nothing to tear down, and an unguarded `-p ""` would mask the real error.
       - name: Stop postgres
@@ -531,6 +572,13 @@ jobs:
           port="$(docker port pg18-upgrade 5432/tcp | head -n1 | sed 's/.*://')"
           echo "database-url=postgres://postgres:password@127.0.0.1:${port}/postgres" >> "$GITHUB_OUTPUT"
 
+      # The login stored the Docker Hub password in the Docker config file,
+      # where any later step could read it. No later step pulls an image.
+      # scripts/__tests__/workflow-docker-hub-login.test.mjs checks the order.
+      - name: Log out of Docker Hub
+        if: always()
+        run: docker logout
+
       - name: Run the Postgres upgrade example on PostgreSQL 18
         if: ${{ !cancelled() && steps.db18.outcome == 'success' }}
         run: pnpm exec turbo run test:protect-crossover --filter @cipherstash/e2e --env-mode=loose -- tests/protect-postgres-upgrade.e2e.test.ts
@@ -548,7 +596,8 @@ jobs:
   # a silent fallback to the NAPI module is impossible.
   wasm-e2e-tests:
     name: Run WASM E2E Tests (Deno)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 35
 
     permissions:
       contents: read
@@ -576,7 +625,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       # node-pty (a dev-dep of @cipherstash/cli used by its E2E PTY
@@ -691,7 +740,8 @@ jobs:
 
   run-tests-bun:
     name: Run Tests (Bun)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: runs-on=${{ github.run_id }}/family=c8a+m8a/cpu=4/image=ubuntu24-full-x64/volume=80gb/extras=s3-cache
+    timeout-minutes: 15
     continue-on-error: true
 
     services:
@@ -723,7 +773,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v6.5.0
         with:
-          node-version: 22
+          node-version: 24
           cache: 'pnpm'
 
       - name: Install node-gyp

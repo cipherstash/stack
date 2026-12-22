@@ -99,7 +99,8 @@ describe('supply chain — pnpm configuration', () => {
   it('@cipherstash/auth and its six platform bindings resolve from the workspace in lockstep', () => {
     // Not tidiness — a load-bearing invariant. @cipherstash/auth pins its
     // bindings as EXACT-version optional peerDependencies, while stash /
-    // stack / wizard declare the bindings in their own optionalDependencies
+    // stack / wizard / manage declare the bindings in their own
+    // optionalDependencies
     // (pnpm doesn't auto-install optional peer deps). If the seven skew, npm
     // nests per-consumer binding copies that the hoisted auth package cannot
     // resolve, and every project-local install of the CLI/SDK dies at startup
@@ -129,8 +130,9 @@ describe('supply chain — pnpm configuration', () => {
           .map(([name, range]) => `${file} ${name}@${range}`),
       )
     })
-    // stack, stash and wizard declare all seven; the protect-ffi suite one.
-    expect(specifiers.length).toBeGreaterThanOrEqual(22)
+    // stack, stash, wizard and manage declare all seven; the protect-ffi
+    // suite one. The floor is the exact count, so a lost declaration fails.
+    expect(specifiers.length).toBeGreaterThanOrEqual(29)
     expect(
       specifiers.filter((entry) => !entry.endsWith('@workspace:*')),
     ).toEqual([])
@@ -165,7 +167,7 @@ describe('supply chain — pnpm configuration', () => {
     ).toBe(runner)
   })
 
-  it('security overrides stay range-scoped and remain a small allowlist (≤12 entries)', () => {
+  it('security overrides stay range-scoped and remain a small allowlist (≤13 entries)', () => {
     // Every override must be scoped to the advisory's vulnerable range
     // (`pkg@<range>`), never a blanket `pkg` pin — a blanket pin silently
     // rewrites versions outside the vulnerable range forever. The count cap
@@ -174,7 +176,7 @@ describe('supply chain — pnpm configuration', () => {
       overrides?: Record<string, string>
     }
     const selectors = Object.keys(ws.overrides ?? {})
-    expect(selectors.length).toBeLessThanOrEqual(12)
+    expect(selectors.length).toBeLessThanOrEqual(13)
     for (const selector of selectors) {
       // A version-scoped selector has an `@` after the package name
       // (position > 0 handles `@scope/pkg@range`).
@@ -514,7 +516,7 @@ describe('supply chain — CI hardening (.github/workflows/tests.yml)', () => {
   // redundant, because it PASSES on inputs the broader one fails, so a reader
   // who found it first would get a wrong answer about what this repo enforces.
 
-  it('every pnpm-using job runs on Node 22 (literal or matrix incl. 22)', () => {
+  it('every pnpm-using job runs on Node 24 (literal or matrix incl. 24)', () => {
     for (const [jobName, job] of Object.entries(workflow.jobs)) {
       const usesPnpm = job.steps.some(
         (s) =>
@@ -532,14 +534,14 @@ describe('supply chain — CI hardening (.github/workflows/tests.yml)', () => {
         `${jobName} uses pnpm but lacks actions/setup-node`,
       ).toBeTruthy()
       const nv = String(setup?.with?.['node-version'])
-      if (nv === '22') continue
+      if (nv === '24') continue
       // Allow `${{ matrix.<key> }}` only when that matrix key resolves to
-      // an array of versions that includes 22 — so the matrix can broaden
-      // coverage without ever dropping the Node 22 hardening baseline.
+      // an array of versions that includes 24 — so the matrix can broaden
+      // coverage without ever dropping the Node 24 hardening baseline.
       const matrixRef = nv.match(/^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/)
       expect(
         matrixRef,
-        `${jobName} node version: expected '22' or matrix expression, got '${nv}'`,
+        `${jobName} node version: expected '24' or matrix expression, got '${nv}'`,
       ).toBeTruthy()
       const matrixKey = matrixRef![1]
       const versions = job.strategy?.matrix?.[matrixKey]
@@ -550,8 +552,8 @@ describe('supply chain — CI hardening (.github/workflows/tests.yml)', () => {
       const versionStrings = (versions as unknown[]).map((v) => String(v))
       expect(
         versionStrings,
-        `${jobName} matrix.${matrixKey} must include 22`,
-      ).toContain('22')
+        `${jobName} matrix.${matrixKey} must include 24`,
+      ).toContain('24')
     }
   })
 })
@@ -685,8 +687,8 @@ const ignoresAllSemverMajor = (entry: DependabotUpdate): boolean =>
 // languages/typescript/packages/utils/ holds only config/ and logger/, with no
 // package.json of its own.
 //
-// Expanded with node:fs `globSync` (Node 22, which package.json engines already
-// require) rather than a glob library — this package has none, and a check on
+// Expanded with node:fs `globSync` (Node 22 and later; package.json engines
+// require 24) rather than a glob library — this package has none, and a check on
 // dependency policy is a poor place to add a dependency.
 const unmonitoredDirectories = (
   entry: Pick<DependabotUpdate, 'directory' | 'directories'>,
