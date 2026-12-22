@@ -14,11 +14,11 @@ use stack_encrypt::{op, segment, KeysetCipher};
 
 /// A field with the equality index, an order index, and the match index.
 /// The return type names the query of `op::Matches`, and what it takes.
-fn name() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+fn name() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
        + Encrypts<String>
        + Queries<
     op::Matches,
-    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
                + Encrypts<String>,
 > + Queries<op::Eq>
        + Queries<op::Lt>

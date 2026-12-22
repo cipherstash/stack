@@ -44,8 +44,10 @@ use crate::ContextPiece;
 ///
 /// A label is not authenticated before the ciphertext opens under it. So
 /// a caller says what it expects with
-/// [`expect`](crate::decrypt::DecryptCall::expect). A label that differs
-/// is refused before any key is requested. A declaration that names a
+/// [`expect`](crate::decrypt::DecryptCall::expect), or with
+/// [`expect_path`](crate::decrypt::DecryptCall::expect_path) for a path
+/// that the caller gave. A label that differs is refused before any key is
+/// requested. A declaration that names a
 /// label refuses an encrypted value that does not have it.
 ///
 /// A labelled partition or bind of a [record](crate::encrypt::record())
@@ -67,7 +69,7 @@ use crate::ContextPiece;
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
     message = "this value cannot be a label",
-    note = "a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those two"
+    note = "a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those three"
 )]
 pub trait Label: PrivateTrait {
     /// The key of the label's node in the encrypted value.
@@ -331,6 +333,8 @@ where
 
 /// A labelled segment is the same path. It is also a label.
 impl IntoPath for Labelled<PathSegment> {
+    type Given<Inner> = Inner;
+
     fn preceding(self, outer: OuterContext) -> OuterContext {
         self.0.preceding_as_a_label(outer)
     }

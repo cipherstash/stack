@@ -149,6 +149,24 @@ pub enum Error {
         )
     )]
     DescriptorTooLong { len: usize },
+    /// A path segment that the caller gave breaks the rule of a segment.
+    /// Raised before any key is requested.
+    ///
+    /// The caller gives a segment with
+    /// [`with_path`](crate::encrypt::EncryptCall::with_path) or
+    /// [`expect_path`](crate::decrypt::DecryptCall::expect_path).
+    /// `index` is the position of the segment in what the caller gave,
+    /// counted from 0. `why` is the rule that it breaks. The message does
+    /// not quote the text.
+    #[error("segment {index} of the path is refused: {why}")]
+    #[diagnostic(
+        code(stack_encrypt::path_segment),
+        help("A path segment is text that is not empty, with no control character and no whitespace at its start or end. The first segment that the call gives is segment 0.")
+    )]
+    PathSegment {
+        index: usize,
+        why: crate::context::SegmentError,
+    },
     /// Building a ZeroKMS client failed: a credential or the client key is
     /// missing or malformed, or `CS_ZEROKMS_HOST` cannot be used.
     ///
@@ -219,7 +237,8 @@ pub enum Error {
     ///   opened with an expected context that differs from the stored one;
     /// - a label of a stored value that differs from the declaration, or
     ///   from what the caller expects with
-    ///   [`expect`](crate::decrypt::DecryptCall::expect);
+    ///   [`expect`](crate::decrypt::DecryptCall::expect) or
+    ///   [`expect_path`](crate::decrypt::DecryptCall::expect_path);
     /// - two copies of one label of a stored record that differ. A field
     ///   was then moved from a record of another tenant or row.
     ///
@@ -359,6 +378,9 @@ impl crate::ErrorPayload for Error {
                 ("len", (*len).into()),
                 ("limit", Descriptor::MAX_LEN.into()),
             ]),
+            Self::PathSegment { index, why } => {
+                payload([("index", (*index).into()), ("rule", why.rule_name().into())])
+            }
             Self::ContextMismatch { stored } => payload([
                 ("stored_len", stored.len().into()),
                 ("stored_parts", descriptor_parts(stored).into()),

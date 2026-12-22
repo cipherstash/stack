@@ -7,7 +7,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoPath, OuterContext};
 use crate::encrypt::operations::wrong_type;
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
@@ -195,6 +195,7 @@ impl<Op> PrivateTrait for JsonTreeQuery<Op> {}
 impl<Op: JsonTreeOperator> Declaration for JsonTreeQuery<Op> {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A query takes the paths of the declaration that it was made from.
@@ -205,7 +206,10 @@ impl<Op: JsonTreeOperator, Segment> PathLabelling<Segment> for JsonTreeQuery<Op>
 
 /// A query takes the partition of the declaration that it was made from.
 /// A query takes no bind: a term is never derived under a bind.
-impl<Op: JsonTreeOperator, P: IntoPath> PartitionDeclaration for Path<JsonTreeQuery<Op>, P> {}
+impl<Op: JsonTreeOperator, P: IntoPath> PartitionDeclaration for Path<JsonTreeQuery<Op>, P> where
+    P::Given<()>: AtMostFour
+{
+}
 
 /// An operator of a query of a JSON document: what its query stages, and
 /// the node that it writes under the key `json`.

@@ -56,6 +56,8 @@ impl<P> PrivateTrait for MaybeLabelled<P> {}
 /// The path that the data chose: the list of segments, or the list as a
 /// label.
 impl IntoPath for MaybeLabelled<Paths> {
+    type Given<Inner> = Inner;
+
     fn preceding(self, outer: OuterContext) -> OuterContext {
         match self {
             Self::Plain(path) => path.preceding(outer),

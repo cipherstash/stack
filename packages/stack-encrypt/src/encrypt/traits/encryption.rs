@@ -62,8 +62,9 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// The method returns an [`EncryptCall`]. A declaration with a
     /// [`given`](crate::context::given()) component takes its values on that
-    /// call, with [`with_partition`](EncryptCall::with_partition) and
-    /// [`with_bind`](EncryptCall::with_bind).
+    /// call, with [`with_partition`](EncryptCall::with_partition),
+    /// [`with_bind`](EncryptCall::with_bind), and
+    /// [`with_path`](EncryptCall::with_path).
     ///
     /// | When | What happens |
     /// |---|---|
@@ -112,6 +113,10 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///   | A map with a key twice | The reason `repeated_key` |
     ///   | Any other value that cannot be encrypted | The reason `unframeable` |
     ///
+    /// - [`Error::PathSegment`](crate::Error::PathSegment) when a path
+    ///   segment that the caller gave to
+    ///   [`with_path`](EncryptCall::with_path) breaks the rule of a
+    ///   segment. No key is requested;
     /// - [`Error::DescriptorTooLong`](crate::Error::DescriptorTooLong) when the context, with the values that
     ///   the caller gave, is too long for a key descriptor. No key is
     ///   requested;
@@ -120,7 +125,7 @@ pub trait EncryptionDeclaration: EncryptFold {
         self,
         value: V,
         cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
+    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds, Self::GivenPaths>
     where
         Self: Encrypts<V>,
         K: 'static,
@@ -135,7 +140,7 @@ fn walk<'a, D, V, K>(
     declaration: D,
     value: V,
     cipher: &'a KeysetCipher<'_, K>,
-) -> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
+) -> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds, D::GivenPaths>
 where
     D: Encrypts<V>,
     K: 'static,
@@ -297,6 +302,7 @@ mod tests {
     {
         type GivenPartitions = A::GivenPartitions;
         type GivenBinds = A::GivenBinds;
+        type GivenPaths = A::GivenPaths;
     }
 
     impl<A> EncryptFold for Unchecked<A>

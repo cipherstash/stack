@@ -42,7 +42,7 @@ impl Sealed {
 
 /// Seal [`EMAIL`] as `declaration` says.
 async fn seal(
-    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
         + Encrypts<&'static str>,
 ) -> Sealed {
     let (cipher, sent) = recording_cipher().await;

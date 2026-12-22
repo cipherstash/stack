@@ -6,7 +6,7 @@ use recipher_aead::plaintext::{IntoSlot, Slot};
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
@@ -106,6 +106,7 @@ where
 {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A query takes the paths of the declaration that it was made from.
@@ -131,6 +132,7 @@ where
     I: IndexDeclaration,
     Op: Operator,
     P: IntoPath,
+    P::Given<()>: AtMostFour,
 {
 }
 

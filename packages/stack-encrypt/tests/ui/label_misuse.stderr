@@ -33,14 +33,14 @@ help: the following other types implement trait `GivenValues<Slots>`
    | |     3
    | | );
    | |_- in this macro invocation
-note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::with_bind`
+note: required by a bound in `DecryptCall::<'a, D, T, K, P, B, S>::with_bind`
   --> src/decrypt/call.rs
    |
-   |     pub fn with_bind<V>(self, values: V) -> DecryptCall<'a, D, T, K, P, ()>
+   |     pub fn with_bind<V>(self, values: V) -> DecryptCall<'a, D, T, K, P, (), S>
    |            --------- required by a bound in this associated function
    |     where
    |         V: GivenValues<B>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B>::with_bind`
+   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B, S>::with_bind`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: this declaration has no labelled bind of the type `UniqueId<u64>`
@@ -65,14 +65,14 @@ help: the following other types implement trait `ExpectsBind<V>`
    | |     Bind<A, Labelled<Given<UniqueId<T>>>>: DecryptFold
    | |______________________________________________________^ `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>`
    = note: required for `UniqueId<u64>` to implement `Expectation<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>>`
-note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+note: required by a bound in `DecryptCall::<'a, D, T, K, P, B, S>::expect`
   --> src/decrypt/call.rs
    |
    |     pub fn expect<E>(self, expected: E) -> Self
    |            ------ required by a bound in this associated function
    |     where
    |         E: Expectation<D>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B, S>::expect`
 
 error[E0277]: this declaration has no labelled partition of the type `TenantId<u64>`
   --> tests/ui/label_misuse.rs:39:17
@@ -97,14 +97,14 @@ help: the following other types implement trait `ExpectsPartition<V>`
    | |___________________________________________________________^ `Partition<A, Labelled<Given<TenantId<T>>>>`
    = note: required for `stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>, Labelled<UniqueId<u64>>>` to implement `ExpectsPartition<TenantId<u64>>`
    = note: required for `TenantId<u64>` to implement `Expectation<stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>, Labelled<UniqueId<u64>>>>`
-note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+note: required by a bound in `DecryptCall::<'a, D, T, K, P, B, S>::expect`
   --> src/decrypt/call.rs
    |
    |     pub fn expect<E>(self, expected: E) -> Self
    |            ------ required by a bound in this associated function
    |     where
    |         E: Expectation<D>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B, S>::expect`
 
 error[E0277]: this declaration has no labelled bind of the type `UniqueId<u64>`
   --> tests/ui/label_misuse.rs:48:17
@@ -128,14 +128,14 @@ help: the following other types implement trait `ExpectsBind<V>`
    | |     Bind<A, Labelled<Given<UniqueId<T>>>>: DecryptFold
    | |______________________________________________________^ `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>`
    = note: required for `UniqueId<u64>` to implement `Expectation<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<Given<UniqueId<u128>>>>>`
-note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+note: required by a bound in `DecryptCall::<'a, D, T, K, P, B, S>::expect`
   --> src/decrypt/call.rs
    |
    |     pub fn expect<E>(self, expected: E) -> Self
    |            ------ required by a bound in this associated function
    |     where
    |         E: Expectation<D>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
+   |            ^^^^^^^^^^^^^^ required by this bound in `DecryptCall::<'a, D, T, K, P, B, S>::expect`
 
 error[E0277]: this value cannot be a label
   --> tests/ui/label_misuse.rs:53:19
@@ -145,10 +145,11 @@ error[E0277]: this value cannot be a label
    |             |
    |             required by a bound introduced by this call
    |
-   = note: a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those two
+   = note: a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those three
    = help: the following other types implement trait `stack_encrypt::context::Label`:
              Labelled<Given<TenantId<T>>>
              Labelled<Given<UniqueId<T>>>
+             Labelled<Given<stack_encrypt::context::PathSegment>>
              Labelled<TenantId<T>>
              Labelled<UniqueId<T>>
              Labelled<dynamic::declaration::path::Paths>
@@ -170,10 +171,11 @@ error[E0277]: this value cannot be a label
    |             |
    |             required by a bound introduced by this call
    |
-   = note: a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those two
+   = note: a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those three
    = help: the following other types implement trait `stack_encrypt::context::Label`:
              Labelled<Given<TenantId<T>>>
              Labelled<Given<UniqueId<T>>>
+             Labelled<Given<stack_encrypt::context::PathSegment>>
              Labelled<TenantId<T>>
              Labelled<UniqueId<T>>
              Labelled<dynamic::declaration::path::Paths>
@@ -187,7 +189,7 @@ note: required by a bound in `stack_encrypt::context::label`
    |     Labelled<P>: Label,
    |                  ^^^^^ required by this bound in `label`
 
-error[E0277]: a path is a label as a whole, or not at all
+error[E0277]: the segments of a path are all of one kind
   --> tests/ui/label_misuse.rs:61:15
    |
 61 |         .path(segment!("email"));
@@ -197,20 +199,15 @@ error[E0277]: a path is a label as a whole, or not at all
    |
    = help: the trait `PathLabelling<stack_encrypt::context::PathSegment>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<stack_encrypt::context::PathSegment>>`
    = note: label every segment of the path with `label(..)`, or none of them
-help: the following other types implement trait `PathLabelling<Segment>`
-  --> src/encrypt/adapters/path.rs
-   |
-   | impl<A> PathLabelling<Labelled<PathSegment>> for Path<A, Labelled<PathSegment>> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
-...
-   | impl<A> PathLabelling<PathSegment> for Path<A, PathSegment> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
-...
-   | impl<A> PathLabelling<NotAPathSegment> for Path<A, Labelled<PathSegment>> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
-   |
-   | impl<A> PathLabelling<NotAPathSegment> for Path<A, PathSegment> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+   = note: the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment
+   = note: a record takes no path segment from the caller
+   = help: the following other types implement trait `PathLabelling<Segment>`:
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -220,7 +217,7 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |         Self: PathDeclaration + PathLabelling<P>,
    |                                 ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 
-error[E0277]: a path is a label as a whole, or not at all
+error[E0277]: the segments of a path are all of one kind
   --> tests/ui/label_misuse.rs:66:15
    |
 66 |         .path(label(segment!("email")));
@@ -230,20 +227,15 @@ error[E0277]: a path is a label as a whole, or not at all
    |
    = help: the trait `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
    = note: label every segment of the path with `label(..)`, or none of them
-help: the following other types implement trait `PathLabelling<Segment>`
-  --> src/encrypt/adapters/path.rs
-   |
-   | impl<A> PathLabelling<Labelled<PathSegment>> for Path<A, Labelled<PathSegment>> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
-...
-   | impl<A> PathLabelling<PathSegment> for Path<A, PathSegment> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
-...
-   | impl<A> PathLabelling<NotAPathSegment> for Path<A, Labelled<PathSegment>> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
-   |
-   | impl<A> PathLabelling<NotAPathSegment> for Path<A, PathSegment> where A: Declaration {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+   = note: the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment
+   = note: a record takes no path segment from the caller
+   = help: the following other types implement trait `PathLabelling<Segment>`:
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<Labelled<Given<stack_encrypt::context::PathSegment>>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<Given<stack_encrypt::context::PathSegment>>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<Labelled<stack_encrypt::context::PathSegment>>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<adapters::path::NotAPathSegment>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `PathLabelling<stack_encrypt::context::PathSegment>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |

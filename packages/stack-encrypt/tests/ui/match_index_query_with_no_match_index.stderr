@@ -15,4 +15,6 @@ help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A
    | |     Op: Operator,
    | |     A: Queries<Op>,
    | |     P: IntoPath,
-   | |________________^
+   | |     P::Given<A::GivenPaths>: AtMostFour,
+   | |     P::Given<<A::Query as Declaration>::GivenPaths>: AtMostFour,
+   | |________________________________________________________________^

@@ -3,14 +3,32 @@
 use std::borrow::Cow;
 
 use crate::__private::PrivateTrait;
-use crate::context::{Labelled, OuterContext};
-use crate::{ContextPiece, NonEmpty};
+use crate::context::{Given, Label, Labelled, OuterContext};
+use crate::{ContextPiece, IntoContext, NonEmpty};
 
 /// What [`path`](crate::encrypt::Declaration::path) takes.
 ///
-/// [`segment!`](crate::segment) makes the one public type that implements
-/// it.
+/// | Value | Example |
+/// |---|---|
+/// | A segment, checked when the program compiles | `segment!("users")` |
+/// | A segment that is a label | `label(segment!("users"))` |
+/// | A segment that the caller gives at each call. It is always a label | `label(given::<PathSegment>())` |
+///
+/// A segment that the caller gives is checked when the call runs, by the
+/// rule that [`segment!`](crate::segment) checks when the program
+/// compiles. See [`given`](crate::context::given()).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a path segment",
+    note = "a path segment is `segment!(\"users\")`, or a label of one: `label(segment!(\"users\"))`",
+    note = "a path segment that the caller gives is a label: `label(given::<PathSegment>())`"
+)]
 pub trait IntoPath: PrivateTrait {
+    /// The given path segments of a declaration, when the declaration
+    /// inside it has `Inner`. It is `Inner`. When the caller gives this
+    /// segment, a [`PathSegment`] is before it.
+    #[doc(hidden)]
+    type Given<Inner>;
+
     /// `outer` with this path before everything that it has.
     #[doc(hidden)]
     fn preceding(self, outer: OuterContext) -> OuterContext;
@@ -36,12 +54,12 @@ impl PathSegment {
     /// Whether `text` is a path segment, as the rule that it breaks when it
     /// is not one.
     ///
-    /// This is the rule that the data form of a declaration reads its
-    /// segments with. `segment!` applies a copy of it when the program
-    /// compiles, because a proc-macro crate cannot depend on this crate.
-    /// Both read `tests/fixtures/path_segments.json` in their tests, so the
-    /// two cannot drift apart.
-    #[cfg(feature = "dynamic")]
+    /// A segment that the caller gives is checked with this rule. The
+    /// data form of a declaration reads its segments with it too.
+    /// `segment!` applies a copy of it when the program compiles, because
+    /// a proc-macro crate cannot depend on this crate. Both read
+    /// `tests/fixtures/path_segments.json` in their tests, so the two
+    /// cannot drift apart.
     pub(crate) fn check(text: &str) -> Result<(), SegmentError> {
         if text.is_empty() {
             Err(SegmentError::Empty)
@@ -71,7 +89,6 @@ impl PathSegment {
 ///
 /// The message names the rule that the text breaks. It does not quote
 /// the text.
-#[cfg(feature = "dynamic")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SegmentError {
@@ -87,17 +104,57 @@ pub enum SegmentError {
     LeadingOrTrailingWhitespace,
 }
 
+impl SegmentError {
+    /// The `snake_case` name of the rule that the segment breaks, as the
+    /// payload of an error reports it.
+    pub(crate) fn rule_name(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::ControlCharacter => "control_character",
+            Self::LeadingOrTrailingWhitespace => "leading_or_trailing_whitespace",
+        }
+    }
+}
+
 impl PrivateTrait for PathSegment {}
 
+/// A segment is in a context as its text. So
+/// [`given::<PathSegment>()`](crate::context::given()) names a segment
+/// that the caller gives.
+impl<'a> IntoContext<'a> for PathSegment {
+    fn into_context(self) -> ContextPiece<'a> {
+        ContextPiece::Text(Cow::Borrowed(self.0.into_inner()))
+    }
+}
+
 /// A labelled path segment is a label. The node of a path is under `path`.
-impl crate::context::Label for Labelled<PathSegment> {
+impl Label for Labelled<PathSegment> {
     const KEY: &'static str = PATH;
 }
 
 /// The key of the label of a path in the encrypted value.
 pub(crate) const PATH: &str = "path";
 
+/// A labelled segment that the caller gives is a label too. Its node is
+/// the node of the path, under `path`.
+impl Label for Labelled<Given<PathSegment>> {
+    const KEY: &'static str = PATH;
+}
+
+/// A segment that the caller gives at each call, as a label. The value
+/// is the next segment that the caller gives. At decryption, the label
+/// gives it.
+impl IntoPath for Labelled<Given<PathSegment>> {
+    type Given<Inner> = (PathSegment, Inner);
+
+    fn preceding(self, outer: OuterContext) -> OuterContext {
+        outer.preceded_by_a_given_path()
+    }
+}
+
 impl IntoPath for PathSegment {
+    type Given<Inner> = Inner;
+
     fn preceding(self, outer: OuterContext) -> OuterContext {
         segment_preceding(Cow::Borrowed(self.0.into_inner()), outer)
     }

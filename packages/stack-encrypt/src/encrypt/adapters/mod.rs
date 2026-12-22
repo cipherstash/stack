@@ -18,4 +18,5 @@ pub use index::{
 };
 pub use index::{IndexDeclaration, Indexed, TakesAnIndex};
 pub use partition::{Partition, PartitionDeclaration};
+pub(crate) use path::NotAPathSegment;
 pub use path::{Path, PathDeclaration, PathLabelling};

@@ -78,7 +78,7 @@ async fn stored<D, V>(
     value: V,
 ) -> StackCipherText
 where
-    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + Encrypts<V>,
     V: Encrypt,
 {
     declaration
@@ -898,7 +898,7 @@ mod given_a_value_that_the_index_refuses {
     use super::*;
 
     /// A record of users, with an order index over `u32` on the age.
-    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<TextAge>
            + Encrypts<UndefinedAge> {
         record().path(segment!("users")).field(
@@ -1162,7 +1162,7 @@ mod given_a_null {
         name: Option<String>,
     }
 
-    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<User>
            + stack_encrypt::decrypt::DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + stack_encrypt::decrypt::Decrypts<User>
@@ -1559,7 +1559,8 @@ mod given_the_older_derivation {
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
@@ -1569,7 +1570,8 @@ mod given_the_older_derivation {
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
@@ -1579,7 +1581,8 @@ mod given_the_older_derivation {
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
     {
         let ore = stored(
             keyset,
@@ -1655,7 +1658,8 @@ mod given_the_older_derivation {
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
@@ -1665,7 +1669,8 @@ mod given_the_older_derivation {
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
@@ -1675,7 +1680,8 @@ mod given_the_older_derivation {
                 stack_encrypt::context::PathSegment,
             >,
             stack_encrypt::context::PathSegment,
-        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        >: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
     {
         let cipher: StackCipher<FakeDataKeySource> = stack_cipher().await;
         let keyset = cipher.default_keyset();
@@ -2011,11 +2017,12 @@ mod given_a_query_of_between {
         }
     }
 
-    fn age() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn age() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<u32>
            + stack_encrypt::encrypt::Queries<
         op::Between,
-        Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<(u32, u32)>,
+        Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+                   + Encrypts<(u32, u32)>,
     > + Clone {
         ciphertext()
             .index(ore::<u32>())
@@ -2365,7 +2372,7 @@ mod given_a_value_whose_type_is_known_at_run_time {
     use stack_encrypt::dynamic::frame::OwnedFrame;
 
     /// A record of users, with an order index over `u32` on the age.
-    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<HashMap<String, OwnedFrame>>
            + Encrypts<Person> {
         record().path(segment!("users")).field(

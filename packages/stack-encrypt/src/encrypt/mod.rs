@@ -730,7 +730,7 @@
 //! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration, Encrypts};
 //! use stack_encrypt::segment;
 //!
-//! fn email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<String>
+//! fn email() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + Encrypts<String>
 //! {
 //!     ciphertext().path(segment!("users")).path(segment!("email"))
 //! }

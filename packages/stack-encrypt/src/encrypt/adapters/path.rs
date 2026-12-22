@@ -4,7 +4,7 @@ use recipher_aead::{Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{IntoPath, Labelled, OuterContext, PathSegment};
+use crate::context::{AtMostFour, Given, IntoPath, Labelled, OuterContext, PathSegment};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
@@ -35,9 +35,11 @@ impl<A, P> Declaration for Path<A, P>
 where
     A: Declaration,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+    type GivenPaths = P::Given<A::GivenPaths>;
 
     #[cfg(feature = "dynamic")]
     fn to_dynamic(
@@ -53,6 +55,7 @@ impl<A, P> EncryptFold for Path<A, P>
 where
     A: EncryptFold,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     type StagedPlaintext = A::StagedPlaintext;
     type Sink<'s>
@@ -84,6 +87,7 @@ impl<A, P, V> Encrypts<V> for Path<A, P>
 where
     A: Encrypts<V>,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         self.0.stage(value)
@@ -95,6 +99,7 @@ impl<A, P, T> Decrypts<T> for Path<A, P>
 where
     A: Decrypts<T>,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     type Opened = A::Opened;
 }
@@ -103,6 +108,7 @@ impl<A, P> DecryptFold for Path<A, P>
 where
     A: DecryptFold,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     type DecryptPartitions = A::DecryptPartitions;
     type DecryptBinds = A::DecryptBinds;
@@ -140,20 +146,31 @@ where
 )]
 pub trait PathDeclaration: Declaration {}
 
-/// A declaration whose next path segment can be a `Segment`: every
-/// segment of a path is a label, or none is.
+/// A declaration whose next path segment can be a `Segment`: the segments
+/// of a path are all of one kind.
+///
+/// | Kind | Example |
+/// |---|---|
+/// | Not a label | `segment!("users")` |
+/// | A label | `label(segment!("users"))` |
+/// | A segment that the caller gives | `label(given::<PathSegment>())` |
 ///
 /// A [`ciphertext()`](crate::encrypt::ciphertext) takes a first segment
-/// of either kind. A declaration with a path takes a next segment of the
-/// kind of its last one only.
+/// of any kind. A declaration with a path takes a next segment of the
+/// kind of its last one only. A [record](crate::encrypt::record()) takes
+/// a first segment that the caller does not give. Each field adds a
+/// segment of its own after the path of the record. So the path of a
+/// field would have segments of two kinds.
 ///
 /// A declaration that takes no path has this trait for every segment. So
 /// for a path on such a declaration, the compiler says only that it
 /// takes no path.
 #[diagnostic::on_unimplemented(
-    message = "a path is a label as a whole, or not at all",
+    message = "the segments of a path are all of one kind",
     label = "this segment differs from the segments before it",
-    note = "label every segment of the path with `label(..)`, or none of them"
+    note = "label every segment of the path with `label(..)`, or none of them",
+    note = "the caller gives every segment of a path, or none of them: `label(given::<PathSegment>())` for each segment",
+    note = "a record takes no path segment from the caller"
 )]
 pub trait PathLabelling<Segment>: Declaration {}
 
@@ -172,6 +189,7 @@ impl<A, P> PathDeclaration for Path<A, P>
 where
     A: PathDeclaration,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
 }
 
@@ -185,28 +203,55 @@ impl<A> PathLabelling<Labelled<PathSegment>> for Path<A, Labelled<PathSegment>> 
 /// After a segment that is not labelled, the next segment is not labelled.
 impl<A> PathLabelling<PathSegment> for Path<A, PathSegment> where A: Declaration {}
 
+/// After a segment that the caller gives, the next segment is one that
+/// the caller gives.
+impl<A> PathLabelling<Labelled<Given<PathSegment>>> for Path<A, Labelled<Given<PathSegment>>>
+where
+    A: Declaration,
+    (PathSegment, A::GivenPaths): AtMostFour,
+{
+}
+
 // The second impl for each type. See `NotAPathSegment`.
 
 impl<A> PathLabelling<NotAPathSegment> for Path<A, Labelled<PathSegment>> where A: Declaration {}
 
 impl<A> PathLabelling<NotAPathSegment> for Path<A, PathSegment> where A: Declaration {}
 
+impl<A> PathLabelling<NotAPathSegment> for Path<A, Labelled<Given<PathSegment>>>
+where
+    A: Declaration,
+    (PathSegment, A::GivenPaths): AtMostFour,
+{
+}
+
 // A partition or a bind needs a path before it. So the first declaration
 // that takes one is a path over an operation, and not the operation.
 
 /// A partition can follow the path of a ciphertext.
-impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+impl<P> PartitionDeclaration for Path<Ciphertext, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// A partition can follow a later path too.
 impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
 where
     Path<A, Q>: PartitionDeclaration,
     P: IntoPath,
+    P::Given<<Path<A, Q> as Declaration>::GivenPaths>: AtMostFour,
 {
 }
 
 /// A bind can follow the path of a ciphertext.
-impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+impl<P> BindDeclaration for Path<Ciphertext, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// A bind can follow a later path too, when the declaration inside takes
 /// a bind.
@@ -214,6 +259,7 @@ impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
 where
     Path<A, Q>: BindDeclaration,
     P: IntoPath,
+    P::Given<<Path<A, Q> as Declaration>::GivenPaths>: AtMostFour,
 {
 }
 
@@ -223,6 +269,7 @@ impl<A, P> EncryptionDeclaration for Path<A, P>
 where
     A: PathDeclaration + EncryptFold,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
 }
 
@@ -232,6 +279,7 @@ impl<A, P> DecryptionDeclaration for Path<A, P>
 where
     A: PathDeclaration + DecryptFold,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
 }
 

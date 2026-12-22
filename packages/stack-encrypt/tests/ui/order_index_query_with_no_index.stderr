@@ -15,7 +15,9 @@ help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A
    | |     Op: Operator,
    | |     A: Queries<Op>,
    | |     P: IntoPath,
-   | |________________^
+   | |     P::Given<A::GivenPaths>: AtMostFour,
+   | |     P::Given<<A::Query as Declaration>::GivenPaths>: AtMostFour,
+   | |________________________________________________________________^
 
 error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Between`
   --> tests/ui/order_index_query_with_no_index.rs:16:10
@@ -34,4 +36,6 @@ help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A
    | |     Op: Operator,
    | |     A: Queries<Op>,
    | |     P: IntoPath,
-   | |________________^
+   | |     P::Given<A::GivenPaths>: AtMostFour,
+   | |     P::Given<<A::Query as Declaration>::GivenPaths>: AtMostFour,
+   | |________________________________________________________________^

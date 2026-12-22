@@ -13,7 +13,7 @@ use stack_encrypt::segment;
 
 /// A declaration that can encrypt and decrypt.
 fn runs(
-    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
+    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
 ) {
 }
 

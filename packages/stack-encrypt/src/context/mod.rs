@@ -46,7 +46,7 @@ mod path;
 pub mod testing;
 
 pub use bind::{IntoBind, UniqueId};
-pub use given::{given, AtMostFour, Given, GivenComponents, GivenValues};
+pub use given::{given, AtMostFour, Given, GivenComponents, GivenPath, GivenSegments, GivenValues};
 #[cfg(feature = "dynamic")]
 pub(crate) use label::LABEL;
 pub(crate) use label::{frame_of, value_in};
@@ -57,7 +57,6 @@ pub use label::{label, Label, LabelValue, Labelled};
 pub use legacy::*;
 pub use outer::OuterContext;
 pub use partition::{IntoPartition, TenantId};
-#[cfg(feature = "dynamic")]
 pub use path::SegmentError;
 #[cfg(feature = "dynamic")]
 pub(crate) use path::{labelled_segment_preceding, segment_preceding, PATH};

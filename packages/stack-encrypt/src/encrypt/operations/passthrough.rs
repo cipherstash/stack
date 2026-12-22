@@ -44,6 +44,7 @@ impl PrivateTrait for Passthrough {}
 impl Declaration for Passthrough {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 
     #[cfg(feature = "dynamic")]
     fn to_dynamic(

@@ -130,6 +130,17 @@ pub trait Declaration: Sized + PrivateTrait {
     /// [`GivenPartitions`](Self::GivenPartitions) is for the partitions.
     type GivenBinds: AtMostFour;
 
+    /// The path segments that the caller gives at each call. The list has
+    /// one [`PathSegment`](crate::context::PathSegment) for each
+    /// `label(given::<PathSegment>())` of the path. It is `()` when the
+    /// caller gives none.
+    ///
+    /// [`with_path`](crate::encrypt::EncryptCall::with_path) takes the
+    /// text of each segment, as
+    /// [`with_partition`](crate::encrypt::EncryptCall::with_partition) takes
+    /// the value of each partition. A call takes at most four segments.
+    type GivenPaths: AtMostFour;
+
     /// This declaration with `path` as the next path of its context.
     ///
     /// A path says what the value is, such as `users` or `email`. It is in
@@ -185,6 +196,7 @@ pub trait Declaration: Sized + PrivateTrait {
     where
         Self: PathDeclaration + PathLabelling<P>,
         P: IntoPath,
+        P::Given<Self::GivenPaths>: AtMostFour,
     {
         Path(self, path)
     }

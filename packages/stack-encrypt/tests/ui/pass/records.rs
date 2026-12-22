@@ -21,7 +21,7 @@ struct User {
 /// A declaration that can encrypt and decrypt, with no value from the
 /// caller.
 fn runs(
-    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
         + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
 ) {
 }

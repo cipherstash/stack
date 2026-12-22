@@ -100,7 +100,7 @@ fn keys(encrypted: &StackCipherText) -> Vec<String> {
 /// The outputs of `declaration` for `value`.
 async fn stored<D, V, K>(keyset: &KeysetCipher<'_, K>, declaration: D, value: V) -> StackCipherText
 where
-    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + Encrypts<V>,
     K: 'static + stack_kms::DataKeySource + stack_kms::IndexKeySource + Send + Sync,
 {
     declaration
@@ -807,9 +807,11 @@ mod given_a_field_of_a_record {
     use super::*;
 
     /// A record of users, with a JSON document under `profile`.
-    fn users(
-    ) -> impl stack_encrypt::encrypt::EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
-           + stack_encrypt::decrypt::DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
+    fn users() -> impl stack_encrypt::encrypt::EncryptionDeclaration<
+        GivenPartitions = (),
+        GivenBinds = (),
+        GivenPaths = (),
+    > + stack_encrypt::decrypt::DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Encrypts<User>
            + Encrypts<MaybeUser>
            + Encrypts<DatedUser>
@@ -2232,7 +2234,8 @@ mod given_the_older_code {
         value: V,
     ) -> (StackCipher<DeterministicSource>, JsonDocument)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<V>,
     {
         let cipher = deterministic_cipher(SEED).await;
         let encrypted = stored(&cipher.default_keyset(), declaration, value).await;
@@ -2448,7 +2451,8 @@ mod given_the_older_code {
             CallerContext::from(Scope::new(term()).bind(("unique_id", 42u64)))
         }
 
-        fn declaration() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        fn declaration(
+        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
                + stack_encrypt::decrypt::DecryptionDeclaration<
             DecryptPartitions = (),
             DecryptBinds = (),

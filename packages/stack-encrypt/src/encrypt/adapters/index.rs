@@ -8,7 +8,7 @@ use recipher_aead::{Encrypt, Node, Plaintext};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
 use crate::encrypt::traits::{stage_any_shape, StageError};
@@ -40,6 +40,7 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+    type GivenPaths = A::GivenPaths;
 }
 
 /// An index that [`index`](Declaration::index) takes: an operation that
@@ -73,7 +74,10 @@ where
     note = "an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`"
 )]
 pub trait IndexDeclaration:
-    EncryptFold<GivenPartitions = (), GivenBinds = ()> + AnswersEachOperator + Clone + 'static
+    EncryptFold<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+    + AnswersEachOperator
+    + Clone
+    + 'static
 {
     /// The term that this index derives.
     #[doc(hidden)]
@@ -167,6 +171,7 @@ where
     A: PathDeclaration,
     I: IndexDeclaration,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
 }
 
@@ -177,6 +182,7 @@ where
     A: PathDeclaration,
     I: IndexDeclaration,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
 }
 
@@ -532,6 +538,7 @@ impl<Op, A, P> IndexAnswering<Op> for Path<A, P>
 where
     A: IndexAnswering<Op>,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     type Found = A::Found;
     fn found(self) -> A::Found {

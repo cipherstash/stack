@@ -12,7 +12,7 @@ use vitaminc_protected::{Controlled as _, Protected};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::{walk_opened, CipherRef};
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts, OpenedInto, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
@@ -275,6 +275,7 @@ impl PrivateTrait for JsonTree {}
 impl Declaration for JsonTree {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A JSON tree takes a path, as a ciphertext does.
@@ -284,11 +285,21 @@ impl PathDeclaration for JsonTree {}
 impl<Segment> PathLabelling<Segment> for JsonTree {}
 
 /// A JSON tree takes a partition after its path.
-impl<P> PartitionDeclaration for Path<JsonTree, P> where P: IntoPath {}
+impl<P> PartitionDeclaration for Path<JsonTree, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// A JSON tree takes a bind after its path. The bind is in the context of
 /// the entries only.
-impl<P> BindDeclaration for Path<JsonTree, P> where P: IntoPath {}
+impl<P> BindDeclaration for Path<JsonTree, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// What the walk of a JSON document stages: the document, wiped on drop,
 /// or no document for a null at the root.

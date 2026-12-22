@@ -83,6 +83,8 @@ impl PrivateTrait for Paths {}
 /// [`segment!`](crate::segment). So a segment of the data is in the
 /// context as a segment in Rust is.
 impl IntoPath for Paths {
+    type Given<Inner> = Inner;
+
     fn preceding(self, outer: OuterContext) -> OuterContext {
         // Each path goes before everything that `outer` has. So the last
         // segment is added first, and the first segment ends up first.
@@ -108,6 +110,8 @@ impl crate::context::Label for Labelled<Paths> {
 /// Each segment is added by the function that adds a labelled
 /// [`segment!`](crate::segment).
 impl IntoPath for Labelled<Paths> {
+    type Given<Inner> = Inner;
+
     fn preceding(self, outer: OuterContext) -> OuterContext {
         let Paths(segments) = self.0;
         segments.into_iter().rev().fold(outer, |outer, segment| {

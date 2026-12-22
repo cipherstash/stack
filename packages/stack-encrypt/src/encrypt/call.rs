@@ -3,7 +3,7 @@
 use std::future::IntoFuture;
 use std::marker::PhantomData;
 
-use crate::context::{GivenValues, OuterContext};
+use crate::context::{GivenSegments, GivenValues, OuterContext};
 use crate::encrypt::EncryptFold;
 use crate::{Error, KeysetCipher, Pending, StackCipherText};
 
@@ -19,6 +19,7 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// |---|---|
 /// | A given partition | [`with_partition`](Self::with_partition) |
 /// | A given bind | [`with_bind`](Self::with_bind) |
+/// | A given path segment | [`with_path`](Self::with_path) |
 /// | No given component | Nothing |
 ///
 /// A call that has every value can be awaited:
@@ -77,10 +78,11 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// # }).unwrap();
 /// ```
 ///
-/// `P` and `B` are the lists of the partitions and the binds that the call
-/// still needs. Each is `()` when the call needs none.
+/// `P`, `B`, and `S` are the lists of the partitions, the binds, and the
+/// path segments that the call still needs. Each is `()` when the call
+/// needs none.
 #[must_use = "an `EncryptCall` does nothing until it is awaited, or until its `Pending` is"]
-pub struct EncryptCall<'a, D, K, P, B>
+pub struct EncryptCall<'a, D, K, P, B, S>
 where
     D: EncryptFold,
 {
@@ -90,10 +92,14 @@ where
     cipher: &'a KeysetCipher<'a, K>,
     /// The values that the caller has given so far.
     outer: OuterContext,
-    needs: PhantomData<fn() -> (P, B)>,
+    needs: Needs<P, B, S>,
 }
 
-impl<'a, D, K> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds>
+/// The partitions, the binds, and the path segments that a call still
+/// needs, as types only.
+type Needs<P, B, S> = PhantomData<fn() -> (P, B, S)>;
+
+impl<'a, D, K> EncryptCall<'a, D, K, D::GivenPartitions, D::GivenBinds, D::GivenPaths>
 where
     D: EncryptFold,
 {
@@ -113,7 +119,7 @@ where
     }
 }
 
-impl<'a, D, K, P, B> EncryptCall<'a, D, K, P, B>
+impl<'a, D, K, P, B, S> EncryptCall<'a, D, K, P, B, S>
 where
     D: EncryptFold,
 {
@@ -224,7 +230,7 @@ where
     /// The value of a label needs a form beside the ciphertext. The
     /// compiler checks that, with [`LabelValue`](crate::context::LabelValue).
     /// So no call is refused for it when the call runs.
-    pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B>
+    pub fn with_partition<V>(self, values: V) -> EncryptCall<'a, D, K, (), B, S>
     where
         V: GivenValues<P>,
     {
@@ -311,19 +317,109 @@ where
     /// [`with_partition`](Self::with_partition). One is a value that does
     /// not match the declaration. The other is a value for a declaration
     /// with no given bind.
-    pub fn with_bind<V>(self, values: V) -> EncryptCall<'a, D, K, P, ()>
+    pub fn with_bind<V>(self, values: V) -> EncryptCall<'a, D, K, P, (), S>
     where
         V: GivenValues<B>,
     {
         self.with_outer(|outer| outer.with_given_binds(values.into_components()))
     }
 
+    /// Give the path segments that the declaration takes from the caller.
+    ///
+    /// A declaration takes a segment from the caller with
+    /// `label(given::<PathSegment>())`. The caller gives the text of each
+    /// segment at each call, in the order of the declaration. The path is
+    /// a label: the encrypted value has it, so decryption reads it back.
+    ///
+    /// # A table and a column that the program reads when it runs
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, label, PathSegment};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::StackCipher;
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let column = ciphertext()
+    ///     .path(label(given::<PathSegment>()))
+    ///     .path(label(given::<PathSegment>()));
+    ///
+    /// // The table and the column come from the configuration of the
+    /// // program. The context is `(users, email)`.
+    /// let (table, name) = (String::from("users"), String::from("email"));
+    /// let encrypted = column
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_path((&table, &name))
+    ///     .await?;
+    ///
+    /// // The path is a label, so the call that decrypts gives none.
+    /// let opened: String = column.decrypt(encrypted, &cipher).await?;
+    /// assert_eq!(opened, "ada@example.com");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # What the compiler refuses
+    ///
+    /// The number of segments must match the declaration. A declaration
+    /// with no given segment takes none:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let call = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .with_path("email");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// A call that lacks the path cannot be awaited. `tests/ui` has these
+    /// cases with the text of the compiler.
+    ///
+    /// # What is refused when the call runs
+    ///
+    /// Each segment follows the rule of [`segment!`](crate::segment). It
+    /// is not empty. It has no control character, and no whitespace at
+    /// its start or end.
+    ///
+    /// A segment that breaks the rule is refused with
+    /// [`Error::PathSegment`], before any key is requested. The error
+    /// names the position of the segment and the rule, and not its text.
+    /// The context can still be too long for a key descriptor, as for
+    /// [`with_partition`](Self::with_partition).
+    pub fn with_path<V>(self, segments: V) -> EncryptCall<'a, D, K, P, B, ()>
+    where
+        V: GivenSegments<S>,
+    {
+        self.with_outer(|outer| outer.with_given_path(segments.into_path()))
+    }
+
     /// This call with the values from the caller changed by `change`, and
-    /// with the lists `P2` and `B2` of what it still needs.
-    fn with_outer<P2, B2>(
+    /// with the lists `P2`, `B2`, and `S2` of what it still needs.
+    fn with_outer<P2, B2, S2>(
         self,
         change: impl FnOnce(OuterContext) -> OuterContext,
-    ) -> EncryptCall<'a, D, K, P2, B2> {
+    ) -> EncryptCall<'a, D, K, P2, B2, S2> {
         EncryptCall {
             declaration: self.declaration,
             staged: self.staged,
@@ -334,7 +430,7 @@ where
     }
 }
 
-impl<'a, D, K> EncryptCall<'a, D, K, (), ()>
+impl<'a, D, K> EncryptCall<'a, D, K, (), (), ()>
 where
     D: EncryptFold,
     K: 'static,
@@ -382,17 +478,22 @@ where
     /// # }).unwrap();
     /// ```
     pub fn pending(self) -> Pending<'a, StackCipherText, K> {
-        match self.staged {
-            Ok(staged) => self
-                .declaration
-                .fold_encrypt(staged, self.cipher, self.outer),
+        // A refused value comes first. Then the path that the caller gave
+        // is checked here, before the fold. The fold of an empty sequence
+        // reaches no element, so no fold would check it.
+        let outer = self.outer;
+        match self
+            .staged
+            .and_then(|staged| outer.check_caller_paths().map(|()| staged))
+        {
+            Ok(staged) => self.declaration.fold_encrypt(staged, self.cipher, outer),
             Err(error) => Pending::failed(self.cipher, error),
         }
     }
 }
 
 /// A call that has every value can be awaited.
-impl<'a, D, K> IntoFuture for EncryptCall<'a, D, K, (), ()>
+impl<'a, D, K> IntoFuture for EncryptCall<'a, D, K, (), (), ()>
 where
     D: EncryptFold,
     K: 'static,

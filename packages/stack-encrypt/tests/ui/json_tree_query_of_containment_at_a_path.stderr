@@ -15,7 +15,9 @@ help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A
    | |     Op: Operator,
    | |     A: Queries<Op>,
    | |     P: IntoPath,
-   | |________________^
+   | |     P::Given<A::GivenPaths>: AtMostFour,
+   | |     P::Given<<A::Query as Declaration>::GivenPaths>: AtMostFour,
+   | |________________________________________________________________^
 
 error[E0277]: `stack_encrypt::op::Contains` is not a leaf operator, so it cannot be applied at a path
   --> tests/ui/json_tree_query_of_containment_at_a_path.rs:10:18

@@ -16,7 +16,7 @@ use stack_encrypt::{segment, AsJson, KeysetCipher, StackCipher, StackCipherText}
 
 /// A field with a JSON tree. Its context has a partition and a bind. The
 /// return type names what it takes and what it opens into.
-fn profile() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+fn profile() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
        + Encrypts<serde_json::Value>
        + Encrypts<Option<serde_json::Value>>
        + Encrypts<JsonPlaintext>

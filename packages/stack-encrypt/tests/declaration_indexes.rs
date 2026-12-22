@@ -1146,12 +1146,18 @@ mod given_a_function_that_returns_a_declaration {
 
     /// A field with the equality index. The return type names the query
     /// of `op::Eq`, and what the query encrypts.
-    fn email() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-           + Encrypts<&'static str>
+    fn email() -> impl EncryptionDeclaration<
+        GivenPartitions = (TenantId<u64>, ()),
+        GivenBinds = (),
+        GivenPaths = (),
+    > + Encrypts<&'static str>
            + Queries<
         op::Eq,
-        Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-                   + Encrypts<&'static str>,
+        Query: EncryptionDeclaration<
+            GivenPartitions = (TenantId<u64>, ()),
+            GivenBinds = (),
+            GivenPaths = (),
+        > + Encrypts<&'static str>,
     > + Clone {
         ciphertext()
             .index(equality())
@@ -1277,11 +1283,11 @@ mod given_a_null {
     use super::*;
 
     /// `phone`, with an equality term, under a labelled path.
-    fn phone() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn phone() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<Option<&'static str>>
            + Queries<
         op::Eq,
-        Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        Query: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
                    + Encrypts<Option<&'static str>>,
     > + Clone {
         ciphertext()

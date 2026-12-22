@@ -79,6 +79,7 @@ impl PrivateTrait for Ciphertext {}
 impl Declaration for Ciphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 
     #[cfg(feature = "dynamic")]
     fn to_dynamic(

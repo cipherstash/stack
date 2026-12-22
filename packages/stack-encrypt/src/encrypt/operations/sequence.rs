@@ -143,8 +143,9 @@ pub struct Sequence;
 /// ```
 ///
 /// When the declaration given to `each(..)` takes a
-/// [`given`](crate::context::given()) partition or bind, the caller gives
-/// the value once, with the call. Every element then has that value.
+/// [`given`](crate::context::given()) partition, bind, or path segment,
+/// the caller gives the value once, with the call. Every element then has
+/// that value.
 ///
 /// # Each element is stored alone
 ///
@@ -275,7 +276,7 @@ impl Sequence {
 /// };
 /// use stack_encrypt::segment;
 ///
-/// fn tag() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+/// fn tag() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
 ///        + Encrypts<String>
 ///        + ElementDeclaration
 ///        + Clone {
@@ -363,6 +364,7 @@ impl PrivateTrait for Sequence {}
 impl Declaration for Sequence {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A `Sequence` takes no path. With this impl, only one trait refuses the
@@ -386,6 +388,7 @@ where
 {
     type GivenPartitions = D::GivenPartitions;
     type GivenBinds = D::GivenBinds;
+    type GivenPaths = D::GivenPaths;
 }
 
 /// An `Each` takes no path. With this impl, only one trait refuses the

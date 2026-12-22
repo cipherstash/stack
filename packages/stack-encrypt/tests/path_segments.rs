@@ -66,7 +66,7 @@ impl Sealed {
 
 /// Encrypt [`SECRET`] as `declaration` says.
 async fn seal(
-    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
         + Encrypts<&'static str>,
 ) -> Sealed {
     let (cipher, sent) = recording_cipher().await;
@@ -84,7 +84,7 @@ async fn seal(
 
 /// The one descriptor that encrypting under `declaration` asks for.
 async fn descriptor(
-    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    declaration: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
         + Encrypts<&'static str>,
 ) -> String {
     let generated = seal(declaration).await.generated;
@@ -121,7 +121,7 @@ mod given_segments_that_the_descriptor_prints_as_they_are {
 mod given_a_segment_that_the_descriptor_escapes {
     use super::*;
 
-    fn secret() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn secret() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<&'static str>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<String> {
@@ -193,8 +193,10 @@ mod given_two_paths_that_differ {
     /// The descriptors of `first` and `second`.
     async fn both<A, B>(first: A, second: B) -> (String, String)
     where
-        A: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<&'static str>,
-        B: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<&'static str>,
+        A: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<&'static str>,
+        B: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<&'static str>,
     {
         (descriptor(first).await, descriptor(second).await)
     }
@@ -275,7 +277,8 @@ mod given_the_path_of_a_table_and_a_column {
     /// descriptor of the EQL identifier of `users` and `column`.
     async fn is_the_context_of_the_identifier<D>(path: D, column: &'static str)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<&'static str>,
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+            + Encrypts<&'static str>,
     {
         let identifier = || Identifier {
             table: "users",
@@ -354,7 +357,8 @@ mod given_the_path_of_a_table_and_a_column {
 mod given_a_labelled_path_with_a_segment_that_the_descriptor_escapes {
     use super::*;
 
-    fn labelled() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn labelled(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<&'static str>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<String> {

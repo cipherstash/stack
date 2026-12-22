@@ -74,10 +74,10 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// | In Rust | With the data | Why |
 /// |---|---|---|
-/// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that follows the rule of [`segment!`](crate::segment), a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
+/// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that follows the rule of [`segment!`](crate::segment), a partition or a bind that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
 /// | `path`, `partition` and `bind` add to the context | Those methods do not compile on the data | The data has its whole context. A method would add its value after the bind |
 /// | A ciphertext takes an index, with `index(..)` | `index(..)` does not compile on the data. The data has no form for an index yet | The form of an index as data is not built |
-/// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
+/// | A [`given`](crate::context::given()) value comes with each call. The type of a partition or a bind cannot be empty. A path segment is checked when the call takes it | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
 /// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
 /// | The walk stages the value for the one operation | The walk stages the value for the operation that the data says. The fold checks that the staged value is of that operation | The data says its operation only when the program runs |
@@ -203,6 +203,7 @@ impl PrivateTrait for DynamicDeclaration {}
 impl Declaration for DynamicDeclaration {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         match self {

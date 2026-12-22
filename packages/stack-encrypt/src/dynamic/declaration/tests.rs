@@ -25,7 +25,7 @@ fn read(data: serde_json::Value) -> Result<DynamicDeclaration, String> {
 /// what the other encrypted.
 async fn each_decrypts_what_the_other_encrypted<D>(in_rust: D, data: DynamicDeclaration)
 where
-    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
         + Encrypts<u64>
         + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
         + Decrypts<u64>
@@ -279,7 +279,7 @@ mod given_one_declaration_in_rust_and_as_data {
     /// decrypts what the other encrypted.
     async fn both_decrypt_what_the_other_encrypted<D>(in_rust: D)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -436,7 +436,8 @@ mod given_an_integer_that_is_not_64_bits_wide {
     use super::*;
 
     /// A declaration in Rust with a tenant ID of 32 bits.
-    fn in_rust() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn in_rust(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<u64>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<u64>
@@ -492,7 +493,7 @@ mod given_a_value_of_each_kind_and_width {
     /// of `in_rust`, and that the two give one context.
     async fn reads_back_from_a_frame<D>(in_rust: D)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -515,7 +516,7 @@ mod given_a_value_of_each_kind_and_width {
     /// Checks the same for JSON.
     async fn reads_back_from_json<D>(in_rust: D)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -660,7 +661,7 @@ mod given_a_label_of_8_or_128_bits_from_a_frame {
     /// encrypted.
     async fn stores_a_copy_at_its_width<D>(id: Tree, in_rust: D)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -839,7 +840,7 @@ mod given_any_paths_partition_and_bind {
     /// Checks that `in_rust` and `data` are one declaration.
     async fn are_one_declaration<D>(in_rust: D, data: DynamicDeclaration)
     where
-        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -861,7 +862,7 @@ mod given_any_paths_partition_and_bind {
     async fn with_a_bind<A>(declaration: A, bind: MaybeLabel, data: DynamicDeclaration)
     where
         A: BindDeclaration
-            + EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -889,7 +890,7 @@ mod given_any_paths_partition_and_bind {
     ) where
         A: PartitionDeclaration
             + BindDeclaration
-            + EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+            + EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>
@@ -1074,7 +1075,7 @@ mod given_a_call_that_both_sides_refuse {
         tenant: u64,
     ) -> (
         DynamicDeclaration,
-        impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>,
@@ -1175,7 +1176,7 @@ mod given_a_call_that_both_sides_refuse {
         id: u64,
     ) -> (
         DynamicDeclaration,
-        impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
             + Encrypts<u64>
             + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
             + Decrypts<u64>,

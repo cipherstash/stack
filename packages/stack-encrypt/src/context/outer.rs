@@ -1,7 +1,9 @@
 //! The context that a declaration says: [`OuterContext`].
 
 use crate::context::path::PATH;
-use crate::context::{frame_of, named, value_in, GivenComponents};
+use crate::context::{
+    frame_of, named, value_in, GivenComponents, GivenPath, PathSegment, SegmentError,
+};
 use crate::encrypt::outputs::StoredLabels;
 use crate::error::refusal::{self, Reason};
 use crate::{ContextPiece, EmptyError, Error, PassthroughFrame};
@@ -50,9 +52,16 @@ pub struct OuterContext {
     /// The values of the given binds that the caller gave, in the same
     /// order.
     given_binds: Vec<ContextPiece<'static>>,
+    /// The text of the given path segments that the caller gave, in the
+    /// same order. [`with_given_path`](Self::with_given_path) checked each
+    /// when the call took it.
+    given_path: Vec<String>,
     /// At decryption, each partition and bind that the caller expects a
     /// label to be, as it is in a context.
     expected: Vec<ContextPiece<'static>>,
+    /// At decryption, the path that the caller expects the label of the
+    /// path to be: each segment, as it is in a context.
+    expected_path: Option<Vec<ContextPiece<'static>>>,
     /// Whether the fold is for decryption. A label with no value in the
     /// declaration is then read from the encrypted value.
     decrypting: bool,
@@ -85,6 +94,9 @@ enum Refusal {
     /// A label of the encrypted value differs from the declaration, or
     /// from what the caller expects. It has the label that was read.
     LabelDiffers(ContextPiece<'static>),
+    /// A path segment that the caller gave breaks the rule of a segment.
+    /// `index` is its position in what the caller gave.
+    Segment { index: usize, why: SegmentError },
 }
 
 impl OuterContext {
@@ -97,7 +109,9 @@ impl OuterContext {
             binds: Vec::new(),
             given_partitions: Vec::new(),
             given_binds: Vec::new(),
+            given_path: Vec::new(),
             expected: Vec::new(),
+            expected_path: None,
             decrypting: false,
             refusal: None,
         }
@@ -129,6 +143,18 @@ impl OuterContext {
         self
     }
 
+    /// This outer context with the text of the given path segments that the
+    /// caller gave. It is refused when a segment breaks the rule of a
+    /// segment. The refusal names the first such segment.
+    pub(crate) fn with_given_path(self, given: GivenPath) -> Self {
+        let refusal = given.first_refusal();
+        let outer = Self {
+            given_path: given.segments,
+            ..self
+        };
+        refusal.into_iter().fold(outer, Self::refused)
+    }
+
     /// This outer context refused for `why`, unless it is refused for an
     /// earlier reason. The first refusal is the one that is kept.
     fn refused(self, why: Refusal) -> Self {
@@ -157,6 +183,8 @@ impl OuterContext {
     ///   from it;
     /// - [`Error::ContextMismatch`] when a label differs from the
     ///   declaration, or from what the caller expects;
+    /// - [`Error::PathSegment`] when a path segment that the caller gave
+    ///   breaks the rule of a segment;
     /// - an internal error when a component has no value.
     pub(crate) fn check(&self) -> Result<(), Error> {
         match &self.refusal {
@@ -165,6 +193,32 @@ impl OuterContext {
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into()),
             Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into()),
             Some(Refusal::LabelDiffers(label)) => Err(Error::context_mismatch(label)),
+            Some(Refusal::Segment { index, why }) => Err(Error::PathSegment {
+                index: *index,
+                why: *why,
+            }),
+        }
+    }
+
+    /// Whether the path that the caller gave, or expects, can be in a
+    /// context. Only those values can refuse an outer context before the
+    /// fold.
+    ///
+    /// A call checks this before the fold. A fold that reaches no
+    /// ciphertext calls no [`check`](Self::check), such as the fold of an
+    /// empty sequence.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::PathSegment`] for the first segment that breaks the rule of
+    /// a segment.
+    pub(crate) fn check_caller_paths(&self) -> Result<(), Error> {
+        match &self.refusal {
+            Some(Refusal::Segment { index, why }) => Err(Error::PathSegment {
+                index: *index,
+                why: *why,
+            }),
+            _ => Ok(()),
         }
     }
 
@@ -191,6 +245,32 @@ impl OuterContext {
             path.label = Some(PATH);
         }
         self
+    }
+
+    /// This outer context with a path segment that the caller gives before
+    /// every path that it has. The segment is a label.
+    ///
+    /// The segment takes the text that the caller gave last, as a
+    /// partition does. [`with_given_path`](Self::with_given_path) has
+    /// checked that text. The outer context is refused when the caller
+    /// gave none. At decryption, it takes none: the ciphertext reads the
+    /// label of the path.
+    pub(crate) fn preceded_by_a_given_path(mut self) -> Self {
+        let (value, mut outer) = if self.decrypting {
+            (None, self)
+        } else {
+            let given = self
+                .given_path
+                .pop()
+                .map(|text| ContextPiece::Text(text.into()));
+            let (value, outer) = self.given_value(given);
+            (Some(value), outer)
+        };
+        outer.paths.push(Component {
+            value,
+            label: Some(PATH),
+        });
+        outer
     }
 
     /// This outer context with a partition before every partition that it
@@ -261,6 +341,23 @@ impl OuterContext {
         self
     }
 
+    /// This outer context with `path`: what the caller expects the label
+    /// of the path to be. The outer context is refused when a segment of
+    /// `path` breaks the rule of a segment: no stored path has it.
+    pub(crate) fn expecting_path(self, path: GivenPath) -> Self {
+        let refusal = path.first_refusal();
+        let segments = path
+            .segments
+            .into_iter()
+            .map(|text| ContextPiece::Text(text.into()))
+            .collect();
+        let outer = Self {
+            expected_path: Some(segments),
+            ..self
+        };
+        refusal.into_iter().fold(outer, Self::refused)
+    }
+
     /// This outer context with each label read from `labels`: the stored
     /// copies of the labels of the ciphertext that calls it. A ciphertext
     /// calls it once, to decrypt.
@@ -271,13 +368,23 @@ impl OuterContext {
     /// - `labels` lacks a label that the declaration names;
     /// - a label differs from the value in the declaration;
     /// - a label differs from what the caller expects;
-    /// - the label of the path differs from the path of the declaration.
+    /// - the label of the path differs from the path of the declaration,
+    ///   or from the path that the caller expects;
+    /// - a segment that the caller gave to encrypt is not a segment in the
+    ///   label of the path.
     pub(crate) fn with_labels_read(self, labels: StoredLabels) -> Self {
-        let path_refusal = self.refusal_of_the_path_label(&labels);
+        let (outer, path_refusal) = self.with_the_path_label_read(&labels);
+        outer.with_named_labels_read(&labels, path_refusal)
+    }
+
+    /// This outer context with the label of each partition and bind read
+    /// from `labels`, refused for the first refusal among them, then for
+    /// `path_refusal`. See [`with_labels_read`](Self::with_labels_read).
+    fn with_named_labels_read(self, labels: &StoredLabels, path_refusal: Option<Refusal>) -> Self {
         let (binds, bind_refusal) =
-            Component::each_with_its_label_read(self.binds, &labels, &self.expected);
+            Component::each_with_its_label_read(self.binds, labels, &self.expected);
         let (partitions, partition_refusal) =
-            Component::each_with_its_label_read(self.partitions, &labels, &self.expected);
+            Component::each_with_its_label_read(self.partitions, labels, &self.expected);
         // The first refusal is kept: the one the outer context already
         // has, then the binds, then the partitions, then the path.
         bind_refusal
@@ -294,21 +401,84 @@ impl OuterContext {
             )
     }
 
-    /// Why the label of the path in `labels` refuses this outer context,
-    /// or `None` when it does not. When no segment of the path of the
-    /// declaration is a label, it refuses nothing. Otherwise it refuses
-    /// when the stored label is missing, is not a list, or has other
-    /// segments.
-    fn refusal_of_the_path_label(&self, labels: &StoredLabels) -> Option<Refusal> {
-        let declared = self.path_label();
-        (!declared.is_empty())
-            .then(|| read(labels, PATH))
-            .and_then(|found| match found {
-                Ok(ContextPiece::List(found)) if found == declared => None,
-                Ok(found @ ContextPiece::List(_)) => Some(Refusal::LabelDiffers(found)),
-                Ok(_) => Some(Refusal::NoLabel(Reason::NotLabel)),
-                Err(reason) => Some(Refusal::NoLabel(reason)),
+    /// This outer context with each given segment read from the label of
+    /// the path in `labels`. With it, why that label is refused, or
+    /// `None` when it is not.
+    ///
+    /// When no segment of the path is a label, it reads nothing and
+    /// refuses nothing. Otherwise it refuses when the stored label:
+    ///
+    /// - is missing, or is not a list;
+    /// - has another number of segments than the path;
+    /// - differs from a segment in the declaration;
+    /// - differs from the path that the caller expects;
+    /// - has a segment that is not text, or that breaks the rule of a
+    ///   segment, for a segment that the caller gave.
+    ///
+    /// A given segment takes the segment that was read, in order.
+    fn with_the_path_label_read(self, labels: &StoredLabels) -> (Self, Option<Refusal>) {
+        let declared: Vec<Option<ContextPiece<'static>>> = self
+            .all_paths()
+            .filter(|path| path.label.is_some())
+            .map(|path| path.value.clone())
+            .collect();
+        if declared.is_empty() {
+            return (self, None);
+        }
+        let found = match read(labels, PATH) {
+            Ok(ContextPiece::List(found)) => found,
+            Ok(_) => return (self, Some(Refusal::NoLabel(Reason::NotLabel))),
+            Err(reason) => return (self, Some(Refusal::NoLabel(reason))),
+        };
+        let differs = found.len() != declared.len()
+            || declared.iter().zip(&found).any(|(declared, found)| {
+                declared.as_ref().is_some_and(|declared| declared != found)
             })
+            || self
+                .expected_path
+                .as_ref()
+                .is_some_and(|expected| *expected != found);
+        let given_is_a_segment = declared
+            .iter()
+            .zip(&found)
+            .filter(|(declared, _)| declared.is_none())
+            .all(|(_, found)| is_a_segment(found));
+        let refusal = if differs {
+            Some(Refusal::LabelDiffers(ContextPiece::List(found)))
+        } else if !given_is_a_segment {
+            Some(Refusal::NoLabel(Reason::NotLabel))
+        } else {
+            return (self.with_its_path_label(found), None);
+        };
+        (self, refusal)
+    }
+
+    /// This outer context with each labelled segment of its path taking
+    /// its value from `found`. `found` is the label of the path, read,
+    /// and checked. The segments of a record come first in `found`.
+    fn with_its_path_label(self, found: Vec<ContextPiece<'static>>) -> Self {
+        let of_the_records = self
+            .record_paths
+            .iter()
+            .filter(|path| path.label.is_some())
+            .count();
+        let mut found = found.into_iter().skip(of_the_records);
+        // `paths` has the segment that was declared last first. The label
+        // has the segments in the order of the declaration.
+        let mut paths: Vec<Component> = self
+            .paths
+            .into_iter()
+            .rev()
+            .map(|path| match path.label {
+                Some(_) => Component {
+                    value: found.next(),
+                    ..path
+                },
+                None => path,
+            })
+            .collect();
+        paths.reverse();
+        Self { paths, ..self }
     }
 
     /// Every path, in the order of a context: the paths of each record,
@@ -477,6 +647,25 @@ impl Component {
             Some((_, Err(reason))) => (self, Some(Refusal::NoLabel(reason))),
         }
     }
+}
+
+impl GivenPath {
+    /// Why the segments that the caller gave refuse an outer context: the
+    /// first segment that breaks the rule of a segment. `None` when every
+    /// segment follows it.
+    fn first_refusal(&self) -> Option<Refusal> {
+        self.segments.iter().enumerate().find_map(|(index, text)| {
+            PathSegment::check(text)
+                .err()
+                .map(|why| Refusal::Segment { index, why })
+        })
+    }
+}
+
+/// Whether `found`, read from the label of a path, is a path segment: text
+/// that follows the rule of a segment.
+fn is_a_segment(found: &ContextPiece<'_>) -> bool {
+    matches!(found, ContextPiece::Text(text) if PathSegment::check(text).is_ok())
 }
 
 /// The value of the label under `key` in `labels`.
@@ -1231,6 +1420,205 @@ mod tests {
             assert!(
                 outer.check().is_ok(),
                 "the label should be the path of the record, then of the field"
+            );
+        }
+    }
+
+    mod given_a_path_from_the_caller {
+        use super::*;
+
+        /// The text of `segments`, as the caller gives it.
+        fn given_path<const N: usize>(segments: [&str; N]) -> GivenPath {
+            GivenPath {
+                segments: segments.into_iter().map(str::to_owned).collect(),
+            }
+        }
+
+        /// A declaration with two segments that the caller gives, folded
+        /// to encrypt with `segments`.
+        fn encrypting<const N: usize>(segments: [&str; N]) -> OuterContext {
+            OuterContext::empty()
+                .with_given_path(given_path(segments))
+                .preceded_by_a_given_path()
+                .preceded_by_a_given_path()
+        }
+
+        /// The same declaration, folded to decrypt.
+        fn decrypting() -> OuterContext {
+            OuterContext::empty()
+                .at_decryption()
+                .preceded_by_a_given_path()
+                .preceded_by_a_given_path()
+        }
+
+        /// The label of the path `segments`.
+        fn path_label<const N: usize>(segments: [ContextPiece<'static>; N]) -> StoredLabels {
+            stored_labels([(PATH, ContextPiece::List(segments.into()))])
+        }
+
+        /// The segment error of `outer`, when it is refused with one.
+        fn segment_error(outer: &OuterContext) -> Option<(usize, SegmentError)> {
+            match outer.check() {
+                Err(Error::PathSegment { index, why }) => Some((index, why)),
+                _ => None,
+            }
+        }
+
+        #[test]
+        fn puts_the_segments_in_the_order_that_the_caller_gives() {
+            let outer = encrypting(["users", "email"]);
+
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("users"), text("email"))),
+                "the context should be `(users, email)`"
+            );
+        }
+
+        #[test]
+        fn labels_the_whole_path() {
+            let outer = encrypting(["users", "email"]);
+
+            assert_eq!(
+                outer.labels(),
+                [(PATH, ContextPiece::List(vec![text("users"), text("email")]))],
+                "the label should be the list of the segments"
+            );
+        }
+
+        #[test]
+        fn refuses_the_first_segment_that_breaks_the_rule() {
+            let outer = encrypting(["users\t", ""]);
+
+            assert_eq!(
+                segment_error(&outer),
+                Some((0, SegmentError::ControlCharacter)),
+                "the first refused segment should be named"
+            );
+        }
+
+        #[test]
+        fn is_an_internal_error_when_a_segment_is_missing() {
+            let outer = encrypting(["users"]);
+
+            assert!(is_internal(&outer), "a missing segment is a bug");
+        }
+
+        #[test]
+        fn takes_no_segment_at_decryption() {
+            assert!(
+                is_internal(&decrypting()),
+                "the segments should have no value before the label is read"
+            );
+        }
+
+        #[test]
+        fn takes_each_segment_of_the_label_in_order() {
+            let labels = path_label([text("users"), text("email")]);
+
+            let outer = decrypting().with_labels_read(labels);
+
+            assert!(outer.check().is_ok(), "the label should give each segment");
+            assert_eq!(
+                outer.ciphertext(),
+                Some(pair(text("users"), text("email"))),
+                "the context should be the path of the label"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_with_fewer_segments() {
+            let labels = path_label([text("users")]);
+
+            let outer = decrypting().with_labels_read(labels);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a label of one segment should not be a path of two"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_with_a_segment_that_is_not_text() {
+            let labels = path_label([text("users"), ContextPiece::U64(7)]);
+
+            let outer = decrypting().with_labels_read(labels);
+
+            let refused = outer.check();
+            assert!(
+                matches!(&refused, Err(Error::Input(refusal)) if refusal.reason() == Some(Reason::NotLabel)),
+                "expected `not_label`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_label_with_a_segment_that_breaks_the_rule() {
+            let labels = path_label([text("users"), text("email ")]);
+
+            let outer = decrypting().with_labels_read(labels);
+
+            let refused = outer.check();
+            assert!(
+                matches!(&refused, Err(Error::Input(refusal)) if refusal.reason() == Some(Reason::NotLabel)),
+                "expected `not_label`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn passes_the_path_that_the_caller_expects() {
+            let labels = path_label([text("users"), text("email")]);
+
+            let outer = decrypting()
+                .expecting_path(given_path(["users", "email"]))
+                .with_labels_read(labels);
+
+            assert!(outer.check().is_ok(), "the expected path should pass");
+        }
+
+        #[test]
+        fn refuses_a_label_that_differs_from_the_path_that_the_caller_expects() {
+            let labels = path_label([text("users"), text("phone")]);
+
+            let outer = decrypting()
+                .expecting_path(given_path(["users", "email"]))
+                .with_labels_read(labels);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a label of another path should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_an_expected_segment_that_breaks_the_rule_before_the_label() {
+            let labels = path_label([text("teams"), text("email")]);
+
+            let outer = decrypting()
+                .expecting_path(given_path(["users", " email"]))
+                .with_labels_read(labels);
+
+            assert_eq!(
+                segment_error(&outer),
+                Some((1, SegmentError::LeadingOrTrailingWhitespace)),
+                "the refusal from before the label was read should be kept"
+            );
+        }
+
+        #[test]
+        fn keeps_the_refusal_of_a_partition_before_the_refusal_of_the_path() {
+            let labels = stored_labels([
+                (PATH, ContextPiece::List(vec![text("users")])),
+                ("tenant_id", text("acme")),
+            ]);
+
+            let outer = decrypting()
+                .preceded_by_partition(Some(tenant("other")), Some("tenant_id"))
+                .with_labels_read(labels);
+
+            let refused = outer.check();
+            assert!(
+                matches!(&refused, Err(Error::ContextMismatch { stored }) if *stored == crate::Descriptor::from_piece(&tenant("acme"))),
+                "the refusal of the partition should be kept, got: {refused:?}"
             );
         }
     }

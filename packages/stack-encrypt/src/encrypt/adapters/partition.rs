@@ -41,6 +41,7 @@ where
 {
     type GivenPartitions = P::Given<A::GivenPartitions>;
     type GivenBinds = A::GivenBinds;
+    type GivenPaths = A::GivenPaths;
 
     #[cfg(feature = "dynamic")]
     fn to_dynamic(

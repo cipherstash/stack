@@ -147,6 +147,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this rec
    = note: label the path of the field when the path of the record is a label, and only then
    = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
+   = note: a field takes no path segment from the caller: give its path with `segment!`
    = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
              `Each<D>` implements `FieldDeclaration<PathLabel>`
              `Partition<A, P>` implements `FieldDeclaration<PathLabel>`

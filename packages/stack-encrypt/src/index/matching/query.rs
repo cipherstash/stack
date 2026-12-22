@@ -71,7 +71,7 @@ fn result_verifier(
     }
 }
 
-impl<'a, D, K> EncryptCall<'a, D, K, (), ()>
+impl<'a, D, K> EncryptCall<'a, D, K, (), (), ()>
 where
     D: EncryptFold<StagedPlaintext = QueryStaged<MatchStaged>>,
     K: 'static,

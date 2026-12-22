@@ -26,6 +26,7 @@ use crate::__private::PrivateTrait;
 use crate::context::{
     AtMostFour, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
 };
+use crate::encrypt::adapters::NotAPathSegment;
 use crate::encrypt::{
     Bind, BindDeclaration, Declaration, Partition, PartitionDeclaration, Passthrough, Path,
     PathDeclaration, PathLabelling,
@@ -161,19 +162,43 @@ impl PrivateTrait for Record {}
 impl Declaration for Record {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A record takes a path.
 impl PathDeclaration for Record {}
 
-/// The first segment of the path of a record can be a label, or not.
-impl<Segment> PathLabelling<Segment> for Record {}
+// The first segment of the path of a record can be a label, or not. It
+// cannot be a segment that the caller gives: a record takes no path from
+// the caller. Each field adds a segment of its own after the path of the
+// record, and the caller gives a path as a whole. So the path of a field
+// would have segments of both kinds.
+
+/// The first segment of the path of a record can be a segment that is not
+/// a label.
+impl PathLabelling<PathSegment> for Record {}
+
+/// The first segment of the path of a record can be a label.
+impl PathLabelling<Labelled<PathSegment>> for Record {}
+
+/// The second impl for a record. See `NotAPathSegment`.
+impl PathLabelling<NotAPathSegment> for Record {}
 
 /// A record with a path takes a partition.
-impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
+impl<P> PartitionDeclaration for Path<Record, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// A record with a path takes a bind.
-impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
+impl<P> BindDeclaration for Path<Record, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// A declaration that takes a field: a record with a path.
 ///
@@ -353,6 +378,7 @@ impl<A, P> RecordPaths for Path<A, P>
 where
     A: RecordPaths,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
 {
     fn preceding(self, paths: OuterContext) -> OuterContext {
         self.0.preceding(self.1.preceding(paths))

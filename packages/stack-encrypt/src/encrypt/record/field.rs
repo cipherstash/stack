@@ -53,6 +53,7 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+    type GivenPaths = A::GivenPaths;
 }
 
 /// A record with a field takes no path. So only
@@ -83,6 +84,7 @@ where
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes |
 /// | [`ciphertext()`](crate::encrypt::ciphertext) or [`json_tree()`](crate::encrypt::json_tree) with no path | No. Two such fields of one record would have one context |
 /// | With a path | When its path is a label and the path of the record is one, or when neither is |
+/// | With a path that the caller gives, `label(given::<PathSegment>())` | No. A field adds its own segments to the path of the record |
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 /// | A record | No |
@@ -120,7 +122,8 @@ where
     note = "a path is a label as a whole, or not at all",
     note = "label the path of the field when the path of the record is a label, and only then",
     note = "a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!(\"email\"))`",
-    note = "a record is not a field of a record"
+    note = "a record is not a field of a record",
+    note = "a field takes no path segment from the caller: give its path with `segment!`"
 )]
 pub trait FieldDeclaration<PathLabel>: Declaration + FieldContext {}
 
@@ -1474,7 +1477,8 @@ mod tests {
     mod given_two_fields_of_one_name {
         use super::*;
 
-        fn twice() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        fn twice(
+        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
                + Encrypts<OnlyEmail>
                + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
                + DecryptFold
@@ -1547,7 +1551,8 @@ mod tests {
 
         /// Two fields under the path `pii`. With the path of the record,
         /// both have the context `(users, pii)`.
-        fn one_context() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+        fn one_context(
+        ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
                + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
                + DecryptFold
                + RecordFields {

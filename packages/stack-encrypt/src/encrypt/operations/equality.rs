@@ -8,7 +8,7 @@ use recipher_normalize::{NormalizeError, Normalized};
 use vitaminc_prf::IntoPrfContext as _;
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::not_a_scalar;
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
@@ -73,6 +73,7 @@ impl PrivateTrait for Equality {}
 impl Declaration for Equality {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A term alone takes a path, as a ciphertext does.
@@ -83,7 +84,12 @@ impl<Segment> PathLabelling<Segment> for Equality {}
 
 /// A term alone takes a partition after its path. A term alone takes no
 /// bind: a term is never derived under a bind.
-impl<P> PartitionDeclaration for Path<Equality, P> where P: IntoPath {}
+impl<P> PartitionDeclaration for Path<Equality, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// What the walk stages for an equality term: the normalized scalar.
 ///

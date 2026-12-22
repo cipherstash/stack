@@ -16,7 +16,7 @@ use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::context::CallerContext;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::operations::{not_a_scalar, wrong_type};
@@ -571,6 +571,7 @@ where
 {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A term alone takes a path, as a ciphertext does.
@@ -596,6 +597,7 @@ where
     S: OrderScheme,
     T: OrderValue,
     P: IntoPath,
+    P::Given<()>: AtMostFour,
 {
 }
 

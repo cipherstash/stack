@@ -21,7 +21,7 @@ struct User {
 }
 
 /// A tag, from a function that names the traits of the declaration.
-fn element() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+fn element() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
        + Encrypts<&'static str>
        + ElementDeclaration
        + Clone {

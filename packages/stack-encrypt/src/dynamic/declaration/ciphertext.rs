@@ -159,6 +159,7 @@ impl PrivateTrait for DynamicCiphertext {}
 impl Declaration for DynamicCiphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         let (inside, outer) = self.inside(outer);

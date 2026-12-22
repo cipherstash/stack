@@ -3,6 +3,7 @@
 use std::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
+use crate::context::PathSegment;
 use crate::{ContextPiece, IntoContext};
 
 /// A component of a context that the caller gives. [`given`] returns it.
@@ -115,12 +116,12 @@ where
 /// list of at most four.
 ///
 /// A call takes the values of one kind as one value or as a tuple of up
-/// to four. So a declaration takes at most four `given` partitions and at
-/// most four `given` binds.
+/// to four. So a declaration takes at most four `given` partitions, at
+/// most four `given` binds, and at most four `given` path segments.
 ///
 /// A declaration has at most one partition and at most one bind today.
-/// So no declaration reaches this limit yet. A list of four types is
-/// within it, and a list of five is not:
+/// So only a path reaches this limit. A list of four types is within it,
+/// and a list of five is not:
 ///
 /// ```
 /// use stack_encrypt::context::AtMostFour;
@@ -146,7 +147,7 @@ where
 /// within_the_limit::<(u8, (u16, (u32, (u64, (u128, ())))))>();
 /// ```
 #[diagnostic::on_unimplemented(
-    message = "a declaration takes at most four `given` partitions and four `given` binds",
+    message = "a declaration takes at most four `given` components of each kind: partitions, binds, and path segments",
     label = "this is the fifth `given` component of its kind",
     note = "put the value of one component in the declaration"
 )]
@@ -257,6 +258,112 @@ given_values!((A, B, C), (C, (B, (A, ()))), [A, B, C], 0, 1, 2);
 given_values!(
     (A, B, C, D),
     (D, (C, (B, (A, ())))),
+    [A, B, C, D],
+    0,
+    1,
+    2,
+    3
+);
+
+/// The text of each path segment that the caller gave, in the order of
+/// the declaration. Nothing has checked it yet.
+/// [`with_path`](crate::encrypt::EncryptCall::with_path) and
+/// [`expect_path`](crate::decrypt::DecryptCall::expect_path) check each
+/// segment when the call takes the text. See [`GivenSegments`].
+#[derive(Default)]
+pub struct GivenPath {
+    /// The text of each segment, in the order of the declaration.
+    pub(crate) segments: Vec<String>,
+}
+
+impl GivenPath {
+    /// This path, then the segment `text`.
+    fn then(mut self, text: &str) -> Self {
+        self.segments.push(text.to_owned());
+        self
+    }
+}
+
+/// The text of the path segments that the caller gives, for one call.
+///
+/// `Slots` is the list of the segments that the declaration takes from
+/// the caller: one [`PathSegment`] for each
+/// `label(given::<PathSegment>())` of its path. The caller gives the text
+/// of each, as a `&str`, a `String`, or another type that is `AsRef<str>`:
+///
+/// | The declaration has | The caller gives |
+/// |---|---|
+/// | One given segment | `"users"` |
+/// | Two | `("users", "email")`, in the order of the declaration |
+/// | Three or four | A tuple of three or four, in the same order |
+/// | None | Nothing: the call does not compile |
+///
+/// The compiler checks the number of segments. The call checks each
+/// segment by the rule of [`segment!`](crate::segment), before any key
+/// is requested:
+///
+/// - a segment is not empty;
+/// - it has no control character;
+/// - it has no whitespace at its start or end.
+///
+/// A segment that breaks the rule is refused with
+/// [`Error::PathSegment`](crate::Error::PathSegment).
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not match the path segments that the declaration takes from the caller",
+    note = "give the text of one segment, or a tuple of the texts in the order of the declaration",
+    note = "a declaration takes a path segment from the caller only with `label(given::<PathSegment>())`",
+    note = "a call takes the path once: one `with_path` to encrypt, or one `expect_path` to decrypt"
+)]
+pub trait GivenSegments<Slots>: PrivateTrait<(GivenPath, Slots)> {
+    /// The text of each segment, in the order of the declaration.
+    #[doc(hidden)]
+    fn into_path(self) -> GivenPath;
+}
+
+/// One segment, for a declaration that takes one.
+impl<A> GivenSegments<(PathSegment, ())> for A
+where
+    A: AsRef<str>,
+{
+    fn into_path(self) -> GivenPath {
+        GivenPath::default().then(self.as_ref())
+    }
+}
+
+impl<A> PrivateTrait<(GivenPath, (PathSegment, ()))> for A where A: AsRef<str> {}
+
+/// `GivenSegments` for a tuple of the texts. The list of the slots has the
+/// segment that was declared last first. Each adapter adds its slot
+/// before the slots of the declaration inside it.
+macro_rules! given_segments {
+    ($slots:ty, [$($text:ident),+], $($index:tt),+) => {
+        impl<$($text),+> PrivateTrait<(GivenPath, $slots)> for ($($text,)+)
+        where
+            $($text: AsRef<str>),+
+        {
+        }
+
+        impl<$($text),+> GivenSegments<$slots> for ($($text,)+)
+        where
+            $($text: AsRef<str>),+
+        {
+            fn into_path(self) -> GivenPath {
+                GivenPath::default()$(.then(self.$index.as_ref()))+
+            }
+        }
+    };
+}
+
+given_segments!((PathSegment, (PathSegment, ())), [A, B], 0, 1);
+given_segments!(
+    (PathSegment, (PathSegment, (PathSegment, ()))),
+    [A, B, C],
+    0,
+    1,
+    2
+);
+given_segments!(
+    (PathSegment, (PathSegment, (PathSegment, (PathSegment, ())))),
     [A, B, C, D],
     0,
     1,

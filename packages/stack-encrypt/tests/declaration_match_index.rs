@@ -245,7 +245,7 @@ async fn stored<D, V>(
     value: V,
 ) -> StackCipherText
 where
-    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<V>,
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + Encrypts<V>,
     V: Encrypt,
 {
     declaration
@@ -886,7 +886,7 @@ mod given_a_null {
         name: Option<String>,
     }
 
-    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<User>
            + stack_encrypt::decrypt::DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + stack_encrypt::decrypt::Decrypts<User>

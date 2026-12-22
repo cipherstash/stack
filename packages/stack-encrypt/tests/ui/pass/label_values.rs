@@ -13,7 +13,7 @@ use stack_encrypt::{nonempty, segment, ContextPiece, IntoContext, IntoNonEmpty a
 /// A declaration that can encrypt and decrypt, with no value from the
 /// caller.
 fn runs(
-    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
+    _: impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>,
 ) {
 }
 

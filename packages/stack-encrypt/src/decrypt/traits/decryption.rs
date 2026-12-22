@@ -132,6 +132,13 @@ pub trait DecryptionDeclaration: DecryptFold {
     ///   authenticate. A different context gives this error;
     /// - [`Error::OpenedType`](crate::Error::OpenedType) when the value
     ///   opens and is not a `T`;
+    /// - [`Error::ContextMismatch`](crate::Error::ContextMismatch) when a
+    ///   label differs from the declaration, or from what the caller
+    ///   expects. No key is requested;
+    /// - [`Error::PathSegment`](crate::Error::PathSegment) when a path
+    ///   segment that the caller gave to
+    ///   [`expect_path`](crate::decrypt::DecryptCall::expect_path) breaks the
+    ///   rule of a segment. No key is requested;
     /// - [`Error::DescriptorTooLong`](crate::Error::DescriptorTooLong) when
     ///   the context, with the values that the caller gave, is too long for
     ///   a key descriptor. No key is requested.
@@ -139,7 +146,7 @@ pub trait DecryptionDeclaration: DecryptFold {
         self,
         encrypted: StackCipherText,
         cipher: impl Into<CipherRef<'a, K>>,
-    ) -> DecryptCall<'a, Self, T, K, Self::DecryptPartitions, Self::DecryptBinds>
+    ) -> DecryptCall<'a, Self, T, K, Self::DecryptPartitions, Self::DecryptBinds, Self::GivenPaths>
     where
         Self: Decrypts<T>,
         T: 'a,

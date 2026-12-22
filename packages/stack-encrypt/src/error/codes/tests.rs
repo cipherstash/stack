@@ -57,6 +57,10 @@ fn every_variant() -> Vec<Row> {
             received: 1,
         },
         Error::DescriptorTooLong { .. } => Error::DescriptorTooLong { len: 513 },
+        Error::PathSegment { .. } => Error::PathSegment {
+            index: 1,
+            why: crate::context::SegmentError::Empty,
+        },
         Error::Config(_) => Error::Config(cause()),
         Error::Term(_) => Error::Term(TermError::EmptyTermText),
         Error::Other(_) => Error::Other(cause()),
@@ -471,6 +475,27 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
         (
             Box::new(Error::DescriptorTooLong { len: 513 }),
             json!({ "len": 513, "limit": Descriptor::MAX_LEN }),
+        ),
+        (
+            Box::new(Error::PathSegment {
+                index: 1,
+                why: crate::context::SegmentError::LeadingOrTrailingWhitespace,
+            }),
+            json!({ "index": 1, "rule": "leading_or_trailing_whitespace" }),
+        ),
+        (
+            Box::new(Error::PathSegment {
+                index: 0,
+                why: crate::context::SegmentError::Empty,
+            }),
+            json!({ "index": 0, "rule": "empty" }),
+        ),
+        (
+            Box::new(Error::PathSegment {
+                index: 2,
+                why: crate::context::SegmentError::ControlCharacter,
+            }),
+            json!({ "index": 2, "rule": "control_character" }),
         ),
         (
             Box::new(Error::ContextMismatch {

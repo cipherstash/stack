@@ -10,7 +10,7 @@ use vitaminc_prf::IntoPrfContext as _;
 
 use super::{MatchIndex, MatchOptions, MatchTerms, MatchVerifier, TokenizedText};
 use crate::__private::PrivateTrait;
-use crate::context::{IntoPath, OuterContext};
+use crate::context::{AtMostFour, IntoPath, OuterContext};
 use crate::encrypt::adapters::{Found, IndexDeclaration, TakesIndex, TwoIndexes};
 use crate::encrypt::operations::{not_a_scalar, wrong_type};
 use crate::encrypt::traits::{stage_any_shape, StageError};
@@ -31,6 +31,7 @@ impl PrivateTrait for MatchIndex {}
 impl Declaration for MatchIndex {
     type GivenPartitions = ();
     type GivenBinds = ();
+    type GivenPaths = ();
 }
 
 /// A term alone takes a path, as a ciphertext does.
@@ -41,7 +42,12 @@ impl<Segment> PathLabelling<Segment> for MatchIndex {}
 
 /// A term alone takes a partition after its path. A term alone takes no
 /// bind: a term is never derived under a bind.
-impl<P: IntoPath> PartitionDeclaration for Path<MatchIndex, P> {}
+impl<P> PartitionDeclaration for Path<MatchIndex, P>
+where
+    P: IntoPath,
+    P::Given<()>: AtMostFour,
+{
+}
 
 /// The match index answers `op::Matches`, and no other operator.
 impl OperatorAnswer<Matches> for MatchIndex {

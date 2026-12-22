@@ -4,7 +4,7 @@ use std::future::IntoFuture;
 use std::marker::PhantomData;
 
 use crate::cipher::CipherRef;
-use crate::context::{GivenValues, OuterContext};
+use crate::context::{GivenSegments, GivenValues, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts, Expectation, OpenedInto};
 use crate::{Pending, StackCipherText};
 
@@ -17,8 +17,9 @@ use crate::{Pending, StackCipherText};
 /// [`EncryptCall`](crate::encrypt::EncryptCall) does. The caller gives the
 /// values that it gave to encrypt, but not the value of a
 /// [label](crate::context::label()): the encrypted value has that one.
-/// [`expect`](Self::expect) says what a label must be. A call that has every value can be
-/// awaited:
+/// [`expect`](Self::expect) says what a label must be, and
+/// [`expect_path`](Self::expect_path) says what a path that the caller
+/// gave to encrypt must be. A call that has every value can be awaited:
 ///
 /// ```
 /// use stack_encrypt::context::{given, TenantId, UniqueId};
@@ -60,8 +61,13 @@ use crate::{Pending, StackCipherText};
 ///
 /// `P` and `B` are the lists of the partitions and the binds that the call
 /// still needs. Each is `()` when the call needs none.
+///
+/// `S` is the list of the path segments that
+/// [`expect_path`](Self::expect_path) can take. `S` is `()` when the
+/// declaration has no given path segment. `S` is `()` after `expect_path`
+/// too. So a call takes one `expect_path` at most.
 #[must_use = "a `DecryptCall` does nothing until it is awaited, or until its `Pending` is"]
-pub struct DecryptCall<'a, D, T, K, P, B> {
+pub struct DecryptCall<'a, D, T, K, P, B, S> {
     declaration: D,
     encrypted: StackCipherText,
     cipher: CipherRef<'a, K>,
@@ -69,10 +75,15 @@ pub struct DecryptCall<'a, D, T, K, P, B> {
     outer: OuterContext,
     /// The type that the call decrypts into.
     into: PhantomData<fn() -> T>,
-    needs: PhantomData<fn() -> (P, B)>,
+    /// What the call still needs, and what `expect_path` can take.
+    needs: Needs<P, B, S>,
 }
 
-impl<'a, D, T, K> DecryptCall<'a, D, T, K, D::DecryptPartitions, D::DecryptBinds>
+/// The lists of what a call still needs: its partitions `P`, its binds
+/// `B`, and the path segments `S` that `expect_path` can take.
+type Needs<P, B, S> = PhantomData<fn() -> (P, B, S)>;
+
+impl<'a, D, T, K> DecryptCall<'a, D, T, K, D::DecryptPartitions, D::DecryptBinds, D::GivenPaths>
 where
     D: DecryptFold,
 {
@@ -93,7 +104,7 @@ where
     }
 }
 
-impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
+impl<'a, D, T, K, P, B, S> DecryptCall<'a, D, T, K, P, B, S> {
     /// Give the partition that the declaration takes from the caller.
     ///
     /// The value is the one that the caller gave to encrypt: a
@@ -163,7 +174,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     ///         .with_partition(TenantId(42));
     /// }
     /// ```
-    pub fn with_partition<V>(self, values: V) -> DecryptCall<'a, D, T, K, (), B>
+    pub fn with_partition<V>(self, values: V) -> DecryptCall<'a, D, T, K, (), B, S>
     where
         V: GivenValues<P>,
     {
@@ -216,7 +227,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
-    pub fn with_bind<V>(self, values: V) -> DecryptCall<'a, D, T, K, P, ()>
+    pub fn with_bind<V>(self, values: V) -> DecryptCall<'a, D, T, K, P, (), S>
     where
         V: GivenValues<B>,
     {
@@ -357,12 +368,78 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
         self.with_outer(|outer| expected.expected_in(outer))
     }
 
+    /// Say what the path that the caller gave to encrypt must be.
+    ///
+    /// A declaration takes a path segment from the caller with
+    /// `label(given::<PathSegment>())`. The path is a label, so decryption
+    /// reads it from the encrypted value, and the caller gives none. A
+    /// value encrypted under another path still decrypts, as the value of
+    /// that path.
+    ///
+    /// `expect_path` is the check for that. The caller gives the text of
+    /// each segment, as for
+    /// [`with_path`](crate::encrypt::EncryptCall::with_path). The label of
+    /// the path is compared with it before any key is requested, and a
+    /// label that differs is refused with
+    /// [`Error::ContextMismatch`](crate::Error::ContextMismatch):
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, label, PathSegment};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::{Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let column = ciphertext()
+    ///     .path(label(given::<PathSegment>()))
+    ///     .path(label(given::<PathSegment>()));
+    ///
+    /// let phone = column
+    ///     .encrypt("+61 400 000 000", &keyset)
+    ///     .with_path(("users", "phone"))
+    ///     .await?;
+    ///
+    /// // The value of `users.phone` is read as the value of `users.email`.
+    /// let moved = column
+    ///     .decrypt::<String, _>(phone, &cipher)
+    ///     .expect_path(("users", "email"))
+    ///     .await;
+    /// assert!(matches!(moved, Err(Error::ContextMismatch { .. })));
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// `expect_path` is optional. A call with no expectation decrypts
+    /// under the path that the encrypted value has.
+    ///
+    /// The compiler checks the number of segments, as for `with_path`. A
+    /// declaration with no given path segment takes no `expect_path`, and
+    /// a call takes one `expect_path` at most. A segment that breaks the
+    /// rule of a segment is refused with
+    /// [`Error::PathSegment`](crate::Error::PathSegment), before any key
+    /// is requested: no stored path has it.
+    pub fn expect_path<V>(self, segments: V) -> DecryptCall<'a, D, T, K, P, B, ()>
+    where
+        V: GivenSegments<S>,
+    {
+        self.with_outer(|outer| outer.expecting_path(segments.into_path()))
+    }
+
     /// This call with the values from the caller changed by `change`, and
-    /// with the lists `P2` and `B2` of what it still needs.
-    fn with_outer<P2, B2>(
+    /// with the lists `P2`, `B2`, and `S2` of what it still needs or can
+    /// take.
+    fn with_outer<P2, B2, S2>(
         self,
         change: impl FnOnce(OuterContext) -> OuterContext,
-    ) -> DecryptCall<'a, D, T, K, P2, B2> {
+    ) -> DecryptCall<'a, D, T, K, P2, B2, S2> {
         DecryptCall {
             declaration: self.declaration,
             encrypted: self.encrypted,
@@ -374,7 +451,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     }
 }
 
-impl<'a, D, T, K> DecryptCall<'a, D, T, K, (), ()>
+impl<'a, D, T, K, S> DecryptCall<'a, D, T, K, (), (), S>
 where
     D: Decrypts<T>,
     T: 'a,
@@ -394,15 +471,22 @@ where
     /// calls and a later one fails, the value that this call decrypted is
     /// wiped before the error is returned.
     pub fn pending(self) -> Pending<'a, T, K> {
-        self.declaration
-            .fold_decrypt(self.encrypted, self.cipher, self.outer)
-            .try_map(<D::Opened as OpenedInto<T>>::read)
-            .wiping_with(<D::Opened as OpenedInto<T>>::wipe)
+        // A path that the caller expects is checked here, before the fold.
+        // The fold of an empty sequence reaches no ciphertext, so no fold
+        // would check it.
+        match self.outer.check_caller_paths() {
+            Ok(()) => self
+                .declaration
+                .fold_decrypt(self.encrypted, self.cipher, self.outer)
+                .try_map(<D::Opened as OpenedInto<T>>::read),
+            Err(error) => Pending::failed(self.cipher, error),
+        }
+        .wiping_with(<D::Opened as OpenedInto<T>>::wipe)
     }
 }
 
 /// A call that has every value can be awaited.
-impl<'a, D, T, K> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
+impl<'a, D, T, K, S> IntoFuture for DecryptCall<'a, D, T, K, (), (), S>
 where
     D: Decrypts<T>,
     T: 'a,

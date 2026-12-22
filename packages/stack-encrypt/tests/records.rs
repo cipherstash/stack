@@ -34,8 +34,11 @@ fn ada() -> User {
 }
 
 /// The record `users`, for the tenant of each call.
-fn users() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
-       + Encrypts<User>
+fn users() -> impl EncryptionDeclaration<
+    GivenPartitions = (TenantId<u64>, ()),
+    GivenBinds = (),
+    GivenPaths = (),
+> + Encrypts<User>
        + DecryptionDeclaration<DecryptPartitions = (TenantId<u64>, ()), DecryptBinds = ()>
        + Decrypts<User> {
     record()
@@ -141,8 +144,11 @@ mod given_a_labelled_unique_id_from_the_caller {
 
     /// The record `users`. The caller gives the unique ID to encrypt. The
     /// encrypted record has it as a label.
-    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (UniqueId<u128>, ())>
-           + Encrypts<User>
+    fn users() -> impl EncryptionDeclaration<
+        GivenPartitions = (),
+        GivenBinds = (UniqueId<u128>, ()),
+        GivenPaths = (),
+    > + Encrypts<User>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<User>
            + ExpectsBind<UniqueId<u128>> {
@@ -236,7 +242,8 @@ mod given_a_record_of_two_ciphertext_fields {
         phone: String,
     }
 
-    fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn contacts(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<Contact>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Contact> {
@@ -336,7 +343,8 @@ mod given_a_record_that_cannot_run {
     }
 
     /// Two fields of one context, `(users, pii)`.
-    fn one_context() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn one_context(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<Pii>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Pii> {
@@ -347,7 +355,8 @@ mod given_a_record_that_cannot_run {
     }
 
     /// Two fields of one name.
-    fn one_name() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn one_name(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<std::collections::BTreeMap<&'static str, &'static str>>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Pii> {
@@ -476,7 +485,8 @@ mod given_an_encrypted_record_that_lacks_a_field {
     }
 
     /// The record `contacts`, of two ciphertext fields.
-    fn contacts() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn contacts(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<Contact>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Contact>
@@ -765,7 +775,8 @@ mod given_fields_that_can_be_a_null {
         }
     }
 
-    fn profiles() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    fn profiles(
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
            + Encrypts<Profile>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
            + Decrypts<Profile> {
@@ -967,7 +978,8 @@ mod given_a_field_that_is_a_null {
     /// A record whose field `phone` has a unique ID of `len` characters.
     fn profiles(
         len: usize,
-    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()> + Encrypts<Profile> {
+    ) -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
+           + Encrypts<Profile> {
         let unique = NonEmpty::new("u".repeat(len)).expect("the unique ID is not empty");
         record()
             .path(segment!("profiles"))

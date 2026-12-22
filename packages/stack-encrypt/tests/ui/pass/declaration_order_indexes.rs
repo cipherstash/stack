@@ -11,19 +11,19 @@ use stack_encrypt::{op, segment, KeysetCipher};
 
 /// A field with an ORE index of a `u32`. Its return type names the
 /// queries of `op::Eq`, `op::Lt`, and `op::Between`, and what each takes.
-fn age() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+fn age() -> impl EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
        + Encrypts<u32>
        + Queries<
     op::Eq,
-    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
                + Encrypts<u32>,
 > + Queries<
     op::Lt,
-    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
                + Encrypts<u32>,
 > + Queries<
     op::Between,
-    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = ()>
+    Query: EncryptionDeclaration<GivenPartitions = (TenantId<u64>, ()), GivenBinds = (), GivenPaths = ()>
                + Encrypts<(u32, u32)>,
 > + Clone {
     ciphertext()

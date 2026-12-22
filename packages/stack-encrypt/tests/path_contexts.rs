@@ -40,7 +40,7 @@ struct Calls {
 /// builds the same declaration each time it is called.
 async fn calls<D>(declaration: impl Fn() -> D) -> Calls
 where
-    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+    D: EncryptionDeclaration<GivenPartitions = (), GivenBinds = (), GivenPaths = ()>
         + Encrypts<&'static str>
         + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
         + Decrypts<String>,

@@ -1,6 +1,6 @@
 //! The [`Queries`] trait.
 
-use crate::context::{IntoBind, IntoPartition, IntoPath};
+use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath};
 use crate::encrypt::adapters::{FoundIndex, IndexAnswering, IndexDeclaration, TakesAnIndex};
 use crate::encrypt::{Bind, Declaration, IndexQuery, Partition, Path};
 use crate::op::Operator;
@@ -39,7 +39,11 @@ use crate::op::Operator;
 )]
 pub trait Queries<Op: Operator>: Declaration {
     /// The declaration of the term that a query of `Op` sends.
-    type Query: Declaration<GivenPartitions = Self::GivenPartitions, GivenBinds = ()>;
+    type Query: Declaration<
+        GivenPartitions = Self::GivenPartitions,
+        GivenBinds = (),
+        GivenPaths = Self::GivenPaths,
+    >;
 
     /// The query of `Op`. Only [`query`](Declaration::query) calls this
     /// method.
@@ -52,7 +56,7 @@ pub trait Queries<Op: Operator>: Declaration {
 impl<Op, D> Queries<Op> for D
 where
     Op: Operator,
-    D: TakesAnIndex<GivenPartitions = (), GivenBinds = ()> + IndexAnswering<Op>,
+    D: TakesAnIndex<GivenPartitions = (), GivenBinds = (), GivenPaths = ()> + IndexAnswering<Op>,
     D::Found: FoundIndex<Op>,
     <D::Found as FoundIndex<Op>>::Index: IndexDeclaration,
 {
@@ -69,6 +73,8 @@ where
     Op: Operator,
     A: Queries<Op>,
     P: IntoPath,
+    P::Given<A::GivenPaths>: AtMostFour,
+    P::Given<<A::Query as Declaration>::GivenPaths>: AtMostFour,
 {
     type Query = Path<A::Query, P>;
 
@@ -85,7 +91,11 @@ where
     A: Queries<Op>,
     P: IntoPartition,
     Self: Declaration,
-    Partition<A::Query, P>: Declaration<GivenPartitions = Self::GivenPartitions, GivenBinds = ()>,
+    Partition<A::Query, P>: Declaration<
+        GivenPartitions = Self::GivenPartitions,
+        GivenBinds = (),
+        GivenPaths = Self::GivenPaths,
+    >,
 {
     type Query = Partition<A::Query, P>;
 
@@ -100,7 +110,7 @@ where
     Op: Operator,
     A: Queries<Op>,
     B: IntoBind,
-    Self: Declaration<GivenPartitions = A::GivenPartitions>,
+    Self: Declaration<GivenPartitions = A::GivenPartitions, GivenPaths = A::GivenPaths>,
 {
     type Query = A::Query;
 
