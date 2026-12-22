@@ -96,6 +96,7 @@ where
     A: Decrypts<T>,
     P: IntoPath,
 {
+    type Opened = A::Opened;
 }
 
 impl<A, P> DecryptFold for Path<A, P>

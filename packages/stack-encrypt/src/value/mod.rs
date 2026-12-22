@@ -52,9 +52,11 @@
 //! A `Uuid` has an equality term and no order term: an order index over a
 //! `Uuid` does not compile.
 
+mod as_json;
 pub mod blob;
 pub(crate) mod opaque;
 
+pub use as_json::AsJson;
 pub use opaque::{OpaqueDecode, OpaqueEncode};
 
 /// A calendar date with no time of day and no time zone.

@@ -2,11 +2,11 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, 
   --> tests/ui/index_after_a_path.rs:11:50
    |
 11 |     let _ = ciphertext().path(segment!("email")).index(equality());
-   |                                                  ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |                                                  ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
-   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
-   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
@@ -23,11 +23,11 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
   --> tests/ui/index_after_a_path.rs:17:10
    |
 17 |         .index(equality());
-   |          ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |          ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
-   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
-   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
@@ -44,11 +44,11 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` takes no index
   --> tests/ui/index_after_a_path.rs:20:27
    |
 20 |     let _ = passthrough().index(equality());
-   |                           ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |                           ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `stack_encrypt::encrypt::Passthrough`
-   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
-   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
@@ -65,11 +65,11 @@ error[E0277]: `stack_encrypt::Equality` takes no index
   --> tests/ui/index_after_a_path.rs:23:24
    |
 23 |     let _ = equality().index(equality());
-   |                        ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |                        ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `stack_encrypt::Equality`
-   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
-   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
@@ -86,11 +86,11 @@ error[E0277]: `Each<stack_encrypt::encrypt::Ciphertext>` takes no index
   --> tests/ui/index_after_a_path.rs:27:43
    |
 27 |     let _ = sequence().each(ciphertext()).index(equality());
-   |                                           ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |                                           ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `Each<stack_encrypt::encrypt::Ciphertext>`
-   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
-   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |

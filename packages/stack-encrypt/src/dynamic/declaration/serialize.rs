@@ -115,7 +115,7 @@ mod tests {
 
     use super::*;
     use crate::context::{given, label, SegmentError, TenantId, UniqueId};
-    use crate::encrypt::{ciphertext, equality, ore, passthrough};
+    use crate::encrypt::{ciphertext, equality, json_tree, ore, passthrough};
     use crate::{segment, ContextPiece, NonEmpty};
 
     mod given_a_declaration_in_rust {
@@ -242,6 +242,16 @@ mod tests {
                 .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"));
+
+            assert_written_and_read_back(in_rust);
+        }
+
+        #[test]
+        #[ignore = "a JSON tree has no form as data yet"]
+        fn is_written_and_read_back_with_a_json_tree() {
+            let in_rust = json_tree()
+                .path(segment!("users"))
+                .path(segment!("profile"));
 
             assert_written_and_read_back(in_rust);
         }
@@ -430,6 +440,29 @@ mod tests {
                 as_json.as_deref(),
                 Some("this kind of declaration has no form as data yet"),
                 "the declaration with an order index should not be written as JSON"
+            );
+        }
+
+        // The refusal is the behaviour until a JSON tree has a form as data.
+        // `is_written_and_read_back_with_a_json_tree` is the test of that
+        // form.
+        #[test]
+        fn says_that_a_json_tree_has_none_yet() {
+            let in_rust = json_tree()
+                .path(segment!("users"))
+                .path(segment!("profile"));
+
+            let refused = DynamicDeclaration::from_declaration(in_rust.clone()).err();
+            let as_json = serde_json::to_string(&in_rust).err().map(|e| e.to_string());
+
+            assert!(
+                matches!(refused, Some(NotDynamic::Kind)),
+                "expected `NotDynamic::Kind`, got: {refused:?}"
+            );
+            assert_eq!(
+                as_json.as_deref(),
+                Some("this kind of declaration has no form as data yet"),
+                "the declaration of a JSON tree should not be written as JSON"
             );
         }
 

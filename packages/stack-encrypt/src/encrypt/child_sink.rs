@@ -154,6 +154,12 @@ where
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, WalkError> {
         Self::placed(self.step, self.sink.scalar(ty, value))
     }
+
+    /// The JSON text goes to the sink inside, so that a sink of a JSON
+    /// document reads the document.
+    fn json_text(self, text: &str) -> Result<S::Ok, WalkError> {
+        Self::placed(self.step, self.sink.json_text(text))
+    }
 }
 
 impl<S> TakesNull for ChildSink<S>

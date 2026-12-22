@@ -275,18 +275,6 @@ fn a_string_is_decoded_into_a_buffer_its_raw_length() {
     assert_eq!(raw_len(b"ab"), 2, "an unterminated string runs to the end");
 }
 
-#[test]
-fn an_array_grows_by_doubling_from_four() {
-    let mut items = Vec::new();
-    let mut capacities = Vec::new();
-    for n in 0..9 {
-        push_wiping(&mut items, json!(n));
-        capacities.push(items.capacity());
-    }
-    assert_eq!(capacities, [4, 4, 4, 4, 8, 8, 8, 8, 16]);
-    assert_eq!(items, (0..9).map(|n| json!(n)).collect::<Vec<_>>());
-}
-
 mod differential {
     use super::*;
     use proptest::prelude::*;

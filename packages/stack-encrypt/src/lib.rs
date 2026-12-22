@@ -735,7 +735,7 @@ pub use cipher::credential::{KeySource, WithCredential};
 /// key source.
 pub use stack_kms::OwnIdentity;
 pub use value::blob::{BlobError, OpaqueBlob};
-pub use value::{OpaqueDecode, OpaqueEncode};
+pub use value::{AsJson, OpaqueDecode, OpaqueEncode};
 #[cfg(feature = "dynamic")]
 pub mod dynamic;
 pub mod encrypt;

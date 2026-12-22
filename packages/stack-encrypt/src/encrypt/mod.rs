@@ -716,9 +716,9 @@ pub use adapters::{
 };
 pub use call::EncryptCall;
 pub use operations::{
-    ciphertext, downcase, equality, matching, ope, ore, ore_block, passthrough, sequence,
-    short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, MatchIndex, OrderIndex,
-    OrderValue, Passthrough, Sequence, TokenFilter,
+    ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
+    sequence, short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, MatchIndex,
+    OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,

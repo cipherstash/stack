@@ -18,6 +18,7 @@ use recipher_aead::decrypt::Either;
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
+use zeroize::Zeroize;
 
 pub use ciphertext::DynamicCiphertext;
 pub use path::PathError;
@@ -27,7 +28,7 @@ pub use value::DynamicValue;
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     passthrough, Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts,
@@ -308,7 +309,12 @@ where
 
 /// The data decrypts into any type for the compiler. The value is checked
 /// against the type when the code runs.
-impl<T> Decrypts<T> for DynamicDeclaration where T: Decrypt {}
+impl<T> Decrypts<T> for DynamicDeclaration
+where
+    T: Decrypt + Zeroize,
+{
+    type Opened = WalkOpened;
+}
 
 #[cfg(test)]
 mod tests;

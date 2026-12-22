@@ -1227,7 +1227,8 @@ reasons! {
         /// type. A typed field takes a value of its type or a null, and
         /// `undefined` is not a null: storing it as one would hide a
         /// property name spelt wrong. Inside a container, or in a field
-        /// that declares no type, `undefined` is kept as it is.
+        /// that declares no type, `undefined` is kept as it is. A JSON
+        /// document refuses it at any place: JSON has no `undefined`.
         Undefined => "undefined", "a value is undefined where its field declares a type";
         /// A passthrough sits where a sealed value, or a ciphertext, must be.
         Passthrough => "passthrough", "a passthrough where a sealed value must be";
@@ -1270,6 +1271,11 @@ reasons! {
         /// A stored `"passthrough"` or `"eql"` node is not a passthrough
         /// carrying a value of the kind it holds.
         NotPassthrough => "not_passthrough", "a node does not carry a value of the kind it holds";
+        /// A stored JSON tree has a term under the key `json`, with the
+        /// JSON text of a stored JSON document. For an absent value, it has
+        /// no `json` node, and only labels. A stored value that is neither
+        /// is not a stored JSON document.
+        NotJsonDocument => "not_json_document", "the stored value is not a stored JSON document";
         /// A plan takes its context from a field of each record, so a query on
         /// it has no context: the caller names the context, and sends the plan
         /// under it.

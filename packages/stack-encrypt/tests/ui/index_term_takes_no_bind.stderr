@@ -9,31 +9,12 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encry
   = note: a declaration takes one bind, and a value in the clear takes none
   = note: a record takes its bind after its paths and its partition, and before its fields
   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
-help: the following other types implement trait `BindDeclaration`
- --> src/encrypt/adapters/path.rs
-  |
-  |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-  | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
-  | | where
-  | |     Path<A, Q>: BindDeclaration,
-  | |     P: IntoPath,
-  | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-  |
- ::: src/encrypt/adapters/index.rs
-  |
-  | / impl<A, I, P> BindDeclaration for Path<Indexed<A, I>, P>
-  | | where
-  | |     A: PathDeclaration,
-  | |     I: IndexDeclaration,
-  | |     P: IntoPath,
-  | |________________^ `stack_encrypt::encrypt::Path<Indexed<A, I>, P>`
-  |
- ::: src/encrypt/record/mod.rs
-  |
-  |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
-  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+  = help: the following other types implement trait `BindDeclaration`:
+            stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+            stack_encrypt::encrypt::Path<JsonTree, P>
+            stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+            stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+            stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
  --> src/encrypt/traits/declaration.rs
   |
@@ -54,31 +35,12 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encry
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
    = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
-help: the following other types implement trait `BindDeclaration`
-  --> src/encrypt/adapters/path.rs
-   |
-   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: BindDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-   |
-  ::: src/encrypt/adapters/index.rs
-   |
-   | / impl<A, I, P> BindDeclaration for Path<Indexed<A, I>, P>
-   | | where
-   | |     A: PathDeclaration,
-   | |     I: IndexDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<Indexed<A, I>, P>`
-   |
-  ::: src/encrypt/record/mod.rs
-   |
-   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   = help: the following other types implement trait `BindDeclaration`:
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
    = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>, TenantId<u64>>` to implement `BindDeclaration`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
@@ -100,31 +62,12 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields
    = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
-help: the following other types implement trait `BindDeclaration`
-  --> src/encrypt/adapters/path.rs
-   |
-   |   impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>`
-...
-   | / impl<A, Q, P> BindDeclaration for Path<Path<A, Q>, P>
-   | | where
-   | |     Path<A, Q>: BindDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>`
-   |
-  ::: src/encrypt/adapters/index.rs
-   |
-   | / impl<A, I, P> BindDeclaration for Path<Indexed<A, I>, P>
-   | | where
-   | |     A: PathDeclaration,
-   | |     I: IndexDeclaration,
-   | |     P: IntoPath,
-   | |________________^ `stack_encrypt::encrypt::Path<Indexed<A, I>, P>`
-   |
-  ::: src/encrypt/record/mod.rs
-   |
-   |   impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>`
+   = help: the following other types implement trait `BindDeclaration`:
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |

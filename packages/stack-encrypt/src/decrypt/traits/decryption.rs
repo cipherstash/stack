@@ -1,10 +1,8 @@
 //! The [`DecryptionDeclaration`] trait.
 
-use zeroize::Zeroize;
-
 use crate::cipher::CipherRef;
 use crate::decrypt::{DecryptCall, DecryptFold, Decrypts};
-use crate::{Decrypt, StackCipherText};
+use crate::StackCipherText;
 
 /// A declaration that can decrypt: it has a value to read back, and each
 /// ciphertext in it has a context.
@@ -144,7 +142,7 @@ pub trait DecryptionDeclaration: DecryptFold {
     ) -> DecryptCall<'a, Self, T, K, Self::DecryptPartitions, Self::DecryptBinds>
     where
         Self: Decrypts<T>,
-        T: Decrypt + Zeroize + 'a,
+        T: 'a,
         K: 'a,
     {
         DecryptCall::new(self, encrypted, cipher.into())

@@ -196,13 +196,30 @@ pub(crate) fn insert_member(
 }
 
 /// Move `element` onto the end of the array `into`; see [`insert_member`].
+/// The array grows as [`push_wiping`] grows it.
 pub(crate) fn push_element(into: &mut Protected<PlainJson>, element: Protected<PlainJson>) {
     let mut element = Some(element.risky_unwrap().into_value());
     into.update(|array| {
         if let (Value::Array(items), Some(element)) = (array.value_mut(), element.take()) {
-            items.push(element);
+            push_wiping(items, element);
         }
     });
+}
+
+/// Push onto `items`, wiping the old buffer when it is replaced by a larger
+/// one: the values it held were moved, but their bytes (a number, the
+/// pointer and length of a string) stay in the freed block otherwise.
+pub(crate) fn push_wiping(items: &mut Vec<Value>, value: Value) {
+    // Full when there is no spare capacity; asked of the buffer rather
+    // than compared, so a mutation of the test cannot make every push grow
+    // it (and wipe ever larger buffers) instead of failing.
+    if items.spare_capacity_mut().is_empty() {
+        let mut grown = Vec::with_capacity(items.capacity().saturating_mul(2).max(4));
+        grown.append(items);
+        items.spare_capacity_mut().zeroize();
+        *items = grown;
+    }
+    items.push(value);
 }
 
 #[cfg(test)]
@@ -334,5 +351,17 @@ mod tests {
         let mut array = protected_array(1);
         push_element(&mut array, object);
         assert_eq!(array.risky_unwrap().into_value(), json!([{"k": 1}]));
+    }
+
+    #[test]
+    fn an_array_grows_by_doubling_from_four() {
+        let mut items = Vec::new();
+        let mut capacities = Vec::new();
+        for n in 0..9 {
+            push_wiping(&mut items, json!(n));
+            capacities.push(items.capacity());
+        }
+        assert_eq!(capacities, [4, 4, 4, 4, 8, 8, 8, 8, 16]);
+        assert_eq!(items, (0..9).map(|n| json!(n)).collect::<Vec<_>>());
     }
 }

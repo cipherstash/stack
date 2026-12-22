@@ -100,6 +100,7 @@ where
     B::Given<A::GivenBinds>: AtMostFour,
     B::GivenAtDecryption<A::DecryptBinds>: AtMostFour,
 {
+    type Opened = A::Opened;
 }
 
 impl<A, B> DecryptFold for Bind<A, B>

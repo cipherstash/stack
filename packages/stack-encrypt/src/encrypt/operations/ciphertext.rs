@@ -7,11 +7,12 @@ use recipher_aead::plaintext::{
 use recipher_aead::{
     Decrypt, EncryptError, EncryptSink, Plaintext, Refusal, ScalarOrNull, Unencryptable,
 };
+use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::{DecryptFold, Decrypts};
+use crate::decrypt::{DecryptFold, Decrypts, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
@@ -241,9 +242,10 @@ where
 #[diagnostic::do_not_recommend]
 impl<T> Decrypts<T> for Ciphertext
 where
-    T: Decrypt,
+    T: Decrypt + Zeroize,
     T::Sink: TakesScalar,
 {
+    type Opened = WalkOpened;
 }
 
 impl DecryptFold for Ciphertext {

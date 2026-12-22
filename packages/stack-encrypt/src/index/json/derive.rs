@@ -747,6 +747,74 @@ impl TermInputs {
     }
 }
 
+impl Kind {
+    /// Refuse a node of this kind at `depth` with
+    /// [`TermError::JsonTooDeep`] when serde_json cannot read it back.
+    ///
+    /// A container at [`MAX_DEPTH`] would be the 128th nested container,
+    /// even when it is empty. serde_json refuses to read that back. Only a
+    /// scalar may sit that deep.
+    fn fits_at(self, depth: usize) -> Result<(), TermError> {
+        if depth > MAX_DEPTH || (depth == MAX_DEPTH && self.is_container()) {
+            Err(TermError::JsonTooDeep)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl JsonOptions {
+    /// Refuse `document` for each reason that the walk of its terms
+    /// ([`TermInputs::walk`]) refuses it for. No key, no randomness, and no
+    /// term is needed. So the sink of a declaration refuses the document
+    /// in its walk, before any key is requested.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`TermInputs::walk`].
+    pub(crate) fn check_document(&self, document: &Value) -> Result<(), TermError> {
+        self.check()?;
+        // A path is needed only to find the leaves that these options
+        // order. Without ordered paths, no path is built.
+        let root = (!self.ordered.is_empty()).then(JsonPath::root);
+        self.check_node(document, root.as_ref(), 0)
+    }
+
+    /// Refuse the node `value` at `positional`, and each node under it, as
+    /// [`check_document`](Self::check_document) says.
+    fn check_node(
+        &self,
+        value: &Value,
+        positional: Option<&JsonPath>,
+        depth: usize,
+    ) -> Result<(), TermError> {
+        Kind::of(value).fits_at(depth)?;
+        if positional.is_some_and(|path| self.orders(path)) {
+            // The encoding is wiped when it is dropped.
+            drop(leaf_order(value)?);
+        }
+        match value {
+            Value::Object(map) => {
+                fit_ordinal(map.len()).map(drop)?;
+                for (key, child) in map {
+                    let path = positional.map(|path| path.then(Segment::Key(key.clone())));
+                    self.check_node(child, path.as_ref(), depth + 1)?;
+                }
+            }
+            Value::Array(items) => {
+                fit_ordinal(items.len()).map(drop)?;
+                for (i, child) in items.iter().enumerate() {
+                    let i = u64::try_from(i).map_err(|_| TermError::JsonTooWide)?;
+                    let path = positional.map(|path| path.then(Segment::Index(i)));
+                    self.check_node(child, path.as_ref(), depth + 1)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 impl Walker<'_> {
     /// Visit `value`, the node at `positional`. `link` says where it is
     /// under its parent.
@@ -762,12 +830,7 @@ impl Walker<'_> {
         depth: usize,
     ) -> Result<(), TermError> {
         let kind = Kind::of(value);
-        // A container at MAX_DEPTH, empty or not, would be the 128th nested
-        // container, which serde_json refuses to read back; only a scalar
-        // may sit that deep.
-        if depth > MAX_DEPTH || (depth == MAX_DEPTH && kind.is_container()) {
-            return Err(TermError::JsonTooDeep);
-        }
+        kind.fits_at(depth)?;
         let order = if self.options.orders(positional) {
             leaf_order(value)?
         } else {

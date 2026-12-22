@@ -3,16 +3,18 @@
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
+use zeroize::Zeroize;
 
 use super::maybe_labelled::MaybeLabelled;
 use super::path::Paths;
 use super::{DynamicDeclaration, DynamicValue, NotDynamic};
+
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
-use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
@@ -236,7 +238,12 @@ where
 
 /// The data decrypts into any type for the compiler. The value is checked
 /// against the type when the code runs.
-impl<T> Decrypts<T> for DynamicCiphertext where T: Decrypt {}
+impl<T> Decrypts<T> for DynamicCiphertext
+where
+    T: Decrypt + Zeroize,
+{
+    type Opened = WalkOpened;
+}
 
 #[cfg(test)]
 mod tests {

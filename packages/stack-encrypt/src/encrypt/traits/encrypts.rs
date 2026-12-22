@@ -251,6 +251,7 @@ impl StageError {
 /// | [`NotASequence`](Unencryptable::NotASequence) | [`NotAnArray`](Reason::NotAnArray) |
 /// | [`NotAScalar`](Unencryptable::NotAScalar) | [`NotAScalar`](Reason::NotAScalar) |
 /// | [`WrongType`](Unencryptable::WrongType) | [`FieldType`](Reason::FieldType) |
+/// | [`Undefined`](Unencryptable::Undefined) | [`Undefined`](Reason::Undefined) |
 /// | Any other | [`Unframeable`](Reason::Unframeable) |
 impl From<Unencryptable> for Reason {
     fn from(reason: Unencryptable) -> Self {
@@ -262,6 +263,7 @@ impl From<Unencryptable> for Reason {
             Unencryptable::NotASequence => Reason::NotAnArray,
             Unencryptable::NotAScalar => Reason::NotAScalar,
             Unencryptable::WrongType => Reason::FieldType,
+            Unencryptable::Undefined => Reason::Undefined,
             _ => Reason::Unframeable,
         }
     }

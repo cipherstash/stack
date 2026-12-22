@@ -117,9 +117,9 @@ pub trait IndexDeclaration:
 /// have, so it does not compile.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` takes no index",
-    label = "an index goes on `ciphertext()`, before `.path(..)`",
-    note = "the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only",
-    note = "a value in the clear, a record, a sequence, a term alone, and a query take no index"
+    label = "this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`",
+    note = "a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only",
+    note = "a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index"
 )]
 pub trait TakesAnIndex: Declaration {
     /// This declaration with the index `I`. The bound of
@@ -237,6 +237,7 @@ where
     A: Decrypts<T>,
     I: IndexDeclaration,
 {
+    type Opened = A::Opened;
 }
 
 /// `A` opens its own output, under `c`. The term is dropped and not read.
@@ -484,7 +485,8 @@ pub trait TakesEqualityBeside: PrivateTrait {}
 #[diagnostic::on_unimplemented(
     message = "no index of this declaration answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
-    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`"
+    note = "an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`",
+    note = "a value in the clear, a JSON document, and a record take no index"
 )]
 pub trait FoundIndex<Op>: PrivateTrait {
     /// The index that answers `Op`.

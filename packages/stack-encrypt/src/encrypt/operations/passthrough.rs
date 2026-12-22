@@ -3,11 +3,12 @@
 use recipher_aead::frame::OwnedFrameSink;
 use recipher_aead::plaintext::EncryptRef;
 use recipher_aead::{Decrypt, Encrypt, EncryptSink, Node, OwnedFrame, Plaintext};
+use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
+use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
@@ -125,7 +126,12 @@ impl DecryptionDeclaration for Passthrough {}
 
 /// A passthrough holds a value of any shape. So it decrypts into any
 /// type, and the value is checked against the type when the code runs.
-impl<T> Decrypts<T> for Passthrough where T: Decrypt {}
+impl<T> Decrypts<T> for Passthrough
+where
+    T: Decrypt + Zeroize,
+{
+    type Opened = WalkOpened;
+}
 
 /// Read the value in `frame` into a tree of plaintext. A decrypted value
 /// has that form.

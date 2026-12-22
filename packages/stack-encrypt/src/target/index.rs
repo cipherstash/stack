@@ -116,6 +116,10 @@ pub enum IndexSpec {
 }
 
 impl IndexSpec {
+    /// The output key of the JSON index: `json`. A JSON document reads it
+    /// with no `IndexSpec` to hand, and copies no options.
+    pub(crate) const JSON_OUTPUT_KEY: &'static str = "json";
+
     /// The output key this index's term rides under in a record, and the
     /// string a binding spells it as.
     ///
@@ -130,7 +134,7 @@ impl IndexSpec {
             IndexSpec::Ore => "ore",
             IndexSpec::Ope => "ope",
             IndexSpec::OreBlock => "ore_block",
-            IndexSpec::Json(_) => "json",
+            IndexSpec::Json(_) => Self::JSON_OUTPUT_KEY,
         }
     }
 
