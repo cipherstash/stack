@@ -327,7 +327,7 @@ where
 /// | Index | What a query takes | The index that answers |
 /// |---|---|---|
 /// | [`equality()`](crate::encrypt::equality()) | What a field reference's query takes ([`QueryInput`]) | The equality index |
-/// | An order index over `T` | A `T`, or a reference to one ([`QueryValueOf`](crate::encrypt::operations::QueryValueOf)) | The scheme: [`Ore`](crate::Ore), [`Ope`](crate::Ope), or [`OreBlock`](crate::OreBlock) |
+/// | An order index over `T` | A `T`, or a reference to one ([`QueryValueOf`](crate::encrypt::operations::QueryValueOf)) | The order index, with the term of its scheme: [`Ore`](crate::Ore), [`Ope`](crate::Ope), or [`OreBlock`](crate::OreBlock) |
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]

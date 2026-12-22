@@ -15,6 +15,7 @@ use vitaminc_prf::{Context, IntoPrfContext as _};
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
+use crate::context::CallerContext;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
@@ -26,10 +27,11 @@ use crate::encrypt::{
 };
 use crate::index::{self, target_of, TermError};
 use crate::op::{
-    Answer, AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, OperatorAnswer, Yes,
+    Answer, AnswersEachOperator, Between, Eq, Gt, Gte, Input, Lt, Lte, Matches, No, Operator,
+    OperatorAnswer, QueryTerm, QueryToken, Supports, Yes,
 };
-use crate::target::{IndexSpec, Ope, Ore, OreBlock};
-use crate::{Encrypt, KeysetCipher, Orderable, Pending, StackCipherText};
+use crate::target::{Encryption, Index, IndexSpec, Ope, Ore, OreBlock, WipeSource};
+use crate::{Encrypt, Error, KeysetCipher, Label, Orderable, Pending, StackCipherText};
 
 /// Derive the ORE term of a value of the type `T`: the order index [`Ore`],
 /// as a declaration.
@@ -752,9 +754,99 @@ impl EqualityAnswer for Folded {
     type Answer = No;
 }
 
+/// The term of an order index of a declaration is the term of its
+/// scheme. A query of the declaration names the term through this impl.
+impl<S, T> Index<T> for OrderIndex<S, T>
+where
+    S: OrderScheme + Index<T>,
+    T: OrderValue,
+{
+    type Term = <S as Index<T>>::Term;
+
+    fn spec(&self) -> IndexSpec {
+        Index::<T>::spec(&self.scheme)
+    }
+
+    fn operation<'s, K: 'static, M: WipeSource<'s, T>>(
+        &self,
+    ) -> Encryption<'s, T, Self::Term, K, CallerContext, M>
+    where
+        T: 's,
+    {
+        self.scheme.operation()
+    }
+
+    fn query_operation<'s, K: 'static, M: WipeSource<'s, T>>(
+        &self,
+    ) -> Encryption<'s, T, Self::Term, K, CallerContext, M>
+    where
+        T: 's,
+    {
+        self.scheme.query_operation()
+    }
+}
+
+/// An order index answers each ordering as its scheme does, with the same
+/// query and the same refusals.
+macro_rules! supports_as_its_scheme {
+    ($($op:ident: $input:ty),+) => {$(
+        impl<S, T> Supports<$op, $input> for OrderIndex<S, T>
+        where
+            S: OrderScheme + Index<T> + Supports<$op, $input>,
+            T: OrderValue,
+        {
+            type Query = <S as Supports<$op, $input>>::Query;
+            type Verifier = <S as Supports<$op, $input>>::Verifier;
+
+            fn prepare(&self, input: &$input) -> Result<Self::Verifier, Error> {
+                Supports::<$op, $input>::prepare(&self.scheme, input)
+            }
+
+            fn check_label(&self, label: &Label, extended: bool) -> Result<(), Error> {
+                Supports::<$op, $input>::check_label(&self.scheme, label, extended)
+            }
+
+            fn query(
+                verifier: Self::Verifier,
+                terms: <$input as Input<<$op as Operator>::Arity>>::Terms<Self::Term>,
+                token: QueryToken,
+            ) -> Self::Query {
+                <S as Supports<$op, $input>>::query(verifier, terms, token)
+            }
+        }
+    )+};
+}
+supports_as_its_scheme!(Lt: T, Lte: T, Gt: T, Gte: T, Between: (T, T));
+
+/// An order index whose answer to `op::Eq` is [`Yes`] answers it with the
+/// term of the value, as it answers `op::Lt`. The query refuses what the
+/// query of `op::Lt` refuses: text too long for block ORE, say.
+///
+/// The schemes themselves answer `op::Eq` with `No`, so a field reference
+/// over an order term has no query of `op::Eq`.
+impl<S, T> Supports<Eq, T> for OrderIndex<S, T>
+where
+    S: OrderScheme + Index<T> + Supports<Lt, T, Verifier = ()>,
+    T: OrderValue,
+    <S as Index<T>>::Term: QueryTerm,
+    Self: OperatorAnswer<Eq, Answer = Yes>,
+{
+    type Query = <S as Index<T>>::Term;
+    type Verifier = ();
+
+    fn prepare(&self, value: &T) -> Result<(), Error> {
+        Supports::<Lt, T>::prepare(&self.scheme, value)
+    }
+
+    fn query((): (), term: Self::Term, _: QueryToken) -> Self::Query {
+        term
+    }
+}
+
 /// A query of an order index over `T` takes a value of `T`, or a
 /// reference to one ([`QueryValueOf`]). The query stores the value as a
-/// `T`. The scheme answers the query.
+/// `T`. The order index answers the query itself, with the term of its
+/// scheme.
 impl<S, T, V> TakesQuery<V> for OrderIndex<S, T>
 where
     S: OrderScheme,
@@ -762,10 +854,10 @@ where
     V: QueryValueOf<T>,
 {
     type Value = T;
-    type Via = S;
+    type Via = Self;
 
-    fn via(&self) -> &S {
-        &self.scheme
+    fn via(&self) -> &Self {
+        self
     }
 
     fn into_value(value: V) -> T {

@@ -873,26 +873,6 @@ macro_rules! orders {
         impl<S: Orderable + recipher_aead::EncryptRef + zeroize::Zeroize + 'static> Answers<Between, (S, S)> for $term<S> {
             type Via = $index;
         }
-        /// A query of `Eq` through an order index of a declaration over
-        /// `S`, when its terms are equal exactly when the values are equal
-        /// ([`OrderScheme::AnswersEq`](crate::encrypt::operations::OrderScheme::AnswersEq)).
-        /// The query term is the term of the value. No older target answers
-        /// `Eq` through this index: the table of [`OperatorAnswer`] says
-        /// `No` for it.
-        impl<S> Supports<Eq, S> for $index
-        where
-            S: crate::encrypt::OrderValue,
-            $index: crate::encrypt::operations::OrderScheme<AnswersEq<S> = Yes>,
-        {
-            type Query = $term<S>;
-            type Verifier = ();
-            fn prepare(&self, value: &S) -> Result<(), Error> {
-                Ok(query::order(value, $block)?)
-            }
-            fn query((): (), term: $term<S>, _: QueryToken) -> $term<S> {
-                term
-            }
-        }
         impl $index {
             /// The operators this index answers: its one declaration, as
             /// [`Equality::OPERATORS`].
