@@ -407,7 +407,8 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// A declaration has at most one index for each operator, as each
     /// field has ([`op`](crate::op)). A second index that answers an operator does not
-    /// compile, and the error names the operator:
+    /// compile, and the error names the operator. The compiler reports the
+    /// mistake once, at the call that adds the second index:
     ///
     /// ```compile_fail
     /// use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
@@ -425,7 +426,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// ```
     ///
     /// An order index of every type except text answers `op::Eq` too, so
-    /// the equality index beside one does not compile:
+    /// the equality index beside one does not compile, in either order. The
+    /// error names the type of the order index, and says to remove
+    /// `equality()`:
     ///
     /// ```compile_fail
     /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};

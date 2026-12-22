@@ -225,9 +225,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A declaration takes one order index. Two do not compile, and the
     compiler gives one error for that mistake, not one for each operator.
     An order index of every type except text answers `op::Eq` too, so it
-    takes no equality index beside it. An order index of text does not
-    answer `op::Eq`: its terms fold case and accents. With an equality
-    index beside it, each operator gets the index that answers it.
+    takes no equality index beside it. The error names the type of the
+    order index, and says to remove `equality()`. An order index of text
+    does not answer `op::Eq`: its terms fold case and accents. With an
+    equality index beside it, each operator gets the index that answers
+    it.
+  - The compiler reports a second index for an operator once, at the
+    call that adds it. An index after that call gives no second error.
   - `query::<Op>()` gives the query of `op::Lt`, `op::Lte`, `op::Gt`, and
     `op::Gte` on an order index. The query of `op::Between` takes its two
     bounds as a pair: `query::<op::Between>().encrypt((low, high), &keyset)`.

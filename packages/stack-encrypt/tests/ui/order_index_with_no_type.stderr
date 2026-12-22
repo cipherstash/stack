@@ -33,11 +33,11 @@ error[E0283]: type annotations needed
    |                                    |
    |                                    required by a bound introduced by this call
    |
-   = note: multiple `impl`s satisfying `_: JoinAnswer<stack_encrypt::op::Eq, NoIndex, OrderIndex<stack_encrypt::Ore, _>>` found in the `stack_encrypt` crate:
-           - impl<Op, F, I> JoinAnswer<Op, F, I> for No;
-           - impl<Op, F, I> JoinAnswer<Op, F, I> for Yes
-             where F: AddIndex<Op, I>;
-   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, _>>` to implement `IndexAnswering<stack_encrypt::op::Eq>`
+   = note: multiple `impl`s satisfying `_: AnswerBeside<stack_encrypt::op::Eq, NoIndex, OrderIndex<stack_encrypt::Ore, _>>` found in the `stack_encrypt` crate:
+           - impl<Op, F, I> AnswerBeside<Op, F, I> for No;
+           - impl<Op, F, I> AnswerBeside<Op, F, I> for Yes
+             where F: TakesIndex<Op, I>;
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, _>>` to implement `LastIndexAlone<stack_encrypt::op::Eq>`
    = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, _>>` to implement `OneIndexForEachOperator`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
   --> src/encrypt/traits/declaration.rs
