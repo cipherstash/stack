@@ -1,6 +1,6 @@
 //! The [`Encrypts`] trait.
 
-use recipher_aead::plaintext::{Sink as _, SourceError, Step};
+use recipher_aead::plaintext::{Path, Sink as _, SourceError, Step};
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptFold, WalkError};
@@ -185,19 +185,21 @@ pub trait Encrypts<V>: EncryptFold {
     /// # Errors
     ///
     /// The refusal of the walk: the value's own error, or the reason that
-    /// the sink refuses the value for. For a
-    /// [`sequence()`](crate::encrypt::sequence()), the refusal has the row
-    /// that the walk stopped in. A declaration that is refused itself, such
-    /// as a record whose fields repeat a name, is refused before the walk.
-    /// The value is then wiped, as a walk wipes it.
+    /// the sink refuses the value for. A refusal for a reason has the
+    /// place of the refused value: each field and each element from the
+    /// root. For a [`sequence()`](crate::encrypt::sequence()), the first
+    /// step of the place is the row that the walk stopped in. A
+    /// declaration that is refused itself, such as a record whose fields
+    /// repeat a name, is refused before the walk. The value is then wiped,
+    /// as a walk wipes it.
     #[doc(hidden)]
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError>;
 }
 
 /// The error that [`Encrypts::stage`] returns.
 ///
-/// The refusal of a walk, and the row of a batch that the walk stopped in.
-/// Or the refusal of the declaration itself, before the walk.
+/// The refusal of a walk, and whether the walk read a batch. Or the
+/// refusal of the declaration itself, before the walk.
 ///
 /// It is `pub` because that hidden method returns it.
 /// Its module is visible only in this crate. So code outside this crate
@@ -208,33 +210,59 @@ pub struct StageError(Refused);
 /// The error inside a [`StageError`]: why a value was not staged.
 #[derive(Debug)]
 enum Refused {
-    /// The walk refused the value, in `row` of a batch, or in none.
-    Walk {
-        error: WalkError,
-        row: Option<usize>,
-    },
+    /// The walk refused the value. When the walk read a batch, the first
+    /// step of the place of a refusal is the row.
+    Walk { error: WalkError, batch: bool },
     /// The declaration was refused before the value was walked, such as a
     /// record whose fields repeat a name.
     Declaration(refusal::Error),
 }
 
 impl StageError {
-    /// The refusal `error`, in no row.
+    /// The refusal `error`, of a walk that read no batch.
     pub(crate) fn of(error: WalkError) -> Self {
-        Self(Refused::Walk { error, row: None })
+        Self(Refused::Walk {
+            error,
+            batch: false,
+        })
+    }
+
+    /// The refusal `error`, of a walk that read a batch. The first step of
+    /// the place of a refusal is the row.
+    pub(crate) fn of_batch(error: WalkError) -> Self {
+        Self(Refused::Walk { error, batch: true })
     }
 
     /// The refusal of the declaration, before any walk: `error`.
     pub(crate) fn of_declaration(error: refusal::Error) -> Self {
         Self(Refused::Declaration(error))
     }
+}
 
-    /// This refusal, in `row`. The rows are counted from 0. A refusal of
-    /// the declaration is in no row, and stays so.
-    pub(crate) fn in_row(self, row: Option<usize>) -> Self {
-        match self.0 {
-            Refused::Walk { error, .. } => Self(Refused::Walk { error, row }),
-            declaration @ Refused::Declaration(_) => Self(declaration),
+/// The reason of the crate's refusal for a reason of a walk: the reason
+/// that a record described as data gives for the same value.
+///
+/// | The reason of the walk | The reason |
+/// |---|---|
+/// | [`DuplicateKey`](Unencryptable::DuplicateKey) | [`RepeatedKey`](Reason::RepeatedKey) |
+/// | [`UnknownKey`](Unencryptable::UnknownKey) | [`UnknownField`](Reason::UnknownField) |
+/// | [`MissingKey`](Unencryptable::MissingKey) | [`FieldMissing`](Reason::FieldMissing) |
+/// | [`NotAMap`](Unencryptable::NotAMap) | [`NotAnObject`](Reason::NotAnObject) |
+/// | [`NotASequence`](Unencryptable::NotASequence) | [`NotAnArray`](Reason::NotAnArray) |
+/// | [`NotAScalar`](Unencryptable::NotAScalar) | [`NotAScalar`](Reason::NotAScalar) |
+/// | [`WrongType`](Unencryptable::WrongType) | [`FieldType`](Reason::FieldType) |
+/// | Any other | [`Unframeable`](Reason::Unframeable) |
+impl From<Unencryptable> for Reason {
+    fn from(reason: Unencryptable) -> Self {
+        match reason {
+            Unencryptable::DuplicateKey => Reason::RepeatedKey,
+            Unencryptable::UnknownKey => Reason::UnknownField,
+            Unencryptable::MissingKey => Reason::FieldMissing,
+            Unencryptable::NotAMap => Reason::NotAnObject,
+            Unencryptable::NotASequence => Reason::NotAnArray,
+            Unencryptable::NotAScalar => Reason::NotAScalar,
+            Unencryptable::WrongType => Reason::FieldType,
+            _ => Reason::Unframeable,
         }
     }
 }
@@ -242,51 +270,43 @@ impl StageError {
 /// The refusal of a walk, as the refusal that a record described as data
 /// gives for the same value.
 ///
-/// A refusal of a record names the field that it is about: an entry that
-/// no field takes, or a field that the value lacks.
-///
-/// When the walk refused the value for its shape, the refusal names the
-/// row that the walk stopped in. A value's own error names no row, because
-/// the value can fail between two rows.
+/// A refusal for a reason names the place of the refused value: each
+/// field and each element from the root. When the walk read a batch, the
+/// first step of the place is the row, and the place starts after it. A
+/// value's own error names no place and no row. That error comes from the
+/// value, and the value can fail between two rows.
 ///
 /// Hidden from the docs: code outside this crate cannot name
 /// `StageError`.
 #[doc(hidden)]
 impl From<StageError> for refusal::Error {
     fn from(StageError(refused): StageError) -> Self {
-        let (error, row) = match refused {
-            Refused::Walk { error, row } => (error, row),
+        let (error, batch) = match refused {
+            Refused::Walk { error, batch } => (error, batch),
             Refused::Declaration(refused) => return refused,
         };
         match error {
             EncryptError::Source(cause) => refusal::Error::SourceFailed {
-                place: Default::default(),
+                place: Path::default(),
                 row: None,
                 cause,
             },
             EncryptError::Shape(shape) => {
-                let (reason, names_a_field) = match shape.reason() {
-                    Unencryptable::DuplicateKey => (Reason::RepeatedKey, false),
-                    Unencryptable::UnknownKey => (Reason::UnknownField, true),
-                    Unencryptable::MissingKey => (Reason::FieldMissing, true),
-                    // A record, a sequence, and a ciphertext do not know the
-                    // name of a field. `InField` adds the name when the whole
-                    // value of a field has the wrong shape or the wrong type.
-                    Unencryptable::NotAMap => (Reason::NotAnObject, true),
-                    Unencryptable::NotASequence => (Reason::NotAnArray, true),
-                    Unencryptable::NotAScalar => (Reason::NotAScalar, true),
-                    // An index that takes values of some types only.
-                    Unencryptable::WrongType => (Reason::FieldType, true),
-                    _ => (Reason::Unframeable, false),
+                let reason = shape.reason().into();
+                let mut place = Vec::from(shape.into_path());
+                let row = match place.first() {
+                    Some(&Step::Index(row)) if batch => {
+                        // The first step is the row, and not a step of the place.
+                        drop(place.remove(0));
+                        Some(row)
+                    }
+                    _ => None,
                 };
-                let refused = refusal::Error::bad_source(reason);
-                let refused = match shape.path().steps().last() {
-                    Some(Step::Key(field)) if names_a_field => refused.in_field(field),
-                    _ => refused,
-                };
-                match row {
-                    Some(row) => refused.in_row(row),
-                    None => refused,
+                refusal::Error::Source {
+                    place: Path::new(place),
+                    row,
+                    reason,
+                    found: None,
                 }
             }
             // A walk uses no cipher. So a walk does not give this error.
@@ -308,12 +328,12 @@ impl From<StageError> for Error {
         let refused = match refused.0 {
             Refused::Walk {
                 error: EncryptError::Source(cause),
-                row,
+                batch,
             } => match cause.downcast::<TermError>() {
                 Ok(term) => return Error::Term(term),
                 Err(cause) => Refused::Walk {
                     error: EncryptError::Source(cause),
-                    row,
+                    batch,
                 },
             },
             refused => refused,
@@ -350,4 +370,31 @@ where
     value
         .visit(declaration.sink().checked())
         .map_err(StageError::of)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use recipher_aead::Refusal;
+
+    mod given_the_refusal_of_a_value_of_a_type_that_the_sink_does_not_take {
+        use super::*;
+
+        #[test]
+        fn gives_the_reason_field_type_at_the_place_of_the_value() {
+            let place = Path::new(vec![Step::Key("born".to_owned())]);
+            let walk = EncryptError::Shape(Refusal::new(Unencryptable::WrongType, place));
+
+            let refused = refusal::Error::from(StageError::of(walk));
+
+            assert_eq!(
+                (refused.reason(), refused.place().cloned()),
+                (
+                    Some(Reason::FieldType),
+                    Some(Path::new(vec![Step::Key("born".to_owned())]))
+                ),
+                "a value of a type that the sink does not take should be refused as the wrong type of its field"
+            );
+        }
+    }
 }

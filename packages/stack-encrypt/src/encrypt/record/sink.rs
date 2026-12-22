@@ -303,33 +303,84 @@ mod tests {
         }
     }
 
-    mod given_a_refusal_that_is_not_about_the_shape_of_a_field {
+    mod given_a_refusal_from_inside_the_value_of_a_field {
         use super::*;
 
+        /// The path of the element at `position` of the field `tags`.
+        fn in_tags(position: usize) -> Vec<Step> {
+            vec![Step::Key(String::from("tags")), Step::Index(position)]
+        }
+
         #[test]
-        fn does_not_name_the_field_for_an_element_of_a_sequence() {
+        fn names_the_field_and_the_element_of_a_sequence() {
             assert_eq!(
                 refusal_of_tags(BTreeMap::from([("tags", vec![vec!["admin"]])])),
-                Some((Unencryptable::NotAScalar, Vec::new())),
-                "the refusal of an element comes back as the sink of the element gave it"
+                Some((Unencryptable::NotAScalar, in_tags(0))),
+                "the refusal of an element should name the field, then the element"
             );
         }
 
         #[test]
-        fn does_not_name_the_field_for_an_element_that_the_source_dropped() {
+        fn names_the_element_by_its_position() {
+            let tags = vec![vec!["admin"], vec!["staff"]];
+            let refused = refusal_of_tags(BTreeMap::from([("tags", tags)]));
+
+            assert_eq!(
+                refused,
+                Some((Unencryptable::NotAScalar, in_tags(0))),
+                "the walk stops at the first element that it refuses"
+            );
+            assert_eq!(
+                refusal_of_tags(BTreeMap::from([("tags", vec![None, Some(vec!["staff"])])])),
+                Some((Unencryptable::NotAScalar, in_tags(1))),
+                "the second element is refused, and a null is a value of a ciphertext"
+            );
+        }
+
+        #[test]
+        fn names_the_field_and_the_element_that_the_source_dropped() {
             assert_eq!(
                 refusal_of_tags(BTreeMap::from([("tags", DropsItsElement)])),
-                Some((Unencryptable::DroppedChild, Vec::new())),
-                "a sequence in a field does not know the name of the field"
+                Some((Unencryptable::DroppedChild, in_tags(0))),
+                "the dropped element should be named under its field"
             );
         }
 
         #[test]
-        fn does_not_name_the_field_for_a_scalar_that_is_not_valid() {
+        fn names_the_field_of_a_scalar_that_is_not_valid() {
             assert_eq!(
                 refusal_of(BTreeMap::from([("email", NotADate)])),
-                Some((Unencryptable::InvalidValue, Vec::new())),
-                "only a refusal of the shape has the name of the field put in it"
+                Some((Unencryptable::InvalidValue, at("email"))),
+                "a refusal of a scalar should name its field"
+            );
+        }
+
+        #[test]
+        fn names_each_element_of_a_sequence_in_a_sequence() {
+            let user = record().path(segment!("users")).field(
+                "tags",
+                sequence().each(sequence().each(ciphertext().path(segment!("tags")))),
+            );
+            let tags = vec![vec![Some(vec!["admin"])], vec![None, Some(vec!["staff"])]];
+            let value = BTreeMap::from([("tags", tags)]);
+
+            let refused = match value.visit(EncryptFold::sink(&user).checked()) {
+                Err(EncryptError::Shape(refusal)) => {
+                    Some((refusal.reason(), refusal.path().steps().to_vec()))
+                }
+                _ => None,
+            };
+            assert_eq!(
+                refused,
+                Some((
+                    Unencryptable::NotAScalar,
+                    vec![
+                        Step::Key(String::from("tags")),
+                        Step::Index(0),
+                        Step::Index(0)
+                    ]
+                )),
+                "the refusal should name the field, then each element from the outside in"
             );
         }
     }

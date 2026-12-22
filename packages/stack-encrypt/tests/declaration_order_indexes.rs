@@ -24,7 +24,7 @@ use stack_encrypt::encrypt::{
     ciphertext, equality, ope, ore, ore_block, record, sequence, Declaration as _,
     EncryptionDeclaration, Encrypts, OrderValue, RecordDeclaration as _,
 };
-use stack_encrypt::error::refusal::Reason;
+use stack_encrypt::error::refusal::{Reason, Step};
 use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm, TermError};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{
@@ -94,11 +94,19 @@ fn field_type(refused: Option<Error>) -> Option<Reason> {
     }
 }
 
-/// The field and the row that `refused` names, when it refuses an input.
-fn place(refused: &Option<Error>) -> (Option<&str>, Option<usize>) {
+/// The field, the row, and the steps of the place that `refused` names,
+/// when it refuses an input.
+fn place(refused: &Option<Error>) -> (Option<&str>, Option<usize>, Vec<Step>) {
     match refused {
-        Some(Error::Input(refusal)) => (refusal.field(), refusal.row()),
-        _ => (None, None),
+        Some(Error::Input(refusal)) => (
+            refusal.field(),
+            refusal.row(),
+            refusal
+                .place()
+                .map(|place| place.steps().to_vec())
+                .unwrap_or_default(),
+        ),
+        _ => (None, None, Vec::new()),
     }
 }
 
@@ -908,7 +916,7 @@ mod given_a_value_that_the_index_refuses {
         assert!(failed, "the call should fail before any key is requested");
         assert_eq!(
             place(&refused),
-            (Some("age"), None),
+            (Some("age"), None, vec![Step::Key(String::from("age"))]),
             "the error should name the field"
         );
         assert_eq!(
@@ -958,7 +966,7 @@ mod given_a_value_that_the_index_refuses {
         assert!(failed, "the call should fail before any key is requested");
         assert_eq!(
             place(&refused),
-            (Some("age"), None),
+            (Some("age"), None, vec![Step::Key(String::from("age"))]),
             "the error should name the field"
         );
         assert_eq!(
@@ -2354,11 +2362,6 @@ mod given_a_value_whose_type_is_known_at_run_time {
 
             assert!(failed, "the call should fail before any key is requested");
             assert_eq!(
-                place(&refused),
-                (Some("age"), None),
-                "the error should name the field"
-            );
-            assert_eq!(
                 field_type(refused),
                 Some(Reason::FieldType),
                 "a value that does not convert to `u32` should be refused"
@@ -2381,7 +2384,7 @@ mod given_a_value_whose_type_is_known_at_run_time {
         assert!(failed, "the call should fail before any key is requested");
         assert_eq!(
             place(&refused),
-            (None, Some(1)),
+            (None, Some(1), Vec::new()),
             "the error should name the row of the element"
         );
         assert_eq!(
@@ -2389,5 +2392,94 @@ mod given_a_value_whose_type_is_known_at_run_time {
             Some(Reason::FieldType),
             "an element that does not fit `u32` should be refused"
         );
+    }
+
+    /// A value of another type is refused at its place in the value. The
+    /// refusal names the field, each element on the way, and the row of a
+    /// batch. These are the cases that the compiler does not check.
+    mod where_the_refused_value_is {
+        use stack_encrypt::error::refusal::Step;
+
+        use super::*;
+
+        /// The field, the row, and the steps of the place of `refused`.
+        fn place_of(refused: Option<Error>) -> (Option<String>, Option<usize>, Vec<Step>) {
+            match refused {
+                Some(Error::Input(refusal)) => (
+                    refusal.field().map(str::to_owned),
+                    refusal.row(),
+                    refusal
+                        .place()
+                        .map(|place| place.steps().to_vec())
+                        .unwrap_or_default(),
+                ),
+                other => panic!("expected the refusal of an input, got: {other:?}"),
+            }
+        }
+
+        fn age() -> Step {
+            Step::Key(String::from("age"))
+        }
+
+        #[tokio::test]
+        async fn names_the_field_of_one_record() {
+            let cipher = stack_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let refused = users().encrypt(row(frame(u64::MAX)), &keyset).await.err();
+
+            assert_eq!(
+                place_of(refused),
+                (Some(String::from("age")), None, vec![age()]),
+                "the refusal should name the field, and no row"
+            );
+        }
+
+        #[tokio::test]
+        async fn names_the_row_and_the_field_in_a_batch() {
+            let cipher = stack_cipher().await;
+            let keyset = cipher.default_keyset();
+
+            let row_of_users = record().path(segment!("users")).field(
+                "age",
+                ciphertext().index(ore::<u32>()).path(segment!("age")),
+            );
+
+            let refused = sequence()
+                .each(row_of_users)
+                .encrypt(vec![row(frame(34u32)), row(frame(u64::MAX))], &keyset)
+                .await
+                .err();
+
+            assert_eq!(
+                place_of(refused),
+                (Some(String::from("age")), Some(1), vec![age()]),
+                "the refusal should name the second row, then the field"
+            );
+        }
+
+        #[tokio::test]
+        async fn names_the_field_and_the_element_of_a_sequence_in_a_field() {
+            let cipher = stack_cipher().await;
+            let keyset = cipher.default_keyset();
+            let ages = record().path(segment!("users")).field(
+                "ages",
+                sequence().each(ciphertext().index(ore::<u32>()).path(segment!("ages"))),
+            );
+            let value =
+                HashMap::from([(String::from("ages"), vec![frame(34u32), frame(u64::MAX)])]);
+
+            let refused = ages.encrypt(value, &keyset).await.err();
+
+            assert_eq!(
+                place_of(refused),
+                (
+                    Some(String::from("ages")),
+                    None,
+                    vec![Step::Key(String::from("ages")), Step::Index(1)]
+                ),
+                "the refusal should name the field, then the second element"
+            );
+        }
     }
 }

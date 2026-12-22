@@ -244,7 +244,8 @@ pub trait RecordDeclaration: TakesAField {
     /// When the field's value has a shape or a type that `field` does not
     /// take, the record refuses the value when the code runs. No key is
     /// requested. The error names the field. An error from further inside
-    /// the value, such as for one element of a sequence, names no field.
+    /// the value names its place. For one element of a sequence, the place
+    /// is the field, then the element.
     ///
     /// To decrypt, the record opens the field when the stored record has
     /// it. A stored record that lacks the field is not refused. The opened

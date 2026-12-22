@@ -751,17 +751,6 @@ impl Error {
         self
     }
 
-    /// Name the row of a batch that a source error is about, where the
-    /// error names none yet. Every other error comes back unchanged.
-    pub(crate) fn in_row(mut self, at: usize) -> Self {
-        if let Self::Source { row, .. } = &mut self {
-            if row.is_none() {
-                *row = Some(at);
-            }
-        }
-        self
-    }
-
     /// The field an input error is about, if it names one.
     ///
     /// For a [`Source`](Self::Source) or a
@@ -799,10 +788,54 @@ impl Error {
     /// row, or the whole value.
     ///
     /// For example, a record has the field `tags`, a sequence of
-    /// ciphertexts. The value `{"tags": [["admin"]]}` is refused for
-    /// [`Reason::NotAScalar`] at the place `["tags", 0]`. The error names
-    /// the position of the element. That position is not bound in what is
-    /// sealed: a sequence binds no position.
+    /// ciphertexts. In this value, element 1 of `tags` is a list. A list is
+    /// not a scalar, so the value is refused for [`Reason::NotAScalar`] at
+    /// the place `["tags", 1]`. The message names the place too:
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    ///
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, record, sequence, Declaration as _, EncryptionDeclaration as _,
+    ///     RecordDeclaration as _,
+    /// };
+    /// use stack_encrypt::error::refusal::{Reason, Step};
+    /// use stack_encrypt::{segment, Error, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let user = record()
+    ///     .path(segment!("users"))
+    ///     .field("tags", sequence().each(ciphertext().path(segment!("tags"))));
+    ///
+    /// // A ciphertext takes the null in element 0, and not the list in element 1.
+    /// let value = BTreeMap::from([("tags", vec![None, Some(vec!["admin"])])]);
+    /// let Err(Error::Input(refusal)) = user.encrypt(value, &keyset).await else {
+    ///     panic!("a list in a tag should be refused");
+    /// };
+    ///
+    /// assert_eq!(refusal.reason(), Some(Reason::NotAScalar));
+    /// assert_eq!(
+    ///     refusal.place().map(|place| place.steps()),
+    ///     Some(&[Step::Key(String::from("tags")), Step::Index(1)][..])
+    /// );
+    /// assert_eq!(refusal.field(), Some("tags"));
+    /// assert_eq!(
+    ///     refusal.to_string(),
+    ///     "the record to encrypt does not match the plan: the value is not a scalar, \
+    ///      and one ciphertext contains one scalar (field \"tags\"[1])"
+    /// );
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// The error names the position of the element. That position is not
+    /// bound in what is sealed: a sequence binds no position.
     ///
     /// A declaration's walk names the place of a refusal for a reason. A
     /// value's own error ([`SourceFailed`](Self::SourceFailed)) has no

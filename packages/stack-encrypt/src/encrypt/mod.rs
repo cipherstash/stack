@@ -639,6 +639,7 @@
 
 pub mod adapters;
 mod call;
+mod child_sink;
 pub mod operations;
 pub(crate) mod outputs;
 pub mod record;

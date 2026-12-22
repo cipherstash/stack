@@ -214,9 +214,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     type, as a record plan converts a value to the type of its field. A
     frame of `34u16` and one of `34u64` both have the term of `34u32`. A
     scalar that does not convert is refused with `Reason::FieldType`,
-    before any key is requested. The error names the field of a record, or
-    the row of a batch, that has the scalar. A float is not converted to
-    an integer.
+    before any key is requested. The error names the place of the scalar,
+    and the row of a batch. A float is not converted to an integer.
     A null gets no order term, and the ciphertext beside it still seals
     the null. Block ORE refuses text that it cannot take before any key is
     requested too.

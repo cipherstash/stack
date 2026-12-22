@@ -3,10 +3,7 @@
 
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
-use recipher_aead::plaintext::{
-    AnySink, FixedType, IntoSlot, Logical, Path as PlacePath, Physical, Sink, Slot, Step, TakesMap,
-    TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
-};
+use recipher_aead::plaintext::{AnySink, IntoSlot, Path as PlacePath, Sink, Slot, Step, TakesMap};
 use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable};
 
 use crate::__private::PrivateTrait;
@@ -16,6 +13,7 @@ use crate::context::{
     TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
+use crate::encrypt::child_sink::ChildSink;
 use crate::encrypt::outputs::{StoredFields, StoredRecord};
 use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
@@ -487,129 +485,6 @@ impl<S> Slot<S> for &mut FieldSlot<S> {
     }
 }
 
-/// Adds the name of a field to an error about that field's value.
-///
-/// A record gives the value of each field to the declaration of that
-/// field. The declaration does not know the field's name. So when the
-/// declaration refuses the value for its shape or its type, the error
-/// names no field. `InField` receives the value first and passes it on.
-/// When that error comes back, `InField` adds the field's name to it.
-///
-/// Three examples:
-///
-/// - a sequence in a field with a
-///   [`ciphertext()`](crate::encrypt::ciphertext);
-/// - a scalar in a field with a [`sequence()`](crate::encrypt::sequence());
-/// - text in a field with [`ore::<u32>()`](crate::encrypt::ore()).
-///
-/// Only an error about the whole value of the field gets the name. An
-/// error from further inside the value, such as for one element of a
-/// sequence, comes back unchanged.
-pub struct InField<S> {
-    name: &'static str,
-    sink: S,
-}
-
-impl<S> InField<S> {
-    /// Return `result`. If `result` is an error about the shape or the
-    /// type of the field's whole value, add the field's name to the error
-    /// first.
-    fn named<T>(name: &'static str, result: Result<T, WalkError>) -> Result<T, WalkError> {
-        result.map_err(|error| match error {
-            EncryptError::Shape(refusal) if is_about_the_whole_value(&refusal) => {
-                let place = PlacePath::new(vec![Step::Key(name.to_owned())]);
-                EncryptError::Shape(Refusal::new(refusal.reason(), place))
-            }
-            other => other,
-        })
-    }
-}
-
-/// Whether `refusal` is about the whole value of a field. The value is
-/// not a scalar, not a sequence, or not a map. Or the value is a scalar of
-/// a type that the sink does not take. Such a refusal has an empty path,
-/// because nothing has added a place to it yet.
-fn is_about_the_whole_value(refusal: &Refusal) -> bool {
-    let whole_value = matches!(
-        refusal.reason(),
-        Unencryptable::NotAScalar
-            | Unencryptable::NotASequence
-            | Unencryptable::NotAMap
-            | Unencryptable::WrongType
-    );
-    whole_value && refusal.path().steps().is_empty()
-}
-
-/// `InField` accepts a value of every shape, as the sink that it wraps
-/// does. So `checked()` returns `InField` itself.
-impl<S> Sink for InField<S>
-where
-    S: AnySink<Error = WalkError>,
-{
-    type Ok = S::Ok;
-    type Error = WalkError;
-    type Checked = Self;
-
-    fn checked(self) -> Self {
-        self
-    }
-}
-
-impl<S> TakesScalar for InField<S>
-where
-    S: AnySink<Error = WalkError>,
-{
-    fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, WalkError> {
-        Self::named(self.name, self.sink.scalar(ty, value))
-    }
-}
-
-impl<S> TakesNull for InField<S>
-where
-    S: AnySink<Error = WalkError>,
-{
-    fn null(self) -> Result<S::Ok, WalkError> {
-        Self::named(self.name, self.sink.null())
-    }
-
-    fn typed_null(self, ty: FixedType) -> Result<S::Ok, WalkError> {
-        Self::named(self.name, self.sink.typed_null(ty))
-    }
-}
-
-impl<S> TakesSeq for InField<S>
-where
-    S: AnySink<Error = WalkError>,
-{
-    type Seq = S::Seq;
-
-    fn seq(self, len: Option<usize>) -> Result<S::Seq, WalkError> {
-        Self::named(self.name, self.sink.seq(len))
-    }
-}
-
-impl<S> TakesMap for InField<S>
-where
-    S: AnySink<Error = WalkError>,
-{
-    type Map = S::Map;
-
-    fn map(self, len: Option<usize>) -> Result<S::Map, WalkError> {
-        Self::named(self.name, self.sink.map(len))
-    }
-}
-
-impl<S> TakesPassthrough for InField<S>
-where
-    S: AnySink<Error = WalkError>,
-{
-    type Passthrough = S::Passthrough;
-
-    fn passthrough(self) -> Result<S::Passthrough, WalkError> {
-        Self::named(self.name, self.sink.passthrough())
-    }
-}
-
 impl<A, D> RecordEncryptFold for WithField<A, D>
 where
     A: RecordEncryptFold,
@@ -622,7 +497,7 @@ where
     type Entry<'s>
         = Either<
         A::Entry<'s>,
-        InField<IntoSlot<<D::Sink<'s> as Sink>::Checked, &'s mut FieldSlot<D::StagedPlaintext>>>,
+        ChildSink<IntoSlot<<D::Sink<'s> as Sink>::Checked, &'s mut FieldSlot<D::StagedPlaintext>>>,
     >
     where
         Self: 's;
@@ -643,12 +518,13 @@ where
         // The compiler does not check the shape of a field's value. So the
         // field's declaration checks the value when the code runs. A
         // ciphertext field refuses a value that is not a scalar or a null.
-        // A passthrough field takes every shape. `InField` adds the
-        // field's name to an error about the shape.
-        Ok(Either::Right(InField {
-            name: self.1,
-            sink: IntoSlot::new(self.2.sink().checked(), field),
-        }))
+        // A passthrough field takes every shape. `ChildSink` puts the
+        // field's name in front of the place of each refusal from the
+        // field's value.
+        Ok(Either::Right(ChildSink::of_field(
+            self.1,
+            IntoSlot::new(self.2.sink().checked(), field),
+        )))
     }
 
     fn staged(&self, slots: Self::Slots) -> Result<Self::Staged, FieldNotStaged> {
@@ -1028,7 +904,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::{MapSink as _, SeqSink as _};
+    use recipher_aead::plaintext::{MapSink as _, SeqSink as _, TakesSeq as _};
 
     use super::*;
     use crate::cipher::walk_opened;
@@ -1982,8 +1858,13 @@ mod tests {
 
         impl crate::EncryptNull for DropsATag {}
 
+        /// The steps of the place of the first tag.
+        fn first_tag() -> Vec<Step> {
+            vec![Step::Key(String::from("tags")), Step::Index(0)]
+        }
+
         #[tokio::test]
-        async fn refuses_an_element_of_a_sequence_in_a_field_and_names_neither() {
+        async fn refuses_an_element_of_a_sequence_in_a_field_and_names_both() {
             let cipher = cipher().await;
             let user = record()
                 .path(segment!("users"))
@@ -1996,10 +1877,66 @@ mod tests {
                     &encrypted,
                     Err(Error::Input(refusal))
                         if refusal.reason() == Some(Reason::Unframeable)
-                            && refusal.field().is_none()
+                            && refusal.field() == Some("tags")
+                            && refusal.place().map(PlacePath::steps) == Some(&first_tag()[..])
                             && refusal.row().is_none()
                 ),
-                "a sequence in a field does not know the field, got: {encrypted:?}"
+                "the refusal should name the field and the element, got: {encrypted:?}"
+            );
+        }
+
+        /// A map with the entry `tags`: a sequence of one tag. When
+        /// `drops` is `true`, the source drops the sink of the tag
+        /// unwritten.
+        struct Tagged {
+            drops: bool,
+        }
+
+        impl Encrypt for Tagged {
+            fn visit<S>(self, sink: S) -> Result<S::Ok, S::Error>
+            where
+                S: AnySink,
+            {
+                let mut map = sink.map(Some(1))?;
+                let mut tags = map.entry("tags")?.seq(Some(1))?;
+                match self.drops {
+                    true => drop(tags.element()?),
+                    false => "admin".visit(tags.element()?).map(drop)?,
+                }
+                tags.end().map(drop)?;
+                map.end()
+            }
+        }
+
+        impl crate::EncryptNull for Tagged {}
+
+        #[test]
+        fn names_the_row_the_field_and_the_element_in_a_batch() {
+            let users = sequence().each(
+                record()
+                    .path(segment!("users"))
+                    .field("tags", sequence().each(ciphertext().path(segment!("tags")))),
+            );
+            let rows = vec![Tagged { drops: false }, Tagged { drops: true }];
+
+            let refused = match users.stage(rows).map_err(Error::from) {
+                Err(Error::Input(refusal)) => Some((
+                    refusal.reason(),
+                    refusal.row(),
+                    refusal.field().map(str::to_owned),
+                    refusal.place().map(|place| place.steps().to_vec()),
+                )),
+                _ => None,
+            };
+            assert_eq!(
+                refused,
+                Some((
+                    Some(Reason::Unframeable),
+                    Some(1),
+                    Some(String::from("tags")),
+                    Some(first_tag())
+                )),
+                "the second row dropped its first tag"
             );
         }
     }
