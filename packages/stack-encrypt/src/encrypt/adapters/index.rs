@@ -11,8 +11,8 @@ use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
-    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, Partition,
-    PartitionDeclaration, Path, PathDeclaration, PathLabelling,
+    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, OrderIndex,
+    Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
 };
 use crate::op::{
     AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes,
@@ -337,10 +337,15 @@ where
     }
 }
 
-/// An index that answers `Op`, added to what was found. Only [`NoIndex`]
-/// has this trait. So a second index that answers `Op` does not compile.
+/// An index that answers `Op`, added to what was found. [`NoIndex`] has
+/// this trait. So a second index that answers `Op` does not compile.
 /// With two such indexes, a query of `Op` would need a choice. The choice
 /// decides what the query reveals.
+///
+/// For `op::Eq`, a found order index has it for a second order index too,
+/// and keeps the first. Two order indexes of an integer both answer `op::Eq`, and
+/// [`OneOrderIndex`] already refuses the pair. So the compiler gives one
+/// error for them, and not a second one for `op::Eq`.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "two indexes of this declaration answer `{Op}`",
@@ -364,6 +369,30 @@ impl<Op, I> AddIndex<Op, I> for NoIndex {
     }
 }
 
+/// The second of two order indexes, in the search for `op::Eq` only.
+/// [`OneOrderIndex`] refuses the pair, so this is never the index of a
+/// declaration that compiles.
+///
+/// The impl is for every found index, and its bound names the pair. So an
+/// error for another pair names no impl that the developer could match.
+#[diagnostic::do_not_recommend]
+impl<F, I> AddIndex<Eq, I> for Found<F>
+where
+    F: OrderIndexBefore<I>,
+{
+    type Added = Self;
+    fn add(self, _: I) -> Self {
+        self
+    }
+}
+
+/// An order index, found before the order index `I`. Only this module
+/// implements the trait.
+#[doc(hidden)]
+pub trait OrderIndexBefore<I> {}
+
+impl<S, T, S2, T2> OrderIndexBefore<OrderIndex<S2, T2>> for OrderIndex<S, T> {}
+
 /// The index that the search found: implemented for [`Found<I>`] only. So
 /// a query of an operator that no index of the declaration answers does
 /// not compile.
@@ -371,7 +400,7 @@ impl<Op, I> AddIndex<Op, I> for NoIndex {
 #[diagnostic::on_unimplemented(
     message = "no index of this declaration answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
-    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
+    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text"
 )]
 pub trait FoundIndex<Op>: PrivateTrait {
     /// The index that answers `Op`.

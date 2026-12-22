@@ -29,7 +29,7 @@ use crate::op::Operator;
 #[diagnostic::on_unimplemented(
     message = "`{Self}` has no index that answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
-    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
+    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text"
 )]
 pub trait Queries<Op: Operator>: Declaration {
     /// The declaration of the term that a query of `Op` sends.

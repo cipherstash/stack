@@ -239,7 +239,6 @@ mod tests {
         #[ignore = "an order index has no form as data yet"]
         fn is_written_and_read_back_with_an_order_index() {
             let in_rust = ciphertext()
-                .index(equality())
                 .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"));
@@ -416,7 +415,6 @@ mod tests {
         #[test]
         fn says_that_an_order_index_has_none_yet() {
             let in_rust = ciphertext()
-                .index(equality())
                 .index(ore::<u32>())
                 .path(segment!("users"))
                 .path(segment!("age"));

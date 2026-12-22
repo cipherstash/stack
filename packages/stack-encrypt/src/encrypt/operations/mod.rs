@@ -23,6 +23,7 @@ mod sequence;
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
+pub(crate) use order::OrderScheme;
 pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 #[doc(hidden)]
 pub use order::{OrderValueOf, QueryValueOf};

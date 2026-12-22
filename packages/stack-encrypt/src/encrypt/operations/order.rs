@@ -9,6 +9,7 @@ use recipher_aead::plaintext::{
 use recipher_aead::EncryptRef;
 use recipher_normalize::{Normalize as _, NormalizeError};
 use vitaminc_hmac::HmacSha256Prf;
+use vitaminc_ore::target::{EncodingEquality, Exact, Folded, Normalized};
 use vitaminc_ore::{Order, OrderPlaintext};
 use vitaminc_prf::{Context, IntoPrfContext as _};
 use zeroize::Zeroize;
@@ -24,7 +25,9 @@ use crate::encrypt::{
     PathLabelling, WalkError,
 };
 use crate::index::{self, target_of, TermError};
-use crate::op::{AnswersEachOperator, Operator, OperatorAnswer};
+use crate::op::{
+    Answer, AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, OperatorAnswer, Yes,
+};
 use crate::target::{IndexSpec, Ope, Ore, OreBlock};
 use crate::{Encrypt, KeysetCipher, Orderable, Pending, StackCipherText};
 
@@ -34,8 +37,11 @@ use crate::{Encrypt, KeysetCipher, Orderable, Pending, StackCipherText};
 /// The type parameter is the type of the value, and the caller names it:
 /// `ore::<u32>()`. The term is the one that
 /// [`OreTerm`](crate::index::OreTerm) describes, for that type. The index
-/// answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`. It
-/// does not answer `op::Eq`. The docs of [`Ore`] say what the term is.
+/// answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`.
+/// Over every type except text it answers `op::Eq` too, so a declaration
+/// with it takes no [`equality()`](crate::encrypt::equality). Over text it
+/// does not answer `op::Eq`: its terms fold case and accents. The docs of
+/// [`Ore`] say what the term is.
 ///
 /// The term is written under the key `ore`, the key of [`IndexSpec::Ore`].
 /// The term is derived under the context of a term: the paths and the
@@ -157,10 +163,17 @@ impl<S: Copy, T> Copy for OrderIndex<S, T> {}
 /// order index is the same for the three, so it is written once.
 ///
 /// A scheme says which operators it answers ([`AnswersEachOperator`]). An
-/// order index answers the same.
+/// order index answers the same, but for `op::Eq`. The answer of an order
+/// index to `op::Eq` is [`AnswersEq`](Self::AnswersEq): it depends on the
+/// scheme and on the declared type.
 ///
 /// The module of the trait is private, so only this crate implements it.
 pub trait OrderScheme: AnswersEachOperator + Copy + Send + Sync + 'static {
+    /// Whether an order index of this scheme over `T` answers `op::Eq`:
+    /// [`Yes`] when two of its terms are equal exactly when the two values
+    /// are equal.
+    type AnswersEq<T: OrderValue>: Answer;
+
     /// The scheme as data. Its [`output_key`](IndexSpec::output_key) is the output key of
     /// the term: `ore`, `ope`, or `ore_block`.
     fn spec(self) -> IndexSpec;
@@ -191,6 +204,10 @@ pub trait OrderScheme: AnswersEachOperator + Copy + Send + Sync + 'static {
 ///
 /// [`OreTerm::as_bytes`]: crate::index::OreTerm::as_bytes
 impl OrderScheme for Ore {
+    /// A CLLW ORE term is deterministic. Two terms are equal exactly when the
+    /// encodings are equal.
+    type AnswersEq<T: OrderValue> = EqualityAnswerOf<T>;
+
     fn spec(self) -> IndexSpec {
         IndexSpec::Ore
     }
@@ -214,6 +231,10 @@ impl OrderScheme for Ore {
 ///
 /// [`OpeTerm::as_bytes`]: crate::index::OpeTerm::as_bytes
 impl OrderScheme for Ope {
+    /// A CLLW OPE term is deterministic. Two terms are equal exactly when the
+    /// encodings are equal.
+    type AnswersEq<T: OrderValue> = EqualityAnswerOf<T>;
+
     fn spec(self) -> IndexSpec {
         IndexSpec::Ope
     }
@@ -238,6 +259,12 @@ impl OrderScheme for Ope {
 ///
 /// [`OreBlockTerm::as_bytes`]: crate::index::OreBlockTerm::as_bytes
 impl OrderScheme for OreBlock {
+    /// Block ORE compares two terms as equal exactly when the encodings are
+    /// equal. It refuses text that ends in NUL, which its padding would tie.
+    /// The bytes of two terms differ, so a database compares them with the
+    /// block ORE comparator.
+    type AnswersEq<T: OrderValue> = EqualityAnswerOf<T>;
+
     fn spec(self) -> IndexSpec {
         IndexSpec::OreBlock
     }
@@ -396,7 +423,11 @@ impl<S: OrderScheme, T: OrderValue> TakesNull for OrderSink<S, T> {
     note = "a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it"
 )]
 pub trait OrderValue:
-    Orderable<Target: StagedTarget> + EncryptRef + Zeroize + Sized + 'static
+    Orderable<Target: vitaminc_ore::StaticTarget + EncodingEquality<Equality: EqualityAnswer>>
+    + EncryptRef
+    + Zeroize
+    + Sized
+    + 'static
 {
     /// The type itself.
     ///
@@ -409,8 +440,9 @@ pub trait OrderValue:
 }
 
 /// Each type in the list is an [`OrderValue`]. The compiler checks the
-/// bounds of the trait for each one. Its target is a [`StagedTarget`]. The
-/// type has [`Zeroize`].
+/// bounds of the trait for each one: the sink stages a scalar at its
+/// target, the target says what equal encodings mean, and the type has
+/// [`Zeroize`]. Bytes and a uuid are not in the list.
 ///
 /// The list is written out, and not a blanket impl over [`Orderable`]. For
 /// a blanket impl, the compiler gives the message of a bound of the impl,
@@ -514,28 +546,6 @@ impl QueryValueOf<String> for &str {
         self.to_owned()
     }
 }
-
-/// The order target of a declared type ([`OrderValue`]). The sink stages
-/// each scalar at one of these targets.
-///
-/// `Bytes` and `Uuid` are not in the list. The date and timestamp targets
-/// need the `jiff` feature of this crate. The decimal target needs its
-/// `rust_decimal` feature.
-///
-/// The module of the trait is private, so only this crate implements it.
-pub trait StagedTarget: vitaminc_ore::StaticTarget {}
-
-/// Each target in the list implements [`StagedTarget`].
-macro_rules! staged_targets {
-    ($($target:ident),+ $(,)?) => {$(
-        impl StagedTarget for vitaminc_ore::target::$target {}
-    )+};
-}
-staged_targets!(I16, U16, I32, U32, I64, U64, I128, U128, F64, Text);
-#[cfg(feature = "jiff")]
-staged_targets!(Date, Timestamp);
-#[cfg(feature = "rust_decimal")]
-staged_targets!(Decimal);
 
 impl<S, T> PrivateTrait for OrderIndex<S, T> {}
 
@@ -682,14 +692,64 @@ where
     }
 }
 
-/// An order index answers what its scheme answers: the five ordering
-/// operators.
-impl<S, T, Op> OperatorAnswer<Op> for OrderIndex<S, T>
+/// An order index answers `op::Eq` when its scheme over `T` does: the
+/// type `AnswersEq` of the scheme. An order index over every type except
+/// text answers it. An order index over text does not: its terms fold case
+/// and accents.
+impl<S, T> OperatorAnswer<Eq> for OrderIndex<S, T>
 where
-    S: OperatorAnswer<Op>,
-    Op: Operator,
+    S: OrderScheme,
+    T: OrderValue,
 {
-    type Answer = S::Answer;
+    type Answer = S::AnswersEq<T>;
+}
+
+/// An order index answers each other operator as its scheme does: the five
+/// ordering operators, and not `op::Matches`.
+macro_rules! answers_as_its_scheme {
+    ($($op:ident),+) => {$(
+        impl<S, T> OperatorAnswer<$op> for OrderIndex<S, T>
+        where
+            S: OrderScheme,
+        {
+            type Answer = <S as OperatorAnswer<$op>>::Answer;
+        }
+    )+};
+}
+answers_as_its_scheme!(Lt, Lte, Gt, Gte, Between, Matches);
+
+/// The answer of an order index over `T` to `op::Eq`, from what equal
+/// order encodings of its target mean ([`EncodingEquality`]).
+type EqualityAnswerOf<T> =
+    <<<T as Orderable>::Target as EncodingEquality>::Equality as EqualityAnswer>::Answer;
+
+/// The answer to `op::Eq` of an order index whose equal encodings mean
+/// `Self` ([`EncodingEquality`]).
+///
+/// The module of the trait is private, so only this crate implements it.
+pub trait EqualityAnswer {
+    /// [`Yes`] or [`No`].
+    type Answer: Answer;
+}
+
+/// Two equal terms mean two equal values, so the index answers `op::Eq`.
+impl EqualityAnswer for Exact {
+    type Answer = Yes;
+}
+
+/// The order encoding of a float, a timestamp, or a decimal is the bytes
+/// of its equality encoding. So two values tie here exactly when they tie
+/// in the equality index, such as `-0.0` and `0.0`, or `1.0` and `1.00`.
+/// Two equal terms mean what two equal equality terms mean, and the index
+/// answers `op::Eq`.
+impl EqualityAnswer for Normalized {
+    type Answer = Yes;
+}
+
+/// The terms of text fold case and accents. So `"École"` and `"ecole"`
+/// have one term, and the index does not answer `op::Eq`.
+impl EqualityAnswer for Folded {
+    type Answer = No;
 }
 
 /// A query of an order index over `T` takes a value of `T`, or a
@@ -848,16 +908,69 @@ mod tests {
         };
     }
 
-    // The walk stages no scalar at these targets, so no order index takes
-    // a value of them. This is true in every build, whatever features of
-    // vitaminc-ore another crate turns on.
-    assert_not_impl!(vitaminc_ore::target::Uuid: StagedTarget);
-    assert_not_impl!(vitaminc_ore::target::Bytes: StagedTarget);
+    // No ordering compares bytes, so no order index takes them. This is
+    // true in every build, whatever features of vitaminc-ore another crate
+    // turns on.
+    assert_not_impl!(Vec<u8>: OrderValue);
     // A uuid is `Orderable` when another crate turns on the `uuid` feature
     // of vitaminc-ore, as `--workspace --all-features` does. It is still
     // not a value of an order index.
     #[cfg(feature = "uuid")]
     assert_not_impl!(crate::value::Uuid: OrderValue);
+
+    /// The answer of an order index to `op::Eq`, for each declared type
+    /// and each scheme. The answer is a type: this test names it.
+    #[test]
+    fn answers_eq_for_every_type_except_text_under_each_scheme() {
+        fn answer<S: OrderScheme, T: OrderValue>(_: OrderIndex<S, T>) -> &'static str
+        where
+            OrderIndex<S, T>: OperatorAnswer<crate::op::Eq>,
+        {
+            std::any::type_name::<<OrderIndex<S, T> as OperatorAnswer<crate::op::Eq>>::Answer>()
+        }
+        let yes = std::any::type_name::<Yes>();
+        let no = std::any::type_name::<No>();
+
+        for answered in [
+            answer(ore::<i16>()),
+            answer(ope::<u16>()),
+            answer(ore_block::<i32>()),
+            answer(ore::<u32>()),
+            answer(ope::<i64>()),
+            answer(ore_block::<u64>()),
+            answer(ore::<i128>()),
+            answer(ope::<u128>()),
+            answer(ore::<f64>()),
+            answer(ope::<f32>()),
+            answer(ore_block::<f64>()),
+        ] {
+            assert_eq!(
+                answered, yes,
+                "an order index of an integer or a float answers `op::Eq`"
+            );
+        }
+        for answered in [
+            answer(ore::<String>()),
+            answer(ope::<String>()),
+            answer(ore_block::<String>()),
+        ] {
+            assert_eq!(
+                answered, no,
+                "an order index of text does not answer `op::Eq`"
+            );
+        }
+        #[cfg(feature = "jiff")]
+        {
+            assert_eq!(answer(ore::<crate::value::Date>()), yes, "a date");
+            assert_eq!(
+                answer(ore_block::<crate::value::Timestamp>()),
+                yes,
+                "a timestamp"
+            );
+        }
+        #[cfg(feature = "rust_decimal")]
+        assert_eq!(answer(ope::<crate::value::Decimal>()), yes, "a decimal");
+    }
 
     mod given_a_scalar_of_another_type {
         use super::*;

@@ -366,19 +366,18 @@ pub trait Declaration: Sized + PrivateTrait {
     /// [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()),
     /// and [`ore_block()`](crate::encrypt::ore_block()). The term is written
     /// beside `c`, under the key of the index: `eq`, `ore`, `ope`, or
-    /// `ore_block`. A declaration takes the equality index and one order
-    /// index together:
+    /// `ore_block`. The equality index can go beside an order index of text:
     ///
     /// ```
     /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
     /// use stack_encrypt::segment;
     ///
-    /// let age = ciphertext()
+    /// let name = ciphertext()
     ///     .index(equality())
-    ///     .index(ore::<u32>())
+    ///     .index(ore::<String>())
     ///     .path(segment!("users"))
-    ///     .path(segment!("age"));
-    /// # let _ = age;
+    ///     .path(segment!("name"));
+    /// # let _ = name;
     /// ```
     ///
     /// The index goes on [`ciphertext()`](crate::encrypt::ciphertext),
@@ -423,6 +422,15 @@ pub trait Declaration: Sized + PrivateTrait {
     /// use stack_encrypt::encrypt::{ciphertext, ope, ore, Declaration as _};
     ///
     /// let age = ciphertext().index(ore::<u32>()).index(ope::<u32>());
+    /// ```
+    ///
+    /// An order index of every type except text answers `op::Eq` too, so
+    /// the equality index beside one does not compile:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
+    ///
+    /// let age = ciphertext().index(equality()).index(ore::<u32>());
     /// ```
     fn index<I>(self, index: I) -> Indexed<Self, I>
     where

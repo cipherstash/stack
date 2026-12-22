@@ -4,10 +4,11 @@
 //! | Declaration | Its outputs | The context of the term |
 //! |---|---|---|
 //! | `ciphertext().index(ore()).path(users).path(age)` | `c`, then `ore` | `(users, age)` |
-//! | `ciphertext().index(equality()).index(ore())` with the same paths | `c`, `eq`, then `ore` | `(users, age)` for both terms |
+//! | `ciphertext().index(equality()).index(ore::<String>())` with the same paths | `c`, `eq`, then `ore` | `(users, age)` for both terms |
 //! | `ore().path(users).path(age)`, a term alone | `ore` | `(users, age)` |
 //! | `.query::<op::Lt>()` of a declaration with an order index | `ore` | The context of the term of the declaration |
 //! | `.query::<op::Between>()` of the same | `ore`, a sequence of two terms | The context of the term of the declaration |
+//! | `.query::<op::Eq>()` of an order index of an integer | `ore`, the term of the value | The context of the term of the declaration |
 //! | The same, when the path and a partition are labels | `path`, then `tenant_id`, then `ore` | The context of the term of the declaration |
 //!
 //! Each term is derived as the older index of the same scheme derives it.
@@ -281,6 +282,9 @@ mod given_a_ciphertext_with_an_order_index {
 mod given_the_equality_index_and_an_order_index {
     use super::*;
 
+    // An order index over text does not answer `op::Eq`: its terms fold
+    // case and accents. So text has room for the equality index beside it.
+
     #[tokio::test]
     async fn writes_each_term_in_the_order_of_the_declaration() {
         let cipher = stack_cipher().await;
@@ -290,20 +294,20 @@ mod given_the_equality_index_and_an_order_index {
             &keyset,
             ciphertext()
                 .index(equality())
-                .index(ore::<u32>())
+                .index(ore::<String>())
                 .path(segment!("users"))
-                .path(segment!("age")),
-            34u32,
+                .path(segment!("name")),
+            "Ada",
         )
         .await;
         let order_first = stored(
             &keyset,
             ciphertext()
-                .index(ore::<u32>())
+                .index(ore::<String>())
                 .index(equality())
                 .path(segment!("users"))
-                .path(segment!("age")),
-            34u32,
+                .path(segment!("name")),
+            "Ada",
         )
         .await;
 
@@ -328,21 +332,21 @@ mod given_the_equality_index_and_an_order_index {
     async fn gives_each_operator_the_index_that_answers_it() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
-        let age = ciphertext()
+        let name = ciphertext()
             .index(equality())
-            .index(ore::<u32>())
+            .index(ore::<String>())
             .path(segment!("users"))
-            .path(segment!("age"));
-        let stored = stored(&keyset, age, 34u32).await;
+            .path(segment!("name"));
+        let stored = stored(&keyset, name, "Ada").await;
 
-        let eq = age
+        let eq = name
             .query::<op::Eq>()
-            .encrypt(34u32, &keyset)
+            .encrypt("Ada", &keyset)
             .await
             .expect("the query of `op::Eq` should be derived");
-        let lt = age
+        let lt = name
             .query::<op::Lt>()
-            .encrypt(34u32, &keyset)
+            .encrypt("Ada", &keyset)
             .await
             .expect("the query of `op::Lt` should be derived");
 
@@ -365,6 +369,146 @@ mod given_the_equality_index_and_an_order_index {
             term(&lt, "ore"),
             term(&stored, "ore"),
             "the query of `op::Lt` should send the stored ORE term"
+        );
+    }
+}
+
+mod given_a_query_of_eq {
+    use super::*;
+
+    /// The ORE index of a `u32` answers `op::Eq`. The query sends the term
+    /// of the value under `ore`, and it is the stored term of that value.
+    #[tokio::test]
+    async fn an_ore_index_of_an_integer_sends_the_stored_term() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let age = ciphertext()
+            .index(ore::<u32>())
+            .path(segment!("users"))
+            .path(segment!("age"));
+        let stored = stored(&keyset, age, 34u32).await;
+
+        let eq = age
+            .query::<op::Eq>()
+            .encrypt(34u32, &keyset)
+            .await
+            .expect("the query of `op::Eq` should be derived");
+        let other = age
+            .query::<op::Eq>()
+            .encrypt(35u32, &keyset)
+            .await
+            .expect("the query of `op::Eq` should be derived");
+
+        assert_eq!(
+            keys(&eq),
+            ["ore"],
+            "`op::Eq` should be answered by the ORE index"
+        );
+        assert_eq!(
+            term(&eq, "ore"),
+            term(&stored, "ore"),
+            "the query of `op::Eq` should send the stored ORE term"
+        );
+        assert_ne!(
+            term(&other, "ore"),
+            term(&stored, "ore"),
+            "the query of another value should send another term"
+        );
+    }
+
+    /// The OPE index of an `i64` answers `op::Eq` the same way.
+    #[tokio::test]
+    async fn an_ope_index_of_an_integer_sends_the_stored_term() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let balance = ciphertext().index(ope::<i64>()).path(segment!("balance"));
+        let stored = stored(&keyset, balance, -7i64).await;
+
+        let eq = balance
+            .query::<op::Eq>()
+            .encrypt(-7i64, &keyset)
+            .await
+            .expect("the query of `op::Eq` should be derived");
+
+        assert_eq!(
+            keys(&eq),
+            ["ope"],
+            "`op::Eq` should be answered by the OPE index"
+        );
+        assert_eq!(
+            term(&eq, "ope"),
+            term(&stored, "ope"),
+            "the query of `op::Eq` should send the stored OPE term"
+        );
+    }
+
+    /// The block ORE index of a `u16` answers `op::Eq`. A block ORE term
+    /// has a random nonce, so the bytes differ. The comparator says the
+    /// two terms are equal.
+    #[tokio::test]
+    async fn a_block_ore_index_of_an_integer_sends_a_term_equal_to_the_stored_term() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let rank = ciphertext()
+            .index(ore_block::<u16>())
+            .path(segment!("rank"));
+        let stored = stored(&keyset, rank, 7u16).await;
+
+        let eq = rank
+            .query::<op::Eq>()
+            .encrypt(7u16, &keyset)
+            .await
+            .expect("the query of `op::Eq` should be derived");
+        let other = rank
+            .query::<op::Eq>()
+            .encrypt(8u16, &keyset)
+            .await
+            .expect("the query of `op::Eq` should be derived");
+
+        let term_of = |encrypted: &StackCipherText| {
+            OreBlockTerm::<u16>::from_bytes(term(encrypted, "ore_block")).expect("a block ORE term")
+        };
+        assert_eq!(
+            keys(&eq),
+            ["ore_block"],
+            "`op::Eq` should be answered by the block ORE index"
+        );
+        assert_eq!(
+            term_of(&eq).compare(&term_of(&stored)),
+            Some(std::cmp::Ordering::Equal),
+            "the query of `op::Eq` should compare equal to the stored term"
+        );
+        assert_eq!(
+            term_of(&other).compare(&term_of(&stored)),
+            Some(std::cmp::Ordering::Greater),
+            "the query of another value should not compare equal"
+        );
+    }
+
+    /// Why an order index of text does not answer `op::Eq`: two values
+    /// that differ have one order term. The equality index tells them
+    /// apart.
+    #[tokio::test]
+    async fn an_order_index_of_text_ties_values_that_differ() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let name = ciphertext()
+            .index(equality())
+            .index(ore::<String>())
+            .path(segment!("name"));
+
+        let accented = stored(&keyset, name, "École").await;
+        let plain = stored(&keyset, name, "ecole").await;
+
+        assert_eq!(
+            term(&accented, "ore"),
+            term(&plain, "ore"),
+            "the order term of text folds case and accents"
+        );
+        assert_ne!(
+            term(&accented, "eq"),
+            term(&plain, "eq"),
+            "the equality term of text does not fold them"
         );
     }
 }
@@ -543,10 +687,11 @@ mod given_a_null {
 
     use super::*;
 
-    /// A user whose age can be missing.
+    /// A user whose name can be missing. An order index over text does not
+    /// answer `op::Eq`, so the equality index goes beside it.
     #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
     struct User {
-        age: Option<u32>,
+        name: Option<String>,
     }
 
     fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
@@ -555,11 +700,11 @@ mod given_a_null {
            + stack_encrypt::decrypt::Decrypts<User>
            + Clone {
         record().path(segment!("users")).field(
-            "age",
+            "name",
             ciphertext()
                 .index(equality())
-                .index(ore::<u32>())
-                .path(segment!("age")),
+                .index(ore::<String>())
+                .path(segment!("name")),
         )
     }
 
@@ -569,15 +714,15 @@ mod given_a_null {
         let keyset = cipher.default_keyset();
 
         let encrypted = users()
-            .encrypt(User { age: None }, &keyset)
+            .encrypt(User { name: None }, &keyset)
             .await
             .expect("a null should be sealed");
         let CipherText::Map(fields) = &encrypted else {
             panic!("expected a map of fields, got: {encrypted:?}");
         };
-        let age = fields
+        let keys_of_name = fields
             .iter()
-            .find(|(name, _)| name == "age")
+            .find(|(name, _)| name == "name")
             .map(|(_, outputs)| keys(outputs));
         let opened: User = users()
             .decrypt(encrypted, &cipher)
@@ -585,11 +730,15 @@ mod given_a_null {
             .expect("the record should open");
 
         assert_eq!(
-            age.as_deref(),
+            keys_of_name.as_deref(),
             Some(&["c".to_owned(), "eq".to_owned()][..]),
             "a null should have its ciphertext and its equality term, and no order term"
         );
-        assert_eq!(opened, User { age: None }, "the null should open as a null");
+        assert_eq!(
+            opened,
+            User { name: None },
+            "the null should open as a null"
+        );
     }
 
     #[tokio::test]
@@ -598,19 +747,24 @@ mod given_a_null {
         let keyset = cipher.default_keyset();
 
         let encrypted = users()
-            .encrypt(User { age: Some(34) }, &keyset)
+            .encrypt(
+                User {
+                    name: Some("Ada".to_owned()),
+                },
+                &keyset,
+            )
             .await
             .expect("the value should be sealed");
         let CipherText::Map(fields) = &encrypted else {
             panic!("expected a map of fields, got: {encrypted:?}");
         };
-        let age = fields
+        let keys_of_name = fields
             .iter()
-            .find(|(name, _)| name == "age")
+            .find(|(name, _)| name == "name")
             .map(|(_, outputs)| keys(outputs));
 
         assert_eq!(
-            age.as_deref(),
+            keys_of_name.as_deref(),
             Some(&["c".to_owned(), "eq".to_owned(), "ore".to_owned()][..]),
             "a value should have its ciphertext and both terms"
         );
@@ -914,6 +1068,20 @@ mod given_the_older_derivation {
     where
         S: OrderValue<Declared = S>,
         V: Encrypt,
+        // Whether an order index answers `op::Eq` depends on `S`. So a
+        // declaration generic over `S` states that its indexes take it.
+        stack_encrypt::encrypt::Indexed<
+            stack_encrypt::encrypt::Ciphertext,
+            stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ore, S>,
+        >: stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
+        stack_encrypt::encrypt::Indexed<
+            stack_encrypt::encrypt::Ciphertext,
+            stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ope, S>,
+        >: stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
+        stack_encrypt::encrypt::Indexed<
+            stack_encrypt::encrypt::Ciphertext,
+            stack_encrypt::encrypt::OrderIndex<stack_encrypt::OreBlock, S>,
+        >: stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<
@@ -998,6 +1166,18 @@ mod given_the_older_derivation {
         OreBlockTerm<S>: EncryptTarget<S>,
         <OreBlockTerm<S> as EncryptTarget<S>>::ContextInput: AcceptsContext,
         NonEmpty<Label>: Into<OlderContext<OreBlockTerm<S>, S>>,
+        stack_encrypt::encrypt::Indexed<
+            stack_encrypt::encrypt::Ciphertext,
+            stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ore, S>,
+        >: stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
+        stack_encrypt::encrypt::Indexed<
+            stack_encrypt::encrypt::Ciphertext,
+            stack_encrypt::encrypt::OrderIndex<stack_encrypt::Ope, S>,
+        >: stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
+        stack_encrypt::encrypt::Indexed<
+            stack_encrypt::encrypt::Ciphertext,
+            stack_encrypt::encrypt::OrderIndex<stack_encrypt::OreBlock, S>,
+        >: stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
         stack_encrypt::encrypt::Path<
             stack_encrypt::encrypt::Path<
                 stack_encrypt::encrypt::Indexed<

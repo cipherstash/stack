@@ -12,10 +12,11 @@ fn main() {
     // ORE and block ORE.
     let _ = ciphertext().index(ore::<u32>()).index(ore_block::<u32>());
 
-    // OPE and block ORE, after the equality index, with a path after them.
+    // OPE and block ORE of text, after the equality index, with a path
+    // after them. An order index of text does not answer `op::Eq`.
     let _ = ciphertext()
         .index(equality())
-        .index(ope::<u32>())
-        .index(ore_block::<u32>())
+        .index(ope::<String>())
+        .index(ore_block::<String>())
         .path(segment!("age"));
 }

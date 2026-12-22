@@ -220,15 +220,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     A null gets no order term, and the ciphertext beside it still seals
     the null. Block ORE refuses text that it cannot take before any key is
     requested too.
-  - A value that an order index or the equality index refuses stops the
-    walk of the value. So the value is refused before the context of the
-    declaration is checked. No key is requested for it.
   - A null has no order term. So a query of a null is refused with the
     new `TermError::NoOrderTerm` (`stack_encrypt::no_order_term`).
   - A declaration takes one order index. Two do not compile, and the
     compiler gives one error for that mistake, not one for each operator.
-    An order index does not answer `op::Eq`. With an equality index
-    beside it, each operator gets the index that answers it.
+    An order index of every type except text answers `op::Eq` too, so it
+    takes no equality index beside it. An order index of text does not
+    answer `op::Eq`: its terms fold case and accents. With an equality
+    index beside it, each operator gets the index that answers it.
   - `query::<Op>()` gives the query of `op::Lt`, `op::Lte`, `op::Gt`, and
     `op::Gte` on an order index. The query of `op::Between` takes its two
     bounds as a pair: `query::<op::Between>().encrypt((low, high), &keyset)`.

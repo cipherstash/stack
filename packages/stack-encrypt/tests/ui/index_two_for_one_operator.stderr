@@ -2,9 +2,7 @@ error[E0277]: two indexes of this declaration answer `stack_encrypt::op::Eq`
  --> tests/ui/index_two_for_one_operator.rs:9:50
   |
 9 |     let _ = ciphertext().index(equality()).index(equality());
-  |                                            ----- ^^^^^^^^^^ a declaration has at most one index for each operator
-  |                                            |
-  |                                            required by a bound introduced by this call
+  |                                                  ^^^^^^^^^^ a declaration has at most one index for each operator
   |
   = help: the trait `AddIndex<stack_encrypt::op::Eq, stack_encrypt::Equality>` is not implemented for `stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>`
   = note: `stack_encrypt::Equality` answers `stack_encrypt::op::Eq`, and an index before it does too: remove one of the two
@@ -24,9 +22,7 @@ error[E0277]: two indexes of this declaration answer `stack_encrypt::op::Eq`
   --> tests/ui/index_two_for_one_operator.rs:14:16
    |
 14 |         .index(equality())
-   |          ----- ^^^^^^^^^^ a declaration has at most one index for each operator
-   |          |
-   |          required by a bound introduced by this call
+   |                ^^^^^^^^^^ a declaration has at most one index for each operator
    |
    = help: the trait `AddIndex<stack_encrypt::op::Eq, stack_encrypt::Equality>` is not implemented for `stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>`
    = note: `stack_encrypt::Equality` answers `stack_encrypt::op::Eq`, and an index before it does too: remove one of the two

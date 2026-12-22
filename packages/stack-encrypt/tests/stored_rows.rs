@@ -779,10 +779,89 @@ async fn a_declaration_derives_the_frozen_order_terms_of_every_kind() {
 /// A declaration derives the frozen equality and ORE terms of `age` in each
 /// row of the case `batch`. The case is a sequence of records. The term of
 /// `age` is under the paths `users` and `age`.
+///
+/// The frozen rows hold both terms of `age`. An order index over an integer
+/// answers `op::Eq`, so one declaration cannot have both indexes now. One
+/// declaration with each index derives the same bytes.
 #[tokio::test]
 async fn a_declaration_derives_the_frozen_terms_of_a_batch() {
+    use stack_encrypt::encrypt::{equality, ore};
+
+    let cipher = deterministic_cipher(SEED).await;
+    let case = frozen_case("batch");
+    let frozen = case["stored"]["seq"].as_array().expect("a batch");
+    let by_equality = batch_of_ages(&cipher, equality()).await;
+    let by_order = batch_of_ages(&cipher, ore::<u32>()).await;
+
+    for (key, declared) in [("eq", by_equality), ("ore", by_order)] {
+        assert_eq!(
+            declared.len(),
+            frozen.len(),
+            "one record for each frozen row"
+        );
+        for (row, (declared, frozen)) in declared.iter().zip(frozen).enumerate() {
+            assert_eq!(
+                declared_term(declared, "age", key),
+                frozen_term(frozen, "age", key),
+                "the `{key}` term of `age` in row {row} should be the frozen term"
+            );
+        }
+    }
+}
+
+/// A query of `op::Eq` through an ORE index over `u32` sends the frozen ORE
+/// term of the row with that age, under the key `ore`. A row stored with an
+/// equality term and an ORE term matches it on its ORE term.
+#[tokio::test]
+async fn an_equality_query_through_an_order_index_sends_the_frozen_order_term() {
+    use stack_encrypt::encrypt::{ciphertext, ore, Declaration as _, EncryptionDeclaration as _};
+    use stack_encrypt::{op, segment};
+
+    let cipher = deterministic_cipher(SEED).await;
+    let case = frozen_case("batch");
+    let frozen = case["stored"]["seq"].as_array().expect("a batch");
+    let age = ciphertext()
+        .index(ore::<u32>())
+        .path(segment!("users"))
+        .path(segment!("age"));
+
+    for (row, value) in [(0, 29u32), (1, 52)] {
+        let query = age
+            .query::<op::Eq>()
+            .encrypt(value, &cipher.default_keyset())
+            .await
+            .expect("the query of `op::Eq` should be derived");
+        let CipherText::Map(outputs) = &query else {
+            panic!("expected a map of outputs, got: {query:?}");
+        };
+        let [(key, CipherText::Term(term))] = &outputs[..] else {
+            panic!("expected one term, got: {query:?}");
+        };
+        assert_eq!(key, "ore", "the query should send its term under `ore`");
+        assert_eq!(
+            hex(term.as_bytes()),
+            frozen_term(&frozen[row], "age", "ore"),
+            "the query of {value} should send the frozen ORE term of row {row}"
+        );
+    }
+}
+
+/// The rows of the case `batch`, sealed with `index` on `age`.
+async fn batch_of_ages<I>(
+    cipher: &StackCipher<DeterministicSource>,
+    index: I,
+) -> Vec<StackCipherText>
+where
+    I: stack_encrypt::encrypt::IndexDeclaration,
+    stack_encrypt::encrypt::Indexed<stack_encrypt::encrypt::Ciphertext, I>:
+        stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
+    stack_encrypt::encrypt::Path<
+        stack_encrypt::encrypt::Indexed<stack_encrypt::encrypt::Ciphertext, I>,
+        stack_encrypt::context::PathSegment,
+    >: stack_encrypt::encrypt::Encrypts<u32>,
+{
     use stack_encrypt::encrypt::{
-        ciphertext, equality, ore, record, sequence, Declaration as _, EncryptionDeclaration as _,
+        ciphertext, record, sequence, Declaration as _, EncryptionDeclaration as _,
         RecordDeclaration as _,
     };
     use stack_encrypt::segment;
@@ -795,17 +874,9 @@ async fn a_declaration_derives_the_frozen_terms_of_a_batch() {
     let users = sequence().each(
         record()
             .path(segment!("users"))
-            .field(
-                "age",
-                ciphertext()
-                    .index(equality())
-                    .index(ore::<u32>())
-                    .path(segment!("age")),
-            )
+            .field("age", ciphertext().index(index).path(segment!("age")))
             .field("email", ciphertext().path(segment!("email"))),
     );
-    let cipher = deterministic_cipher(SEED).await;
-    let case = frozen_case("batch");
     let rows = vec![
         User {
             age: 29,
@@ -816,30 +887,14 @@ async fn a_declaration_derives_the_frozen_terms_of_a_batch() {
             email: String::from("grace@example.com"),
         },
     ];
-
     let encrypted = users
         .encrypt(rows, &cipher.default_keyset())
         .await
         .expect("the batch should be sealed");
-
     let CipherText::Sequence(declared) = encrypted else {
         panic!("expected a sequence of records, got: {encrypted:?}");
     };
-    let frozen = case["stored"]["seq"].as_array().expect("a batch");
-    assert_eq!(
-        declared.len(),
-        frozen.len(),
-        "one record for each frozen row"
-    );
-    for (row, (declared, frozen)) in declared.iter().zip(frozen).enumerate() {
-        for key in ["eq", "ore"] {
-            assert_eq!(
-                declared_term(declared, "age", key),
-                frozen_term(frozen, "age", key),
-                "the `{key}` term of `age` in row {row} should be the frozen term"
-            );
-        }
-    }
+    declared
 }
 
 // ---- writing the fixture, once ----------------------------------------------

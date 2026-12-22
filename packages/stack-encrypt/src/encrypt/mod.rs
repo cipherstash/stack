@@ -59,12 +59,16 @@
 //! | Index | Output key | The operators it answers | Its term |
 //! |---|---|---|---|
 //! | [`equality()`] | `eq` | `op::Eq` | [`Equality`](crate::target::Equality): two equal values under one context have one term |
-//! | [`ore::<T>()`](ore()) | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, `op::Between` | [`Ore`](crate::Ore), of a `T` |
+//! | [`ore::<T>()`](ore()) | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`. And `op::Eq` when `T` is not text | [`Ore`](crate::Ore), of a `T` |
 //! | [`ope::<T>()`](ope()) | `ope` | The same as `ore()` | [`Ope`](crate::Ope), of a `T` |
 //! | [`ore_block::<T>()`](ore_block()) | `ore_block` | The same as `ore()` | [`OreBlock`](crate::OreBlock), of a `T` |
 //!
-//! The docs of each index type say what its term reveals. A declaration
-//! takes the equality index and one order index together.
+//! The docs of each index type say what its term reveals.
+//!
+//! A declaration takes one order index at most. An order index of every
+//! type except text answers `op::Eq` too. So it takes no equality index
+//! beside it. An order index of text, `ore::<String>()`, does not answer
+//! `op::Eq`. The equality index can go beside it.
 //!
 //! The index goes on [`ciphertext()`], before the path. The value is walked
 //! once, into the ciphertext and into the index. Each path and each
@@ -133,12 +137,14 @@
 //! # }).unwrap();
 //! ```
 //!
-//! A declaration with the equality index and the ORE index gives a query
-//! for each operator. Each query runs on the index that answers it:
+//! A declaration with the ORE index of a `u32` gives a query for each
+//! ordering operator and for `op::Eq`. Two `u32` values have equal ORE
+//! terms exactly when they are equal, so the ORE index answers `op::Eq`
+//! too:
 //!
 //! ```
 //! use stack_encrypt::encrypt::{
-//!     ciphertext, equality, ore, Declaration as _, EncryptionDeclaration as _,
+//!     ciphertext, ore, Declaration as _, EncryptionDeclaration as _,
 //! };
 //! use stack_encrypt::{op, segment, CipherText, StackCipher};
 //!
@@ -150,21 +156,20 @@
 //! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
 //! let age = ciphertext()
-//!     .index(equality())
 //!     .index(ore::<u32>())
 //!     .path(segment!("users"))
 //!     .path(segment!("age"));
 //!
-//! // `c`, then the equality term under `eq`, then the ORE term under `ore`.
+//! // `c`, then the ORE term under `ore`.
 //! let stored = age.encrypt(36u32, &keyset).await?;
-//! assert!(matches!(&stored, CipherText::Map(outputs) if outputs[2].0 == "ore"));
+//! assert!(matches!(&stored, CipherText::Map(outputs) if outputs[1].0 == "ore"));
 //!
-//! // The ORE index answers `op::Lt`, and the equality index `op::Eq`.
-//! // A literal takes the type of the order index: `40` is a `u32`.
+//! // The ORE index answers `op::Lt` and `op::Eq`. A literal takes the
+//! // type of the order index: `40` is a `u32`.
 //! let younger = age.query::<op::Lt>().encrypt(40, &keyset).await?;
 //! assert!(matches!(&younger, CipherText::Map(outputs) if outputs[0].0 == "ore"));
 //! let exactly = age.query::<op::Eq>().encrypt(36u32, &keyset).await?;
-//! assert!(matches!(&exactly, CipherText::Map(outputs) if outputs[0].0 == "eq"));
+//! assert!(matches!(&exactly, CipherText::Map(outputs) if outputs[0].0 == "ore"));
 //!
 //! // A range takes its two bounds as a pair.
 //! let adults = age.query::<op::Between>().encrypt((18, 65), &keyset).await?;
@@ -212,6 +217,9 @@
 //!   ([`OperatorAnswer`](crate::op::OperatorAnswer)). A second index that
 //!   answers an operator does not compile, and the error names the
 //!   operator.
+//!   An order index over every type except text answers `op::Eq`, so it
+//!   takes no equality index beside it. An order index over text does not
+//!   answer `op::Eq`: its terms fold case and accents.
 //! - A query runs on the one index that answers its operator. A
 //!   declaration with no such index has no `query::<Op>()`.
 //! - What a query refuses is the index's
