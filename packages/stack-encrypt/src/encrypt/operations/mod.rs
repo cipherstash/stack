@@ -8,6 +8,7 @@
 //!
 //! The query of an index, [`IndexQuery`], is an operation too: a
 //! declaration's [`query`](crate::encrypt::Declaration::query) returns it.
+//! So is the query of a JSON document, [`JsonTreeQuery`].
 //!
 //! An operation starts a declaration. A `ciphertext()`, a
 //! `passthrough()`, an index, and a JSON tree each write one output.
@@ -24,6 +25,7 @@
 mod ciphertext;
 mod equality;
 mod json;
+mod json_query;
 mod order;
 mod passthrough;
 mod query;
@@ -38,6 +40,9 @@ pub use equality::equality;
 pub use json::json_tree;
 #[doc(hidden)]
 pub use json::{DocumentText, DocumentValue};
+pub use json_query::JsonTreeQuery;
+#[doc(hidden)]
+pub use json_query::{JsonTreeOperator, JsonTreeQueryValue, PathText, QuerySink};
 pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 #[doc(hidden)]
 pub use order::{OrderValueOf, QueryValueOf};

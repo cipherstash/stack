@@ -14,10 +14,15 @@ use crate::op::Operator;
 /// trait when exactly one of its indexes answers `Op`: its answer to `Op`
 /// is [`Yes`](crate::op::Yes) ([`OperatorAnswer`](crate::op::OperatorAnswer)).
 /// [`index`](Declaration::index) takes no second index for an operator.
+/// A JSON tree has a query of [`op::Contains`](crate::op::Contains),
+/// [`op::ContainedBy`](crate::op::ContainedBy), and
+/// [`op::AtPath`](crate::op::AtPath) of `op::Eq`, `op::Lt`, `op::Lte`,
+/// `op::Gt`, `op::Gte`, or `op::Between`.
 ///
 /// | Declaration | Its query |
 /// |---|---|
 /// | A ciphertext with an index that answers `Op` | The index, in the form of a query ([`IndexQuery`]) |
+/// | A JSON tree, [`json_tree()`](crate::encrypt::json_tree()), for an operator that it answers | The query of the document ([`JsonTreeQuery`](crate::encrypt::operations::JsonTreeQuery)) |
 /// | `a` with a path or a partition | The query of `a`, with the same path or partition |
 /// | `a` with a bind | The query of `a`. A term is never derived under a bind |
 ///
@@ -30,7 +35,7 @@ use crate::op::Operator;
     message = "`{Self}` has no index that answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
     note = "an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`",
-    note = "a value in the clear, a JSON document, and a record take no index"
+    note = "a value in the clear, a JSON document, and a record take no index. A JSON tree, `json_tree()`, still has queries: it answers `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or of an ordering"
 )]
 pub trait Queries<Op: Operator>: Declaration {
     /// The declaration of the term that a query of `Op` sends.

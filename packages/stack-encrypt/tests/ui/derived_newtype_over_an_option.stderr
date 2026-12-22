@@ -15,9 +15,9 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Nickname`
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Nickname>`
    = note: 1 redundant requirement hidden

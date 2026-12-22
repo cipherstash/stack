@@ -157,7 +157,8 @@ impl<S: Zeroize, T: JsonTarget<S> + MaybeSend> JsonTarget<Option<S>> for Option<
     note = "the JSON queries (`contains`, `at`, `elements`, `predicate`, `children`) belong to a field whose type stores a JSON document, such as `JsonDocument` or `eql_bindings::v4::json_tree::JsonTreeDocument`"
 )]
 pub trait JsonQueries {
-    /// A containment needle: `contains`, `contained_by` and a path's `eq`.
+    /// The query term of containment: `contains`, `contained_by` and a
+    /// path's `eq`.
     type Query: MaybeSend + 'static;
     /// An ordering at a path: a path's `lt` and the other comparisons, and
     /// each bound of its `between`.
@@ -181,7 +182,8 @@ pub trait JsonQueries {
         JsonOptions::default()
     }
 
-    /// The containment needle the engine derived, as this type stores it.
+    /// The query term of containment that the engine derived, as this type
+    /// stores it.
     ///
     /// # Errors
     ///

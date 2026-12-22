@@ -12,12 +12,12 @@ error[E0277]: `stack_encrypt::encrypt::Sequence` does not take a path
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
              stack_encrypt::Equality
              stack_encrypt::encrypt::Ciphertext
-             stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Record
+           and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -42,12 +42,12 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
              stack_encrypt::Equality
              stack_encrypt::encrypt::Ciphertext
-             stack_encrypt::encrypt::Path<A, P>
-             stack_encrypt::encrypt::Record
+           and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
    |
@@ -72,12 +72,12 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+           and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -214,9 +214,9 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -246,9 +246,9 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -276,9 +276,9 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs

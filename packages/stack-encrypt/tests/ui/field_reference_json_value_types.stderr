@@ -148,7 +148,7 @@ error[E0277]: `bool` is not a value an ordering compares
    |                                                              required by a bound introduced by this call
    |
    = help: the trait `JsonOrdered` is not implemented for `bool`
-   = note: an ordering at a path takes an integer, an `f64` or a string; ask for a boolean or a null with equality at the path (`eq`, `is_null`)
+   = note: an ordering at a path takes an integer, an `f64`, or a string. Ask for a boolean or a null with equality at the path. A path has `eq` and `is_null`. A query of `op::AtPath<op::Eq>` takes the value, or `()` for a null
    = help: the following other types implement trait `JsonOrdered`:
              &std::string::String
              &str
@@ -200,7 +200,7 @@ error[E0277]: `bool` is not a value an ordering compares
    |          required by a bound introduced by this call
    |
    = help: the trait `JsonOrdered` is not implemented for `bool`
-   = note: an ordering at a path takes an integer, an `f64` or a string; ask for a boolean or a null with equality at the path (`eq`, `is_null`)
+   = note: an ordering at a path takes an integer, an `f64`, or a string. Ask for a boolean or a null with equality at the path. A path has `eq` and `is_null`. A query of `op::AtPath<op::Eq>` takes the value, or `()` for a null
    = help: the following other types implement trait `JsonOrdered`:
              &std::string::String
              &str
