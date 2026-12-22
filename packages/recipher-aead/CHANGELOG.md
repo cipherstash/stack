@@ -105,6 +105,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Unencryptable` has two more reasons. A sink that takes only a sequence gives `NotASequence` for a value of another shape. A sink that takes only one scalar or a null gives `NotAScalar` for a value of another shape. No sink in this crate gives either reason.
 - `Unencryptable::WrongType` is a new reason. A sink that takes values of some types only gives it for a value of another type. A sink of order terms over integers is one: it takes no text. No sink in this crate gives the reason.
 - `SourceError::downcast` gives the error that a `SourceError` wraps, owned, as the caller's own error type. When the wrapped error is of another type, it gives the `SourceError` back unchanged.
+- `Path::under`, `Refusal::under`, and `EncryptError::under` put one step in front of a path (#2157). A sink in another crate that hands out the sinks of a container's children uses them. It puts the step of each child in front of each refusal from that child.
+  `EncryptError::under` changes a `Shape` refusal only. It returns a `Source` or a `Cipher` error as it is.
+- `Refusal::into_path` moves the path out of a refusal, and `Vec::<Step>::from(path)` moves the steps out of a path. A sink in another crate uses them to take a refusal's path without a copy.
 
 ### Wire format
 

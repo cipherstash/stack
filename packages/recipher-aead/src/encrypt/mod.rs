@@ -8,7 +8,7 @@ pub mod shape;
 mod sink;
 
 use crate::frame::FrameWriteError;
-use crate::plaintext::{Encrypt, Error, SourceError};
+use crate::plaintext::{Encrypt, Error, SourceError, Step};
 use crate::seal::{Cipher, Node, Plaintext};
 use crate::IntoAad;
 use shape::Refusal;
@@ -53,6 +53,20 @@ pub enum EncryptError<E> {
     /// value. See [`Refusal`].
     #[error("cannot encrypt: {0}")]
     Shape(Refusal),
+}
+
+impl<E> EncryptError<E> {
+    /// This error, from the child at `step` of a container.
+    ///
+    /// A [`Shape`](Self::Shape) refusal comes back with `step` in front of
+    /// its path ([`Refusal::under`]). Every other error comes back as it
+    /// is: it has no path.
+    pub fn under(self, step: Step) -> Self {
+        match self {
+            Self::Shape(refusal) => Self::Shape(refusal.under(step)),
+            other => other,
+        }
+    }
 }
 
 impl<E> Error for EncryptError<E> {
@@ -249,6 +263,56 @@ mod tests {
                 reasons,
                 [Some(Unencryptable::UnframablePassthrough); 3],
                 "each error should be a refusal as an unframable passthrough"
+            );
+        }
+    }
+
+    mod given_an_error_from_the_child_of_a_container {
+        use super::*;
+        use crate::plaintext::Path;
+
+        #[test]
+        fn puts_the_step_in_front_of_the_path_of_a_refusal() {
+            let refused: EncryptError<Infallible> =
+                Refusal::new(Unencryptable::NotAScalar, Path::new(vec![Step::Index(0)])).into();
+
+            let steps = match refused.under(Step::Key(String::from("tags"))) {
+                EncryptError::Shape(refusal) => Some(refusal.path().steps().to_vec()),
+                _ => None,
+            };
+            assert_eq!(
+                steps,
+                Some(vec![Step::Key(String::from("tags")), Step::Index(0)]),
+                "the step of the container should come first"
+            );
+        }
+
+        #[test]
+        fn keeps_a_source_error_as_it_is() {
+            let failed: EncryptError<Infallible> =
+                EncryptError::Source(SourceError::msg("the source failed"));
+
+            let message = match failed.under(Step::Index(2)) {
+                EncryptError::Source(cause) => Some(cause.to_string()),
+                _ => None,
+            };
+            assert_eq!(
+                message.as_deref(),
+                Some("the source failed"),
+                "a source error has no path, so it should come back as it is"
+            );
+        }
+
+        #[test]
+        fn keeps_a_cipher_error_as_it_is() {
+            let failed: EncryptError<&str> = EncryptError::Cipher("key provider unavailable");
+
+            assert!(
+                matches!(
+                    failed.under(Step::Index(2)),
+                    EncryptError::Cipher("key provider unavailable")
+                ),
+                "a cipher error has no path, so it should come back as it is"
             );
         }
     }

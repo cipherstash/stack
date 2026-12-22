@@ -123,6 +123,25 @@ impl Refusal {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// The path of this refusal, moved out: [`path`](Refusal::path) without
+    /// a copy. Read the reason first, with [`reason`](Refusal::reason).
+    pub fn into_path(self) -> Path {
+        self.path
+    }
+
+    /// This refusal, made in the child at `step` of a container. The
+    /// reason is the same, and the path starts at the container.
+    ///
+    /// For a sink in another crate that hands out the sinks of a
+    /// container's children. Such a sink puts the step of each child in
+    /// front of each refusal that comes back from that child.
+    pub fn under(self, step: Step) -> Self {
+        Self {
+            reason: self.reason,
+            path: self.path.under(step),
+        }
+    }
 }
 
 /// A node's place in the value, as a chain of links to its parents.
@@ -451,6 +470,29 @@ mod tests {
                 unknown_key().path().steps(),
                 [Step::Key(String::from("name"))],
                 "the refusal should have the path that it was made with"
+            );
+        }
+
+        #[test]
+        fn gives_up_its_path() {
+            assert_eq!(
+                unknown_key().into_path().steps(),
+                [Step::Key(String::from("name"))],
+                "the path that moves out should be the path that the refusal was made with"
+            );
+        }
+
+        #[test]
+        fn puts_the_step_of_a_container_first() {
+            let refused = unknown_key().under(Step::Index(3));
+
+            assert_eq!(
+                (refused.reason(), refused.path().steps()),
+                (
+                    Unencryptable::UnknownKey,
+                    &[Step::Index(3), Step::Key(String::from("name"))][..]
+                ),
+                "the reason should stay, and the step should come before the path"
             );
         }
 
