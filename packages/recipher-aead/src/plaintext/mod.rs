@@ -1146,6 +1146,33 @@ pub trait TakesScalar: Sink {
     /// # Ok::<(), DecodeError>(())
     /// ```
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<Self::Ok, Self::Error>;
+
+    /// A JSON document, as its JSON text.
+    ///
+    /// A sink that builds a JSON document reads the text as the document,
+    /// and not as a string. Every other sink takes the text as one text
+    /// scalar. That is the default: it calls [`scalar`](Self::scalar) with
+    /// no logical type. So a sink that keeps the default writes the bytes
+    /// of that call.
+    ///
+    /// A sink that passes a scalar on to a sink inside it passes this call
+    /// on too, so that the sink inside reads the document. The adapters
+    /// [`Either`](crate::decrypt::Either), [`IntoSlot`], [`Tee`], and
+    /// [`Checked`] do so.
+    ///
+    /// ```
+    /// use recipher_aead::plaintext::{Physical, TakesScalar};
+    /// use recipher_aead::{DecodeError, Decrypt};
+    ///
+    /// // A `String` takes the JSON text as text.
+    /// let read = String::sink().json_text(r#"{"a": 1}"#)?;
+    /// let text = String::sink().scalar(None, Physical::Text(r#"{"a": 1}"#))?;
+    /// assert_eq!(read, text);
+    /// # Ok::<(), DecodeError>(())
+    /// ```
+    fn json_text(self, text: &str) -> Result<Self::Ok, Self::Error> {
+        self.scalar(None, Physical::Text(text))
+    }
 }
 
 /// A sink that takes a null.

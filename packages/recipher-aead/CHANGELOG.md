@@ -109,6 +109,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `EncryptError::under` changes a `Shape` refusal and a `Source` error. It returns a `Cipher` error as it is.
 - `Refusal::into_path` moves the path out of a refusal, and `Vec::<Step>::from(path)` moves the steps out of a path. A sink in another crate uses them to take a refusal's path without a copy.
 - `SourceError` has a place: `SourceError::path` returns it, and `SourceError::under` puts a step in front of it. A sink teed beside another, such as an index that refuses a value, returns its error in a `SourceError`. So a record or a sequence can now say where that sink refused the value. A new `SourceError` is at the root. `SourceError::downcast` gives the path with the error.
+- `TakesScalar::json_text` is new. It gives a sink a JSON document, as its JSON text. A sink that builds a JSON document reads the document, and not a string. The default calls `scalar` with no logical type, and writes the same bytes as before.
+  `Either`, `IntoSlot`, `Tee`, and `Checked` pass the call on to the sink inside them.
 
 ### Wire format
 
