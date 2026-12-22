@@ -59,7 +59,7 @@ impl Output {
     pub fn key(&self) -> &'static str {
         match self {
             Output::Ciphertext => "c",
-            Output::Term(kind) => kind.key(),
+            Output::Term(kind) => kind.output_key(),
             Output::Passthrough => "passthrough",
         }
     }
@@ -392,7 +392,7 @@ impl FieldPlan {
         FieldShape {
             name: self.name.clone(),
             verb: self.verb(),
-            keys: self.indexes().iter().map(IndexSpec::key).collect(),
+            keys: self.indexes().iter().map(IndexSpec::output_key).collect(),
             kind: self.field_type,
             null: self.null,
         }
@@ -630,7 +630,7 @@ impl Plan {
             let carries_json = descriptor
                 .indexes
                 .iter()
-                .any(|index| index == IndexSpec::Json(Default::default()).key());
+                .any(|index| index == IndexSpec::Json(Default::default()).output_key());
             field.target_options = match (field.target_options.take(), carries_json) {
                 (None, false) => None,
                 (None, true) => Some(TargetOptions::Json(Default::default())),
@@ -650,7 +650,7 @@ impl Plan {
                 && descriptor
                     .indexes
                     .iter()
-                    .any(|index| index != IndexSpec::Equality.key())
+                    .any(|index| index != IndexSpec::Equality.output_key())
             {
                 return Err(Error::bad_plan(Reason::SealedNullIndex).in_field(&field.name));
             }

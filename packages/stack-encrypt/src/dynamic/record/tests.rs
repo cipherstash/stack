@@ -3791,7 +3791,7 @@ mod given_a_typed_field {
             .expect("plan");
             let mut fields = map(seal(&keyset, obj(vec![("f", value())]), &plan).await);
             let mut f = map(node(&mut fields, "f"));
-            let stored = term_bytes(&node(&mut f, kind.key()));
+            let stored = term_bytes(&node(&mut f, kind.output_key()));
             let probe = term(&keyset, &value(), &kind, plan.fields()[0].context().clone())
                 .await
                 .expect("probe");

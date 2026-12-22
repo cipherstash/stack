@@ -183,7 +183,7 @@ where
             // path, then each partition. A query has no bind.
             .and_then(|index| outer.label_frames().map(|labels| (index, labels)))
             .map(|(index, labels)| {
-                let output_key = self.index.spec().key();
+                let output_key = self.index.spec().output_key();
                 self.index
                     .derive_term(index, cipher, &outer)
                     .map(move |term| {

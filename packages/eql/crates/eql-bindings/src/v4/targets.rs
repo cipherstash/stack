@@ -1271,7 +1271,7 @@ pub(crate) fn query_named<'a, K: 'static>(
             context,
             plaintext,
         ),
-        "TextSearchOre" => match index.key() {
+        "TextSearchOre" => match index.output_key() {
             "eq" => run_projected::<
                 super::text::TextSearchOreEqualityQuery,
                 super::text::TextSearchOreQuery,
@@ -1292,7 +1292,7 @@ pub(crate) fn query_named<'a, K: 'static>(
             >("TextSearchOre", keyset, context, plaintext),
             _ => Err(no_index("TextSearchOre", index)),
         },
-        "TextSearch" => match index.key() {
+        "TextSearch" => match index.output_key() {
             "eq" => run_projected::<
                 super::text::TextSearchEqualityQuery,
                 super::text::TextSearchQuery,

@@ -81,7 +81,7 @@ pub trait IndexDeclaration:
     #[doc(hidden)]
     type Term: Into<Vec<u8>> + 'static;
 
-    /// This index as data. The [`key`](IndexSpec::key) of the data is the
+    /// This index as data. The [`output_key`](IndexSpec::output_key) of the data is the
     /// output key of the term: `eq` for the equality index.
     #[doc(hidden)]
     fn spec(&self) -> IndexSpec;

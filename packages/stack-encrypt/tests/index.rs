@@ -304,7 +304,7 @@ mod given_a_set_of_indexes {
             (IndexSpec::Ore, "ore"),
             (IndexSpec::Ope, "ope"),
         ] {
-            assert_eq!(spec.key(), key);
+            assert_eq!(spec.output_key(), key);
             assert_eq!(spec.to_string(), key);
         }
     }

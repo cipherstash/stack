@@ -474,7 +474,7 @@
 //!
 //! A ciphertext with an index returns the outputs of the ciphertext, then
 //! the term. The term is under the key of the index: `eq` for
-//! [`equality()`]. That key is [`IndexSpec::key`](crate::target::IndexSpec::key),
+//! [`equality()`]. That key is [`IndexSpec::output_key`](crate::target::IndexSpec::output_key),
 //! the key that a record described as data writes.
 //!
 //! A [`record()`] returns a map of its fields. Each field is under its

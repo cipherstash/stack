@@ -206,6 +206,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `IndexSpec::key` is now `IndexSpec::output_key`.** It
+  returns the output key of an index, such as `eq` or `ore`. That is the
+  name of the node that stores the term of the index in a stack
+  ciphertext. It is not a cryptographic key. The old name could be read
+  as one. The names that it returns are the same.
+
 - **Breaking: the sink of a declaration returns what it staged.**
   `EncryptFold::sink` takes only the declaration, and its `Ok` is the
   staged plaintext. `Encrypts::stage` takes the value and returns what it

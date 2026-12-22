@@ -942,7 +942,7 @@ Built in the pull request of #2136, for the equality index:
   `TakesAnIndex`.
 - The term is derived from the same walk as the ciphertext, under the
   context of a term: the paths and the partitions. The term is written
-  after the outputs of the ciphertext, under `IndexSpec::key`, `eq`. A
+  after the outputs of the ciphertext, under `IndexSpec::output_key`, `eq`. A
   test compares the term, byte for byte, with the term that the older
   code derives under the same label.
 - A term alone, `equality().path(..)`, is a declaration. A term alone
@@ -2361,7 +2361,7 @@ term's bytes. In the transport codec a term is a new kind, `0x08`. That is
 the next free kind. A `u32` length and the bytes follow the kind.
 
 The node does not record what kind of term it is. The map key above the
-node, such as `eq`, says that. This is the rule today (`IndexSpec::key`,
+node, such as `eq`, says that. This is the rule today (`IndexSpec::output_key`,
 `packages/stack-encrypt/src/target/index.rs:127`).
 
 What the node gives every reader:

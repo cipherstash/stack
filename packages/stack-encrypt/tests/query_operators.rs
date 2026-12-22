@@ -136,7 +136,7 @@ fn json_of_term(term: &QueryTerm) -> Json {
     json!({
         "operator": term.operator().name(),
         "fidelity": term.fidelity().name(),
-        "index": term.index().key(),
+        "index": term.index().output_key(),
         "domain": term.domain(),
         "term": match term.operand() {
             Operand::One(bytes) => json!(hex(bytes)),

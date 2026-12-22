@@ -3089,7 +3089,7 @@ mod given_the_json_index_spec {
             "`json` parses as the default index"
         );
         assert_eq!(
-            IndexSpec::Json(JsonOptions::default()).key(),
+            IndexSpec::Json(JsonOptions::default()).output_key(),
             "json",
             "the default index's key"
         );

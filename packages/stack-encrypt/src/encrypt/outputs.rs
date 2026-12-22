@@ -43,7 +43,7 @@ pub(crate) fn passthrough(frame: PassthroughFrame) -> StackCipherText {
 }
 
 /// One output: a term, under `key`, the key of its index
-/// ([`IndexSpec::key`](crate::target::IndexSpec::key)).
+/// ([`IndexSpec::output_key`](crate::target::IndexSpec::output_key)).
 pub(crate) fn term(key: &str, bytes: Vec<u8>) -> StackCipherText {
     one(key, CipherText::Term(crate::Term::new(bytes)))
 }

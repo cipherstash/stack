@@ -607,7 +607,7 @@ pub struct DocumentFamily {
     /// engine's `ValueKind` name: `json`, UTF-8 JSON text.
     pub plaintext: &'static str,
     /// The engine index the stored type carries, by its
-    /// `IndexSpec::key()`: `json`.
+    /// `IndexSpec::output_key()`: `json`.
     pub index: &'static str,
     /// The domains, the stored one first.
     pub domains: &'static [DocumentDomain],

@@ -166,7 +166,7 @@ impl EncryptFold for Equality {
     where
         K: 'static,
     {
-        let output_key = self.spec().key();
+        let output_key = self.spec().output_key();
         self.derive_term(staged, cipher, &outer)
             .map(move |term| outputs::term(output_key, term.into()))
     }

@@ -88,7 +88,7 @@ use crate::StackCipherText;
 /// the `dynamic` record plan, its term derivation and the Go guest all
 /// spell an index as an `IndexSpec`, options included.
 ///
-/// The [`key`](Self::key) strings are the output keys of the `dynamic` record
+/// The [`output_key`](Self::output_key) strings are the output keys of the `dynamic` record
 /// format (`"eq"`, `"match"`, `"ore"`, `"ope"`, `"ore_block"`, `"json"`), so
 /// they are wire format; that is why this enum is exhaustive: a new index is
 /// something every binding has to be taught. With the `dynamic` feature, a
@@ -122,8 +122,8 @@ impl IndexSpec {
     /// It is an output key, not a serialisation: it drops a match index's
     /// options, so a data form must go through the serialiser
     /// (`IndexSpec::to_value`, with the `dynamic` feature), which keeps
-    /// them, never through `key()`.
-    pub fn key(&self) -> &'static str {
+    /// them, never through `output_key()`.
+    pub fn output_key(&self) -> &'static str {
         match self {
             IndexSpec::Equality => "eq",
             IndexSpec::Match(_) => "match",
@@ -218,11 +218,11 @@ pub fn check_indexes(indexes: &[IndexSpec]) -> Result<(), crate::Error> {
     for (i, index) in indexes.iter().enumerate() {
         if indexes[..i]
             .iter()
-            .any(|earlier| earlier.key() == index.key())
+            .any(|earlier| earlier.output_key() == index.output_key())
         {
             return Err(crate::PlanError::DuplicateIndex {
                 at: AT.to_owned(),
-                index: index.key(),
+                index: index.output_key(),
             }
             .into());
         }
@@ -230,8 +230,8 @@ pub fn check_indexes(indexes: &[IndexSpec]) -> Result<(), crate::Error> {
     if let Some((first, second, operator)) = overlapping(indexes) {
         return Err(crate::PlanError::IndexOverlap {
             at: AT.to_owned(),
-            first: first.key(),
-            second: second.key(),
+            first: first.output_key(),
+            second: second.output_key(),
             operator,
         }
         .into());
@@ -241,7 +241,7 @@ pub fn check_indexes(indexes: &[IndexSpec]) -> Result<(), crate::Error> {
 
 impl fmt::Display for IndexSpec {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.key())
+        f.write_str(self.output_key())
     }
 }
 
