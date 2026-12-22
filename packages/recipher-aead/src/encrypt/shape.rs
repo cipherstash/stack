@@ -84,6 +84,11 @@ pub enum Unencryptable {
     /// integers is one: it takes no text.
     #[error("value is of a type that the sink does not take")]
     WrongType,
+    /// The scalar is undefined ([`Logical::Undefined`]), and the sink
+    /// takes no undefined value. A sink for a JSON document is one: JSON
+    /// has no undefined value. No sink in this crate gives this reason.
+    #[error("value is undefined")]
+    Undefined,
 }
 
 /// A value refused for its shape: the rule it broke, and where.
@@ -561,6 +566,19 @@ mod tests {
                 Unencryptable::WrongType.to_string(),
                 "value is of a type that the sink does not take",
                 "the reason should say that the sink does not take the type"
+            );
+        }
+    }
+
+    mod given_the_reason_of_a_sink_that_takes_no_undefined_value {
+        use super::*;
+
+        #[test]
+        fn says_the_reason_in_plain_words() {
+            assert_eq!(
+                Unencryptable::Undefined.to_string(),
+                "value is undefined",
+                "the reason should say that the value is undefined"
             );
         }
     }
