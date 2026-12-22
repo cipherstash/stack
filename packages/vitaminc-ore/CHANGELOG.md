@@ -4,6 +4,7 @@
 ### Added
 
 - The crate re-exports `EncryptNull` beside `Encrypt`. A type that implements `Encrypt` now needs an impl of `EncryptNull`. That trait says how a null of the type is sealed. So a caller who writes an impl of `Encrypt` through this crate can write that one too.
+- Each target says what two equal encodings mean, through the trait `target::EncodingEquality`. Its answer is `Exact`, `Normalized`, or `Folded`. An integer or a date is `Exact`. A float, a timestamp, or a decimal is `Normalized`: its order encoding is the bytes of its equality encoding, under every null policy. So equal encodings tie what the equality encoding ties, such as `-0.0` and `0.0`. Text is `Folded`, because its encoding folds case and accents.
 
 ## [0.10.0] - 2026-11-19
 

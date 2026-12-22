@@ -1153,3 +1153,160 @@ fn the_order_normalizer_with_a_policy_gives_every_null_the_sentinel_at_its_path(
         "36 moves up by one"
     );
 }
+
+/// A `Normalized` target's order encoding is the bytes of its equality
+/// encoding, in the plain space and under each null policy. So two values
+/// tie in an order term exactly when they tie in an equality term.
+#[test]
+fn a_normalized_target_is_its_equality_bytes_under_every_null_policy() {
+    let floats = [
+        0.0,
+        -0.0,
+        1.5,
+        -2.25,
+        f64::NAN,
+        -f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::MIN,
+        f64::MAX,
+        f64::MIN_POSITIVE,
+    ]
+    .map(|f| (T::F64, None, Physical::Float(Float::F64(f))));
+    let timestamps = [i64::MIN, -1, 0, 1_000_000_001, i64::MAX].map(|n| {
+        (
+            T::Timestamp,
+            Some(Logical::Timestamp(TimeUnit::Nanos)),
+            Physical::Int(Int::I64(n)),
+        )
+    });
+    let decimals = [
+        (0, 0),
+        (2, -0),
+        (1, 15),
+        (2, 150),
+        (4, -987_654),
+        (0, i64::MAX),
+        (0, i64::MIN),
+    ]
+    .map(|(scale, mantissa)| {
+        (
+            T::Decimal,
+            Some(Logical::Decimal { scale }),
+            Physical::Int(Int::I64(mantissa)),
+        )
+    });
+    for (target, ty, value) in floats.into_iter().chain(timestamps).chain(decimals) {
+        let matched = normalize(ty, value).expect("an equality term");
+        let matched = matched.bytes.risky_ref();
+        assert_eq!(&bytes(target, ty, value), matched, "{target:?}");
+        for nulls in [NullOrder::First, NullOrder::Last] {
+            let ordered = order_with_nulls(target, nulls, ty, value).expect("an order term");
+            assert_eq!(
+                ordered.bytes().risky_ref(),
+                matched,
+                "{target:?} under {nulls:?}"
+            );
+        }
+    }
+}
+
+/// Each target's [`EncodingEquality`](crate::target::EncodingEquality)
+/// says what its encoding does with two values.
+#[test]
+fn each_target_states_what_equal_encodings_mean() {
+    use crate::target::{self as m, EncodingEquality, Exact, Folded, Normalized};
+
+    trait Name {
+        const NAME: &'static str;
+    }
+    impl Name for Exact {
+        const NAME: &'static str = "exact";
+    }
+    impl Name for Normalized {
+        const NAME: &'static str = "normalized";
+    }
+    impl Name for Folded {
+        const NAME: &'static str = "folded";
+    }
+    fn kind<M: EncodingEquality>() -> &'static str
+    where
+        M::Equality: Name,
+    {
+        <M::Equality as Name>::NAME
+    }
+
+    // Exact: distinct values have distinct bytes, the extremes included.
+    for (target, values) in [
+        (
+            T::I16,
+            [i128::from(i16::MIN), -1, 0, 1, i128::from(i16::MAX)],
+        ),
+        (
+            T::I32,
+            [i128::from(i32::MIN), -1, 0, 1, i128::from(i32::MAX)],
+        ),
+        (
+            T::I64,
+            [i128::from(i64::MIN), -1, 0, 1, i128::from(i64::MAX)],
+        ),
+        (T::I128, [i128::MIN, -1, 0, 1, i128::MAX]),
+    ] {
+        let encoded: Vec<_> = values
+            .iter()
+            .map(|v| int_bytes(target, Int::I128(*v)))
+            .collect();
+        for (i, a) in encoded.iter().enumerate() {
+            for b in &encoded[i + 1..] {
+                assert_ne!(a, b, "{target:?}: two values tie");
+            }
+        }
+    }
+    let day = |d: i32| bytes(T::Date, Some(Logical::Date), Physical::Int(Int::I32(d)));
+    assert_ne!(day(19_000), day(19_001));
+    for marker in [
+        kind::<m::I16>(),
+        kind::<m::U16>(),
+        kind::<m::I32>(),
+        kind::<m::U32>(),
+        kind::<m::I64>(),
+        kind::<m::U64>(),
+        kind::<m::I128>(),
+        kind::<m::U128>(),
+        kind::<m::Date>(),
+        kind::<m::Bytes>(),
+        kind::<m::Uuid>(),
+    ] {
+        assert_eq!(marker, "exact");
+    }
+
+    // Normalized: the values that tie are the values that equality ties.
+    let float = |f: f64| bytes(T::F64, None, Physical::Float(Float::F64(f)));
+    assert_eq!(float(-0.0), float(0.0));
+    let nanos = |n: i64| {
+        bytes(
+            T::Timestamp,
+            Some(Logical::Timestamp(TimeUnit::Nanos)),
+            Physical::Int(Int::I64(n)),
+        )
+    };
+    assert_eq!(nanos(1_000_000_001), nanos(1_000_000_002));
+    let decimal = |scale: u8, mantissa: i64| {
+        bytes(
+            T::Decimal,
+            Some(Logical::Decimal { scale }),
+            Physical::Int(Int::I64(mantissa)),
+        )
+    };
+    assert_eq!(decimal(1, 15), decimal(2, 150));
+    assert_eq!(kind::<m::F64>(), "normalized");
+    assert_eq!(kind::<m::Timestamp>(), "normalized");
+    assert_eq!(kind::<m::Decimal>(), "normalized");
+
+    // Folded: case and accents tie, which equality tells apart.
+    assert_eq!(
+        bytes(T::Text, None, Physical::Text("École")),
+        bytes(T::Text, None, Physical::Text("ecole"))
+    );
+    assert_eq!(kind::<m::Text>(), "folded");
+}

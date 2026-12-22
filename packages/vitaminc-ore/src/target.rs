@@ -424,6 +424,71 @@ macro_rules! markers {
     };
 }
 
+/// What it means when two order encodings of a target are equal.
+///
+/// An order term is equal to another exactly when their encodings are
+/// equal, under every scheme that this crate's schemes implement. So this
+/// says what an equal term says about two values.
+///
+/// | Target | Equality | Why |
+/// |---|---|---|
+/// | An integer, `Date`, `Bytes`, `Uuid` | [`Exact`] | The encoding is a one-to-one map of the value |
+/// | `F64`, `Timestamp`, `Decimal` | [`Normalized`] | The encoding is the bytes of [`vitaminc_normalize::normalize`], so it ties what that ties: zero signs and NaN payloads, nanoseconds, and scale |
+/// | `Text` | [`Folded`] | The encoding folds case and accents, so `"École"` ties `"ecole"` |
+///
+/// Sealed: implemented for each marker in this module.
+pub trait EncodingEquality: StaticTarget {
+    /// [`Exact`], [`Normalized`], or [`Folded`].
+    type Equality: EqualityKind;
+}
+
+/// What equal encodings mean: [`Exact`], [`Normalized`], or [`Folded`].
+///
+/// Sealed: these three are the only kinds.
+pub trait EqualityKind: private::Sealed {}
+
+/// Two encodings are equal exactly when the two values are equal.
+#[derive(Debug)]
+pub enum Exact {}
+
+/// Two encodings are equal exactly when the equality encoding of
+/// `vitaminc-normalize` is equal for the two values. Some values of the
+/// Rust type tie, such as `-0.0` and `0.0`.
+///
+/// The order encoding of these targets is the equality encoding: the same
+/// bytes, from the same functions of `vitaminc-normalize`. A null policy
+/// does not change them, because no value of these targets has the code
+/// of a null.
+#[derive(Debug)]
+pub enum Normalized {}
+
+/// The encoding ties values that the equality encoding of
+/// `vitaminc-normalize` tells apart.
+#[derive(Debug)]
+pub enum Folded {}
+
+impl private::Sealed for Exact {}
+impl private::Sealed for Normalized {}
+impl private::Sealed for Folded {}
+impl EqualityKind for Exact {}
+impl EqualityKind for Normalized {}
+impl EqualityKind for Folded {}
+
+/// `EncodingEquality` rows: a kind, then each marker of that kind.
+macro_rules! encoding_equality {
+    ($($kind:ident: $($marker:ident),+;)+) => {$($(
+        impl EncodingEquality for $marker {
+            type Equality = $kind;
+        }
+    )+)+};
+}
+
+encoding_equality! {
+    Exact: I16, U16, I32, U32, I64, U64, I128, U128, Date, Bytes, Uuid;
+    Normalized: F64, Timestamp, Decimal;
+    Folded: Text;
+}
+
 /// The fixed-width markers: every one but `Text` and `Bytes`.
 macro_rules! fixed_width {
     ($($marker:ident),* $(,)?) => {
