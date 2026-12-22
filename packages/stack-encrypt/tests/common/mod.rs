@@ -85,6 +85,47 @@ pub async fn stack_cipher() -> StackCipher<FakeDataKeySource> {
         .expect("build cipher")
 }
 
+/// How many levels [`nested_arrays`] nests in the tests of a document
+/// that no stack can recurse through. No stack holds a frame for each.
+pub const FAR_PAST_ANY_STACK: usize = 200_000;
+
+/// The stack of the thread that [`on_a_small_stack`] runs a test on.
+pub const SMALL_STACK: usize = 1024 * 1024;
+
+/// Arrays nested `levels` deep, around the number 1. It is built one level
+/// at a time, so building it uses no stack for its depth. Dropping it
+/// without a wipe recurses once for each level.
+pub fn nested_arrays(levels: usize) -> serde_json::Value {
+    (0..levels).fold(serde_json::json!(1), |inner, _| {
+        serde_json::Value::Array(vec![inner])
+    })
+}
+
+/// Run the future that `test` makes, to the end, on a thread of its own
+/// with a stack of [`SMALL_STACK`] bytes. A test that must not use up the
+/// stack runs here. So it does not depend on the size of the stack of the
+/// test harness. A test that uses up this stack aborts the test binary.
+///
+/// # Panics
+///
+/// When the test panics.
+pub fn on_a_small_stack<F>(test: impl FnOnce() -> F + Send + 'static)
+where
+    F: std::future::Future<Output = ()>,
+{
+    std::thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .build()
+                .expect("a runtime")
+                .block_on(test());
+        })
+        .expect("a thread")
+        .join()
+        .expect("the test should pass on a small stack");
+}
+
 /// Over the fake source by default; [`CountingSource::over`] counts the
 /// calls another source answers, such as a seeded deterministic one.
 pub struct CountingSource<S = FakeDataKeySource> {

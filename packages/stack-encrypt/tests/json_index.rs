@@ -767,6 +767,77 @@ mod given_the_deepest_document {
     }
 }
 
+/// A document nested far deeper than the walk takes, and far deeper than
+/// any stack can recurse through. The walk refuses it at the 128th level.
+/// The document is then wiped without recursion. So each call
+/// returns its refusal: the test does not run out of stack. Each test runs
+/// on a small stack of its own ([`common::on_a_small_stack`]).
+mod given_a_document_nested_far_past_any_stack {
+    use super::*;
+    use common::{nested_arrays, on_a_small_stack, FAR_PAST_ANY_STACK};
+    use stack_encrypt::target::{json_document, json_terms, Owned};
+
+    #[test]
+    fn a_json_plaintext_is_refused_as_too_deep() {
+        on_a_small_stack(|| async {
+            let cipher = stack_cipher().await;
+
+            let refused: Result<JsonDocument, Error> =
+                JsonPlaintext::from(nested_arrays(FAR_PAST_ANY_STACK))
+                    .encrypt_into_with_context(&cipher.default_keyset(), context())
+                    .await;
+
+            assert!(
+                matches!(refused, Err(Error::Term(TermError::JsonTooDeep))),
+                "the document should be refused as too deep, got: {refused:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn an_owned_document_is_refused_as_too_deep() {
+        on_a_small_stack(|| async {
+            let cipher = stack_cipher().await;
+
+            let refused = cipher
+                .default_keyset()
+                .run(
+                    json_document::<_, Owned>(JsonOptions::default()),
+                    nested_arrays(FAR_PAST_ANY_STACK),
+                    context(),
+                )
+                .await;
+
+            assert!(
+                matches!(refused, Err(Error::Term(TermError::JsonTooDeep))),
+                "the document should be refused as too deep, got: {refused:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn the_terms_of_an_owned_document_are_refused_as_too_deep() {
+        on_a_small_stack(|| async {
+            let cipher = stack_cipher().await;
+
+            let refused = cipher
+                .default_keyset()
+                .run(
+                    json_terms::<_, Owned>(JsonOptions::default()),
+                    nested_arrays(FAR_PAST_ANY_STACK),
+                    context(),
+                )
+                .await
+                .map(drop);
+
+            assert!(
+                matches!(refused, Err(Error::Term(TermError::JsonTooDeep))),
+                "the terms should be refused as too deep, got: {refused:?}"
+            );
+        });
+    }
+}
+
 /// A keyset that no call has loaded. The walk of a document needs no key.
 /// So each refusal of the walk comes before the keyset is loaded and
 /// before a data key is requested. The tests seal a document and derive its

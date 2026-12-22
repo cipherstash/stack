@@ -73,26 +73,59 @@ impl Zeroize for PlainJson {
 
 /// Overwrite every scalar and key in `value` in place, then empty its
 /// containers.
+///
+/// The containers that are not wiped yet wait on a stack of their own, not
+/// on the call stack. So a value of any depth is wiped without running out
+/// of stack. What is left is a scalar or an empty container, so dropping it
+/// does not recurse either.
 pub(crate) fn wipe(value: &mut Value) {
+    let mut waiting = Vec::new();
+    wipe_level(value, &mut waiting);
+    while let Some(mut container) = waiting.pop() {
+        wipe_level(&mut container, &mut waiting);
+    }
+}
+
+/// Overwrite `value` in place if it is a scalar. If it is a container,
+/// overwrite each scalar in it and each key in place, move each container
+/// in it to `waiting`, and empty it.
+fn wipe_level(value: &mut Value, waiting: &mut Vec<Value>) {
     match value {
         Value::String(text) => text.zeroize(),
         Value::Number(number) => *number = Number::from(0u8),
         Value::Bool(flag) => *flag = false,
         Value::Null => {}
         Value::Array(items) => {
-            items.iter_mut().for_each(wipe);
+            for item in items.iter_mut() {
+                wipe_child(item, waiting);
+            }
+            // Keep the overwrites above from being dropped as dead stores
+            // before the memory is freed.
+            let _ = std::hint::black_box(&*items);
             items.clear();
         }
         Value::Object(members) => {
-            members.values_mut().for_each(wipe);
+            for member in members.values_mut() {
+                wipe_child(member, waiting);
+            }
+            let _ = std::hint::black_box(&*members);
             for (mut key, _) in std::mem::take(members) {
                 key.zeroize();
             }
         }
     }
-    // Keep the in-place overwrites above from being dropped as dead stores
-    // before the memory is freed.
     let _ = std::hint::black_box(&*value);
+}
+
+/// Move `child` to `waiting` if it is a container, and leave `null` in its
+/// place. Overwrite it in place if it is a scalar. A container that moves
+/// takes only its own pointers with it. No scalar moves.
+fn wipe_child(child: &mut Value, waiting: &mut Vec<Value>) {
+    if matches!(child, Value::Array(_) | Value::Object(_)) {
+        waiting.push(std::mem::take(child));
+    } else {
+        wipe_level(child, waiting);
+    }
 }
 
 /// Read a `T` out of `source` without `source` leaving its `Protected`:
@@ -213,6 +246,46 @@ mod tests {
         let mut object = json!({"key": "value"});
         wipe(&mut object);
         assert_eq!(object, json!({}), "keys are taken out and wiped");
+    }
+
+    /// Builds a value nested 200,000 levels deep, wipes it, and returns
+    /// what is left.
+    fn wipe_a_value_nested_far_past_any_stack() -> Value {
+        let mut value = (0..200_000).fold(json!("secret"), |inner, _| {
+            Value::Object(Map::from_iter([(
+                "k".to_owned(),
+                Value::Array(vec![inner]),
+            )]))
+        });
+        wipe(&mut value);
+        value
+    }
+
+    /// On a target with threads, the wipe runs on a thread with a stack
+    /// of 256 KiB. A wipe that recursed once for each level would run out
+    /// of that stack long before 200,000 levels.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn wipes_a_value_nested_far_past_any_stack() {
+        let wiped = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(wipe_a_value_nested_far_past_any_stack)
+            .expect("a thread")
+            .join()
+            .expect("the wipe should not run out of stack");
+
+        assert_eq!(wiped, json!({}), "only the empty root should be left");
+    }
+
+    /// wasm32-wasip1 has no threads. So on wasm32 the wipe runs on the
+    /// stack of the test. This test checks that the wipe finishes and
+    /// leaves only the empty root. It does not set the size of the stack.
+    #[cfg(target_arch = "wasm32")]
+    #[test]
+    fn wipes_a_value_nested_far_past_any_stack() {
+        let wiped = wipe_a_value_nested_far_past_any_stack();
+
+        assert_eq!(wiped, json!({}), "only the empty root should be left");
     }
 
     #[test]

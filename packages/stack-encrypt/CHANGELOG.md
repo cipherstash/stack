@@ -2780,6 +2780,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A JSON document of any depth is wiped without running out of stack.**
+  The wipe of a document called itself once for each level of the
+  document. The walk refuses a document deeper than 127 levels, and the
+  call then wipes it. A `serde_json::Value` nested thousands of levels
+  deep used up the stack in that wipe, and the process stopped.
+  - The wipe now keeps the containers that it has not wiped yet on a stack
+    of its own. So the call returns `TermError::JsonTooDeep`.
+  - The fix holds when a `JsonDocument` is sealed, when the terms of a
+    query are derived, and in `wipe_value`. No stored byte changes.
+
 - **A JSON document that the walk refuses is refused before any key.** The
   walk of the JSON tree needs no key. It now runs before the keyset is
   loaded and before a data key is requested. Before, on a keyset that no

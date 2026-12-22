@@ -1298,6 +1298,34 @@ mod refusals {
         assert_eq!(generates.load(Ordering::SeqCst), 0, "no key requested");
     }
 
+    /// A containment document nested far deeper than any stack can recurse
+    /// through is refused as too deep. It is wiped without recursion, so
+    /// the query returns its refusal on a small stack.
+    #[test]
+    fn a_document_nested_far_past_any_stack_is_refused_as_too_deep() {
+        common::on_a_small_stack(|| async {
+            let (cipher, generates, _) = common::counting_cipher().await;
+            // Not `json!`: it would copy `deep` through `to_value`. That copy
+            // recurses.
+            let deep = Value::Object(serde_json::Map::from_iter([(
+                "visits".to_owned(),
+                common::nested_arrays(common::FAR_PAST_ANY_STACK),
+            )]));
+
+            let refused = EncryptedCustomer::PROFILE
+                .contains(deep)
+                .encrypt(&cipher.default_keyset())
+                .await
+                .map(drop);
+
+            assert!(
+                matches!(refused, Err(Error::Term(TermError::JsonTooDeep))),
+                "{refused:?}"
+            );
+            assert_eq!(generates.load(Ordering::SeqCst), 0, "no key requested");
+        });
+    }
+
     /// A counting cipher: what each refusal is checked to request.
     async fn counting() -> (
         StackCipher<common::CountingSource>,
