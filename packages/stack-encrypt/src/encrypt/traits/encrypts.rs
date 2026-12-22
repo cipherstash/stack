@@ -330,7 +330,7 @@ impl From<StageError> for Error {
                 error: EncryptError::Source(cause),
                 batch,
             } => match cause.downcast::<TermError>() {
-                Ok(term) => return Error::Term(term),
+                Ok((term, _path)) => return Error::Term(term),
                 Err(cause) => Refused::Walk {
                     error: EncryptError::Source(cause),
                     batch,

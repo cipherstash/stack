@@ -59,12 +59,14 @@ impl<E> EncryptError<E> {
     /// This error, from the child at `step` of a container.
     ///
     /// A [`Shape`](Self::Shape) refusal comes back with `step` in front of
-    /// its path ([`Refusal::under`]). Every other error comes back as it
-    /// is: it has no path.
+    /// its path ([`Refusal::under`]). So does a [`Source`](Self::Source)
+    /// error ([`SourceError::under`]). A [`Cipher`](Self::Cipher) error
+    /// comes back as it is: it has no path.
     pub fn under(self, step: Step) -> Self {
         match self {
             Self::Shape(refusal) => Self::Shape(refusal.under(step)),
-            other => other,
+            Self::Source(error) => Self::Source(error.under(step)),
+            Self::Cipher(error) => Self::Cipher(error),
         }
     }
 }
@@ -288,18 +290,24 @@ mod tests {
         }
 
         #[test]
-        fn keeps_a_source_error_as_it_is() {
-            let failed: EncryptError<Infallible> =
-                EncryptError::Source(SourceError::msg("the source failed"));
+        fn puts_the_step_in_front_of_the_path_of_a_source_error() {
+            let failed: EncryptError<Infallible> = EncryptError::Source(
+                SourceError::msg("the index refused the value").under(Step::Index(0)),
+            );
 
-            let message = match failed.under(Step::Index(2)) {
-                EncryptError::Source(cause) => Some(cause.to_string()),
+            let placed = match failed.under(Step::Key(String::from("tags"))) {
+                EncryptError::Source(cause) => {
+                    Some((cause.to_string(), cause.path().steps().to_vec()))
+                }
                 _ => None,
             };
             assert_eq!(
-                message.as_deref(),
-                Some("the source failed"),
-                "a source error has no path, so it should come back as it is"
+                placed,
+                Some((
+                    String::from("the index refused the value"),
+                    vec![Step::Key(String::from("tags")), Step::Index(0)]
+                )),
+                "the step of the container should come first, and the cause should not change"
             );
         }
 
