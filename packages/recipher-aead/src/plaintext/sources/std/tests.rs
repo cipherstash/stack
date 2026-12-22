@@ -51,22 +51,25 @@ fn floats_and_borrowed_scalars_are_scalars() {
     );
 }
 
+/// The error of a getter that failed, with its cause.
+#[derive(Debug)]
+struct Getter(std::io::Error);
+
+impl core::fmt::Display for Getter {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("getter threw")
+    }
+}
+
+impl core::error::Error for Getter {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
 #[test]
 fn a_source_error_keeps_its_cause() {
     use core::error::Error as _;
-
-    #[derive(Debug)]
-    struct Getter(std::io::Error);
-    impl core::fmt::Display for Getter {
-        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str("getter threw")
-        }
-    }
-    impl core::error::Error for Getter {
-        fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-            Some(&self.0)
-        }
-    }
 
     let err = SourceError::new(Getter(std::io::Error::other("disk gone")));
     assert_eq!(err.to_string(), "getter threw");
@@ -76,6 +79,43 @@ fn a_source_error_keeps_its_cause() {
         Some("disk gone".into())
     );
     assert!(SourceError::msg("plain").source().is_none());
+}
+
+/// `downcast` gives the wrapped error, owned, when it is of the type asked
+/// for.
+#[test]
+fn a_source_error_gives_back_an_error_of_its_type() {
+    let err = SourceError::new(Getter(std::io::Error::other("disk gone")));
+
+    let owned = err.downcast::<Getter>().ok();
+
+    assert_eq!(
+        owned.map(|getter| getter.0.to_string()),
+        Some("disk gone".into()),
+        "the owned error should be the error that the source error wraps"
+    );
+}
+
+/// `downcast` to another type gives the source error back, unchanged.
+#[test]
+fn a_source_error_of_another_type_comes_back_unchanged() {
+    let err = SourceError::new(Getter(std::io::Error::other("disk gone")));
+
+    let back = err.downcast::<std::fmt::Error>().err();
+
+    assert_eq!(
+        back.map(|err| (
+            err.to_string(),
+            err.inner().is::<Getter>(),
+            format!("{err:?}")
+        )),
+        Some((
+            String::from("getter threw"),
+            true,
+            String::from("SourceError(..)")
+        )),
+        "the source error should come back with its error, and Debug should print no error"
+    );
 }
 
 /// `Debug` prints a placeholder and none of the wrapped error's text, in
