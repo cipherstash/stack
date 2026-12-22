@@ -4091,7 +4091,6 @@ dependencies = [
  "base64 0.22.1",
  "cts-common 0.43.0",
  "form_urlencoded",
- "jsonwebtoken",
  "miette",
  "open",
  "serde",

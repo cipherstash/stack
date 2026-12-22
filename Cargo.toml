@@ -86,7 +86,7 @@ cllw-ore = { version = "=0.5.0", default-features = false }
 # External dependencies, with the suite's feature lists.
 base64 = "0.22.0"
 blake3 = { version = "1.5.4", features = ["zeroize"] }
-jsonwebtoken = { version = "10.3.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 lazy_static = "1.4.0"
 # Base miette (the `Diagnostic` derive). The `fancy` renderer is heavy and
 # only needed by binaries; enable it per crate.

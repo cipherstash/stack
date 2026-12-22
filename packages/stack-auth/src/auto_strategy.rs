@@ -328,7 +328,7 @@ mod tests {
             "scope": "",
         });
 
-        let key = jsonwebtoken::EncodingKey::from_secret(b"test-secret");
+        let key = jsonwebtoken::EncodingKey::from_secret(b"test-secret").unwrap();
         let jwt = jsonwebtoken::encode(&jsonwebtoken::Header::default(), &claims, &key).unwrap();
 
         Token {
