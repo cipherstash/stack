@@ -123,7 +123,7 @@ Decisions by Dan Draper:
 - The public API may change.
 - Decrypt needs only what opens. A stored value that has no term still
   decrypts. Decided on 5 December 2026.
-- A match filter is built the same way in every EQL type. Text that cuts
+- A match filter is built the same way in every EQL type. Text that gives
   no token is stored with the empty filter, in `TextMatch` as in
   `TextSearch`. Decided on 5 December 2026.
 - `vitaminc-prf` and `vitaminc-ore` move into this repository. Decided on 5
@@ -1809,7 +1809,7 @@ remove the resolver. Steps 1.1 to 1.5 do not wait for them.
 |---|---|
 | A JSON search type built in Go or TypeScript | The hard case. `packages/eql/crates/eql-bindings/src/v4/json_tree.rs` is 1,050 lines, about 880 of them outside tests. Today's tree has nothing to build the type from. See below |
 | The order types: `ob`, `op`, and `between` with its two terms | A second kind of term, and a query of two terms. The check needs only today's tree and the experiment's deserializer |
-| `TextSearch` | Its filter is the filter of `TextMatch`, with one difference: text that cuts no token. See below. The check needs only today's tree and the experiment's deserializer |
+| `TextSearch` | Its filter is the filter of `TextMatch`, with one difference: text that gives no token. See below. The check needs only today's tree and the experiment's deserializer |
 
 Each check is done when the host type builds the bytes Rust builds.
 
@@ -1861,10 +1861,10 @@ match options (`packages/eql/crates/eql-bindings/src/encryption.rs:472` and
 filters have one JSON schema
 (`packages/eql/crates/eql-bindings/src/v4/mod.rs:126`).
 
-The types differ only for text that cuts no token: empty text, one letter,
+The types differ only for text that gives no token: empty text, one letter,
 or separators alone.
 
-| Type | Text that cuts no token |
+| Type | Text that gives no token |
 |---|---|
 | `TextMatch` | Refused with `EmptyTermText` (`encryption.rs:434`) |
 | `TextSearch` and `TextSearchOre` | Stored with an empty filter (`encryption.rs:498`) |
@@ -1885,7 +1885,7 @@ already stores such text that way
 
 The rule changes no query. EQL finds a stored filter only when it contains
 the query's filter. A query that Stack Encrypt builds never has an empty
-filter: the query refuses text that cuts no token (`v4/mod.rs:113`). So no
+filter: the query refuses text that gives no token (`v4/mod.rs:113`). So no
 such query finds a stored empty filter.
 
 A query operand built by hand needs a second change. Before G8, an
@@ -1901,10 +1901,11 @@ terms.
 
 ## Crate layout
 
-`stack-encrypt` and `vitaminc-aead` are hard to follow today. The numbers
-are from branch `spike/one-sink`.
+`stack-encrypt` and `recipher-aead` are hard to follow today. The numbers
+are from branch `spike/one-sink`, where `recipher-aead` was still named
+`vitaminc-aead`.
 
-| | `stack-encrypt` | `vitaminc-aead` |
+| | `stack-encrypt` | `recipher-aead` |
 |---|---:|---:|
 | Source files | 68 | 35 |
 | Lines of code and docs | 45,700 | 9,400 |
@@ -2065,7 +2066,7 @@ The operators are a top-level module, renamed from `op`. They cannot be
 inside `query/`. Each index says which operators it answers, so `index` uses
 the operators, and `query` uses `index`.
 
-### `vitaminc-aead`
+### `recipher-aead`
 
 ```
 lib.rs          the verbs and the Cipher trait. About 26 names at the root.
@@ -2087,7 +2088,7 @@ aad.rs
 `typed.rs` (1,647 lines) is the decrypt side. It is split into `decrypt/`.
 
 The AES cipher and the stored layout of a leaf are not in this tree. They
-move to `stack-encrypt` in step 1.4.
+moved to `stack-encrypt` in step 1.4.
 
 ### The order of the modules
 
@@ -2103,7 +2104,7 @@ An index implements the traits of `encrypt`, so `index` is to the right of
 | | Today | After |
 |---|---:|---:|
 | `stack-encrypt`: pairs of modules that use each other | 14 | 1 |
-| `vitaminc-aead` | 5 | 2 |
+| `recipher-aead` | 5 | 2 |
 
 The pair that stays in `stack-encrypt` is `error` and `index`.
 
@@ -2142,7 +2143,7 @@ That is 29 names. The other 68 of today's 97 are reached through a module:
 | `decrypt::` | `DecryptField`, `Decryptable` |
 | `value::` | `BlobError`, `OpaqueEncode`, `OpaqueDecode` |
 | `dynamic::` | `PlanError`, and the re-exports `Buffer`, `ProtectedRef`, and `AsProtectedRef` |
-| No re-export | `EncryptRef`, `ScalarTarget`, `DecodeError`, `Unspecified`. A program takes them from `vitaminc-aead` |
+| No re-export | `EncryptRef`, `ScalarTarget`, `DecodeError`, `Unspecified`. A program takes them from `recipher-aead` |
 | Deleted with today's combinators | `Encryption`, `Decryption` |
 
 `Buffer`, `ProtectedRef`, and `AsProtectedRef` come from
@@ -2159,7 +2160,7 @@ second dependency.
 | `op` | `operator` | The whole word |
 | `contexts` | `context::display` | It shows contexts |
 | `json/derive.rs` | Four files in `index/json/` | In this crate "derive" means the macro |
-| `typed`, `encrypt_sink`, `container`, and `walk`, in `vitaminc-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` | Each new name says what the file has |
+| `typed`, `encrypt_sink`, `container`, and `walk`, in `recipher-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` (done on `next`) | Each new name says what the file has |
 
 ### What the layout costs
 
@@ -2193,7 +2194,7 @@ tracks this plan, with an issue for each item.
 | G5 | The layout of `vitaminc-aead` | #2065, #2061, stacked on #2055 |
 | G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, stacked on #2061 |
 | G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057. `cargo vet` needs three crates covered |
-| G8 | `TextMatch` stores the empty filter for text that cuts no token | #2068, #2054 |
+| G8 | `TextMatch` stores the empty filter for text that gives no token | #2068, #2054, merged |
 | G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader. The writer follows a release later |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
@@ -2266,7 +2267,7 @@ crates.
 The move changes no library code. The changes to their sinks come with
 step 1.4.
 
-**G8, one rule for a match filter.** `TextMatch` stores text that cuts no
+**G8, one rule for a match filter.** `TextMatch` stores text that gives no
 token with the empty filter, as `TextSearch` and `TextSearchOre` do. The
 three types then have one filter type, `BloomFilter`. The type
 `SearchBloomFilter` is removed: it has not been in a release. A match query
@@ -2469,7 +2470,7 @@ step" below lists them.
    - The AES-256-GCM cipher moves into `stack-encrypt` as crate-private
      functions. One seals a leaf under a key and an AAD. The other opens
      one. The backend is still chosen by the target, so there is no trait.
-     `vitaminc-aead` loses its `aes` feature and its `aes` module.
+     `recipher-aead` loses its `aes` feature and its `aes` module.
    - The stored layout of a leaf moves with it. That is `LocalCipherText`,
      the writer, the reader, `WIRE_VERSION`, the AAD derivation `for_leaf`,
      and the nonce generator. The stored bytes do not change.
@@ -2596,7 +2597,7 @@ step" below lists them.
    - The smaller clean-ups: the `CipherText` alias, the `E` parameter,
      `KnownLogical`, and `UnknownLogicalId`.
    - `decrypt_through` and `open_opaque`, merged if they are one function.
-   - The first decision record of `vitaminc-aead`, and the changelogs.
+   - The first decision record of `recipher-aead`, and the changelogs.
 
 **The sink traits.** The change in
 [The shape of a value](#a-declaration) comes after PR #2106, and before
@@ -3213,7 +3214,7 @@ suites and the PostgreSQL tests pass unchanged.
 | Check | Step | What happens |
 |---|---|---|
 | `conformance/stack-encrypt/v1/record-raw-frames-v1.cases.json` | 1.3 | Its cases are transport bytes, so they are regenerated |
-| The `ciphertext_malformed` section of `conformance/vitaminc-aead/value-conformance.json` | 1.3 | Has new cases for the new kind and the length |
+| The `ciphertext_malformed` section of `conformance/recipher-aead/value-conformance.json` | 1.3 | Has new cases for the new kind and the length |
 | Go's `FuzzUnmarshalCipherText` and its seeds, which #2003 adds | 1.3, 1.5 | Covers the new reader |
 | The record suites' expected files | 1.4 | Must not change |
 | The tests that count key requests | 1.4 | Must not change |
@@ -3229,9 +3230,9 @@ suites and the PostgreSQL tests pass unchanged.
 | The compiler-message snapshots in `packages/stack-encrypt/tests/ui` | 1.4 | Regenerated. A declaration gives other messages than an `Encryption` |
 | A compile-fail test for each rule the compiler checks | 1.4 | New: one context for each target, the plaintext's type, and the operator. The spike tried each by hand |
 | The heap tests of `stack-encrypt` and EQL | G2, 1.4 | Must pass on both AES backends, with no free excluded |
-| `supply-chain/vitaminc-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
+| `supply-chain/recipher-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
 | The supply-chain checks of `stack-encrypt` (#1842) | 1.4 | New, before the AES cipher moves there. They cover aws-lc-rs, aws-lc-sys, and aes-gcm |
-| The tests of the AES cipher, the wasm32 job, and the backend flag `vitaminc_aead_rust_crypto` | 1.4 | Move to `stack-encrypt` with the cipher. The flag is renamed |
+| The tests of the AES cipher, the wasm32 job, and the backend flag `vitaminc_aead_rust_crypto` | 1.4 | Moved to `stack-encrypt` with the cipher. The flag is now `stack_encrypt_rust_crypto` |
 
 Issue #2004 is the differential fuzzing of the Go codec against the Rust
 codec. After step 1.3, that fuzzing covers the new node.
@@ -3496,7 +3497,7 @@ codec. After step 1.3, that fuzzing covers the new node.
     Answered: it can move at the end of phase 2, as step 2.4, if the
     standard declarations of `stack-encrypt` can declare a JSON document.
     The JSON check finds that out.
-32. Text that cuts no token: which rule do `TextMatch` and `TextSearch`
+32. Text that gives no token: which rule do `TextMatch` and `TextSearch`
     share? Answered: both store the empty filter, as `TextSearch` does
     today. No query that Stack Encrypt builds finds that filter, and a
     query of such text is still refused. The other rule is that both refuse
