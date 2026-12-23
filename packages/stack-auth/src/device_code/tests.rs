@@ -37,7 +37,7 @@ fn test_access_token() -> String {
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(b"test-secret"),
+        &EncodingKey::from_secret(b"test-secret").unwrap(),
     )
     .unwrap()
 }

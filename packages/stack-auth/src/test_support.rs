@@ -33,7 +33,7 @@ pub(crate) fn jwt_token(claims: serde_json::Value) -> Token {
     let jwt = encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(b"test-secret"),
+        &EncodingKey::from_secret(b"test-secret").unwrap(),
     )
     .expect("encode JWT");
     raw_token(&jwt)
@@ -104,7 +104,7 @@ pub(crate) fn jwt_for_principal(workspace: &str, sub: &str) -> String {
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(b"test-secret"),
+        &EncodingKey::from_secret(b"test-secret").unwrap(),
     )
     .expect("JWT encode")
 }

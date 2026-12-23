@@ -15,6 +15,13 @@
   with its own `kx_groups`. `stack-kms`, which has no changelog of its own, gets
   the same change through its `http` feature's rustls dependency.
 
+### Dependencies
+
+- `jsonwebtoken` is no longer a dependency of the published crate. Only the unit
+  tests used it, so it is now a dev-dependency, at version 12. Projects that
+  depend on `stack-auth` stop locking version 10, which is affected by
+  GHSA-4gj5-m54m-9gq6 and GHSA-698m-q5wh-jf73.
+
 ## [0.43.0] - 2026-10-02
 
 
