@@ -150,6 +150,5 @@ above), and enable that feature on the dependency in `fuzz/Cargo.toml`.
 If the parser can only build for a non-native target, note it as future
 work rather than wiring a native target — cargo doesn't gate
 `[target.'cfg(…)']` deps on `--cfg fuzzing`, so it needs a wasm-target
-build. `fuzz:jwt-decode` covers the native `jsonwebtoken` decode path;
-the hand-rolled wasm base64/JSON decoder (whose `base64` dep is
-wasm32-only) is not yet fuzzed for this reason.
+build. `fuzz:jwt-decode` needs no such build: `decode_jwt_payload` is the
+same base64 and JSON decoder on every target.

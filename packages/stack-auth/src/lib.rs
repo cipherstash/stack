@@ -413,9 +413,9 @@ pub(crate) fn ensure_trailing_slash(mut url: url::Url) -> url::Url {
 /// only ever read claims from a token we already hold.
 ///
 /// This is the single decode path on every target. It deliberately avoids
-/// `jsonwebtoken`: on wasm32 that crate pulls `ring` (which won't build), and on
-/// native, `jsonwebtoken` 10 rejects any token whose header carries a non-string
-/// field (e.g. Clerk's `srf: true`) before it even looks at the claims.
+/// `jsonwebtoken`, whose crypto backend does not build on wasm32, and which
+/// only the unit tests depend on. The header is not read at all, so a provider
+/// can put any field in it (e.g. Clerk's `srf: true`).
 pub(crate) fn decode_jwt_payload<C>(token: &str) -> Result<C, AuthError>
 where
     C: serde::de::DeserializeOwned,
