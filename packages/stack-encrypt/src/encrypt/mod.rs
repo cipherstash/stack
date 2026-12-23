@@ -26,6 +26,7 @@
 //! | [`record()`] | A map: what each field's declaration writes, under the field's name |
 //! | [`equality()`] | One output under `eq`: the equality term of the value. See [An index](#an-index) |
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), [`ore_block::<T>()`](ore_block()) | One output under `ore`, `ope`, or `ore_block`: the order term of the value, as a `T`. None for a null. See [An index](#an-index) |
+//! | [`matching()`] | One output under `match`: the match terms of text. None for a null. See [The match index](#the-match-index) |
 //!
 //! A [`ciphertext()`] also writes one node for each
 //! [label](crate::context::label()) of its context, after its own output:
@@ -62,6 +63,7 @@
 //! | [`ore::<T>()`](ore()) | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`. And `op::Eq` when `T` is not text | [`Ore`](crate::Ore), of a `T` |
 //! | [`ope::<T>()`](ope()) | `ope` | The same as `ore()` | [`Ope`](crate::Ope), of a `T` |
 //! | [`ore_block::<T>()`](ore_block()) | `ore_block` | The same as `ore()` | [`OreBlock`](crate::OreBlock), of a `T` |
+//! | [`matching()`] | `match` | `op::Matches` | [`MatchIndex`]: a filter of the tokens of the text |
 //!
 //! The docs of each index type say what its term reveals.
 //!
@@ -69,6 +71,9 @@
 //! type except text answers `op::Eq` too. So it takes no equality index
 //! beside it. An order index of text, `ore::<String>()`, does not answer
 //! `op::Eq`. The equality index can go beside it.
+//!
+//! The match index takes text. It can go beside the equality index, and
+//! beside an order index of text.
 //!
 //! The index goes on [`ciphertext()`], before the path. The value is walked
 //! once, into the ciphertext and into the index. Each path and each
@@ -84,6 +89,7 @@
 //! | [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt) | The value. The term is not read, so a value with no term decrypts |
 //! | [`query::<op::Eq>()`](Declaration::query) | A declaration of the term that a query for `op::Eq` sends. Its output is the term under `eq`. The label nodes of the stored value come first: `path` when the path is a label, then each labelled partition. A query has no bind, so it has no node for a labelled bind, such as `unique_id` |
 //! | [`query::<op::Between>()`](Declaration::query) | The same, for a range. It takes the two bounds as a pair, `(low, high)`. Its output is a sequence of two terms under the key of the order index: the low bound, then the high bound |
+//! | [`query::<op::Matches>()`](Declaration::query) | The same, for a search of text. Its output is a filter under `match`. [`with_result_verifier`](EncryptCall::with_result_verifier) also gives a [`MatchVerifier`](crate::index::MatchVerifier) to check each row |
 //!
 //! ```
 //! use stack_encrypt::context::{given, TenantId, UniqueId};
@@ -239,6 +245,61 @@
 //! same field in two records has two terms, and a query of the field's
 //! declaration alone is a query of another context. The query of a field
 //! of a record is not built yet.
+//!
+//! ## The match index
+//!
+//! [`matching()`] is the match index: 3-grams of the text, with no token
+//! filter. Its methods set the other options. Each method takes the index
+//! and returns it, so the options are written in one chain:
+//!
+//! - [`with_tokenizer`](MatchIndex::with_tokenizer) sets how the text is
+//!   tokenized;
+//! - [`with_filter`](MatchIndex::with_filter) adds a token filter,
+//!   [`downcase()`] or [`short_words()`];
+//! - [`with_bloom_filter`](MatchIndex::with_bloom_filter) sets the number
+//!   of positions for each token, and the size of the filter;
+//! - [`with_expected_tokens`](MatchIndex::with_expected_tokens) sets the
+//!   number of tokens that a stored value is expected to have.
+//!
+//! With no token filter, a query finds text only in the same case. Add
+//! [`downcase()`] to fold the case. The stored terms are the terms that
+//! the older match index derives under the same options. A query is made
+//! from its declaration, so it has the options of the stored terms.
+//!
+//! ```
+//! use stack_encrypt::encrypt::{ciphertext, downcase, matching, Declaration as _};
+//! use stack_encrypt::segment;
+//!
+//! let name = ciphertext()
+//!     .index(matching().with_filter(downcase()))
+//!     .path(segment!("users"))
+//!     .path(segment!("name"));
+//! # let _ = name;
+//! ```
+//!
+//! The index tokenizes text, so it takes text: a `String`, a
+//! `&str`, or a `&String`. A value of another type does not compile. In a
+//! field of a record, or an element of a sequence, a scalar that is not
+//! text is refused at its place, with
+//! [`Reason::FieldType`](crate::error::refusal::Reason::FieldType). Text
+//! that has no normal form, and options that the index cannot use, are
+//! refused too, at the place of the value. Each refusal is before any key
+//! is requested.
+//!
+//! A null gets no match terms, as for an order index. The ciphertext
+//! beside it still seals the null. Text with no token is stored as the
+//! empty filter. A query of text with no token is refused, because its
+//! filter would find every row.
+//!
+//! A query of `op::Matches` sends the filter of the tokens of its text. A
+//! stored filter that contains every position of it may be a match. The
+//! filter can find a row that does not match.
+//!
+//! A caller that needs exact matches decrypts each row, and checks it
+//! against the tokens of the query. [`with_result_verifier`](EncryptCall::with_result_verifier)
+//! gives a [`MatchVerifier`](crate::index::MatchVerifier) with those
+//! tokens, beside the filter that the query sends. The method is
+//! optional: without it, the query gives the filter alone.
 //!
 //! # A record
 //!
@@ -489,7 +550,7 @@
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ElementDeclaration`] | Can be the declaration of each element of a sequence | Every declaration but a [query](Declaration::query) |
 //! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |
-//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`], and each [`OrderIndex`]: [`ore()`], [`ope()`], and [`ore_block()`] |
+//! | [`IndexDeclaration`] | Is an index that [`index`](Declaration::index) takes | [`equality()`], each [`OrderIndex`] ([`ore()`], [`ope()`], and [`ore_block()`]), and [`matching()`] |
 //! | [`Queries<Op>`](Queries) | Has an index that answers the operator `Op`, and so a [`query`](Declaration::query) of it | A ciphertext with that index, and a path, a partition or a bind over one |
 //! | [`EncryptFold`] | Has the steps of encryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has them, and every adapter here |
 //! | [`DecryptFold`](crate::decrypt::DecryptFold) | Has the step of decryption | [`ciphertext()`], [`passthrough()`], a record with a field, a sequence of a declaration that has it, and every adapter here |
@@ -514,6 +575,7 @@
 //! | [`passthrough()`] | A value of any shape | Any type |
 //! | [`equality()`], alone or beside a ciphertext | One scalar, or an `Option` of one | A term alone decrypts into nothing. Beside a ciphertext, what the ciphertext decrypts into |
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), or [`ore_block::<T>()`](ore_block()), alone or beside a ciphertext | A `T`, or a reference to one. An index of `String` takes a `&str` too | As for `equality()` |
+//! | [`matching()`], alone or beside a ciphertext | Text: a `String`, a `&str`, or a `&String` | As for `equality()` |
 //! | A declaration that is data | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277
@@ -568,10 +630,11 @@
 //!
 //! A ciphertext with an index returns the outputs of the ciphertext, then
 //! the term. The term is under the key of the index: `eq` for
-//! [`equality()`], and `ore`, `ope`, or `ore_block` for an order index.
-//! That key is [`IndexSpec::output_key`](crate::target::IndexSpec::output_key), the key
-//! that a record described as data writes. An order index writes no term
-//! for a null.
+//! [`equality()`], `ore`, `ope`, or `ore_block` for an order index, and
+//! `match` for [`matching()`]. That key is
+//! [`IndexSpec::output_key`](crate::target::IndexSpec::output_key), the key that a record
+//! described as data writes. An order index and the match index write no
+//! term for a null.
 //!
 //! A [`record()`] returns a map of its fields. Each field is under its
 //! name, as the map of the outputs of its declaration.

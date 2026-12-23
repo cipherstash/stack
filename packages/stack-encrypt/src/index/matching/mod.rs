@@ -89,7 +89,8 @@ pub fn matching() -> MatchIndex {
 /// The match index of a declaration. [`matching()`] makes one with the
 /// default options, and each method returns it with one option changed.
 ///
-/// The docs of [`matching()`] list the options and their defaults.
+/// The docs of [`matching()`] list the options and their defaults. The
+/// docs of [`index`](crate::index) say what the terms reveal.
 #[derive(Clone, Debug)]
 pub struct MatchIndex {
     tokenizer: Tokenizer,

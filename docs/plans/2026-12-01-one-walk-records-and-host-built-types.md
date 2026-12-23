@@ -755,7 +755,7 @@ are the same thing.
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
 | Operation | `json_document(options)` | Seal a document as a JSON tree | No |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. Match and the JSON tree follow |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. The match index, `matching()`, in the pull request of #2160. The JSON tree follows |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
@@ -2528,6 +2528,20 @@ step" below lists them.
      of bounds of one type. It writes "the same map, with a sequence of
      two terms" (Phase 2.1). The two terms are the bounds of the older
      `RangeQuery`, in its order. See open question 48.
+   - The match index is built, in the pull request of #2160:
+     `matching()`, a `MatchIndex` of 3-grams with no token filter. Its
+     methods set the options: `with_tokenizer`, `with_filter` (with
+     `downcase()` or `short_words()`), `with_bloom_filter`, and
+     `with_expected_tokens`. A query is made from its declaration, so a
+     stored term and its query share their options. The terms are the
+     terms of the older index, byte for byte. A declaration derives the
+     frozen match terms of `stored_rows_v1.json`. A declaration takes the
+     equality index, one order index, and the match index.
+   - The match index takes text only. The sink tokenizes the text, so a
+     refusal comes before any key is requested. A null has no
+     match terms. A query of `op::Matches` sends the filter of the older
+     query: its term is not the stored term. `with_result_verifier` gives
+     the `MatchVerifier` that checks a decrypted row.
 6. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 7. **The derive** writes a struct's record: `record()`, with a named
@@ -2629,7 +2643,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138) | The equality index is built (#2136), and the order indexes (#2138). Not merged yet. Match and the JSON tree follow |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). Not merged yet. The JSON tree follows |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
@@ -2641,8 +2655,8 @@ issue for each. Each issue is a sub-issue of #2085:
 |---|---|---|
 | Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Built (#2136): its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
 | Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))`. Built (#2138): `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`. The sink takes the target of the declared type `T`, converts the scalar to it, and keeps the order encoding. The fold derives the term through the scheme of the index |
-| Match terms | No sink. `MatchTerms` takes text | An operation whose sink keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
-| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` and the orderings the query sends the stored term, and calls no `Supports::query` (#2136, #2138). `between` sends the stored terms of its two bounds (#2138). An index whose query term is not its stored term, such as match, is not built |
+| Match terms | No sink. `MatchTerms` takes text | `matching()`. Built (#2160): its sink tokenizes the text and stores the tokens in a wrapper that wipes them. The fold derives the terms from the tokens |
+| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` and the orderings the query sends the stored term, and calls no `Supports::query` (#2136, #2138). `between` sends the stored terms of its two bounds (#2138). The match query sends the filter of the tokens of its query, and `with_result_verifier` gives its `MatchVerifier` (#2160) |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
 | Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null. Decided on 17 December 2026 |

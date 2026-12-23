@@ -248,6 +248,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `DynamicDeclaration::from_declaration` refuses it with
     `NotDynamic::Kind`.
 
+- **A declaration takes the match index: `matching()` (#2160).** A
+  search of text could not find a value that a declaration encrypted.
+  Now `index(..)` takes the match index, beside the equality index and
+  an order index.
+  - `encrypt::matching()` returns the match index, a `MatchIndex`:
+    3-grams of the text, with no token filter. Its methods set the
+    other options: `with_tokenizer`, `with_filter`, `with_bloom_filter`,
+    and `with_expected_tokens`. Each one takes the index and returns it.
+    The token filters are `downcase()` and `short_words()`.
+  - With no token filter, a query finds text only in the same case. So
+    these options are not `MatchOptions::default()`. That default folds
+    the case: `matching().with_filter(downcase())` has its options.
+  - Making the index never fails. The options are checked when a value
+    or a query is encrypted.
+  - Callers make the index with `stack_encrypt::encrypt::matching()`.
+    `MatchIndex`, `TokenFilter`, `downcase()`, and `short_words()` are at
+    `stack_encrypt::encrypt`, and also at `stack_encrypt::index`.
+    `MatchVerifier` is at `stack_encrypt::index`. The older index,
+    `Match<O>` with its `MatchConfig`, does not change.
+  - The stored terms and the queries of one declaration have the same
+    options, because a query is made from its declaration.
+  - The terms are stored beside the ciphertext, under `match`: the key
+    that a plan as data writes. The terms are those that the older index
+    derives under the same keyset, context, options, and text. A test
+    derives the frozen match terms of `stored_rows_v1.json`. No stored
+    term changes.
+  - The index takes text: a `String`, a `&str`, or a `&String`. Another
+    type does not compile, and the error says that the index takes
+    text. In a field of a record, or an element of a sequence, a scalar
+    that is not text is refused with `Reason::FieldType`, at its place.
+    Text with no normal form, and options that the index cannot use, are
+    refused too, as `refusal::Error::IndexRefused` at the place of the
+    value. For options, its term error is `TermError::InvalidOptions`.
+    Each refusal is before any key is requested.
+  - A null gets no match terms, as for an order index. The ciphertext
+    beside it still seals the null. Text with no token is stored as the
+    empty filter.
+  - A declaration takes one match index. Two do not compile, whatever
+    their options. The match index answers `op::Matches` and no other
+    operator.
+  - `query::<op::Matches>()` sends the filter that the older query
+    sends. Text with no token is refused before any key is requested,
+    because its filter would find every row.
+  - The filter can find a row that does not match. The new, optional
+    `EncryptCall::with_result_verifier` also gives an
+    `index::MatchVerifier`, from the tokens of the query.
+    `MatchVerifier::verify` checks a decrypted row against those tokens.
+    The verifier has no method that gives the tokens back. It wipes them
+    when it is dropped.
+  - Decryption does not read the terms. A stored value with no terms
+    decrypts.
+  - A declaration with the match index has no form as data yet:
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
+
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
   beside what it is bound to.

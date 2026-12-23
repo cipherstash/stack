@@ -361,20 +361,26 @@ pub trait Declaration: Sized + PrivateTrait {
     /// This declaration with the term of `index` beside its ciphertext.
     ///
     /// The term is derived from the walk of the value that the ciphertext
-    /// reads: the value is walked once. The indexes are the equality index,
-    /// [`equality()`](crate::encrypt::equality()), and the order indexes,
-    /// [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()),
-    /// and [`ore_block()`](crate::encrypt::ore_block()). The term is written
-    /// beside `c`, under the key of the index: `eq`, `ore`, `ope`, or
-    /// `ore_block`. The equality index can go beside an order index of text:
+    /// reads: the value is walked once. The indexes are these:
+    ///
+    /// - the equality index, [`equality()`](crate::encrypt::equality());
+    /// - the order indexes, [`ore()`](crate::encrypt::ore()),
+    ///   [`ope()`](crate::encrypt::ope()), and
+    ///   [`ore_block()`](crate::encrypt::ore_block());
+    /// - the match index, [`matching()`](crate::encrypt::matching()).
+    ///
+    /// The term is written beside `c`, under the key of the index: `eq`,
+    /// `ore`, `ope`, `ore_block`, or `match`. The equality index and the
+    /// match index can go beside an order index of text:
     ///
     /// ```
-    /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
+    /// use stack_encrypt::encrypt::{ciphertext, equality, matching, ore, Declaration as _};
     /// use stack_encrypt::segment;
     ///
     /// let name = ciphertext()
     ///     .index(equality())
     ///     .index(ore::<String>())
+    ///     .index(matching())
     ///     .path(segment!("users"))
     ///     .path(segment!("name"));
     /// # let _ = name;
@@ -435,6 +441,14 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// let age = ciphertext().index(equality()).index(ore::<u32>());
     /// ```
+    ///
+    /// Two match indexes do not compile, whatever their options:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, matching, Declaration as _};
+    ///
+    /// let name = ciphertext().index(matching()).index(matching());
+    /// ```
     fn index<I>(self, index: I) -> Indexed<Self, I>
     where
         Self: TakesAnIndex<With<I> = Indexed<Self, I>>,
@@ -453,11 +467,14 @@ pub trait Declaration: Sized + PrivateTrait {
     /// this declaration, and no bind.
     ///
     /// The output of the query is a map. The term is under the key of the
-    /// index, such as `eq`. Each [label](crate::context::label()) of the
-    /// context comes first, as in the stored value: the `path` node, then
-    /// the node of each labelled partition. So a labelled path under the
-    /// labelled partition `tenant_id` gives the keys `path`, `tenant_id`,
-    /// then `eq`.
+    /// index, such as `eq`. The query of `op::Matches` sends a filter under
+    /// `match`. To check each row that the filter finds, use the call's
+    /// [`with_result_verifier`](crate::encrypt::EncryptCall::with_result_verifier).
+    ///
+    /// Each [label](crate::context::label()) of the context comes first,
+    /// as in the stored value: the `path` node, then the node of each
+    /// labelled partition. So a labelled path under the labelled partition
+    /// `tenant_id` gives the keys `path`, `tenant_id`, then `eq`.
     ///
     /// The term of the query is derived under the paths and the
     /// partitions of this declaration, as the stored term is. So a query

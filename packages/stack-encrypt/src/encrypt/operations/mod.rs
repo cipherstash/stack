@@ -1,12 +1,17 @@
-//! The operations: [`ciphertext()`], [`passthrough()`], [`sequence()`],
-//! the equality index, [`equality()`], and the order indexes, [`ore()`],
-//! [`ope()`], and [`ore_block()`]. The query of an index,
-//! [`IndexQuery`], is an operation too: a declaration's
-//! [`query`](crate::encrypt::Declaration::query) returns it.
+//! The operations are these:
+//!
+//! - [`ciphertext()`], [`passthrough()`], and [`sequence()`];
+//! - the equality index, [`equality()`];
+//! - the order indexes, [`ore()`], [`ope()`], and [`ore_block()`];
+//! - the match index, [`matching()`].
+//!
+//! The query of an index, [`IndexQuery`], is an operation too: a
+//! declaration's [`query`](crate::encrypt::Declaration::query) returns it.
 //!
 //! An operation starts a declaration. A `ciphertext()`, a
 //! `passthrough()`, and an index each write one output. A null has no
-//! order term, so an order index writes none for a null. A
+//! order term and no match terms. So an order index and the match index
+//! write none for a null. A
 //! `sequence()` writes no output of its own. A `sequence()` gives each
 //! element to the declaration that it is given.
 //!
