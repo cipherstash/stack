@@ -363,7 +363,7 @@ The routing of a context becomes structural rather than documented, and the
 empty-context rule strengthens rather than weakens: `()` at a leaf is a type
 error, and so is a target that discharges the context on one side of a `zip`
 and leaves the other still needing it. The UI fixtures pin both:
-`leaf_without_context.rs` and `nested_leaf_without_context.rs` the first,
+`leaf_without_context.rs` the first,
 `divergent_context_in_target.rs` the second. Two own contexts inside one target
 remain expressible, as decision 1 says, because they are two fields as far as
 the tree can tell.

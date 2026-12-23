@@ -1,7 +1,9 @@
 ---
-status: proposed
+status: accepted
 date: 2026-10-13
-amended: 2026-11-23
+amended:
+  - 2026-11-23
+  - 2026-12-23, a declaration answers `Eq` through its order index
 supersedes: ADR-0004 (decision 5)
 extends: ADR-0003, ADR-0007
 ---
@@ -233,7 +235,8 @@ impl Answers<op::Matches, String> for TextSearch { type Via = Match<EqlMatch>; }
 the most secure index that answers the operator, as the index types in play
 dictate. A domain with both HMAC and ORE answers `Eq` with HMAC: cheaper to
 compare, and the ORE term reveals order. This is the decision the original
-client made by accident (first after a sort) and this ADR makes on purpose.
+client made by accident (first after a sort) and this ADR makes on purpose. A
+declaration has another rule: see the amendment of 2026-12-23.
 
 A domain that does not answer an operator has no `Answers<Op, S>` impl, and
 the query is a compile error.
@@ -1232,8 +1235,8 @@ another crate, has `OP` of `None`. The wire names do not change.
 **`Matches` has no case parameter.** Decision 1 gave the text operators a
 case, `Matches<C = CaseInsensitive>`, and a match index answered the case
 its configuration fixed. The configuration is the only place case belongs:
-the stored filter and the query are both cut under its `downcase`, so they
-agree by the one declaration. `Matches` is a unit type, and `Case`,
+the stored filter and the query are both tokenized under its `downcase`, so
+they agree by the one declaration. `Matches` is a unit type, and `Case`,
 `CaseInsensitive`, `CaseSensitive`, `MatchCase` and `PlanError::MatchCase`
 are gone. A `MatchConfig` needs nothing more to be queried.
 
@@ -1242,11 +1245,11 @@ are gone. A `MatchConfig` needs nothing more to be queried.
 Error>`. A verifier can exist only for an input the index accepted, and the
 query chain calls it once, when the query is awaited and before any keyset
 is resolved, then keeps the verifier until the term is derived. A match
-query cuts its tokens once. `check_label` and `QueryToken` are unchanged.
+query tokenizes its text once. `check_label` and `QueryToken` are unchanged.
 
 **The scalar refusals are written once.** What a scalar query is refused
 for before any term exists lives in `index::query`, one function per index:
-match options the index cannot use, text that cuts no token, text an
+match options the index cannot use, text that gives no token, text an
 equality or order index cannot normalize, and block ORE text over its
 limit. The typed `prepare` impls and the dynamic path (`check_query`,
 `query_term`, `verify`) call the same functions, so neither has a copy of
@@ -1386,3 +1389,20 @@ The changes:
   through `matching_query`. So every way of building a query twin follows
   the one rule: directly, from a field reference, or through the by-name
   query dispatch.
+
+## Amended 2026-12-23 (#2158): a declaration answers `Eq` through its order index
+
+The rule above, that a domain with both HMAC and ORE answers `Eq` with
+HMAC, was written for the domain types of EQL. A declaration of
+`stack-encrypt` has another rule. The order index of every declared type
+except text answers `op::Eq`. Equal order terms mean equal equality terms.
+
+So an order index and `equality()` in one declaration do not compile, in
+either order: `ciphertext().index(equality()).index(ore::<u32>())`. The
+error names the type of the order index, and says to remove
+`equality()`.
+
+Only an order index of text takes `equality()` beside it. Its order terms
+fold case and accents, so it does not answer `op::Eq`. The compile
+test is `tests/ui/order_index_beside_equality.rs`. The proofs that this
+rule depends on are tracked in #2174.
