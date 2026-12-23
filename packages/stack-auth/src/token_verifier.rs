@@ -45,8 +45,12 @@
 //! published within that interval of the last fetch is refused. A fetch
 //! abandoned part way (its caller timed out or was dropped) is not a failed
 //! one: it is forgotten, and the next caller fetches again.
+//!
+//! Strategies on the bundled HTTP client start from the keys any of them last
+//! fetched for the same issuer (see [`SHARED_KEYS`]), so a process that builds
+//! a strategy per request does not fetch the JWKS per request.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 
 use cts_common::claims::Audience;
@@ -89,17 +93,53 @@ const REFUSED: &str =
 ///
 /// `region` is asked for only when verifying, so a strategy with
 /// verification off fails in no new way.
+///
+/// `bundled_transport` says `transport` is this crate's own client rather
+/// than one the caller supplied, so its keys may be shared (see
+/// [`SHARED_KEYS`]).
 pub(crate) fn resolve(
     verify_tokens: bool,
     region: impl FnOnce() -> Result<Region, AuthError>,
     audience: Option<String>,
     transport: &SharedTransport,
+    bundled_transport: bool,
 ) -> Result<Option<TokenVerifier>, AuthError> {
     if !verify_tokens {
         return Ok(None);
     }
     let issuer = CtsServiceDiscovery::endpoint(region()?)?;
-    TokenVerifier::new(issuer, audience, transport.clone(), system_clock()).map(Some)
+    let verifier = TokenVerifier::new(issuer, audience, transport.clone(), system_clock())?;
+    Ok(Some(if bundled_transport {
+        verifier.sharing_keys()
+    } else {
+        verifier
+    }))
+}
+
+/// The signing keys last fetched over the bundled HTTP client, by JWKS URL.
+///
+/// Only the keys and when they were fetched are shared, as a copy each
+/// verifier takes when it is built. A fetch in progress is not: a runtime
+/// such as Cloudflare Workers does not let one request wait on another's I/O.
+///
+/// A caller's own transport neither reads nor writes these. It decides what
+/// answers for the issuer's URL, so sharing would let one strategy's transport
+/// choose the keys another trusts. The URLs come from service discovery, so
+/// there is at most one entry per region.
+static SHARED_KEYS: std::sync::Mutex<Option<HashMap<Url, FetchedKeys>>> =
+    std::sync::Mutex::new(None);
+
+/// The keys one successful fetch returned, and when.
+#[derive(Clone)]
+struct FetchedKeys {
+    keys: Vec<SigningKey>,
+    at: u64,
+}
+
+fn shared_keys() -> std::sync::MutexGuard<'static, Option<HashMap<Url, FetchedKeys>>> {
+    SHARED_KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `token`, which `engine` handed out, verified by `verifier` when there is
@@ -137,6 +177,8 @@ pub(crate) struct TokenVerifier {
     transport: SharedTransport,
     clock: SharedClock,
     keys: std::sync::Mutex<KeyCache>,
+    /// Whether fetched keys go into [`SHARED_KEYS`].
+    shares_keys: bool,
     /// Held while the JWKS is fetched, so only one fetch runs at a time.
     fetching: tokio::sync::Mutex<()>,
     /// The last [`REMEMBERED_TOKENS`] tokens to verify, oldest first. The
@@ -213,9 +255,26 @@ impl TokenVerifier {
             transport,
             clock,
             keys: std::sync::Mutex::new(KeyCache::default()),
+            shares_keys: false,
             fetching: tokio::sync::Mutex::new(()),
             verified: std::sync::Mutex::new(VecDeque::with_capacity(REMEMBERED_TOKENS)),
         })
+    }
+
+    /// Start from the keys in [`SHARED_KEYS`], and add to them.
+    fn sharing_keys(mut self) -> Self {
+        self.shares_keys = true;
+        if let Some(fetched) = shared_keys()
+            .as_ref()
+            .and_then(|shared| shared.get(&self.jwks_url))
+        {
+            *self.cache() = KeyCache {
+                keys: fetched.keys.clone(),
+                fetched_at: Some(fetched.at),
+                attempted_at: Some(fetched.at),
+            };
+        }
+        self
     }
 
     /// Also require `sub` to be `subject`, when there is one.
@@ -385,6 +444,15 @@ impl TokenVerifier {
         let mut cache = self.cache();
         match fetched {
             Ok(keys) => {
+                if self.shares_keys {
+                    let _ = shared_keys().get_or_insert_with(HashMap::new).insert(
+                        self.jwks_url.clone(),
+                        FetchedKeys {
+                            keys: keys.clone(),
+                            at: now,
+                        },
+                    );
+                }
                 cache.keys = keys;
                 cache.fetched_at = Some(now);
                 Ok(cache.find(kid))

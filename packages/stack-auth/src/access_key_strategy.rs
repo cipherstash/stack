@@ -252,6 +252,7 @@ impl<S: TokenStore> AccessKeyStrategyBuilder<S> {
                 crate::cts_base_url_from_env()?.unwrap_or(CtsServiceDiscovery::endpoint(region)?)
             }
         };
+        let bundled_transport = self.transport.is_none();
         let transport = transport::resolve(self.transport)?;
         // The trusted issuer comes from the region, never from `base_url`:
         // see `token_verifier`.
@@ -263,6 +264,7 @@ impl<S: TokenStore> AccessKeyStrategyBuilder<S> {
             || Ok(region),
             self.audience.clone(),
             &transport,
+            bundled_transport,
         )?
         .map(|verifier| verifier.with_subject(subject));
         let refresher = AccessKeyRefresher::new(

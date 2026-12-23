@@ -12,6 +12,10 @@
 
 ### Features
 
+- `DeviceSessionVerifier` verifies a saved device session without refreshing
+  it, for a host that refreshes under its own lock.
+- Strategies on the bundled HTTP client share the signing keys they fetch, so a
+  process that builds a strategy per request does not fetch them per request.
 - The HTTPS client offers the hybrid post-quantum key exchange `X25519MLKEM768`
   first. The workspace's rustls dependency now turns on `prefer-post-quantum`,
   which moves the group to the front of the aws-lc-rs default provider's order,

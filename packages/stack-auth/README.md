@@ -200,7 +200,8 @@ where tokens are requested, never which issuer is trusted, so a redirected
 auth URL cannot hand the client a token naming its own ZeroKMS endpoint.
 
 The signing keys are fetched the first time a strategy verifies a token, then
-cached for an hour, so a process needs to reach the region's CTS as well as any
+cached for an hour and shared by the process's strategies (those given their own
+`transport` each fetch their own), so a process needs to reach the region's CTS as well as any
 `base_url()`.
 
 A CTS that is not the region's own, such as a local mock, issues tokens that

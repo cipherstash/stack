@@ -270,7 +270,6 @@ impl DeviceSessionStrategyBuilder {
             expected_region,
             verify_tokens,
         } = self;
-        let transport = transport::resolve(transport)?;
         match source {
             OAuthTokenSource::Token {
                 region,
@@ -316,11 +315,19 @@ impl DeviceSessionStrategyBuilder {
         client_id: String,
         mut token: Token,
         base_url_override: Option<url::Url>,
-        transport: SharedTransport,
+        transport: Option<SharedTransport>,
         expected_workspace: Option<WorkspaceId>,
         verify_tokens: bool,
     ) -> Result<DeviceSessionStrategy, AuthError> {
-        let verifier = token_verifier::resolve(verify_tokens, || Ok(region), None, &transport)?;
+        let bundled_transport = transport.is_none();
+        let transport = transport::resolve(transport)?;
+        let verifier = token_verifier::resolve(
+            verify_tokens,
+            || Ok(region),
+            None,
+            &transport,
+            bundled_transport,
+        )?;
         let base_url = match base_url_override {
             Some(url) => url,
             None => {
@@ -365,11 +372,13 @@ impl DeviceSessionStrategyBuilder {
     fn build_from_workspace_store(
         ws_store: ProfileStore,
         base_url_override: Option<url::Url>,
-        transport: SharedTransport,
+        transport: Option<SharedTransport>,
         expected_workspace: Option<WorkspaceId>,
         expected_region: Option<Region>,
         verify_tokens: bool,
     ) -> Result<DeviceSessionStrategy, AuthError> {
+        let bundled_transport = transport.is_none();
+        let transport = transport::resolve(transport)?;
         let token: Token = ws_store.load_profile()?;
         // Before `AutoRefresh` can see it: refreshing another workspace's
         // session would consume that session's refresh credential.
@@ -404,6 +413,7 @@ impl DeviceSessionStrategyBuilder {
             },
             None,
             &transport,
+            bundled_transport,
         )?;
 
         let base_url = match base_url_override {
@@ -426,6 +436,53 @@ impl DeviceSessionStrategyBuilder {
             verifier,
             inner: AutoRefresh::with_token(refresher, token),
         })
+    }
+}
+
+/// Verifies saved device sessions without refreshing them.
+///
+/// [`DeviceSessionStrategy`] verifies the tokens it hands out, but also
+/// refreshes them. A host that reads a saved session itself, because it
+/// refreshes only while holding a lock shared with other processes, uses this
+/// to check what it read. The checks are the ones the strategy makes; see
+/// [`DeviceSessionStrategyBuilder::skip_token_verification`].
+///
+/// Keep one for as long as sessions of its workspace are read: it caches the
+/// issuer's signing keys and remembers the tokens that verified.
+pub struct DeviceSessionVerifier {
+    verifier: TokenVerifier,
+    workspace: WorkspaceId,
+}
+
+impl DeviceSessionVerifier {
+    /// A verifier for `session` and the later sessions of its workspace.
+    ///
+    /// It trusts the CTS for the region saved with `session` and accepts
+    /// tokens for the workspace `session` names, so a session that has no
+    /// region or whose workspace cannot be read is refused here.
+    pub fn new(session: &Token, transport: impl HttpTransport) -> Result<Self, AuthError> {
+        let region = session
+            .region()
+            .ok_or(AuthError::NotAuthenticated(crate::error::NotAuthenticated))?;
+        let issuer = CtsServiceDiscovery::endpoint(Region::new(region)?)?;
+        Ok(Self {
+            workspace: session.workspace_id()?,
+            verifier: TokenVerifier::new(
+                issuer,
+                None,
+                transport::share(transport),
+                crate::clock::system_clock(),
+            )?,
+        })
+    }
+
+    /// `session`'s access token, if it verifies.
+    pub async fn verify(&self, session: &Token) -> Result<ServiceToken, AuthError> {
+        let token = ServiceToken::new(session.access_token().clone());
+        self.verifier
+            .verify(token)
+            .await?
+            .verify_workspace(self.workspace)
     }
 }
 

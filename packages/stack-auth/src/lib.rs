@@ -116,7 +116,9 @@ pub use access_key::{AccessKey, InvalidAccessKey};
 pub use access_key_strategy::{AccessKeyStrategy, AccessKeyStrategyBuilder};
 pub use auth_strategy_fn::AuthStrategyFn;
 pub use auto_strategy::{AutoStrategy, AutoStrategyBuilder};
-pub use device_session_strategy::{DeviceSessionStrategy, DeviceSessionStrategyBuilder};
+pub use device_session_strategy::{
+    DeviceSessionStrategy, DeviceSessionStrategyBuilder, DeviceSessionVerifier,
+};
 pub use oidc_federation_strategy::{OidcFederationStrategy, OidcFederationStrategyBuilder};
 pub use oidc_refresher::{OidcProvider, OidcProviderFn};
 pub use service_token::ServiceToken;
@@ -189,8 +191,8 @@ pub mod auth {
 
     pub use crate::{
         AccessKeyStrategy, AccessKeyStrategyBuilder, AutoStrategy, AutoStrategyBuilder,
-        DeviceSessionStrategy, DeviceSessionStrategyBuilder, OidcFederationStrategy,
-        OidcFederationStrategyBuilder, OidcProvider, OidcProviderFn,
+        DeviceSessionStrategy, DeviceSessionStrategyBuilder, DeviceSessionVerifier,
+        OidcFederationStrategy, OidcFederationStrategyBuilder, OidcProvider, OidcProviderFn,
     };
 
     #[cfg(not(target_arch = "wasm32"))]

@@ -1146,7 +1146,7 @@ mod given_the_verification_setting {
     #[test]
     fn off_builds_no_verifier() {
         let cts = transport::share(StubCts::serving(String::new()));
-        let resolved = resolve(false, || panic!("region asked for"), None, &cts).unwrap();
+        let resolved = resolve(false, || panic!("region asked for"), None, &cts, false).unwrap();
         assert!(
             resolved.is_none(),
             "verification off should build no verifier"
@@ -1156,7 +1156,7 @@ mod given_the_verification_setting {
     #[test]
     fn the_issuer_is_the_regions_cts() {
         let cts = transport::share(StubCts::serving(String::new()));
-        let verifier = resolve(true, || Ok(region()), None, &cts)
+        let verifier = resolve(true, || Ok(region()), None, &cts, false)
             .unwrap()
             .expect("a verifier");
         assert_eq!(
@@ -1297,6 +1297,214 @@ mod given_each_rs256_backend {
         for (name, verify) in BACKENDS {
             assert!(!verify(&short, b"message", &signature[..128]), "{name}");
         }
+    }
+}
+
+/// Keys shared between verifiers. Each test has an issuer of its own, because
+/// what is shared outlives the test.
+mod given_verifiers_that_share_keys {
+    use super::*;
+
+    fn sharing(cts: &Arc<StubCts>, clock: &TestClock, issuer: &str) -> TokenVerifier {
+        not_sharing(cts, clock, issuer).sharing_keys()
+    }
+
+    fn not_sharing(cts: &Arc<StubCts>, clock: &TestClock, issuer: &str) -> TokenVerifier {
+        TokenVerifier::new(
+            issuer.parse().unwrap(),
+            None,
+            transport::share(Arc::clone(cts)),
+            clock.shared(),
+        )
+        .unwrap()
+    }
+
+    fn jwt(key: &TestKey, issuer: &str) -> String {
+        key.jwt(with(claims(), "iss", issuer.into()))
+    }
+
+    #[tokio::test]
+    async fn a_later_verifier_does_not_fetch_the_keys_again() {
+        const ISSUER: &str = "https://shared-once.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+
+        for _ in 0..3 {
+            let verifier = sharing(&cts, &clock, ISSUER);
+            verdict(&verifier, jwt(&KEY_A, ISSUER)).await.unwrap();
+        }
+
+        assert_eq!(
+            cts.jwks_requests().len(),
+            1,
+            "one fetch for three verifiers"
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_keys_go_stale_like_a_verifiers_own() {
+        const ISSUER: &str = "https://shared-stale.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        let first = sharing(&cts, &clock, ISSUER);
+        verdict(&first, jwt(&KEY_A, ISSUER)).await.unwrap();
+
+        clock.set(NOW + KEYS_TTL_SECS);
+        let token = KEY_A.jwt(with(
+            with(claims(), "iss", ISSUER.into()),
+            "exp",
+            (NOW + 2 * KEYS_TTL_SECS).into(),
+        ));
+        verdict(&sharing(&cts, &clock, ISSUER), token)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            cts.jwks_requests().len(),
+            2,
+            "a stale copy is fetched again"
+        );
+    }
+
+    #[tokio::test]
+    async fn forged_tokens_do_not_make_each_new_verifier_fetch() {
+        const ISSUER: &str = "https://shared-forged.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+
+        for _ in 0..3 {
+            let verifier = sharing(&cts, &clock, ISSUER);
+            assert!(
+                verdict(&verifier, jwt(&KEY_B, ISSUER)).await.is_err(),
+                "a token signed by an unpublished key should be refused"
+            );
+        }
+
+        assert_eq!(cts.jwks_requests().len(), 1, "fetches stay a minute apart");
+    }
+
+    /// A caller's transport answers for the issuer's URL, so its keys must not
+    /// become the ones another strategy trusts.
+    #[tokio::test]
+    async fn keys_from_a_verifier_that_does_not_share_are_not_shared() {
+        const ISSUER: &str = "https://shared-never.example/";
+        let clock = TestClock::new(NOW);
+        let rogue = StubCts::serving(jwks(&[&KEY_B]));
+        let own = not_sharing(&rogue, &clock, ISSUER);
+        verdict(&own, jwt(&KEY_B, ISSUER)).await.unwrap();
+
+        let genuine = StubCts::serving(jwks(&[&KEY_A]));
+        let verifier = sharing(&genuine, &clock, ISSUER);
+
+        assert!(
+            verdict(&verifier, jwt(&KEY_B, ISSUER)).await.is_err(),
+            "the rogue transport's key should not be trusted"
+        );
+        verdict(&verifier, jwt(&KEY_A, ISSUER)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_verifier_that_does_not_share_ignores_shared_keys() {
+        const ISSUER: &str = "https://shared-ignored.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        verdict(&sharing(&cts, &clock, ISSUER), jwt(&KEY_A, ISSUER))
+            .await
+            .unwrap();
+
+        verdict(&not_sharing(&cts, &clock, ISSUER), jwt(&KEY_A, ISSUER))
+            .await
+            .unwrap();
+
+        assert_eq!(cts.jwks_requests().len(), 2, "it fetches keys of its own");
+    }
+
+    /// Only a strategy with no transport of its own shares.
+    #[test]
+    fn a_strategy_shares_keys_only_over_the_bundled_transport() {
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        let transport = transport::share(cts);
+        for bundled in [true, false] {
+            let region = || Ok(Region::aws("ap-southeast-2").unwrap());
+            let verifier = resolve(true, region, None, &transport, bundled)
+                .unwrap()
+                .unwrap();
+            assert_eq!(verifier.shares_keys, bundled);
+        }
+    }
+}
+
+mod given_a_device_session_verifier {
+    use super::*;
+    use crate::test_support::signing::claims as cts_claims;
+    use crate::{DeviceSessionVerifier, Token};
+
+    const WORKSPACE: &str = "ZVATKW3VHMFG27DY";
+
+    fn session(jwt: &str) -> Token {
+        let mut session = crate::test_support::raw_token(jwt);
+        session.set_region("ap-southeast-2.aws");
+        session
+    }
+
+    fn genuine(workspace: &str) -> Token {
+        session(&KEY_A.jwt(cts_claims(ISSUER, workspace)))
+    }
+
+    fn cts() -> Arc<StubCts> {
+        StubCts::serving(jwks(&[&KEY_A]))
+    }
+
+    #[tokio::test]
+    async fn a_genuine_session_verifies_and_the_keys_are_fetched_once() {
+        let cts = cts();
+        let saved = genuine(WORKSPACE);
+        let verifier = DeviceSessionVerifier::new(&saved, Arc::clone(&cts)).unwrap();
+
+        for _ in 0..2 {
+            let token = verifier.verify(&saved).await.unwrap();
+            assert_eq!(token.as_str(), saved.access_token().as_str());
+        }
+
+        assert_eq!(
+            cts.jwks_requests(),
+            vec![format!("{ISSUER}.well-known/jwks.json")]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_forged_session_is_refused() {
+        let saved = session(&KEY_B.jwt(cts_claims(ISSUER, WORKSPACE)));
+        let verifier = DeviceSessionVerifier::new(&saved, cts()).unwrap();
+
+        let err = verifier.verify(&saved).await.unwrap_err();
+
+        assert!(matches!(err, AuthError::InvalidToken(_)), "got {err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_later_session_for_another_workspace_is_refused() {
+        let verifier = DeviceSessionVerifier::new(&genuine(WORKSPACE), cts()).unwrap();
+
+        let err = verifier
+            .verify(&genuine("AAAAAAAAAAAAAAAA"))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(err, AuthError::WorkspaceMismatch(_)),
+            "got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_session_with_no_region_is_refused() {
+        let saved = crate::test_support::raw_token(&KEY_A.jwt(cts_claims(ISSUER, WORKSPACE)));
+
+        assert!(matches!(
+            DeviceSessionVerifier::new(&saved, cts()),
+            Err(AuthError::NotAuthenticated(_))
+        ));
     }
 }
 

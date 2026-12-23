@@ -567,11 +567,17 @@ impl<P: OidcProvider, S: TokenStore> OidcFederationStrategyBuilder<P, S> {
                 crate::cts_base_url_from_env()?.unwrap_or(CtsServiceDiscovery::endpoint(region)?)
             }
         };
+        let bundled_transport = self.transport.is_none();
         let transport = transport::resolve(self.transport)?;
         // The trusted issuer comes from the region, never from `base_url`:
         // see `token_verifier`.
-        let verifier =
-            token_verifier::resolve(self.verify_tokens, || Ok(region), None, &transport)?;
+        let verifier = token_verifier::resolve(
+            self.verify_tokens,
+            || Ok(region),
+            None,
+            &transport,
+            bundled_transport,
+        )?;
         let federation = OidcFederation::new(
             expected_workspace,
             ensure_trailing_slash(base_url),
