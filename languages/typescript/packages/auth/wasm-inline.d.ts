@@ -90,6 +90,16 @@ export interface AccessKeyStrategyOptions {
    * instances (one per Edge invocation, one per worker, etc).
    */
   store?: TokenStore;
+  /**
+   * Hand tokens out without verifying them. Off unless `true`.
+   *
+   * By default every token is checked against the signing keys published by the
+   * CTS for the workspace's region, and a token from any
+   * other CTS fails with `INVALID_TOKEN`. With verification skipped, whoever
+   * controls the auth URL can send this client's key requests to a ZeroKMS of
+   * their choosing. Use it only for a CTS you control, such as a local mock.
+   */
+  skipTokenVerification?: boolean;
 }
 
 /**
@@ -172,6 +182,16 @@ export interface OidcFederationStrategyOptions {
    * minutes).
    */
   cacheCapacity?: number;
+  /**
+   * Hand tokens out without verifying them. Off unless `true`.
+   *
+   * By default every token is checked against the signing keys published by the
+   * CTS for the workspace's region, whatever `baseUrl` says, and a token from
+   * any other CTS fails with `INVALID_TOKEN`. With verification skipped, whoever
+   * controls the auth URL can send this client's key requests to a ZeroKMS of
+   * their choosing. Use it only for a CTS you control, such as a local mock.
+   */
+  skipTokenVerification?: boolean;
 }
 
 /**

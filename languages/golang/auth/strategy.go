@@ -17,11 +17,15 @@ import (
 type StrategyOption func(*strategyOptions)
 
 type strategyOptions struct {
-	baseURL       string
-	cacheCapacity *uint32
+	baseURL          string
+	cacheCapacity    *uint32
+	skipVerification bool
 }
 
-// WithBaseURL overrides CTS service discovery for one strategy.
+// WithBaseURL overrides CTS service discovery for one strategy. It changes
+// where tokens are requested, not which are accepted: tokens from a CTS other
+// than the one for the workspace's region are refused unless the strategy is
+// also given [WithSkipTokenVerification].
 func WithBaseURL(url string) StrategyOption {
 	return func(o *strategyOptions) { o.baseURL = url }
 }
@@ -34,6 +38,21 @@ func WithBaseURL(url string) StrategyOption {
 // CTS token. Zero caches nothing. Only [ProfileStore.OIDC] reads it.
 func WithCacheCapacity(n uint32) StrategyOption {
 	return func(o *strategyOptions) { o.cacheCapacity = &n }
+}
+
+// WithSkipTokenVerification hands tokens out without verifying them.
+//
+// By default every token is checked against the signing keys published by the
+// CTS for the workspace's region, and one that fails is refused with
+// [ErrConfig]. A local mock's tokens always fail, because they name
+// another issuer.
+//
+// With verification skipped the strategy trusts whatever the auth URL returned.
+// Whoever controls that URL, or the profile directory, can hand the client a
+// token that sends its key requests to a ZeroKMS of their choosing. Use it
+// only for a CTS you control. No environment variable has this effect.
+func WithSkipTokenVerification() StrategyOption {
+	return func(o *strategyOptions) { o.skipVerification = true }
 }
 
 func strategyConfig(opts []StrategyOption) strategyOptions {
@@ -86,11 +105,12 @@ func (s *ProfileStore) AccessKey(ctx context.Context, crn, key string, opts ...S
 	}
 	o := strategyConfig(opts)
 	return s.newStrategy(ctx, struct {
-		Kind    string `json:"kind"`
-		CRN     string `json:"crn"`
-		Key     string `json:"access_key"`
-		BaseURL string `json:"base_url,omitempty"`
-	}{"access_key", crn, key, o.baseURL}, false)
+		Kind             string `json:"kind"`
+		CRN              string `json:"crn"`
+		Key              string `json:"access_key"`
+		BaseURL          string `json:"base_url,omitempty"`
+		SkipVerification bool   `json:"skip_token_verification,omitempty"`
+	}{"access_key", crn, key, o.baseURL, o.skipVerification}, false)
 }
 
 // OIDC constructs stack-auth's federation strategy. provider is called on
@@ -105,12 +125,13 @@ func (s *ProfileStore) OIDC(ctx context.Context, crn string, provider OIDCProvid
 	o := strategyConfig(opts)
 	id := s.root.inst.transport.register(provider)
 	config := struct {
-		Kind          string  `json:"kind"`
-		CRN           string  `json:"crn"`
-		Provider      uint32  `json:"provider"`
-		BaseURL       string  `json:"base_url,omitempty"`
-		CacheCapacity *uint32 `json:"cache_capacity,omitempty"`
-	}{"oidc", crn, id, o.baseURL, o.cacheCapacity}
+		Kind             string  `json:"kind"`
+		CRN              string  `json:"crn"`
+		Provider         uint32  `json:"provider"`
+		BaseURL          string  `json:"base_url,omitempty"`
+		CacheCapacity    *uint32 `json:"cache_capacity,omitempty"`
+		SkipVerification bool    `json:"skip_token_verification,omitempty"`
+	}{"oidc", crn, id, o.baseURL, o.cacheCapacity, o.skipVerification}
 	strategy, err := s.newStrategy(ctx, config, false)
 	if err != nil {
 		s.root.inst.transport.unregister(id)
@@ -129,10 +150,11 @@ func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption
 	}
 	o := strategyConfig(opts)
 	return s.newStrategy(ctx, struct {
-		Kind    string `json:"kind"`
-		Dir     string `json:"workspace_dir"`
-		BaseURL string `json:"base_url,omitempty"`
-	}{"device_session", s.dir, o.baseURL}, true)
+		Kind             string `json:"kind"`
+		Dir              string `json:"workspace_dir"`
+		BaseURL          string `json:"base_url,omitempty"`
+		SkipVerification bool   `json:"skip_token_verification,omitempty"`
+	}{"device_session", s.dir, o.baseURL, o.skipVerification}, true)
 }
 
 // Auto follows stack-auth's detection order against the Go host's

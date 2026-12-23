@@ -279,17 +279,24 @@ impl AccessKeyStrategy {
     ///
     /// Every issued token's workspace claim is verified against the CRN;
     /// a mismatch fails the call with a `WORKSPACE_MISMATCH` error.
-    pub fn create(workspace_crn: String, access_key: String) -> Result<AccessKeyStrategy, JsValue> {
+    ///
+    /// Every token is also checked against the signing keys published by the
+    /// CTS for the CRN's region, unless `skipTokenVerification` is `true`.
+    /// Skip it only for a CTS you control, such as a local mock.
+    pub fn create(
+        workspace_crn: String,
+        access_key: String,
+        skip_token_verification: Option<bool>,
+    ) -> Result<AccessKeyStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let key: stack_auth::AccessKey = access_key
             .parse()
             .map_err(|e| to_js_error(AuthError::from(e)))?;
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
-        let inner = stack_auth::AccessKeyStrategy::builder(crn, key)
-            .skip_token_verification()
-            .build()
-            .map_err(to_js_error)?;
+        let mut builder = stack_auth::AccessKeyStrategy::builder(crn, key);
+        if skip_token_verification == Some(true) {
+            builder = builder.skip_token_verification();
+        }
+        let inner = builder.build().map_err(to_js_error)?;
         Ok(AccessKeyStrategy {
             inner: AccessKeyStrategyInner::NoStore(inner),
         })
@@ -312,6 +319,7 @@ impl AccessKeyStrategy {
         access_key: String,
         load_token: js_sys::Function,
         save_token: js_sys::Function,
+        skip_token_verification: Option<bool>,
     ) -> Result<AccessKeyStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let key: stack_auth::AccessKey = access_key
@@ -321,10 +329,11 @@ impl AccessKeyStrategy {
             load: load_token,
             save: save_token,
         };
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
-        let inner = stack_auth::AccessKeyStrategy::builder(crn, key)
-            .skip_token_verification()
+        let mut builder = stack_auth::AccessKeyStrategy::builder(crn, key);
+        if skip_token_verification == Some(true) {
+            builder = builder.skip_token_verification();
+        }
+        let inner = builder
             .with_token_store(store)
             .build()
             .map_err(to_js_error)?;
@@ -409,22 +418,27 @@ impl OidcFederationStrategy {
     /// token for (1024 unless set); when full, the least recently used JWT's
     /// token is dropped and that user is exchanged again on their next call.
     /// `0` caches nothing.
+    ///
+    /// Tokens are verified against the CTS for the CRN's region whatever
+    /// `baseUrl` says, so a mock or self-hosted CTS also needs
+    /// `skipTokenVerification`.
     pub fn create(
         workspace_crn: String,
         get_jwt: js_sys::Function,
         base_url: Option<String>,
         cache_capacity: Option<u32>,
+        skip_token_verification: Option<bool>,
     ) -> Result<OidcFederationStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
         let mut builder =
             stack_auth::OidcFederationStrategy::builder(crn, JsOidcProvider { get_jwt })
-                .skip_token_verification()
                 .maybe_base_url(base_url)
                 .map_err(to_js_error)?;
         if let Some(capacity) = cache_capacity {
             builder = builder.cache_capacity(capacity as usize);
+        }
+        if skip_token_verification == Some(true) {
+            builder = builder.skip_token_verification();
         }
         let inner = builder.build().map_err(to_js_error)?;
         Ok(OidcFederationStrategy {
@@ -452,21 +466,22 @@ impl OidcFederationStrategy {
         save_token: js_sys::Function,
         base_url: Option<String>,
         cache_capacity: Option<u32>,
+        skip_token_verification: Option<bool>,
     ) -> Result<OidcFederationStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let store = JsTokenStore {
             load: load_token,
             save: save_token,
         };
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
         let mut builder =
             stack_auth::OidcFederationStrategy::builder(crn, JsOidcProvider { get_jwt })
-                .skip_token_verification()
                 .maybe_base_url(base_url)
                 .map_err(to_js_error)?;
         if let Some(capacity) = cache_capacity {
             builder = builder.cache_capacity(capacity as usize);
+        }
+        if skip_token_verification == Some(true) {
+            builder = builder.skip_token_verification();
         }
         let inner = builder
             .with_token_store(store)
@@ -672,6 +687,7 @@ mod tests {
         let err = expect_js_err(AccessKeyStrategy::create(
             "not-a-crn".to_string(),
             VALID_KEY.to_string(),
+            None,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
@@ -681,13 +697,14 @@ mod tests {
         let err = expect_js_err(AccessKeyStrategy::create(
             VALID_CRN.to_string(),
             "not-a-valid-key".to_string(),
+            None,
         ));
         assert_eq!(error_code_of(&err), "INVALID_ACCESS_KEY");
     }
 
     #[wasm_bindgen_test]
     fn access_key_strategy_accepts_valid_inputs() {
-        let result = AccessKeyStrategy::create(VALID_CRN.to_string(), VALID_KEY.to_string());
+        let result = AccessKeyStrategy::create(VALID_CRN.to_string(), VALID_KEY.to_string(), None);
         assert!(result.is_ok());
     }
 
@@ -708,6 +725,7 @@ mod tests {
             VALID_KEY.to_string(),
             empty_load_fn(),
             noop_save_fn(),
+            None,
         ));
         assert_eq!(
             error_code_of(&err),
@@ -723,6 +741,7 @@ mod tests {
             "not-a-valid-key".to_string(),
             empty_load_fn(),
             noop_save_fn(),
+            None,
         ));
         assert_eq!(
             error_code_of(&err),
@@ -738,6 +757,7 @@ mod tests {
             VALID_KEY.to_string(),
             empty_load_fn(),
             noop_save_fn(),
+            None,
         );
         assert!(
             result.is_ok(),
@@ -795,6 +815,7 @@ mod tests {
             jwt_fn("h.p.s"),
             None,
             None,
+            None,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
@@ -811,14 +832,20 @@ mod tests {
             jwt_fn("h.p.s"),
             None,
             None,
+            None,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
 
     #[wasm_bindgen_test]
     fn oidc_federation_strategy_accepts_valid_inputs() {
-        let result =
-            OidcFederationStrategy::create(VALID_CRN.to_string(), jwt_fn("h.p.s"), None, None);
+        let result = OidcFederationStrategy::create(
+            VALID_CRN.to_string(),
+            jwt_fn("h.p.s"),
+            None,
+            None,
+            None,
+        );
         assert!(result.is_ok());
     }
 
@@ -829,6 +856,7 @@ mod tests {
             VALID_CRN.to_string(),
             jwt_fn("h.p.s"),
             Some("https://cts.example.com".to_string()),
+            None,
             None,
         );
         assert!(result.is_ok());
@@ -843,6 +871,7 @@ mod tests {
             jwt_fn("h.p.s"),
             Some(String::new()),
             None,
+            None,
         );
         assert!(result.is_ok());
     }
@@ -855,6 +884,7 @@ mod tests {
             jwt_fn("h.p.s"),
             Some("not a url".to_string()),
             None,
+            None,
         ));
         assert_eq!(error_code_of(&err), "INVALID_URL");
     }
@@ -862,8 +892,13 @@ mod tests {
     /// `cacheCapacity` is optional and `0` (cache nothing) is accepted.
     #[wasm_bindgen_test]
     fn oidc_federation_strategy_accepts_zero_cache_capacity() {
-        let result =
-            OidcFederationStrategy::create(VALID_CRN.to_string(), jwt_fn("h.p.s"), None, Some(0));
+        let result = OidcFederationStrategy::create(
+            VALID_CRN.to_string(),
+            jwt_fn("h.p.s"),
+            None,
+            Some(0),
+            None,
+        );
         assert!(result.is_ok());
     }
 
@@ -874,6 +909,7 @@ mod tests {
             jwt_fn("h.p.s"),
             empty_load_fn(),
             noop_save_fn(),
+            None,
             None,
             None,
         ));
@@ -887,6 +923,7 @@ mod tests {
             jwt_fn("h.p.s"),
             empty_load_fn(),
             noop_save_fn(),
+            None,
             None,
             None,
         );
@@ -904,6 +941,7 @@ mod tests {
             noop_save_fn(),
             Some("https://cts.example.com".to_string()),
             None,
+            None,
         );
         assert!(result.is_ok());
     }
@@ -919,6 +957,7 @@ mod tests {
             noop_save_fn(),
             Some(String::new()),
             None,
+            None,
         );
         assert!(result.is_ok());
     }
@@ -932,6 +971,7 @@ mod tests {
             empty_load_fn(),
             noop_save_fn(),
             Some("not a url".to_string()),
+            None,
             None,
         ));
         assert_eq!(error_code_of(&err), "INVALID_URL");

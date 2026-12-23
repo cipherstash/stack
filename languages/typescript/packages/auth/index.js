@@ -165,22 +165,22 @@ class AutoStrategy {
 }
 
 class AccessKeyStrategy {
-  static create(workspaceCrn, accessKey) {
+  static create(workspaceCrn, accessKey, options) {
     return wrapSync(() =>
-      native.AccessKeyStrategy.create(workspaceCrn, accessKey),
+      native.AccessKeyStrategy.create(workspaceCrn, accessKey, options),
     )();
   }
 }
 
 class DeviceSessionStrategy {
-  static fromProfile() {
-    return wrapSync(() => native.DeviceSessionStrategy.fromProfile())();
+  static fromProfile(options) {
+    return wrapSync(() => native.DeviceSessionStrategy.fromProfile(options))();
   }
 }
 
 const NativeOidcFederationStrategy = native.OidcFederationStrategy;
 class OidcFederationStrategy {
-  static create(workspaceCrn, getJwt, baseUrl, cacheCapacity) {
+  static create(workspaceCrn, getJwt, baseUrl, cacheCapacity, options) {
     // Wrap `getJwt` so the napi binding always sees a Promise-returning
     // function even if the caller passed a sync one — the native side coerces
     // the return to `Promise<string>`. Matches the wasm wrapper (wasm-inline.mjs).
@@ -194,6 +194,7 @@ class OidcFederationStrategy {
           jwt,
           baseUrl,
           cacheCapacity,
+          options,
         ),
         getJwt,
       ),
@@ -207,6 +208,7 @@ class OidcFederationStrategy {
     saveToken,
     baseUrl,
     cacheCapacity,
+    options,
   ) {
     // Same defensive wrap for all three callbacks, so sync implementations
     // (e.g. an in-memory store) work without the caller pre-wrapping them.
@@ -222,6 +224,7 @@ class OidcFederationStrategy {
           save,
           baseUrl,
           cacheCapacity,
+          options,
         ),
         getJwt,
       ),

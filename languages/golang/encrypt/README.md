@@ -127,6 +127,10 @@ id, a client key and an `auth` strategy explicitly; `OIDCFederation` mints the
 token from an identity provider's. No credentials take a raw token. The client
 key is consumed by `NewClient` and wiped, whatever the outcome.
 
+Tokens are verified against the CTS for the workspace's region. For a local mock
+CTS, pass `auth.WithSkipTokenVerification()` to `AutoCredentials` or
+`OIDCFederation`.
+
 ## The cipher
 
 A `Cipher` is the client bound to one keyset, and to any extension of the

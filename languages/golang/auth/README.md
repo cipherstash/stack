@@ -93,6 +93,14 @@ discovery for local tests or a custom CTS host; `WithCacheCapacity(n)` sets
 how many users' CTS tokens an OIDC strategy keeps (1024 unless set), sized to
 the users it serves within a CTS token's lifetime.
 
+Every strategy verifies a token before returning it: signed by the CTS for the
+workspace's region, unexpired, and for the expected workspace. One that fails is
+`ErrConfig` with the diagnostic code `stack_auth::invalid_token`. `WithBaseURL`
+and `CS_CTS_HOST` change where tokens are requested, never which CTS is trusted,
+so a local mock's tokens are refused unless the strategy is given
+`WithSkipTokenVerification()`. That trusts whatever the auth URL returns: use it
+only for a CTS you control. No environment variable has this effect.
+
 ## What the guest is given
 
 Exactly one directory, mounted read-write at a fixed guest path, and no

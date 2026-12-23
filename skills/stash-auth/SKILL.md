@@ -202,6 +202,26 @@ exactly. An unregistered issuer fails the exchange with `No OIDC provider
 found for issuer: …`. A workspace can register multiple OIDC providers,
 subject to billing conditions / plan level.
 
+### Token verification
+
+Every `@cipherstash/auth` strategy verifies the CTS token before handing it
+out: signed by the CTS for the workspace's region, unexpired, and for the
+expected workspace. A token that fails is `failure.type === "INVALID_TOKEN"`.
+`baseUrl` and `CS_CTS_HOST` change where tokens are requested, never which CTS
+is trusted, so tokens from a local mock CTS are refused.
+
+`skipTokenVerification: true` turns this off, and belongs **only** in tests or
+development against a CTS you control. Never add it to make an `INVALID_TOKEN`
+go away in an app that talks to CipherStash: check for a stray `CS_CTS_HOST`
+or `baseUrl` instead. With it, whoever controls the auth URL can send the
+app's key requests to a ZeroKMS of their choosing.
+
+It is an option of `AutoStrategy.detect()`, the `wasm-inline` strategies and
+the framework adapters. On the native entry it goes in a trailing options
+argument: `AccessKeyStrategy.create(crn, key, options?)`,
+`DeviceSessionStrategy.fromProfile(options?)` and
+`OidcFederationStrategy.create(crn, getJwt, baseUrl?, cacheCapacity?, options?)`.
+
 ### The Result trap
 
 As of `@cipherstash/auth` 0.41, **`create()` returns a
@@ -300,7 +320,7 @@ the request from `AsyncLocalStorage` the way Clerk's `auth()` and Next.js
 produced it. Keep `getJwt` cheap: it runs per operation, and IdP SDKs cache
 their session, so calling them per request is fine. The cost is one exchange
 each time the IdP rotates a user's JWT. The cache holds `cacheCapacity` JWTs
-— `create(crn, getJwt, baseUrl?, cacheCapacity?)` on the native entry,
+— `create(crn, getJwt, baseUrl?, cacheCapacity?, options?)` on the native entry,
 `{ cacheCapacity }` in the `wasm-inline` options — 1024 unless set; past
 that the least recently used user is exchanged again, and each eviction is
 logged at `debug`.

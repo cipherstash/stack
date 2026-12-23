@@ -90,7 +90,7 @@ func TestAccessKeyStrategyCachesAndPreservesRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer profile.Close()
-	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL))
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestOIDCStrategyFederatesEachProviderTokenOnce(t *testing.T) {
 			return "", errors.New("provider did not receive the Token caller's context")
 		}
 		return idp, nil
-	}), WithBaseURL(server.URL))
+	}), WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestOIDCStrategyCacheCapacityZeroExchangesEveryCall(t *testing.T) {
 	defer profile.Close()
 	strategy, err := profile.OIDC(context.Background(), testCRN, OIDCProviderFunc(func(context.Context) (string, error) {
 		return "idp-a", nil
-	}), WithBaseURL(server.URL), WithCacheCapacity(0))
+	}), WithBaseURL(server.URL), WithSkipTokenVerification(), WithCacheCapacity(0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestUsageLimitIsPreservedAcrossGuest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer profile.Close()
-	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL))
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestDeviceRefreshReportsInvalidClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL))
+	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestAutoPrefersAccessKeyThenDeviceSession(t *testing.T) {
 	}
 	t.Setenv("CS_CLIENT_ACCESS_KEY", "CSAKtestKeyId.testKeySecret")
 	t.Setenv("CS_WORKSPACE_CRN", testCRN)
-	strategy, err := profile.Auto(context.Background(), WithBaseURL(server.URL))
+	strategy, err := profile.Auto(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestAutoPrefersAccessKeyThenDeviceSession(t *testing.T) {
 	if err := os.Unsetenv("CS_CLIENT_ACCESS_KEY"); err != nil {
 		t.Fatal(err)
 	}
-	strategy, err = profile.Auto(context.Background(), WithBaseURL(server.URL))
+	strategy, err = profile.Auto(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestAutoPrefersAccessKeyThenDeviceSession(t *testing.T) {
 	if err := profile.ClearCurrentWorkspace(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := profile.Auto(context.Background(), WithBaseURL(server.URL)); !errors.Is(err, ErrNotAuthenticated) {
+	if _, err := profile.Auto(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification()); !errors.Is(err, ErrNotAuthenticated) {
 		t.Fatalf("no credentials: error = %v, want %v", err, ErrNotAuthenticated)
 	}
 }
@@ -374,7 +374,7 @@ func TestDeviceSessionFreshTokenDoesNotTakeRefreshLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	strategy, err := workspace.DeviceSession(context.Background(), WithBaseURL("https://cts.example.com"))
+	strategy, err := workspace.DeviceSession(context.Background(), WithBaseURL("https://cts.example.com"), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +534,7 @@ func TestDeviceRefreshLockPreventsReplay(t *testing.T) {
 				errCh <- err
 				return
 			}
-			strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL))
+			strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification())
 			if err != nil {
 				errCh <- err
 				return
@@ -587,7 +587,7 @@ func TestDeviceRefreshReportsInvalidGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL))
+	strategy, err := ws.DeviceSession(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -623,7 +623,7 @@ func TestAuthRequestsIdentifyTheLibraryNotGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer profile.Close()
-	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL))
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,7 +664,7 @@ func TestAuthTransportErrorNamesTheHTTPStatusNotTheBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer profile.Close()
-	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL))
+	strategy, err := profile.AccessKey(context.Background(), testCRN, "CSAKtestKeyId.testKeySecret", WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -807,7 +807,7 @@ func TestOpenWithoutProfileRunsAccessKeyAndRefusesProfileReads(t *testing.T) {
 	}
 	t.Setenv("CS_CLIENT_ACCESS_KEY", "CSAKtestKeyId.testKeySecret")
 	t.Setenv("CS_WORKSPACE_CRN", testCRN)
-	strategy, err := store.Auto(ctx, WithBaseURL(server.URL))
+	strategy, err := store.Auto(ctx, WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}

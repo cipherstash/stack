@@ -193,16 +193,31 @@ var envZeroKMSHost = []string{"CS_ZEROKMS_HOST", "CS_VITUR_HOST"}
 // not in the crypto guest, which still sees no environment and no
 // filesystem. The credential guest lives as long as the client, and
 // Client.Close releases it.
-func AutoCredentials() Credentials { return autoCredentials{} }
+//
+// opts configure the token strategy as they would auth.ProfileStore.Auto. A
+// mock CTS named by CS_CTS_HOST needs auth.WithSkipTokenVerification: tokens
+// are otherwise verified against the CTS for the workspace's region.
+func AutoCredentials(opts ...auth.StrategyOption) Credentials {
+	if len(opts) == 0 {
+		return autoCredentials{}
+	}
+	return autoCredentials{opts: &opts}
+}
 
-type autoCredentials struct{}
+// opts is a pointer because Credentials are comparable and a slice is not;
+// nil when there are none, so AutoCredentials() equals AutoCredentials().
+type autoCredentials struct{ opts *[]auth.StrategyOption }
 
 // String names the credentials' kind; nothing is resolved to print it.
 func (autoCredentials) String() string { return "encrypt.AutoCredentials" }
 
-func (autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
+func (c autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
 	return resolveWithStrategy(ctx, opts, func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
-		strategy, err := profile.Auto(ctx)
+		var strategyOpts []auth.StrategyOption
+		if c.opts != nil {
+			strategyOpts = *c.opts
+		}
+		strategy, err := profile.Auto(ctx, strategyOpts...)
 		switch {
 		case errors.Is(err, auth.ErrNotAuthenticated):
 			if noProfile != nil {
@@ -237,7 +252,8 @@ func (autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resol
 // auth.ProfileStore.OIDC: auth.WithBaseURL pins the CTS
 // endpoint for these credentials alone (without it, CS_CTS_HOST overrides
 // the endpoint, else it is discovered), and auth.WithCacheCapacity
-// sets how many users' tokens are kept (1024 unless set).
+// sets how many users' tokens are kept (1024 unless set). A mock CTS also needs
+// auth.WithSkipTokenVerification.
 func OIDCFederation(crn string, provider auth.OIDCProvider, opts ...auth.StrategyOption) Credentials {
 	return &oidcCredentials{crn: crn, provider: provider, opts: opts}
 }

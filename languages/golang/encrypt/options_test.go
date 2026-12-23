@@ -216,7 +216,7 @@ func TestOIDCFederationTakesStrategyOptions(t *testing.T) {
 	t.Setenv(envClientID, testClientID)
 	t.Setenv(envClientKey, testClientKey)
 	provider := auth.OIDCProviderFunc(func(context.Context) (string, error) { return "idp-token", nil })
-	creds := OIDCFederation(testCRN, provider, auth.WithBaseURL(cts.URL))
+	creds := OIDCFederation(testCRN, provider, auth.WithBaseURL(cts.URL), auth.WithSkipTokenVerification())
 	resolved, err := creds.resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err != nil {
 		t.Fatal(err)

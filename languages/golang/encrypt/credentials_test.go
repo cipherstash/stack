@@ -162,7 +162,7 @@ func newAuthServer(t *testing.T) *authServer {
 // the test.
 func resolve(t *testing.T) (*resolvedCredentials, error) {
 	t.Helper()
-	resolved, err := AutoCredentials().resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	resolved, err := AutoCredentials(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err == nil {
 		t.Cleanup(func() { _ = resolved.Close() })
 	}
@@ -412,7 +412,7 @@ func TestNewClientWithAutoCredentials(t *testing.T) {
 	t.Setenv("CS_ZEROKMS_HOST", stub.URL)
 	var released *resolvedCredentials
 	creds := credentialsFunc(func(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-		r, err := AutoCredentials().resolve(ctx, opts)
+		r, err := AutoCredentials(auth.WithSkipTokenVerification()).resolve(ctx, opts)
 		released = r
 		return r, err
 	})
@@ -669,7 +669,7 @@ func TestZeroKMSEndpointOrder(t *testing.T) {
 func TestAutoCredentialsCloseReleasesTheGuest(t *testing.T) {
 	authGuestOrSkip(t)
 	cleanEnv(t, newProfile(t, loggedIn("profile-token")))
-	resolved, err := AutoCredentials().resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	resolved, err := AutoCredentials(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -769,7 +769,7 @@ func TestRequireLockedMemoryRefusesUnlockedCredentials(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = store.Close() })
-			strategy, err := store.AccessKey(ctx, testCRN, testAccessKey, auth.WithBaseURL(cts.URL))
+			strategy, err := store.AccessKey(ctx, testCRN, testAccessKey, auth.WithBaseURL(cts.URL), auth.WithSkipTokenVerification())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -874,7 +874,7 @@ func TestNewCredentialsLeavesTheStrategyToTheCaller(t *testing.T) {
 	}
 	defer store.Close()
 	cts := newStub(t, http.StatusUnauthorized, "", "nope")
-	strategy, err := store.AccessKey(ctx, testCRN, "CSAKtest.key", auth.WithBaseURL(cts.URL))
+	strategy, err := store.AccessKey(ctx, testCRN, "CSAKtest.key", auth.WithBaseURL(cts.URL), auth.WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -901,5 +901,26 @@ func TestNewCredentialsLeavesTheStrategyToTheCaller(t *testing.T) {
 	}
 	if len(cts.requests) == before {
 		t.Error("the strategy made no request after NewClient: it was closed")
+	}
+}
+
+// AutoCredentials verifies tokens unless told not to: the mock CTS's are
+// refused by default.
+func TestAutoCredentialsRefusesAnUnverifiedToken(t *testing.T) {
+	authGuestOrSkip(t)
+	cleanEnv(t, filepath.Join(t.TempDir(), "absent"))
+	newAuthServer(t)
+	t.Setenv(envAccessKey, testAccessKey)
+	t.Setenv(envWorkspaceCRN, testCRN)
+	t.Setenv(envClientID, testClientID)
+	t.Setenv(envClientKey, testClientKey)
+	resolved, err := AutoCredentials().resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resolved.Close() }()
+	resolved.ClientKey.Wipe()
+	if token, err := resolved.Token.Token(context.Background()); !errors.Is(err, auth.ErrConfig) || token != "" {
+		t.Fatalf("Token = %q, %v, want auth.ErrConfig", token, err)
 	}
 }

@@ -284,6 +284,32 @@ The strategy calls `load` when the caller's JWT has no token in memory; if it re
 
 Helper that returns a `TokenStore` backed by an HTTP-only cookie. Works in any runtime that exposes WHATWG `Request` / `Headers`. See the [Caching with `cookieStore`](#caching-with-cookiestore) section above for the option reference.
 
+## Token verification
+
+Every strategy verifies the service token CTS issues before handing it out. The token must be signed by a key published by the CTS for your workspace's region, name that CTS as its issuer, be unexpired, and be for your workspace. A token that fails is refused: `getToken()` resolves to `failure.type === "INVALID_TOKEN"`.
+
+`baseUrl` and `CS_CTS_HOST` change where tokens are requested, never which CTS is trusted. A redirected auth URL therefore cannot hand your app a token that sends its key requests to someone else's ZeroKMS. It also means the tokens of a local mock or self-hosted CTS are refused. To use one, pass `skipTokenVerification: true`:
+
+```ts
+// Native entry
+AutoStrategy.detect({ skipTokenVerification: true });
+AccessKeyStrategy.create(workspaceCrn, accessKey, { skipTokenVerification: true });
+DeviceSessionStrategy.fromProfile({ skipTokenVerification: true });
+OidcFederationStrategy.create(workspaceCrn, getJwt, "http://localhost:3001", undefined, {
+  skipTokenVerification: true,
+});
+
+// wasm-inline entry
+OidcFederationStrategy.create(workspaceCrn, getJwt, {
+  baseUrl: "http://localhost:3001",
+  skipTokenVerification: true,
+});
+```
+
+The Next.js and TanStack Start adapters take the same option. A strategy that skips verification trusts whatever the auth URL returns, so never use it for a CTS you do not control. No environment variable has this effect.
+
+The signing keys are fetched the first time a token is verified and shared by every strategy in the process for an hour, so the runtime must be able to reach the region's CTS.
+
 ## Error handling
 
 Every fallible operation returns a [`@byteslice/result`](https://www.npmjs.com/package/@byteslice/result) `Result` instead of throwing: `{ data }` on success, `{ failure }` on a domain error. Check `result.failure` — no `try/catch` needed:
@@ -518,6 +544,7 @@ production rollout rather than a nice-to-have.
 | `workspaceCrn` | — required — | `crn:<region>:<workspace-id>` |
 | `getJwt` | — required — | Returns the third-party OIDC JWT of this request's user (asked on every call) |
 | `baseUrl` | region discovery | Pin federation to a specific CTS host / mock |
+| `skipTokenVerification` | `false` | Trust the token without [verifying](#token-verification) it — only for a CTS you control, such as a mock |
 | `cookieName` | `cs_token_<workspace-id>` | Override the per-workspace cookie name |
 | `secure` | `true` | Cookie `Secure` flag — set `false` only for localhost HTTP dev |
 | `sameSite` | `"Lax"` | Cookie `SameSite` |

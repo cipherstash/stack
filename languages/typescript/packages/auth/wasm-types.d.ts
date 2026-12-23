@@ -88,8 +88,16 @@ export declare class AccessKeyStrategy {
    *
    * The CRN format is `crn:<region>:<workspace-id>` (e.g.
    * `"crn:ap-southeast-2.aws:ZVATKW3VHMFG27DY"`).
+   *
+   * Every token is verified against the CTS for the CRN's region, unless
+   * `skipTokenVerification` is `true`. Skip it only for a CTS you control,
+   * such as a local mock.
    */
-  static create(workspaceCrn: string, accessKey: string): AccessKeyStrategy
+  static create(
+    workspaceCrn: string,
+    accessKey: string,
+    skipTokenVerification?: boolean | undefined | null,
+  ): AccessKeyStrategy
   /** Retrieve a valid access token, refreshing or re-authenticating as needed. */
   getToken(): Promise<TokenResult>
   /** Release the underlying wasm resources. */
@@ -115,12 +123,16 @@ export declare class OidcFederationStrategy {
    * e.g. a self-hosted CTS or a local mock auth server — overriding region
    * service discovery, scoped to this strategy alone. `cacheCapacity` is how
    * many distinct JWTs keep a CTS token (1024 unless set; `0` caches nothing).
+   *
+   * Tokens are verified against the CTS for the CRN's region whatever
+   * `baseUrl` says, unless `skipTokenVerification` is `true`.
    */
   static create(
     workspaceCrn: string,
     getJwt: () => Promise<string>,
     baseUrl?: string | undefined | null,
     cacheCapacity?: number | undefined | null,
+    skipTokenVerification?: boolean | undefined | null,
   ): OidcFederationStrategy
   /**
    * Create an `OidcFederationStrategy` backed by external token-store
@@ -139,6 +151,7 @@ export declare class OidcFederationStrategy {
     saveToken: (json: string) => Promise<void>,
     baseUrl?: string | undefined | null,
     cacheCapacity?: number | undefined | null,
+    skipTokenVerification?: boolean | undefined | null,
   ): OidcFederationStrategy
   /** Retrieve a valid CTS service token, federating or re-federating as needed. */
   getToken(): Promise<TokenResult>
