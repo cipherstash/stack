@@ -3276,8 +3276,9 @@ codec. After step 1.3, that fuzzing covers the new node.
   - the owned records and their `split` (0012);
   - the source modes of an operation (0014).
 
-  The first decision record of `vitaminc-aead` describes `AsyncCipher` and
-  the sink that has a context. Both go in step 1.4.
+  The first decision record of `recipher-aead` described `AsyncCipher` and
+  the sink that has a context. Both went in step 1.4. The record has an
+  amendment of 23 December 2026 that says so.
 - **The targets of `eql-bindings`, and the derive.** The `eql-bindings`
   types that implement `EncryptTarget`, by hand or through the derive, and
   the 78 paths in `target::` that the derive's output names. Step 1.4

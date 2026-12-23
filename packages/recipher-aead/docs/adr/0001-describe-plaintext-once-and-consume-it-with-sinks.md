@@ -4,6 +4,7 @@ amended:
   - 2026-12-18, the trait `Sink` is split by shape, and `ScalarOrNull` is sealed
   - 2026-12-18, a derived newtype states the type that it wraps, in `Transparent`
   - 2026-12-19, a missing `Option<T>` field reads as `None`, and one rule says how each null is sealed
+  - 2026-12-23, the items that step 1.4 removed, and the new crate names
 ---
 
 # Describe plaintext once and consume it with sinks
@@ -30,6 +31,30 @@ amended:
 > The rest of the decision stands. The section
 > [One rule says how each null is sealed](#amended-2026-12-19-one-rule-says-how-each-null-is-sealed)
 > has what changed, and why.
+>
+> **Amended 2026-12-23.** Step 1.4 of the one-walk plan
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`)
+> removed these items from this crate:
+>
+> - `AsyncCipher`, and the async entry points;
+> - `seal_all`, `open_all`, `Pending`, and `Opened`;
+> - `ContextTag`, `LeafTypeAad`, and the `hlist` module.
+>
+> `Node::seal` and `seal::open_with` take a closure that seals or opens one
+> leaf. The AES-256-GCM cipher and the stored layout of a leaf are private
+> code of `stack-encrypt`, in `cipher::aes` and `sealed::ciphertext`. So
+> sections 4, 8, and 9 are history for those items.
+>
+> The crates are also renamed:
+>
+> | Old name | New name |
+> |---|---|
+> | `vitaminc-aead` | `recipher-aead` |
+> | `vitaminc-aead-frame` | `recipher-frame` |
+> | `vitaminc-aead-derive` | `recipher-derive` |
+> | `vitaminc-normalize` | `recipher-normalize` |
+>
+> The rest of the decision stands.
 
 When this was decided, Stack Encrypt was unreleased, so vitaminc's
 encryption data model was still open to change. This decision replaced the
