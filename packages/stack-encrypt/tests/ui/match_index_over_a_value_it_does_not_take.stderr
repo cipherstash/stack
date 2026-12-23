@@ -1,0 +1,171 @@
+error[E0277]: the match index takes text, not a `u32`
+ --> tests/ui/match_index_over_a_value_it_does_not_take.rs:9:74
+  |
+9 |     let _ = ciphertext().index(matching()).path(segment!("age")).encrypt(34u32, keyset);
+  |                                                                  ------- ^^^^^ the match index of this declaration takes text
+  |                                                                  |
+  |                                                                  required by a bound introduced by this call
+  |
+  = help: the trait `MatchText` is not implemented for `u32`
+  = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
+  = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+help: the following other types implement trait `MatchText`
+ --> src/index/matching/encrypt.rs
+  |
+  | impl MatchText for String {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+  | impl MatchText for &str {
+  | ^^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+  | impl MatchText for &String {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+  = note: required for `MatchIndex` to implement `Encrypts<u32>`
+  = note: 2 redundant requirements hidden
+  = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<u32>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+ --> src/encrypt/traits/encryption.rs
+  |
+  |     fn encrypt<'a, V, K>(
+  |        ------- required by a bound in this associated function
+...
+  |         Self: Encrypts<V>,
+  |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: the match index takes text, not a `bool`
+  --> tests/ui/match_index_over_a_value_it_does_not_take.rs:12:75
+   |
+12 |     let _ = ciphertext().index(matching()).path(segment!("flag")).encrypt(true, keyset);
+   |                                                                   ------- ^^^^ the match index of this declaration takes text
+   |                                                                   |
+   |                                                                   required by a bound introduced by this call
+   |
+   = help: the trait `MatchText` is not implemented for `bool`
+   = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
+   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+help: the following other types implement trait `MatchText`
+  --> src/index/matching/encrypt.rs
+   |
+   | impl MatchText for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+   | impl MatchText for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+   | impl MatchText for &String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+   = note: required for `MatchIndex` to implement `Encrypts<bool>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<bool>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: the match index takes text, not a `Vec<u8>`
+  --> tests/ui/match_index_over_a_value_it_does_not_take.rs:15:55
+   |
+15 |     let _ = matching().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                                               ------- ^^^^^^^^^^^^ the match index of this declaration takes text
+   |                                               |
+   |                                               required by a bound introduced by this call
+   |
+   = help: the trait `MatchText` is not implemented for `Vec<u8>`
+   = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
+   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+help: the following other types implement trait `MatchText`
+  --> src/index/matching/encrypt.rs
+   |
+   | impl MatchText for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+   | impl MatchText for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+   | impl MatchText for &String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+   = note: required for `MatchIndex` to implement `Encrypts<Vec<u8>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<MatchIndex, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u8>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: the match index takes text, not a `Option<std::string::String>`
+  --> tests/ui/match_index_over_a_value_it_does_not_take.rs:21:18
+   |
+21 |         .encrypt(Some(String::from("Ada")), keyset);
+   |          ------- ^^^^^^^^^^^^^^^^^^^^^^^^^ the match index of this declaration takes text
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `MatchText` is not implemented for `Option<std::string::String>`
+   = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
+   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+help: the following other types implement trait `MatchText`
+  --> src/index/matching/encrypt.rs
+   |
+   | impl MatchText for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+   | impl MatchText for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+   | impl MatchText for &String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+   = note: required for `MatchIndex` to implement `Encrypts<Option<std::string::String>>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<std::string::String>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: the match index takes text, not a `u32`
+  --> tests/ui/match_index_over_a_value_it_does_not_take.rs:28:18
+   |
+28 |         .encrypt(34u32, keyset);
+   |          ------- ^^^^^ the match index of this declaration takes text
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `MatchText` is not implemented for `u32`
+   = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
+   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+help: the following other types implement trait `MatchText`
+  --> src/index/matching/encrypt.rs
+   |
+   | impl MatchText for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+   | impl MatchText for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+   | impl MatchText for &String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+   = note: required for `MatchIndex` to implement `TakesQuery<u32>`
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Matches, MatchIndex, u32>`
+   = note: required for `IndexQuery<MatchIndex, stack_encrypt::op::Matches>` to implement `Encrypts<u32>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<MatchIndex, stack_encrypt::op::Matches>, stack_encrypt::context::PathSegment>` to implement `Encrypts<u32>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`

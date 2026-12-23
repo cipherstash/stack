@@ -1,0 +1,53 @@
+error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Eq`
+  --> tests/ui/match_index_query_of_another_operator.rs:10:67
+   |
+10 |     let _ = ciphertext().index(matching()).path(segment!("name")).query::<op::Eq>();
+   |                                                                   ^^^^^ this declaration has no `query::<stack_encrypt::op::Eq>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Eq>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>`
+   = note: add an index that answers `stack_encrypt::op::Eq` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^
+
+error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Lt`
+  --> tests/ui/match_index_query_of_another_operator.rs:13:67
+   |
+13 |     let _ = ciphertext().index(matching()).path(segment!("name")).query::<op::Lt>();
+   |                                                                   ^^^^^ this declaration has no `query::<stack_encrypt::op::Lt>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Lt>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>`
+   = note: add an index that answers `stack_encrypt::op::Lt` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^
+
+error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Between`
+  --> tests/ui/match_index_query_of_another_operator.rs:19:10
+   |
+19 |         .query::<op::Between>();
+   |          ^^^^^ this declaration has no `query::<stack_encrypt::op::Between>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Between>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>`
+   = note: add an index that answers `stack_encrypt::op::Between` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^
