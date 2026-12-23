@@ -1932,8 +1932,9 @@ Each rule is a test that can be applied to any file.
 3. **The declaration design is laid out as `core::iter` is:** a `traits/`
    folder, an `operations/` folder, and an `adapters/` folder with one file
    for each adapter.
-4. **One index is in one place:** its operation, its term, and the
-   operators it answers.
+4. **One index is in one place:** its entry point, its term, and the
+   operators it answers. The `.index(..)` adapter and the traits that an
+   index implements are in `encrypt`. `encrypt` names no concrete index.
 5. **A module uses only the modules below it.**
 6. **A test block longer than about 300 lines moves to a sibling
    `tests.rs`.**
@@ -1950,7 +1951,7 @@ encrypt/        a plaintext becomes encrypted
 decrypt/        an encrypted value becomes a plaintext
 query/          a typed query becomes an encrypted query term
 
-index/          each index: its operation, its term, what it answers
+index/          each index: its entry point, its term, what it answers
 operator/       the operators a query can ask (Eq, Lt, Matches, ..)
 cipher/         the client, its keysets, the key requests of one call, and
                 the AES-256-GCM functions that seal and open a leaf
@@ -2002,10 +2003,12 @@ query/
 index/
   mod.rs        Index, Indexes, IndexSpec, Encrypted<Terms>, indexed()
   supports.rs   which operators an index answers
-  equality.rs   Equality, equality(), EqualityTerm
-  matching/     Match, matching(), MatchTerms; tokenize.rs
-  order.rs      Ore, Ope, OreBlock, their operations and terms
-  json/         the JSON tree: JsonTree, json_tree(), its walk, its seal, its queries
+  equality/     equality(), Equality, EqualityTerm
+  matching/     matching(), MatchIndex and its token filters, MatchTerms;
+                tokenize.rs
+  order/        ore(), ope(), ore_block(): Ore, Ope, OreBlock, their terms
+  json/         the JSON tree: JsonTree, its walk, its seal, its queries.
+                Where json_tree() goes is an open question
   term_error.rs
 
 cipher/
@@ -2042,10 +2045,13 @@ Three points about `encrypt/`:
   `encrypt_into_with_context::<StackCipherText>`, so it is removed.
   `encrypt_tree` is used in 80 places, so removing it is a pull request of
   its own.
-- **An index's operation is with its index.** `equality()` and
-  `json_tree()` are in `index/`. So `encrypt` names no index, and a new
-  index adds no file to it. The standard library does the same: the
-  iterator over a string's characters is in `core::str`.
+- **An index's entry point is with its index.** `equality()`,
+  `matching()`, and `ore()` are each in a folder of `index/`, with all of
+  the code of that index. The `.index(..)` adapter and the traits that an
+  index implements stay in `encrypt`. So `encrypt` names no concrete
+  index, and a new index adds no file to it. The standard library does the
+  same: the iterator over a string's characters is in `core::str`. Where
+  `json_tree()` goes is an open question.
 - **The impls for the built-in targets are in `targets.rs`.** The
   standard library keeps `FromIterator for Vec` with `Vec`, because `Vec`
   is above `iter`. Here `Ciphertext` is below `encrypt`: the `ciphertext()`
@@ -2088,10 +2094,11 @@ move to `stack-encrypt` in step 1.4.
 A module uses only the modules to its left:
 
 ```
-context, value  <  sealed  <  cipher  <  operator  <  index  <  encrypt, decrypt  <  query  <  dynamic
+context, value  <  sealed  <  cipher  <  operator  <  encrypt, decrypt  <  index  <  query  <  dynamic
 ```
 
-`error` is the exception: every module may use it.
+An index implements the traits of `encrypt`, so `index` is to the right of
+`encrypt`. `error` is the exception: every module may use it.
 
 | | Today | After |
 |---|---:|---:|
@@ -2148,7 +2155,7 @@ second dependency.
 | Old | New | Reason |
 |---|---|---|
 | The `target` module | Removed | "Target" is a glossary word for a type. The module has 13 files on about six subjects |
-| `sem` | `index` | The glossary has "index" and "term". It has no "SEM" |
+| `sem` | `index` (done on `next`) | The glossary has "index" and "term". It has no "SEM" |
 | `op` | `operator` | The whole word |
 | `contexts` | `context::display` | It shows contexts |
 | `json/derive.rs` | Four files in `index/json/` | In this crate "derive" means the macro |
@@ -2156,13 +2163,16 @@ second dependency.
 
 ### What the layout costs
 
-- **Public paths change.** `sem::*` becomes `index::*`. `json::*` becomes
-  `index::json::*`. `field_reference` becomes `query::field_reference`.
-  `eql-bindings` uses all three.
+- **Public paths change.** `sem::*` and `json::*` moved on `next`, to
+  `index::*` and `index::json::*`. `field_reference` becomes
+  `query::field_reference`. `eql-bindings` uses all three.
 - **The root loses 68 names.**
 - **Both designs exist for a time.** Today's combinators stay in
-  `target/operations.rs` until they are deleted. Only new code goes into
-  `encrypt/`.
+  `target/operations.rs` until they are deleted. New index code goes into
+  `index/`, never into `target/`. Step 1.4 did not follow this layout at
+  first. It put the operation of each index in `encrypt/operations/`, and
+  the index types in `target/index.rs`. The match index moves in #2161. A
+  layout pull request moves the rest, after the work in flight is pushed.
 
 ## Groundwork
 
@@ -3582,3 +3592,6 @@ codec. After step 1.3, that fuzzing covers the new node.
     refusal is now in `Encrypts::stage`. That method takes the value, and
     wipes a value that it refuses. So the call is
     `query::<op::Between>().encrypt((18u32, 65u32), &keyset)`.
+49. Where does `json_tree()` go in the layout? The rest of the JSON tree is
+    in `index/json/`. Its operation is in `encrypt/operations/` today. Not
+    decided.
