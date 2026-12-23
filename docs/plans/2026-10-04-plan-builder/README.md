@@ -1,7 +1,9 @@
 # Go examples for the plan builder
 
 These files show the Go SDK from [the plan builder design](../2026-10-04-plan-builder.md#the-go-sdk) as complete programs.
-The SDK does not exist yet, so this code does not build in this repository.
+The examples show the SDK as it was planned on 4 October 2026, with the `stashgen` generator.
+Step 1.8 of [the one-walk plan](../2026-12-01-one-walk-records-and-host-built-types.md) will remove the generator.
+This code does not build in this repository.
 The module path is `example.com/app`.
 
 ## What each file shows
