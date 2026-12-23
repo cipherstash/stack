@@ -430,6 +430,39 @@ engine does.
   Rust. The Go SDK's is in `languages/golang/internal/guest`. It targets one
   version of the frame format and says which.
 
+### The value model
+
+The engine accepts these values in a frame, the *value model*:
+
+- a null, and JavaScript's `undefined`;
+- booleans, and integers of every width from `i8` to `u128`, each at its
+  own width;
+- `float32` and `float64`, UTF-8 text, and bytes;
+- four of vitaminc's logical types:
+  - a date, as days since 1970-01-01, from the year -9999 to 9999;
+  - a timestamp, in seconds, milliseconds, microseconds, or nanoseconds
+    since the Unix epoch;
+  - a decimal, with a scale from 0 to 28 on each value;
+  - a UUID, as 16 bytes;
+- arrays, objects with text keys, and passthroughs of these values.
+
+The engine refuses a logical value outside its range. It refuses a UUID
+that is not 16 bytes too. [`crate::dynamic::plaintext::Logical::admits`]
+is the rule. The frame reader refuses such a value, as the paragraph on
+plaintext above says. [`crate::dynamic::frame::OwnedFrame::of`] refuses
+one too.
+
+The engine seals a timestamp in nanoseconds, whatever unit it arrives in.
+So one instant has one sealed form. A decimal is sealed with its scale.
+
+A declared kind ([`crate::dynamic::ValueKind`]) is one type of this list,
+or `json`. A null, `undefined`, and a passthrough have no kind. The kind
+`json` is a JSON document, as UTF-8 JSON text in a text or bytes value.
+
+Map each type of your language onto this list. Refuse any other type
+before it reaches the engine, with an error that names the field and the
+type. Section 8 says what code to give that error.
+
 ## 6. Plaintext hygiene
 
 The engine's rule is that plaintext lives in one place, for as long as the
