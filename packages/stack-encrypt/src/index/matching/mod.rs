@@ -4,6 +4,7 @@
 //! reveals, and how its terms are encoded.
 
 mod terms;
+mod text;
 mod tokenize;
 
 #[cfg(feature = "dynamic")]
@@ -14,5 +15,6 @@ pub(crate) use terms::MatchOption;
 #[allow(deprecated)]
 pub use terms::MatchTerm;
 pub use terms::{DefaultMatch, MatchConfig, MatchOptions, MatchQuery, MatchTerms, QueryTokens};
+pub(crate) use text::TokenizedText;
 pub(crate) use tokenize::Side;
 pub use tokenize::Tokenizer;

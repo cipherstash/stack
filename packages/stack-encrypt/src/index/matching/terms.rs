@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 #[cfg(feature = "dynamic")]
 use stack_kms::MaybeSend;
 
-use super::{tokenize, Side, Tokenizer};
+use super::{tokenize, Side, TokenizedText, Tokenizer};
 use crate::index::{TermBytesError, TermError};
 use crate::target::core::Term;
 use crate::{Error, KeysetCipher, Pending};
@@ -25,13 +25,13 @@ use crate::{Error, KeysetCipher, Pending};
 ///
 /// `v2`: the text is tokenized in Unicode 16 NFC, where `v1` tokenized it as
 /// written.
-const MATCH_DOMAIN: &[u8] = b"stack-encrypt/sem/match/v2";
+pub(super) const MATCH_DOMAIN: &[u8] = b"stack-encrypt/sem/match/v2";
 /// PAE domain for a match index's short-word tokens
 /// ([`MatchOptions::short_words`]). Distinct from [`MATCH_DOMAIN`] so a word
 /// token and a tokenizer token of the same characters derive different PRF
 /// blocks, under any tokenizer: `ng` as a word never sets the bits of `ng`
 /// as a 2-gram.
-const MATCH_WORD_DOMAIN: &[u8] = b"stack-encrypt/sem/match/word/v1";
+pub(super) const MATCH_WORD_DOMAIN: &[u8] = b"stack-encrypt/sem/match/word/v1";
 
 // =============================================================================
 // Match
@@ -149,6 +149,12 @@ impl MatchOptions {
             .map_err(|(_, message)| TermError::InvalidOptions(message))
     }
 
+    /// The visitor that sets the positions of a token in the filter of
+    /// these options, or why the index cannot use them.
+    pub(super) fn bloom_visitor(&self) -> Result<BloomVisitor, TermError> {
+        self.validate().map(|mask| BloomVisitor { k: self.k, mask })
+    }
+
     /// The rules [`validate`](Self::validate) applies, with the option each
     /// refusal is about.
     // Bounds mirror the v1 match indexer (`cipherstash-core`'s
@@ -258,7 +264,7 @@ impl<O> MatchTerms<O> {
     /// outside can know the range holds: the generator's positions are masked
     /// into `0..m` by construction, and every caller-supplied list goes
     /// through [`from_positions`](Self::from_positions) instead.
-    fn normalised(mut positions: Vec<u16>) -> Self {
+    pub(super) fn normalised(mut positions: Vec<u16>) -> Self {
         positions.sort_unstable();
         positions.dedup();
         Self {
@@ -516,7 +522,7 @@ impl<O> Eq for MatchQuery<O> {}
 /// can make), so one query's tokens never verify rows for another value's
 /// filter.
 #[derive(Clone, Default)]
-pub struct QueryTokens(Zeroizing<tokenize::Tokens>);
+pub struct QueryTokens(pub(super) Zeroizing<tokenize::Tokens>);
 
 impl QueryTokens {
     /// The tokens a query of `text` keeps. `options` sets the tokenizer and
@@ -599,9 +605,9 @@ pub(crate) fn match_limit(
 /// sequence of blocks, one per token, which is why this visitor implements
 /// `visit_seq` rather than `visit_block`: it walks the per-token blocks and
 /// turns each one into that token's `k` Bloom-filter bits.
-struct BloomVisitor {
-    k: usize,
-    mask: u16,
+pub(super) struct BloomVisitor {
+    pub(super) k: usize,
+    pub(super) mask: u16,
 }
 
 impl<P: Send + 'static> PrfVisitor<[u8; 32], P> for BloomVisitor {
@@ -639,11 +645,12 @@ impl<P: Send + 'static> PrfVisitor<[u8; 32], P> for BloomVisitor {
 /// Derive the match term of `text` for `side` ([`Side`]): a stored value's
 /// filter, or a query's.
 ///
-/// Synchronous, as [`equality`](crate::index::equality) is. The text is checked and split into
-/// tokens before the PRF runs. The visitor then folds the PRF's blocks into
-/// positions. The tokenizer's tokens derive under [`MATCH_DOMAIN`], and the
-/// short-word tokens under [`MATCH_WORD_DOMAIN`]. Each is bound to
-/// `context`, and both set positions in the one filter.
+/// Synchronous, as [`equality`](crate::index::equality) is. The text is
+/// checked and tokenized before the PRF runs ([`TokenizedText`]). The
+/// visitor then folds the PRF's blocks into positions. The tokenizer's
+/// tokens derive under [`MATCH_DOMAIN`], and the short-word tokens under
+/// [`MATCH_WORD_DOMAIN`]. Each is bound to `context`, and both set
+/// positions in the one filter.
 ///
 /// Some text has no token: empty text, text of separators only, or text
 /// shorter than one n-gram with no short word.
@@ -662,39 +669,17 @@ fn match_term<O>(
     options: MatchOptions,
     side: Side,
 ) -> Result<MatchTerms<O>, TermError> {
-    let mask = options.validate()?;
-    // The PRF takes the tokens by value and moves each `String`'s buffer
-    // into a `Protected`, which zeroizes it on drop: the tokens are wiped
-    // there, not here. The `Vec`s themselves hold only their pointers.
-    let tokens = tokenize::tokens(text, &options, side)?;
-    if side == Side::Query && tokens.is_empty() {
-        return Err(TermError::EmptyTermText);
-    }
-    let tokenize::Tokens {
-        tokenizer,
-        short_words,
-    } = tokens;
-    // Held wiped-on-drop until the PRF takes them, so a failure deriving
-    // the tokenizer's tokens does not free the words unwiped.
-    let mut short_words = Zeroizing::new(short_words);
-    let mut positions = bloom_positions(prf, tokenizer, MATCH_DOMAIN, &context, options.k, mask)?;
-    positions.extend(bloom_positions(
-        prf,
-        std::mem::take(&mut *short_words),
-        MATCH_WORD_DOMAIN,
-        &context,
-        options.k,
-        mask,
-    )?);
-    // Every position came out of the visitor masked to `m - 1`, so the range
-    // check `from_positions` applies is already satisfied by construction.
-    Ok(MatchTerms::normalised(positions))
+    let text = match side {
+        Side::Stored => TokenizedText::for_storage(text, &options),
+        Side::Query => TokenizedText::for_query(text, &options),
+    }?;
+    text.into_terms(prf, &context)
 }
 
 /// The Bloom positions of `tokens`, each PRF'd under the PAE-framed
 /// `[domain, context]` and folded by [`BloomVisitor`]. No tokens is no
 /// positions and no PRF call.
-fn bloom_positions(
+pub(super) fn bloom_positions(
     prf: &HmacSha256Prf,
     tokens: Vec<String>,
     domain: &[u8],
