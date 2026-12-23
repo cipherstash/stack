@@ -792,6 +792,33 @@ for a native extension's exceptions: a refused credential, a wrong keyset
 and a tampered value are different failures, and a caller acts on each
 differently.
 
+**Codes.** A caller acts on the code of an error. So keep each code
+stable. Keep your codes apart from the engine's:
+
+- **Pass the engine's code on unchanged.** An engine error has a code,
+  such as `stack_encrypt::aead`, with its help, fields, and causes. Never
+  replace or rename the code. A binding can add a coarser kind, as the
+  guest's status numbers do, if the full code still reaches the caller. In
+  Go, an error wraps a sentinel such as `encrypt.ErrEncoding`.
+  `Diagnostic.Code` is the full code
+  (`languages/golang/internal/guest/diagnostic.go`).
+- **Name your own codes under a name that you own.** A code is the name of
+  a crate, then the name of an error: `stack_encrypt::aead`. The errors of
+  a binding crate take the name of that crate. The TypeScript addon's
+  codes are `recipher_js::not_a_scalar` and the like
+  (`languages/typescript/packages/recipher-js/crate/src/error.rs`). The
+  errors of a language SDK take the name of its package or module. Then no
+  code of yours can clash with one that the engine adds later.
+- **Report a refused value as an error that a caller can match.** When
+  your conversion refuses a value, return an error with a code, or the
+  typed form of an error in your language. Never make a caller, or your
+  own SDK, read the words of a message. In Go, a caller matches an error
+  with `errors.Is` and `errors.As`.
+
+How an error reaches a caller is the choice of your language: an
+exception, a `Result`, or an `error` value as in Go. The codes are the
+same in every form.
+
 **Never a value.** No error, warning or log line holds a plaintext value, a
 key, a token, a ciphertext or a context value. The guest's configuration
 parser names the key at fault and never its value, because the value may be
