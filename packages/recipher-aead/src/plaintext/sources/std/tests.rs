@@ -1343,3 +1343,262 @@ mod given_a_seq_whose_walk_stops {
         );
     }
 }
+
+/// Where a [`MapFailsAt`] sink fails.
+#[derive(Clone, Copy)]
+enum MapFailAt {
+    /// Nowhere: the walk ends well.
+    Nowhere,
+    /// At `map`.
+    Map,
+    /// At the entry with this index, counted from 0.
+    Entry(usize),
+    /// At `end`.
+    End,
+}
+
+/// A sink of a map that fails at one step. The sink counts the entry
+/// sinks that it gives out. Each entry sink keeps nothing.
+struct MapFailsAt {
+    at: MapFailAt,
+    entries: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl Sink for MapFailsAt {
+    type Ok = ();
+    type Error = RecordError;
+    type Checked = crate::plaintext::Checked<Self, crate::plaintext::MapOnly>;
+
+    fn checked(self) -> Self::Checked {
+        crate::plaintext::Checked::<Self, crate::plaintext::MapOnly>::new(self)
+    }
+}
+
+impl TakesMap for MapFailsAt {
+    type Map = Self;
+
+    fn map(self, _: Option<usize>) -> Result<Self, RecordError> {
+        match self.at {
+            MapFailAt::Map => Err(RecordError("refused at map".into())),
+            _ => Ok(self),
+        }
+    }
+}
+
+impl MapSink for MapFailsAt {
+    type Ok = ();
+    type Error = RecordError;
+    type Entry<'s> = Discard<RecordError>;
+
+    fn entry(&mut self, _: &str) -> Result<Discard<RecordError>, RecordError> {
+        let index = self.entries.get();
+        match self.at {
+            MapFailAt::Entry(refused) if refused == index => {
+                Err(RecordError("refused at an entry".into()))
+            }
+            _ => {
+                self.entries.set(index + 1);
+                Ok(Discard::new())
+            }
+        }
+    }
+
+    fn end(self) -> Result<(), RecordError> {
+        match self.at {
+            MapFailAt::End => Err(RecordError("refused at end".into())),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A value of a map. The walk of a value adds one to its count, as the
+/// wipe of an owned scalar does.
+///
+/// The values of one map share a count of the walks that started. The
+/// walk with the index `failing` walks its count into a discarding sink,
+/// then fails. So the value that fails is the one walked at that place,
+/// whatever order the map gives its entries in.
+struct Value {
+    wipes: Counted,
+    started: std::rc::Rc<std::cell::Cell<usize>>,
+    failing: Option<usize>,
+}
+
+impl Encrypt for Value {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        let index = self.started.get();
+        self.started.set(index + 1);
+        if self.failing == Some(index) {
+            discard_one(self.wipes);
+            Err(S::Error::source(SourceError::msg("the value fails")))
+        } else {
+            self.wipes.visit(sink)
+        }
+    }
+}
+
+impl EncryptNull for Value {}
+
+/// A map of four entries with `&str` keys, walked with
+/// [`visit_map`](crate::plaintext::visit_map).
+struct Entries(Vec<(&'static str, Value)>);
+
+impl EncryptMap for Entries {
+    fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+        let len = Some(self.0.len());
+        crate::plaintext::visit_map(sink, len, self.0)
+    }
+}
+
+impl Encrypt for Entries {
+    fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+        self.visit_map(sink)
+    }
+}
+
+impl EncryptNull for Entries {}
+
+/// What a walk of four entries did: how many values were walked, how many
+/// entry sinks the sink gave out, and the error.
+#[derive(Debug, PartialEq)]
+struct WalkedMap {
+    walked: usize,
+    entries: usize,
+    error: Option<String>,
+}
+
+/// Walk a map of four entries into a sink that fails `at` one step. The
+/// value walked at the index `failing` fails its own walk. `source` makes
+/// the map from the entries.
+fn walk_four_entries<Src: EncryptMap>(
+    source: fn(Vec<(&'static str, Value)>) -> Src,
+    at: MapFailAt,
+    failing: Option<usize>,
+) -> WalkedMap {
+    let wipes = Counted::default();
+    let started = std::rc::Rc::default();
+    let entries = ["a", "b", "c", "d"]
+        .into_iter()
+        .map(|key| {
+            let value = Value {
+                wipes: wipes.clone(),
+                started: std::rc::Rc::clone(&started),
+                failing,
+            };
+            (key, value)
+        })
+        .collect();
+    let given = std::rc::Rc::default();
+    let sink = MapFailsAt {
+        at,
+        entries: std::rc::Rc::clone(&given),
+    };
+
+    let error = source(entries).visit_map(sink).err().map(|error| error.0);
+
+    WalkedMap {
+        walked: wipes.0.get(),
+        entries: given.get(),
+        error,
+    }
+}
+
+/// The same tests for each owning map, so that each fails in the same
+/// way. Each value is walked exactly once, whatever step fails.
+macro_rules! an_owning_map {
+    ($name:ident, $source:path) => {
+        mod $name {
+            use super::*;
+
+            #[test]
+            fn walks_each_value_once_when_the_walk_ends_well() {
+                assert_eq!(
+                    walk_four_entries($source, MapFailAt::Nowhere, None),
+                    WalkedMap {
+                        walked: 4,
+                        entries: 4,
+                        error: None
+                    },
+                    "each value should go into its own entry"
+                );
+            }
+
+            #[test]
+            fn walks_each_value_once_when_the_sink_refuses_the_map() {
+                assert_eq!(
+                    walk_four_entries($source, MapFailAt::Map, None),
+                    WalkedMap {
+                        walked: 4,
+                        entries: 0,
+                        error: Some("refused at map".into())
+                    },
+                    "every value should be discarded"
+                );
+            }
+
+            #[test]
+            fn walks_each_value_once_when_the_sink_refuses_the_second_entry() {
+                assert_eq!(
+                    walk_four_entries($source, MapFailAt::Entry(1), None),
+                    WalkedMap {
+                        walked: 4,
+                        entries: 1,
+                        error: Some("refused at an entry".into())
+                    },
+                    "the first value should go into its entry, and the other three should be discarded"
+                );
+            }
+
+            #[test]
+            fn walks_each_value_once_when_the_walk_of_a_value_fails() {
+                assert_eq!(
+                    walk_four_entries($source, MapFailAt::Nowhere, Some(1)),
+                    WalkedMap {
+                        walked: 4,
+                        entries: 2,
+                        error: Some("the value fails".into())
+                    },
+                    "the first two values should go into their entries, and the other two should be discarded"
+                );
+            }
+
+            #[test]
+            fn walks_each_value_once_when_the_sink_refuses_the_end() {
+                assert_eq!(
+                    walk_four_entries($source, MapFailAt::End, None),
+                    WalkedMap {
+                        walked: 4,
+                        entries: 4,
+                        error: Some("refused at end".into())
+                    },
+                    "each value should go into its own entry before the end"
+                );
+            }
+        }
+    };
+}
+
+/// The entries as a `BTreeMap` with `String` keys.
+fn as_btree_map(entries: Vec<(&'static str, Value)>) -> BTreeMap<String, Value> {
+    entries
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
+}
+
+/// The entries as a `HashMap` with `String` keys.
+fn as_hash_map(entries: Vec<(&'static str, Value)>) -> HashMap<String, Value> {
+    entries
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
+}
+
+/// The entries in a source that walks with `visit_map`.
+fn as_entries(entries: Vec<(&'static str, Value)>) -> Entries {
+    Entries(entries)
+}
+
+an_owning_map!(given_a_btree_map_whose_walk_fails, as_btree_map);
+an_owning_map!(given_a_hash_map_whose_walk_fails, as_hash_map);
+an_owning_map!(given_entries_whose_walk_fails, as_entries);

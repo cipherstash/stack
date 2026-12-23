@@ -193,6 +193,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Before, `visit_seq` stopped at the first error, and the items that were left dropped with no walk. So an owned `String` among them was freed without a wipe.
   The walk now draws every item up to the first `None`, also when it fails. An iterator with side effects, such as one that reads rows, runs to its end.
   A walk that ends well is the same as before. `Vec<T>`, `&Vec<T>`, `&[T]`, and `Seq` all walk with `visit_seq`, so each of them fails in the same way.
+- A failed walk of `plaintext::visit_map`, `HashMap`, or `BTreeMap` wipes each owned value that is left.
+  When the walk fails, the walk gives every value that is left to a sink that discards it. The value that was drawn for a refused entry goes there too.
+  Before, the walk stopped at the first error, and the values that were left dropped with no walk. So an owned `String` among them was freed without a wipe.
+  That was so when the sink refused the map or an entry, and when the walk of a value failed. A sink refuses a map that nests too deep, for example.
+  The owned `HashMap` and `BTreeMap` now walk as `visit_map` does. So a map fails in the same way as a sequence. A walk that ends well is the same as before.
+  A key is not wiped, as before: a key is stored in the clear.
 - The AES seal on aws-lc-rs no longer frees a copy of the plaintext without wiping it.
   aws-lc-rs makes the buffer longer for the tag before it encrypts, and a buffer with no spare room moves to a new block.
   The old block still held the plaintext.

@@ -1497,6 +1497,25 @@ where
 /// Walk each `(key, value)` into its own entry sink: the loop every map
 /// source writes.
 ///
+/// The walk ends at the first `None` of `entries`.
+///
+/// # A walk that fails
+///
+/// The walk visits each value exactly once. A value goes into the sink of
+/// its own entry, or into a sink that discards it.
+///
+/// The walk can fail at `map`, at an entry, inside the walk of a value,
+/// or at `end`. After a failure, the walk gives every value that is left
+/// to the discarding sink. The value that was drawn for a refused entry
+/// goes there too. So every owned scalar among the values is wiped, as a
+/// walk that ends well wipes it. The walk returns the first error.
+///
+/// A key goes to the sink of its entry as a `&str`, and is not wiped. A
+/// key is stored in the clear.
+///
+/// The owned `HashMap` and `BTreeMap` walk in the same way, with keys of
+/// their own type. So a map fails in the same way as a sequence.
+///
 /// # Examples
 ///
 /// ```
@@ -1526,9 +1545,58 @@ where
     I: IntoIterator<Item = (&'k str, P)>,
     P: Encrypt,
 {
+    visit_entries(sink, len, entries)
+}
+
+/// The walk of [`visit_map`], for a key of any type that is `AsRef<str>`.
+/// The owned `HashMap` and `BTreeMap` walk with it, with keys of their own
+/// type.
+pub(crate) fn visit_entries<S, I, K, P>(
+    sink: S,
+    len: Option<usize>,
+    entries: I,
+) -> Result<S::Ok, S::Error>
+where
+    S: TakesMap,
+    I: IntoIterator<Item = (K, P)>,
+    K: AsRef<str>,
+    P: Encrypt,
+{
+    // One fused iterator for the walk and for the discard, as in
+    // `visit_seq`.
+    let mut entries = entries.into_iter().fuse();
+    let walked = visit_entries_until_error(sink, len, &mut entries);
+    // After a walk that ends well, `entries` gives nothing more.
+    entries.for_each(|(_, value)| sources::discard_one(value));
+    walked
+}
+
+/// The walk of [`visit_entries`], up to its first error. The entries that
+/// the walk does not draw are still in `entries`. When the sink refuses an
+/// entry, the value drawn for it is discarded here, because an iterator
+/// cannot take an entry back.
+fn visit_entries_until_error<S, I, K, P>(
+    sink: S,
+    len: Option<usize>,
+    entries: &mut I,
+) -> Result<S::Ok, S::Error>
+where
+    S: TakesMap,
+    I: core::iter::FusedIterator<Item = (K, P)>,
+    K: AsRef<str>,
+    P: Encrypt,
+{
     let mut map = sink.map(len)?;
     for (key, value) in entries {
-        value.visit(map.entry(key)?)?;
+        match map.entry(key.as_ref()) {
+            Ok(entry) => {
+                value.visit(entry)?;
+            }
+            Err(error) => {
+                sources::discard_one(value);
+                return Err(error);
+            }
+        }
     }
     map.end()
 }

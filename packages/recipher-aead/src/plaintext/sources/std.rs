@@ -15,9 +15,9 @@ use zeroize::Zeroize;
 use crate::plaintext::kinds::{FixedType, Float, Logical, Physical};
 use crate::plaintext::sealed::Sealed;
 use crate::plaintext::{
-    depth, visit_seq, AnySink, Encrypt, EncryptMap, EncryptNull, EncryptRef, EncryptSeq, MapSink,
-    Scalar, ScalarOrNull, SealedNull, SeqSink, Sink, TakesMap, TakesNull, TakesPassthrough,
-    TakesScalar, TakesSeq, Transparent, ValueKind,
+    depth, visit_entries, visit_seq, AnySink, Encrypt, EncryptMap, EncryptNull, EncryptRef,
+    EncryptSeq, MapSink, Scalar, ScalarOrNull, SealedNull, SeqSink, Sink, TakesMap, TakesNull,
+    TakesPassthrough, TakesScalar, TakesSeq, Transparent, ValueKind,
 };
 
 macro_rules! int {
@@ -1134,11 +1134,8 @@ impl<K, V> EncryptNull for HashMap<K, V> {}
 
 impl<K: AsRef<str>, V: Encrypt> EncryptMap for HashMap<K, V> {
     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
-        let mut map = sink.map(Some(self.len()))?;
-        for (key, value) in self {
-            value.visit(map.entry(key.as_ref())?)?;
-        }
-        map.end()
+        let len = Some(self.len());
+        visit_entries(sink, len, self)
     }
 }
 
@@ -1153,11 +1150,8 @@ impl<K, V> EncryptNull for BTreeMap<K, V> {}
 
 impl<K: AsRef<str>, V: Encrypt> EncryptMap for BTreeMap<K, V> {
     fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
-        let mut map = sink.map(Some(self.len()))?;
-        for (key, value) in self {
-            value.visit(map.entry(key.as_ref())?)?;
-        }
-        map.end()
+        let len = Some(self.len());
+        visit_entries(sink, len, self)
     }
 }
 
