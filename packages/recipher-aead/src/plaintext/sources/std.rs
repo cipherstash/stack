@@ -869,6 +869,13 @@ impl<T: Encrypt> EncryptSeq for Vec<T> {
 /// have wiped it. For a source that has to give up part way: a derived
 /// struct walks the fields it has not reached through here when an entry
 /// fails, as a bare `Vec<T>` does its leftover elements.
+///
+/// The walk calls itself once for each level of `value`, with no limit,
+/// because a [`Discard`] takes every depth. So a value of a recursive type
+/// that is deep enough uses up the stack here. That is so even when a sink
+/// refused the value for its depth. A type with a fixed
+/// [`Encrypt::DEPTH`] bounds the walk. So do a frame and a host value of a
+/// language binding, each with a depth limit of its own.
 #[doc(hidden)]
 pub fn discard_one<P: Encrypt>(value: P) {
     // `Discard` never fails, and a source error is no longer anyone's
@@ -882,6 +889,10 @@ pub fn discard_one<P: Encrypt>(value: P) {
 /// `E` is the error type of the walk. A sink that ignores a subtree, such
 /// as a passthrough beside a sink that keeps it, hands out a `Discard` with
 /// its own error type.
+///
+/// A `Discard` takes a value of any depth. The walk into it calls itself
+/// once for each level, so a value of a recursive type can use up the stack
+/// here. [`Encrypt::DEPTH`] says which values have a depth limit.
 pub struct Discard<E>(core::marker::PhantomData<fn() -> E>);
 
 impl<E> Discard<E> {

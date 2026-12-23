@@ -218,6 +218,16 @@ pub trait Encrypt: EncryptNull {
     /// check for every type that contains it; the walk still refuses a
     /// value that is too deep. It must never be more than the deepest a
     /// value of the type can nest, or a type that is fine fails to compile.
+    ///
+    /// A walk calls itself once for each level of a value. So does the wipe
+    /// of a value that a sink refused, through a [`Discard`]. A type with a
+    /// fixed depth bounds both. A frame, and a host value of a language
+    /// binding, each have a depth limit of their own.
+    ///
+    /// A value of a recursive type has no limit. A value deep enough uses
+    /// up the stack, even when the encrypting sink refuses it. The drop of
+    /// such a value calls itself once for each level too. Limit the depth
+    /// of such a value before it is walked.
     const DEPTH: Option<usize> = None;
 
     /// Describe `self` to `sink`, consuming it.
