@@ -126,7 +126,9 @@ impl AutoStrategy {
     /// environment variables.
     #[napi(factory)]
     pub fn detect(options: Option<AutoStrategyOptions>) -> Result<Self> {
-        let mut builder = stack_auth::AutoStrategy::builder();
+        // Verified tokens are not in this API yet: with no way to opt
+        // out, a mock or self-hosted CTS would have every token refused.
+        let mut builder = stack_auth::AutoStrategy::builder().skip_token_verification();
 
         if let Some(opts) = options {
             if let Some(key) = opts.access_key {
@@ -176,7 +178,12 @@ impl AccessKeyStrategy {
         let key: stack_auth::AccessKey = access_key
             .parse()
             .map_err(|e| to_napi_error(AuthError::from(e)))?;
-        let inner = stack_auth::AccessKeyStrategy::new(crn, key).map_err(to_napi_error)?;
+        // Verified tokens are not in this API yet: with no way to opt
+        // out, a mock or self-hosted CTS would have every token refused.
+        let inner = stack_auth::AccessKeyStrategy::builder(crn, key)
+            .skip_token_verification()
+            .build()
+            .map_err(to_napi_error)?;
         Ok(Self { inner })
     }
 
@@ -206,7 +213,10 @@ impl DeviceSessionStrategy {
     pub fn from_profile() -> Result<Self> {
         let store = stack_profile::ProfileStore::resolve(None)
             .map_err(|e| to_napi_error(AuthError::from(e)))?;
+        // Verified tokens are not in this API yet: with no way to opt
+        // out, a mock or self-hosted CTS would have every token refused.
         let inner = stack_auth::DeviceSessionStrategy::with_profile(store)
+            .skip_token_verification()
             .build()
             .map_err(to_napi_error)?;
         Ok(Self { inner })
@@ -380,8 +390,11 @@ impl OidcFederationStrategy {
         cache_capacity: Option<u32>,
     ) -> Result<Self> {
         let crn = parse_workspace_crn(&workspace_crn)?;
+        // Verified tokens are not in this API yet: with no way to opt
+        // out, a mock or self-hosted CTS would have every token refused.
         let mut builder =
             stack_auth::OidcFederationStrategy::builder(crn, NapiOidcProvider { get_jwt })
+                .skip_token_verification()
                 .maybe_base_url(base_url)
                 .map_err(to_napi_error)?;
         if let Some(capacity) = cache_capacity {
@@ -420,8 +433,11 @@ impl OidcFederationStrategy {
             load: load_token,
             save: save_token,
         };
+        // Verified tokens are not in this API yet: with no way to opt
+        // out, a mock or self-hosted CTS would have every token refused.
         let mut builder =
             stack_auth::OidcFederationStrategy::builder(crn, NapiOidcProvider { get_jwt })
+                .skip_token_verification()
                 .maybe_base_url(base_url)
                 .map_err(to_napi_error)?;
         if let Some(capacity) = cache_capacity {
@@ -1423,6 +1439,7 @@ mod tests {
                     .unwrap();
                 let key: stack_auth::AccessKey = "CSAKtestKeyId.testKeySecret".parse().unwrap();
                 let inner = stack_auth::AccessKeyStrategy::builder(crn, key)
+                    .skip_token_verification()
                     .base_url(server.url(""))
                     .build()
                     .unwrap();

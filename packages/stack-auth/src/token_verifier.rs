@@ -84,8 +84,8 @@ const REFUSED: &str =
     "the access token could not be verified against the trusted CTS issuer's signing keys";
 
 /// The verifier a strategy builder asks for at `build`: one trusting the
-/// CTS that service discovery names for `region`, or `None` when the builder
-/// was not asked to [`verify_tokens`](crate::AccessKeyStrategyBuilder::verify_tokens).
+/// CTS that service discovery names for `region`, or `None` when the builder was
+/// told to [skip it](crate::AccessKeyStrategyBuilder::skip_token_verification).
 ///
 /// `region` is asked for only when verifying, so a strategy with
 /// verification off fails in no new way.

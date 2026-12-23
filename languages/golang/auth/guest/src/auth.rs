@@ -103,7 +103,11 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
             let key: AccessKey = access_key
                 .parse()
                 .map_err(|e| fail_auth(&AuthError::from(e)))?;
-            let mut builder = AccessKeyStrategy::builder(crn, key).transport(WasiAuthTransport);
+            // Verified tokens are not in this API yet: with no way to opt
+            // out, a mock or self-hosted CTS would have every token refused.
+            let mut builder = AccessKeyStrategy::builder(crn, key)
+                .skip_token_verification()
+                .transport(WasiAuthTransport);
             if let Some(url) = parse_base_url(base_url)? {
                 builder = builder.base_url(url);
             }
@@ -116,7 +120,10 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
             cache_capacity,
         } => {
             let crn: Crn = crn.parse().map_err(|e| fail_auth(&AuthError::from(e)))?;
+            // Verified tokens are not in this API yet: with no way to opt
+            // out, a mock or self-hosted CTS would have every token refused.
             let mut builder = OidcFederationStrategy::builder(crn, HostOidcProvider(provider))
+                .skip_token_verification()
                 .transport(WasiAuthTransport);
             if let Some(url) = parse_base_url(base_url)? {
                 builder = builder.base_url(url);
@@ -208,8 +215,11 @@ pub fn refresh(handle: &[u8]) -> Result<Vec<u8>, u32> {
             return Err(out_of_order("only a device session strategy refreshes"));
         };
         let store = ProfileStore::new(workspace_dir);
-        let mut builder =
-            DeviceSessionStrategy::with_workspace_store(store).transport(WasiAuthTransport);
+        // Not verified, like the others. `cached_device_token` hands out a saved
+        // token without a strategy, so it needs verifying too when this is.
+        let mut builder = DeviceSessionStrategy::with_workspace_store(store)
+            .skip_token_verification()
+            .transport(WasiAuthTransport);
         if let Some(url) = base_url {
             builder = builder.base_url(url.clone());
         }

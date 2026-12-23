@@ -61,6 +61,11 @@ impl AccessKeyStrategy {
     /// overrides service discovery — useful for pointing the strategy at
     /// a staging CTS or a local mock without changing the CRN.
     ///
+    /// This does not change which tokens are accepted: they are still verified
+    /// against the CTS for the CRN's region. Tokens from any other CTS are
+    /// refused unless the builder is told to
+    /// [`skip_token_verification`](AccessKeyStrategyBuilder::skip_token_verification).
+    ///
     /// A CRN with a `service_name` component (e.g.
     /// `crn:ap-southeast-2.aws:ZVATKW3VHMFG27DY:zerokms`) is accepted; the
     /// `service_name` is ignored. Only the region and workspace ID are
@@ -92,7 +97,7 @@ impl AccessKeyStrategy {
             base_url_override: None,
             token_store: NoStore,
             transport: None,
-            verify_tokens: false,
+            verify_tokens: true,
         }
     }
 }
@@ -139,8 +144,8 @@ impl<S> AccessKeyStrategyBuilder<S> {
         self
     }
 
-    /// The auto strategy's [`verify_tokens`](Self::verify_tokens) setting,
-    /// handed through.
+    /// The auto strategy's verification setting, handed through: on unless it
+    /// was told to [`skip_token_verification`](Self::skip_token_verification).
     pub(crate) fn verify_tokens_if(mut self, verify_tokens: bool) -> Self {
         self.verify_tokens = verify_tokens;
         self
@@ -152,8 +157,11 @@ impl<S> AccessKeyStrategyBuilder<S> {
         self
     }
 
-    /// Verify every token before [`get_token`](AuthStrategy::get_token)
-    /// returns it, against the CTS that serves the CRN's region.
+    /// Hand tokens out without verifying them.
+    ///
+    /// By default every token is checked before
+    /// [`get_token`](AuthStrategy::get_token) returns it, against the CTS that
+    /// serves the CRN's region.
     ///
     /// The token must be signed with RS256 by a key that issuer publishes at
     /// `<issuer>/.well-known/jwks.json`, name that issuer as `iss`, be within
@@ -163,14 +171,23 @@ impl<S> AccessKeyStrategyBuilder<S> {
     /// stand in for this one. When [`audience`](Self::audience) is set, its
     /// `aud` must contain it. A token that fails is refused with
     /// [`AuthError::InvalidToken`]. A token for another workspace is refused
-    /// with [`AuthError::WorkspaceMismatch`], as without verification, but the
-    /// check is then on a `workspace` claim the issuer signed.
+    /// with [`AuthError::WorkspaceMismatch`] whether or not tokens are verified;
+    /// verifying means the `workspace` claim compared is one the issuer signed.
     ///
     /// The issuer is pinned from the CRN's region, not from
     /// [`base_url`](Self::base_url) or `CS_CTS_HOST`, so redirecting where
     /// tokens are requested does not change which tokens are accepted.
-    pub fn verify_tokens(mut self) -> Self {
-        self.verify_tokens = true;
+    ///
+    /// # Security
+    ///
+    /// With verification off the strategy trusts whatever the auth URL
+    /// returned. Whoever controls that URL, or the token store, can hand the
+    /// client a token that sends its key requests to a ZeroKMS of their
+    /// choosing. Skip verification only for a CTS that is not the region's own
+    /// and that you control, such as a local mock: its tokens name another
+    /// issuer, so they are otherwise refused.
+    pub fn skip_token_verification(mut self) -> Self {
+        self.verify_tokens = false;
         self
     }
 
@@ -182,6 +199,11 @@ impl<S> AccessKeyStrategyBuilder<S> {
     /// mock auth server in development — without relying on the process-wide
     /// `CS_CTS_HOST`, which would redirect every other CTS client sharing the
     /// process.
+    ///
+    /// This does not change which tokens are accepted: they are still verified
+    /// against the CTS for the CRN's region. Tokens from any other CTS are
+    /// refused unless the builder is told to
+    /// [`skip_token_verification`](Self::skip_token_verification).
     pub fn base_url(mut self, url: url::Url) -> Self {
         self.base_url_override = Some(url);
         self
@@ -296,6 +318,7 @@ mod workspace_verification_tests {
         let crn = crn_with_workspace(WS);
 
         let strategy = AccessKeyStrategy::builder(crn, test_access_key())
+            .skip_token_verification()
             .base_url(server.url(""))
             .build()
             .expect("builder");
@@ -318,6 +341,7 @@ mod workspace_verification_tests {
         let crn = crn_with_workspace(CRN_WS);
 
         let strategy = AccessKeyStrategy::builder(crn, test_access_key())
+            .skip_token_verification()
             .base_url(server.url(""))
             .build()
             .expect("builder");
@@ -362,6 +386,7 @@ mod workspace_verification_tests {
             .expect("CRN with service_name parses");
 
         let strategy = AccessKeyStrategy::builder(crn, test_access_key())
+            .skip_token_verification()
             .base_url(server.url(""))
             .build()
             .expect("CRN with service_name should construct a strategy");
@@ -418,6 +443,7 @@ mod workspace_verification_tests {
         store.save(&stored).await;
 
         let strategy = AccessKeyStrategy::builder(crn_with_workspace(CRN_WS), test_access_key())
+            .skip_token_verification()
             .base_url(server.url(""))
             .with_token_store(std::sync::Arc::clone(&store))
             .build()
@@ -448,6 +474,7 @@ mod workspace_verification_tests {
         let crn = crn_with_workspace(CRN_WS);
 
         let strategy = AccessKeyStrategy::builder(crn, test_access_key())
+            .skip_token_verification()
             .base_url(server.url(""))
             .build()
             .expect("builder");

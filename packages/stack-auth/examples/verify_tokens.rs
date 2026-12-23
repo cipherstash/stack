@@ -1,6 +1,6 @@
 //! Fetches a token from the real CTS and verifies it before using it.
 //!
-//! `verify_tokens` checks each token against the signing keys CTS publishes
+//! A strategy checks each token against the signing keys CTS publishes
 //! at `<issuer>/.well-known/jwks.json`, where the issuer is the CTS that
 //! serves the workspace's region. This is the live check that CTS's tokens
 //! and keys are what the verifier expects (RS256, that issuer, a key it
@@ -18,7 +18,7 @@ use stack_auth::{AuthStrategy, AutoStrategy};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt::init();
 
-    let strategy = AutoStrategy::builder().verify_tokens().detect()?;
+    let strategy = AutoStrategy::detect()?;
     let token = strategy.get_token().await?;
 
     #[allow(clippy::print_stdout)]

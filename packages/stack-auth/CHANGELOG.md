@@ -1,6 +1,15 @@
 
 ## [Unreleased]
 
+### ⚠ Breaking changes
+
+- Strategies verify every CTS access token before handing it out, against the
+  signing keys published by the CTS for the workspace's region. A token from any
+  other CTS, such as a local mock reached through `base_url()` or `CS_CTS_HOST`,
+  is refused with `AuthError::InvalidToken`: call `skip_token_verification()` on
+  the strategy's builder to use one. A device session whose workspace cannot be
+  read now fails to build. See "Verifying tokens" in the README.
+
 ### Features
 
 - The HTTPS client offers the hybrid post-quantum key exchange `X25519MLKEM768`

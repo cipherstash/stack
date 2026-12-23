@@ -86,7 +86,7 @@ impl AutoStrategy {
             access_key: None,
             crn: None,
             transport: None,
-            verify_tokens: false,
+            verify_tokens: true,
         }
     }
 
@@ -212,12 +212,13 @@ impl AutoStrategyBuilder {
         self
     }
 
-    /// Verify every token the detected strategy returns, against the CTS that
-    /// serves the workspace's region. See
-    /// [`AccessKeyStrategyBuilder::verify_tokens`](crate::AccessKeyStrategyBuilder::verify_tokens)
-    /// and [`DeviceSessionStrategyBuilder::verify_tokens`](crate::DeviceSessionStrategyBuilder::verify_tokens).
-    pub fn verify_tokens(mut self) -> Self {
-        self.verify_tokens = true;
+    /// Let the detected strategy hand tokens out without verifying them
+    /// against the CTS that serves the workspace's region, which it does by
+    /// default. For what is checked, and why skipping it is dangerous, see
+    /// [`AccessKeyStrategyBuilder::skip_token_verification`](crate::AccessKeyStrategyBuilder::skip_token_verification)
+    /// and [`DeviceSessionStrategyBuilder::skip_token_verification`](crate::DeviceSessionStrategyBuilder::skip_token_verification).
+    pub fn skip_token_verification(mut self) -> Self {
+        self.verify_tokens = false;
         self
     }
 

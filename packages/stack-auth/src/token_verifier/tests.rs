@@ -1300,9 +1300,9 @@ mod given_each_rs256_backend {
     }
 }
 
-/// Each strategy builder's `verify_tokens`, end to end
-/// through a stub CTS.
-mod given_a_strategy_that_verifies_tokens {
+/// Verification by each strategy, end to end through a stub CTS. Nothing here
+/// asks for it: it is on unless a builder skips it.
+mod given_a_strategy {
     use super::*;
     use crate::test_support::signing::{claims as cts_claims, StubCts};
     use crate::{
@@ -1351,7 +1351,6 @@ mod given_a_strategy_that_verifies_tokens {
         AccessKeyStrategy::builder(crn(), key())
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(cts))
-            .verify_tokens()
             .build()
             .unwrap()
             .get_token()
@@ -1375,7 +1374,7 @@ mod given_a_strategy_that_verifies_tokens {
     }
 
     #[tokio::test]
-    async fn verify_tokens_trusts_the_regions_cts_not_the_auth_url() {
+    async fn verification_trusts_the_regions_cts_not_the_auth_url() {
         // The auth URL is overridden, as `CS_CTS_HOST` or `base_url` would;
         // the issuer the strategy trusts is still the region's CTS, and that
         // is where it asks for keys. The token names the region's CTS too,
@@ -1394,7 +1393,7 @@ mod given_a_strategy_that_verifies_tokens {
     }
 
     #[tokio::test]
-    async fn verify_tokens_refuses_a_token_from_the_overridden_auth_url() {
+    async fn verification_refuses_a_token_from_the_overridden_auth_url() {
         let cts = cts(KEY_A.jwt(cts_claims(AUTH_URL, WORKSPACE)));
 
         let err = access_key(&cts).await.unwrap_err();
@@ -1440,7 +1439,6 @@ mod given_a_strategy_that_verifies_tokens {
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(&cts))
             .audience("ap-southeast-2.aws.viturhosted.net")
-            .verify_tokens()
             .build()
             .unwrap();
 
@@ -1458,7 +1456,6 @@ mod given_a_strategy_that_verifies_tokens {
         let strategy = AccessKeyStrategy::builder(crn(), key())
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(&cts))
-            .verify_tokens()
             .build()
             .unwrap();
         assert!(
@@ -1487,7 +1484,6 @@ mod given_a_strategy_that_verifies_tokens {
         let strategy = AccessKeyStrategy::builder(crn(), key())
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(&cts))
-            .verify_tokens()
             .build()
             .unwrap();
 
@@ -1511,18 +1507,70 @@ mod given_a_strategy_that_verifies_tokens {
     }
 
     #[tokio::test]
-    async fn without_verification_no_keys_are_fetched() {
+    async fn the_access_key_strategy_can_skip_verification() {
         let cts = cts(forged());
         let strategy = AccessKeyStrategy::builder(crn(), key())
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(&cts))
+            .skip_token_verification()
             .build()
             .unwrap();
 
-        assert!(strategy.get_token().await.is_ok(), "verification is opt-in");
+        assert_unverified(&cts, strategy.get_token().await);
+    }
+
+    #[tokio::test]
+    async fn the_oidc_federation_strategy_can_skip_verification() {
+        let cts = cts(forged());
+        let provider = OidcProviderFn::new(|| async { Ok(SecretToken::new("provider.jwt.value")) });
+        let strategy = OidcFederationStrategy::builder(crn(), provider)
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(Arc::clone(&cts))
+            .skip_token_verification()
+            .build()
+            .unwrap();
+
+        assert_unverified(&cts, strategy.get_token().await);
+    }
+
+    #[tokio::test]
+    async fn the_device_session_strategy_can_skip_verification() {
+        let cts = cts(String::new());
+        let region = Region::aws("ap-southeast-2").unwrap();
+        let session = crate::test_support::raw_token(&forged());
+        let strategy = DeviceSessionStrategy::with_token(region, "client-id", session)
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(Arc::clone(&cts))
+            .skip_token_verification()
+            .build()
+            .unwrap();
+
+        assert_unverified(&cts, strategy.get_token().await);
+    }
+
+    #[tokio::test]
+    async fn the_auto_strategy_can_skip_verification() {
+        let cts = cts(forged());
+        let strategy = AutoStrategy::builder()
+            .with_access_key("CSAKkeyId.keySecret")
+            .with_workspace_crn(crn())
+            .transport(Arc::clone(&cts))
+            .skip_token_verification()
+            .detect()
+            .unwrap();
+
+        assert_unverified(&cts, strategy.get_token().await);
+    }
+
+    /// The forged token came back, and nothing asked for keys to check it.
+    fn assert_unverified(cts: &StubCts, result: Result<ServiceToken, AuthError>) {
+        assert!(
+            result.is_ok(),
+            "a skipped verification should hand out the forged token, got {result:?}"
+        );
         assert!(
             cts.jwks_requests().is_empty(),
-            "no keys should be fetched when verification is off"
+            "no keys should be fetched when verification is skipped"
         );
     }
 
@@ -1531,7 +1579,6 @@ mod given_a_strategy_that_verifies_tokens {
         OidcFederationStrategy::builder(crn(), provider)
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(cts))
-            .verify_tokens()
             .build()
             .unwrap()
             .get_token()
@@ -1559,7 +1606,6 @@ mod given_a_strategy_that_verifies_tokens {
         let strategy = OidcFederationStrategy::builder(crn(), provider)
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(&cts))
-            .verify_tokens()
             .build()
             .unwrap();
         assert!(
@@ -1580,7 +1626,6 @@ mod given_a_strategy_that_verifies_tokens {
         DeviceSessionStrategy::with_token(region, "client-id", crate::test_support::raw_token(jwt))
             .base_url(AUTH_URL.parse().unwrap())
             .transport(Arc::clone(cts))
-            .verify_tokens()
             .build()
             .unwrap()
             .get_token()
@@ -1616,7 +1661,6 @@ mod given_a_strategy_that_verifies_tokens {
         let cts = cts(String::new());
         let result = DeviceSessionStrategy::with_workspace_store(ws_store)
             .transport(Arc::clone(&cts))
-            .verify_tokens()
             .build()
             .unwrap()
             .get_token()
@@ -1653,7 +1697,6 @@ mod given_a_strategy_that_verifies_tokens {
             .with_access_key("CSAKkeyId.keySecret")
             .with_workspace_crn(crn())
             .transport(Arc::clone(&cts))
-            .verify_tokens()
             .detect()
             .unwrap();
 

@@ -62,7 +62,7 @@ impl DeviceSessionStrategy {
             transport: None,
             expected_workspace: None,
             expected_region: None,
-            verify_tokens: false,
+            verify_tokens: true,
         }
     }
 
@@ -81,7 +81,7 @@ impl DeviceSessionStrategy {
             transport: None,
             expected_workspace: None,
             expected_region: None,
-            verify_tokens: false,
+            verify_tokens: true,
         }
     }
 
@@ -97,7 +97,7 @@ impl DeviceSessionStrategy {
             transport: None,
             expected_workspace: None,
             expected_region: None,
-            verify_tokens: false,
+            verify_tokens: true,
         }
     }
 
@@ -147,8 +147,11 @@ pub struct DeviceSessionStrategyBuilder {
 }
 
 impl DeviceSessionStrategyBuilder {
-    /// Verify every token before [`get_token`](AuthStrategy::get_token)
-    /// returns it, against the CTS that serves the session's region.
+    /// Hand tokens out without verifying them.
+    ///
+    /// By default every token is checked before
+    /// [`get_token`](AuthStrategy::get_token) returns it, against the CTS that
+    /// serves the session's region.
     ///
     /// The token must be signed with RS256 by a key that issuer publishes at
     /// `<issuer>/.well-known/jwks.json`, name that issuer as `iss`, and be
@@ -171,13 +174,22 @@ impl DeviceSessionStrategyBuilder {
     /// from [`base_url`](Self::base_url), `CS_CTS_HOST` or the saved token's
     /// own `iss`, so redirecting where tokens are requested does not change
     /// which tokens are accepted.
-    pub fn verify_tokens(mut self) -> Self {
-        self.verify_tokens = true;
+    ///
+    /// # Security
+    ///
+    /// With verification off the strategy trusts whatever the auth URL
+    /// returned. Whoever controls that URL, or the token store, can hand the
+    /// client a token that sends its key requests to a ZeroKMS of their
+    /// choosing. Skip verification only for a CTS that is not the region's own
+    /// and that you control, such as a local mock: its tokens name another
+    /// issuer, so they are otherwise refused.
+    pub fn skip_token_verification(mut self) -> Self {
+        self.verify_tokens = false;
         self
     }
 
-    /// The auto strategy's [`verify_tokens`](Self::verify_tokens) setting,
-    /// handed through.
+    /// The auto strategy's verification setting, handed through: on unless it
+    /// was told to [`skip_token_verification`](Self::skip_token_verification).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn verify_tokens_if(mut self, verify_tokens: bool) -> Self {
         self.verify_tokens = verify_tokens;
@@ -189,10 +201,9 @@ impl DeviceSessionStrategyBuilder {
     /// Every token returned by `get_token` is checked against the CRN's
     /// workspace, failing with [`AuthError::WorkspaceMismatch`] if it belongs
     /// to another one — as [`AccessKeyStrategy`](crate::AccessKeyStrategy)
-    /// does. Only the workspace ID is compared, not the region. With
-    /// [`verify_tokens`](Self::verify_tokens), a saved session is verified
-    /// against the CTS for the CRN's region rather than the region saved
-    /// with it.
+    /// does. Only the workspace ID is compared, not the region. A saved
+    /// session is verified against the CTS for the CRN's region rather than
+    /// the region saved with it.
     ///
     /// For a strategy built with [`with_profile`](DeviceSessionStrategy::with_profile),
     /// the token is also loaded from that workspace's directory rather than
@@ -233,6 +244,11 @@ impl DeviceSessionStrategyBuilder {
     /// CTS, or a local mock auth server in development — without relying on the
     /// process-wide `CS_CTS_HOST`, which would redirect every other CTS client
     /// sharing the process.
+    ///
+    /// This does not change which tokens are accepted: they are still verified
+    /// against the CTS for the session's region. Tokens from any other CTS are
+    /// refused unless the builder is told to
+    /// [`skip_token_verification`](Self::skip_token_verification).
     pub fn base_url(mut self, url: url::Url) -> Self {
         self.base_url_override = Some(url);
         self
@@ -478,12 +494,31 @@ mod tests {
 
         let strategy = DeviceSessionStrategy::with_token(region, "my-client", token)
             .base_url(base_url())
+            .skip_token_verification()
             .build()
             .expect("build should succeed even when the CRN can't be derived");
 
         assert!(
             strategy.workspace_crn().is_none(),
             "CRN should be None when the token has no decodable workspace claim"
+        );
+    }
+
+    /// Verifying pins the session to its own workspace, so there must be one.
+    #[test]
+    fn build_refuses_a_session_with_no_workspace_claim_unless_verification_is_skipped() {
+        let region = Region::aws("ap-southeast-2").expect("valid region");
+        // A non-JWT access token: the workspace claim can't be decoded, so CRN
+        // derivation is skipped (it is best-effort) but the build still succeeds.
+        let token = raw_token("not-a-jwt");
+
+        let result = DeviceSessionStrategy::with_token(region, "my-client", token)
+            .base_url(base_url())
+            .build();
+
+        assert!(
+            result.is_err(),
+            "a session that cannot be pinned to a workspace should be refused"
         );
     }
 
@@ -523,6 +558,7 @@ mod tests {
         let strategy = DeviceSessionStrategy::with_token(region, "my-client", token)
             .base_url(base_url())
             .workspace_crn(&same)
+            .skip_token_verification()
             .build()
             .expect("build should succeed");
 
@@ -532,7 +568,7 @@ mod tests {
             .expect("matching workspace should pass");
     }
 
-    /// Saved sessions built with `verify_tokens()`, refreshed or verified
+    /// Saved sessions built with verification on, refreshed or verified
     /// through a stub CTS.
     #[cfg(not(target_arch = "wasm32"))]
     mod given_a_verified_saved_session {
@@ -606,7 +642,6 @@ mod tests {
             let strategy = DeviceSessionStrategy::with_workspace_store(ws_store)
                 .base_url("https://auth.example.com/".parse().expect("valid url"))
                 .transport(cts)
-                .verify_tokens()
                 .build()
                 .expect("build should succeed for a session of this workspace");
             (&strategy).get_token().await
@@ -652,7 +687,6 @@ mod tests {
                 .base_url("https://auth.example.com/".parse().expect("valid url"))
                 .transport(Arc::clone(&cts))
                 .workspace_crn(&sydney)
-                .verify_tokens()
                 .build()
                 .expect("build should succeed for a session of the CRN's workspace");
             let result = (&strategy).get_token().await;
