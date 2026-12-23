@@ -4,7 +4,8 @@ use recipher_aead::plaintext::{
     Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
 };
 use recipher_aead::ScalarOrNull;
-use recipher_normalize::{Normalized, Terms};
+use recipher_normalize::{NormalizeError, Normalized};
+use vitaminc_prf::IntoPrfContext as _;
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
@@ -17,9 +18,9 @@ use crate::encrypt::{
     PathLabelling, WalkError,
 };
 use crate::field_reference::QueryInput;
-use crate::index::{EqualityTerm, TermError};
+use crate::index::{equality_of_normalized, EqualityTerm, TermError};
 use crate::target::{Equality, IndexSpec};
-use crate::{EmptyError, Error, KeysetCipher, Pending, StackCipherText};
+use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Derive the equality term of the value: the equality index, as a
 /// declaration.
@@ -79,36 +80,33 @@ impl<Segment> PathLabelling<Segment> for Equality {}
 /// bind: a term is never derived under a bind.
 impl<P> PartitionDeclaration for Path<Equality, P> where P: IntoPath {}
 
-/// What the walk stages for an equality term.
+/// What the walk stages for an equality term: the normalized scalar.
 ///
-/// Only the sink of an equality term makes one.
-pub struct EqualityStaged(TermStaged);
-
-/// What the walk gave an equality term.
-enum TermStaged {
-    /// The normalized scalar of each term that the walk gave. One, for a
-    /// value that has an equality term. The bytes of each are wiped when
-    /// they are dropped.
-    Terms(Vec<recipher_normalize::Term>),
-    /// Why the index refused the value: text that it cannot normalize.
-    Refused(TermError),
-}
+/// A null of any type has a normalized form: the null of
+/// `recipher-normalize`. The bytes of a normalized scalar are wiped when
+/// it is dropped.
+///
+/// Only the sink of an equality term makes one. The type is public
+/// because it is an associated type of a public trait. Its field is
+/// private.
+pub struct EqualityStaged(Normalized);
 
 impl EqualityStaged {
-    /// What the sink of `recipher-normalize` writes, when `walk` gives it
-    /// one scalar or one null.
+    /// The normalized form of one scalar, or of a null.
     ///
-    /// The index's own refusal does not stop the walk. It is kept, and
-    /// the fold refuses the value with it. Any other error stops the walk.
-    fn from_walk(
-        walk: impl FnOnce(Terms<'_, WalkError>) -> Result<(), WalkError>,
-    ) -> Result<Self, WalkError> {
-        let mut terms = Vec::new();
-        match walk(Terms::new(&mut terms)) {
-            Ok(()) => Ok(Self(TermStaged::Terms(terms))),
-            Err(error) => TermError::of_normalize(&error)
-                .map(|refused| Self(TermStaged::Refused(refused)))
-                .ok_or(error),
+    /// # Errors
+    ///
+    /// The [`TermError`] of a value with no equality term, such as a
+    /// boolean, or of text that has no normal form. The error stops the
+    /// walk, and names no place.
+    fn normalize(ty: Option<Logical>, value: Physical<'_>) -> Result<Self, WalkError> {
+        match recipher_normalize::normalize(ty, value) {
+            Ok(normalized) => Ok(Self(normalized)),
+            // A kind with no equality domain, such as a boolean.
+            Err(NormalizeError::NoDomain) if matches!(ty, None | Some(Logical::Undefined)) => {
+                Err(TermError::NoEqualityTerm.into_walk_error())
+            }
+            Err(error) => Err(TermError::Normalize(error).into_walk_error()),
         }
     }
 }
@@ -116,10 +114,8 @@ impl EqualityStaged {
 /// The sink of an equality term: one scalar, or a null. It returns the
 /// normalized scalar.
 ///
-/// A value that the index cannot normalize does not stop the walk. The
-/// sink returns the reason, and the fold refuses the value with it before
-/// any key is requested. So the other sink of the walk, such as the sink
-/// of a ciphertext, still gets the value.
+/// A value that the index refuses stops the walk, before any key is
+/// requested.
 pub struct EqualitySink;
 
 /// An equality term takes a scalar or a null. `checked()` returns a sink
@@ -137,17 +133,19 @@ impl Sink for EqualitySink {
 
 impl TakesScalar for EqualitySink {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<EqualityStaged, WalkError> {
-        EqualityStaged::from_walk(|terms| terms.scalar(ty, value))
+        EqualityStaged::normalize(ty, value)
     }
 }
 
+/// Every null has one term. A typed null is a plain null: equality has no
+/// width, so the type adds nothing.
 impl TakesNull for EqualitySink {
     fn null(self) -> Result<EqualityStaged, WalkError> {
-        EqualityStaged::from_walk(|terms| terms.null())
+        EqualityStaged::normalize(None, Physical::Null)
     }
 
-    fn typed_null(self, ty: FixedType) -> Result<EqualityStaged, WalkError> {
-        EqualityStaged::from_walk(|terms| terms.typed_null(ty))
+    fn typed_null(self, _: FixedType) -> Result<EqualityStaged, WalkError> {
+        EqualityStaged::normalize(None, Physical::Null)
     }
 }
 
@@ -218,6 +216,9 @@ impl IndexDeclaration for Equality {
         IndexSpec::Equality
     }
 
+    /// The walk has refused every value that the index refuses. So the
+    /// context is the one check left, and it comes before any key is
+    /// requested.
     fn derive_term<'a, K>(
         self,
         staged: Self::StagedPlaintext,
@@ -227,52 +228,29 @@ impl IndexDeclaration for Equality {
     where
         K: 'static,
     {
-        // The context is checked once, before the term of the value. So a
-        // declaration is refused for its context whatever its value.
-        outer
-            .check()
-            // The paths and the partitions. A bind is never in it.
-            .and_then(|()| {
-                outer
-                    .term()
-                    .ok_or_else(|| Error::Other(Box::new(EmptyError)))
-            })
-            .and_then(|context| {
-                let terms = match staged.0 {
-                    TermStaged::Terms(terms) => terms,
-                    TermStaged::Refused(refused) => return Err(refused.into()),
-                };
-                one_term(terms).map(|normalized| (normalized, context))
-            })
-            .map(|(normalized, context)| {
+        match outer.checked_term() {
+            Ok(context) => {
                 // The view of the call shows the term's context beside the
                 // context of the ciphertext that it is stored with.
                 let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
+                let normalized = staged.0;
+                let prf_context = context.clone().into_prf_context();
                 cipher
-                    .equality_term_under(normalized, context.clone())
+                    .term(move |prf| equality_of_normalized(prf, normalized, prf_context))
                     .under_context(context, stored)
-            })
-            .unwrap_or_else(|error| Pending::failed(cipher, error))
-    }
-}
-
-/// The normalized scalar of the one term of a value: a term at the root.
-/// A value with an equality domain is one scalar, and gives one term. A
-/// null gives the term of a null. A boolean gives no term. The rule is the one that every other equality
-/// term follows (`index::normalized`).
-fn one_term(mut terms: Vec<recipher_normalize::Term>) -> Result<Normalized, Error> {
-    match (terms.pop(), terms.is_empty()) {
-        (Some(term), true) if term.path.steps().is_empty() => Ok(term.normalized),
-        _ => Err(TermError::NoEqualityTerm.into()),
+            }
+            Err(error) => Pending::failed(cipher, error),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encrypt::traits::StageError;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
-    use crate::{Encrypt, StackCipher};
+    use crate::{EmptyError, Encrypt, Error, StackCipher};
 
     // A declaration that can run has a component in its context, so no public
     // call reaches a context with none. The tests call the step itself.
@@ -285,7 +263,7 @@ mod tests {
     ) -> Result<EqualityTerm, Error> {
         let staged = value
             .visit(equality().sink().checked())
-            .expect("the walk should take the value");
+            .map_err(|refused| Error::from(StageError::of(refused)))?;
         equality()
             .derive_term(staged, &cipher.default_keyset(), &outer)
             .await
@@ -324,27 +302,27 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn refuses_a_bool_for_its_context_first() {
+        async fn refuses_a_bool_before_its_context() {
             let cipher = cipher().await;
 
             let refused = derive(&cipher, true, OuterContext::empty()).await;
 
             assert!(
-                has_no_component(&refused),
-                "the context should be checked before the term of the value, got: {refused:?}"
+                matches!(refused, Err(Error::Term(TermError::NoEqualityTerm))),
+                "the walk should refuse the value before the context is checked, got: {refused:?}"
             );
         }
 
         #[tokio::test]
-        async fn refuses_text_that_it_cannot_normalize_for_its_context_first() {
+        async fn refuses_text_that_it_cannot_normalize_before_its_context() {
             let cipher = cipher().await;
 
             // Unicode 16 assigns no character to U+0378.
             let refused = derive(&cipher, "\u{0378}", OuterContext::empty()).await;
 
             assert!(
-                has_no_component(&refused),
-                "the context should be checked before the text is normalized, got: {refused:?}"
+                matches!(refused, Err(Error::Term(TermError::Normalize(_)))),
+                "the walk should refuse the text before the context is checked, got: {refused:?}"
             );
         }
     }

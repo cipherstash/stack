@@ -14,7 +14,9 @@ use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, Partition,
     PartitionDeclaration, Path, PathDeclaration, PathLabelling,
 };
-use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes};
+use crate::op::{
+    AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes,
+};
 use crate::target::IndexSpec;
 use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 
@@ -69,16 +71,7 @@ where
     note = "an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`"
 )]
 pub trait IndexDeclaration:
-    EncryptFold<GivenPartitions = (), GivenBinds = ()>
-    + OperatorAnswer<Eq>
-    + OperatorAnswer<Lt>
-    + OperatorAnswer<Lte>
-    + OperatorAnswer<Gt>
-    + OperatorAnswer<Gte>
-    + OperatorAnswer<Between>
-    + OperatorAnswer<Matches>
-    + Clone
-    + 'static
+    EncryptFold<GivenPartitions = (), GivenBinds = ()> + AnswersEachOperator + Clone + 'static
 {
     /// The term that this index derives.
     #[doc(hidden)]

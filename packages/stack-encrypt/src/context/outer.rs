@@ -4,7 +4,7 @@ use crate::context::path::PATH;
 use crate::context::{frame_of, named, value_in, GivenComponents};
 use crate::encrypt::outputs::StoredLabels;
 use crate::error::refusal::{self, Reason};
-use crate::{ContextPiece, Error, PassthroughFrame};
+use crate::{ContextPiece, EmptyError, Error, PassthroughFrame};
 
 /// The accumulator of the fold of a declaration: the context that the
 /// declaration says.
@@ -387,6 +387,18 @@ impl OuterContext {
     /// The context of a term, or `None` when it has no component.
     pub(crate) fn term(&self) -> Option<ContextPiece<'static>> {
         tree(self.in_a_term())
+    }
+
+    /// The context of a term, after [`check`](Self::check) passes.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`check`](Self::check), then an [`EmptyError`] when
+    /// the context has no component.
+    pub(crate) fn checked_term(&self) -> Result<ContextPiece<'static>, Error> {
+        self.check()?;
+        self.term()
+            .ok_or_else(|| Error::Other(Box::new(EmptyError)))
     }
 
     /// The context of a ciphertext, or `None` when it has no component.

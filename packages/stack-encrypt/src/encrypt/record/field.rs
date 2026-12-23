@@ -491,13 +491,16 @@ impl<S> Slot<S> for &mut FieldSlot<S> {
 ///
 /// A record gives the value of each field to the declaration of that
 /// field. The declaration does not know the field's name. So when the
-/// declaration refuses the value for its shape, the error names no field.
-/// `InField` receives the value first and passes it on. When that error
-/// comes back, `InField` adds the field's name to it.
+/// declaration refuses the value for its shape or its type, the error
+/// names no field. `InField` receives the value first and passes it on.
+/// When that error comes back, `InField` adds the field's name to it.
 ///
-/// Two examples are a sequence in a field with a
-/// [`ciphertext()`](crate::encrypt::ciphertext), and a scalar in a field
-/// with a [`sequence()`](crate::encrypt::sequence()).
+/// Three examples:
+///
+/// - a sequence in a field with a
+///   [`ciphertext()`](crate::encrypt::ciphertext);
+/// - a scalar in a field with a [`sequence()`](crate::encrypt::sequence());
+/// - text in a field with [`ore::<u32>()`](crate::encrypt::ore()).
 ///
 /// Only an error about the whole value of the field gets the name. An
 /// error from further inside the value, such as for one element of a
@@ -508,11 +511,12 @@ pub struct InField<S> {
 }
 
 impl<S> InField<S> {
-    /// Return `result`. If `result` is an error about the shape of the
-    /// field's whole value, add the field's name to the error first.
+    /// Return `result`. If `result` is an error about the shape or the
+    /// type of the field's whole value, add the field's name to the error
+    /// first.
     fn named<T>(name: &'static str, result: Result<T, WalkError>) -> Result<T, WalkError> {
         result.map_err(|error| match error {
-            EncryptError::Shape(refusal) if is_a_wrong_shape(&refusal) => {
+            EncryptError::Shape(refusal) if is_about_the_whole_value(&refusal) => {
                 let place = PlacePath::new(vec![Step::Key(name.to_owned())]);
                 EncryptError::Shape(Refusal::new(refusal.reason(), place))
             }
@@ -521,15 +525,19 @@ impl<S> InField<S> {
     }
 }
 
-/// Whether `refusal` is about the shape of a whole value: the value is
-/// not a scalar, not a sequence, or not a map. Such a refusal has an empty
-/// path, because nothing has added a place to it yet.
-fn is_a_wrong_shape(refusal: &Refusal) -> bool {
-    let wrong_shape = matches!(
+/// Whether `refusal` is about the whole value of a field. The value is
+/// not a scalar, not a sequence, or not a map. Or the value is a scalar of
+/// a type that the sink does not take. Such a refusal has an empty path,
+/// because nothing has added a place to it yet.
+fn is_about_the_whole_value(refusal: &Refusal) -> bool {
+    let whole_value = matches!(
         refusal.reason(),
-        Unencryptable::NotAScalar | Unencryptable::NotASequence | Unencryptable::NotAMap
+        Unencryptable::NotAScalar
+            | Unencryptable::NotASequence
+            | Unencryptable::NotAMap
+            | Unencryptable::WrongType
     );
-    wrong_shape && refusal.path().steps().is_empty()
+    whole_value && refusal.path().steps().is_empty()
 }
 
 /// `InField` accepts a value of every shape, as the sink that it wraps

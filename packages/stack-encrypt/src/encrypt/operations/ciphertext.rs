@@ -132,6 +132,15 @@ pub(crate) fn not_a_scalar() -> WalkError {
     ))
 }
 
+/// The error for a scalar that an index does not take. An order index
+/// gives it for a scalar that does not convert to the declared type.
+pub(crate) fn wrong_type() -> WalkError {
+    EncryptError::Shape(Refusal::new(
+        Unencryptable::WrongType,
+        PlacePath::new(Vec::new()),
+    ))
+}
+
 /// A ciphertext takes a scalar or a null. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a scalar.

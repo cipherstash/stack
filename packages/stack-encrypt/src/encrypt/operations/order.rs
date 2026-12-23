@@ -8,26 +8,25 @@ use recipher_aead::plaintext::{
 };
 use recipher_aead::EncryptRef;
 use recipher_normalize::{Normalize as _, NormalizeError};
+use vitaminc_hmac::HmacSha256Prf;
 use vitaminc_ore::{Order, OrderPlaintext};
+use vitaminc_prf::{Context, IntoPrfContext as _};
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
-use crate::encrypt::operations::not_a_scalar;
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
+use crate::encrypt::operations::{not_a_scalar, wrong_type};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, WalkError,
 };
-use crate::error::refusal::{self, Reason};
-use crate::index::{ore_block_takes, target_of, TermError};
-use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, Operator, OperatorAnswer};
+use crate::index::{self, target_of, TermError};
+use crate::op::{AnswersEachOperator, Operator, OperatorAnswer};
 use crate::target::{IndexSpec, Ope, Ore, OreBlock};
-use crate::{
-    ContextPiece, EmptyError, Encrypt, Error, KeysetCipher, Orderable, Pending, StackCipherText,
-};
+use crate::{Encrypt, KeysetCipher, Orderable, Pending, StackCipherText};
 
 /// Derive the ORE term of a value of the type `T`: the order index [`Ore`],
 /// as a declaration.
@@ -67,7 +66,7 @@ use crate::{
 /// not check the value. The index converts each scalar to `T`, as a record
 /// plan converts a value to the type of its field. A scalar that does not
 /// convert is refused with
-/// [`Reason::FieldType`], before
+/// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType), before
 /// any key is requested.
 pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
     OrderIndex::new(Ore)
@@ -150,119 +149,125 @@ impl<S: Copy, T> Clone for OrderIndex<S, T> {
 
 impl<S: Copy, T> Copy for OrderIndex<S, T> {}
 
-/// The scheme of an order index: what it refuses of an order encoding,
-/// and the term that it derives from one.
+/// The scheme of an order index: the output key of its term, what it
+/// refuses of an order encoding, and the term that it derives from one.
 ///
-/// Each of the three order indexes implements this trait. The rest of an
-/// order index is the same for the three, so it is written once, for any
-/// `S` with this trait.
+/// [`Ore`], [`Ope`], and [`OreBlock`] implement this trait. An order index
+/// holds its scheme as a value, and calls its methods. The rest of an
+/// order index is the same for the three, so it is written once.
 ///
-/// A scheme says which operators it answers ([`OperatorAnswer`]). An order
-/// index answers the same.
+/// A scheme says which operators it answers ([`AnswersEachOperator`]). An
+/// order index answers the same.
 ///
 /// The module of the trait is private, so only this crate implements it.
-pub trait OrderScheme:
-    Copy
-    + OperatorAnswer<Eq>
-    + OperatorAnswer<Lt>
-    + OperatorAnswer<Lte>
-    + OperatorAnswer<Gt>
-    + OperatorAnswer<Gte>
-    + OperatorAnswer<Between>
-    + OperatorAnswer<Matches>
-    + 'static
-{
+pub trait OrderScheme: AnswersEachOperator + Copy + Send + Sync + 'static {
     /// The scheme as data. Its [`output_key`](IndexSpec::output_key) is the output key of
     /// the term: `ore`, `ope`, or `ore_block`.
-    fn spec() -> IndexSpec;
+    fn spec(self) -> IndexSpec;
 
-    /// Why the scheme refuses `encoding`, before any key is requested.
-    fn refusal(encoding: &OrderPlaintext) -> Result<(), TermError>;
+    /// Why the scheme refuses `encoding`. No key is needed to check it.
+    ///
+    /// # Errors
+    ///
+    /// The reason that the scheme has no term for `encoding`.
+    fn check(self, encoding: &OrderPlaintext) -> Result<(), TermError>;
 
-    /// The term of `encoding` under `context`, in its frozen encoding.
-    fn term_under<'a, K>(
-        cipher: &'a KeysetCipher<'_, K>,
-        encoding: OrderPlaintext,
-        context: ContextPiece<'static>,
-    ) -> Pending<'a, Vec<u8>, K>;
+    /// The term of `encoding` under the key `prf` and `context`, in its
+    /// frozen encoding.
+    ///
+    /// # Errors
+    ///
+    /// Why the scheme or the PRF failed.
+    fn derive(
+        self,
+        prf: &HmacSha256Prf,
+        encoding: &OrderPlaintext,
+        context: Context<'_>,
+    ) -> Result<Vec<u8>, TermError>;
 }
 
 /// A CLLW ORE term is defined for every encoding of an [`Orderable`] type.
+/// The term is the raw CLLW ciphertext, as [`OreTerm::as_bytes`] gives it.
+///
+/// [`OreTerm::as_bytes`]: crate::index::OreTerm::as_bytes
 impl OrderScheme for Ore {
-    fn spec() -> IndexSpec {
+    fn spec(self) -> IndexSpec {
         IndexSpec::Ore
     }
 
-    fn refusal(_: &OrderPlaintext) -> Result<(), TermError> {
+    fn check(self, _: &OrderPlaintext) -> Result<(), TermError> {
         Ok(())
     }
 
-    fn term_under<'a, K>(
-        cipher: &'a KeysetCipher<'_, K>,
-        encoding: OrderPlaintext,
-        context: ContextPiece<'static>,
-    ) -> Pending<'a, Vec<u8>, K> {
-        cipher.ore_term_under(encoding, context)
+    fn derive(
+        self,
+        prf: &HmacSha256Prf,
+        encoding: &OrderPlaintext,
+        context: Context<'_>,
+    ) -> Result<Vec<u8>, TermError> {
+        index::ore(prf, encoding, context).map(|term| term.as_ref().to_vec())
     }
 }
 
-/// As for [`Ore`].
+/// As for [`Ore`]. The term is the raw CLLW ciphertext, as
+/// [`OpeTerm::as_bytes`] gives it.
+///
+/// [`OpeTerm::as_bytes`]: crate::index::OpeTerm::as_bytes
 impl OrderScheme for Ope {
-    fn spec() -> IndexSpec {
+    fn spec(self) -> IndexSpec {
         IndexSpec::Ope
     }
 
-    fn refusal(_: &OrderPlaintext) -> Result<(), TermError> {
+    fn check(self, _: &OrderPlaintext) -> Result<(), TermError> {
         Ok(())
     }
 
-    fn term_under<'a, K>(
-        cipher: &'a KeysetCipher<'_, K>,
-        encoding: OrderPlaintext,
-        context: ContextPiece<'static>,
-    ) -> Pending<'a, Vec<u8>, K> {
-        cipher.ope_term_under(encoding, context)
+    fn derive(
+        self,
+        prf: &HmacSha256Prf,
+        encoding: &OrderPlaintext,
+        context: Context<'_>,
+    ) -> Result<Vec<u8>, TermError> {
+        index::ope(prf, encoding, context).map(|term| term.as_ref().to_vec())
     }
 }
 
-/// Block ORE refuses text whose encoding is too long, or ends in NUL.
+/// Block ORE refuses text whose encoding is too long, or ends in NUL. The
+/// term is the serialised ore-rs ciphertext, as
+/// [`OreBlockTerm::as_bytes`] gives it.
+///
+/// [`OreBlockTerm::as_bytes`]: crate::index::OreBlockTerm::as_bytes
 impl OrderScheme for OreBlock {
-    fn spec() -> IndexSpec {
+    fn spec(self) -> IndexSpec {
         IndexSpec::OreBlock
     }
 
-    fn refusal(encoding: &OrderPlaintext) -> Result<(), TermError> {
-        ore_block_takes(encoding)
+    fn check(self, encoding: &OrderPlaintext) -> Result<(), TermError> {
+        index::ore_block_takes(encoding)
     }
 
-    fn term_under<'a, K>(
-        cipher: &'a KeysetCipher<'_, K>,
-        encoding: OrderPlaintext,
-        context: ContextPiece<'static>,
-    ) -> Pending<'a, Vec<u8>, K> {
-        cipher.ore_block_term_under(encoding, context)
+    fn derive(
+        self,
+        prf: &HmacSha256Prf,
+        encoding: &OrderPlaintext,
+        context: Context<'_>,
+    ) -> Result<Vec<u8>, TermError> {
+        index::ore_block(prf, encoding, context).map(ore_rs::Term::into_bytes)
     }
 }
 
-/// What the walk stages for an order term.
+/// What the walk stages for an order term: the order encoding of the one
+/// scalar, or `None` for a null. The bytes of an encoding are wiped when it
+/// is dropped.
 ///
-/// Only the sink of an order term makes one.
-pub struct OrderStaged(Encoding);
-
-/// What the walk gave an order term.
-enum Encoding {
-    /// The order encoding of the one scalar, at the target of the declared
-    /// type. Its bytes are wiped when it is dropped.
-    Scalar(OrderPlaintext),
-    /// A null. A null has no order term.
-    Null,
-    /// Why the index refused the value.
-    Refused(Error),
-}
+/// Only the sink of an order term makes one. The type is public because
+/// it is an associated type of a public trait. Its field is private, so no
+/// caller outside this module reads the encoding.
+pub struct OrderStaged(Option<OrderPlaintext>);
 
 impl OrderStaged {
-    /// What the sink of the scheme `S` over the declared type `T` stages
-    /// for one scalar: its encoding at the target of `T`.
+    /// The order encoding of one scalar at the target of the declared type
+    /// `T`, if `scheme` takes it.
     ///
     /// The walk gives a scalar at the type of the value. A value of the
     /// declared type has the term that the older index derives for that
@@ -276,71 +281,49 @@ impl OrderStaged {
     /// - Text, a date, a timestamp, and a decimal take only a target of
     ///   their own kind.
     ///
-    /// A scalar that does not convert is refused with
-    /// [`Reason::FieldType`], the reason that a record plan gives. So is a
-    /// scalar with no order, such as a boolean. A float is not converted to
-    /// an integer, nor an integer to a float.
+    /// # Errors
     ///
-    /// The refusal does not stop the walk. It is kept, and the fold
-    /// refuses the value with it before any key is requested.
-    fn of_scalar<S: OrderScheme, T: OrderValue>(
+    /// Each error stops the walk:
+    ///
+    /// - [`Unencryptable::WrongType`](recipher_aead::Unencryptable::WrongType)
+    ///   for a scalar that does not convert to `T`, or that has no order,
+    ///   such as a boolean. The crate's error for it is
+    ///   [`Reason::FieldType`](crate::error::refusal::Reason::FieldType).
+    ///   When the scalar is the whole value of a record's field, the error
+    ///   names the field. When the scalar is a row of a batch, the error
+    ///   names the row. An element of a sequence inside a field gets
+    ///   neither name.
+    /// - The [`TermError`] of text with no normal form, or of an encoding
+    ///   that `scheme` does not take. The error names no place.
+    fn encode<S: OrderScheme, T: OrderValue>(
+        scheme: S,
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<Self, WalkError> {
         match Order::new(target_of::<T>()).normalize(ty, value) {
-            Ok(encoding) => Ok(Self::of_encoding::<S>(encoding)),
-            Err(error) => Ok(Self(Encoding::Refused(Self::refusal(error)))),
-        }
-    }
-
-    /// The refusal of a scalar that has no encoding at the declared
-    /// target, for `error`.
-    ///
-    /// A scalar of another kind, one that does not fit the declared width,
-    /// and one with no order are not of the declared type. Text with no
-    /// normal form, or a value that its logical type does not admit, keeps
-    /// the error of the normalizer.
-    fn refusal(error: NormalizeError) -> Error {
-        match error {
-            NormalizeError::Mismatch | NormalizeError::OutOfRange | NormalizeError::NoDomain => {
-                refusal::Error::bad_source(Reason::FieldType).into()
-            }
-            error => TermError::Normalize(error).into(),
-        }
-    }
-
-    /// What the walk staged from the encoding of one scalar: the encoding,
-    /// if the scheme `S` takes it.
-    fn of_encoding<S: OrderScheme>(encoding: OrderPlaintext) -> Self {
-        match S::refusal(&encoding) {
-            Ok(()) => Self(Encoding::Scalar(encoding)),
-            Err(refused) => Self(Encoding::Refused(refused.into())),
-        }
-    }
-
-    /// The order encoding of the scalar, or `None` for a null.
-    ///
-    /// # Errors
-    ///
-    /// Why the index refused the value.
-    fn into_encoding(self) -> Result<Option<OrderPlaintext>, Error> {
-        match self.0 {
-            Encoding::Scalar(encoding) => Ok(Some(encoding)),
-            Encoding::Null => Ok(None),
-            Encoding::Refused(refused) => Err(refused),
+            Ok(encoding) => match scheme.check(&encoding) {
+                Ok(()) => Ok(Self(Some(encoding))),
+                Err(error) => Err(error.into_walk_error()),
+            },
+            Err(
+                NormalizeError::Mismatch | NormalizeError::OutOfRange | NormalizeError::NoDomain,
+            ) => Err(wrong_type()),
+            Err(error) => Err(TermError::Normalize(error).into_walk_error()),
         }
     }
 }
 
-/// The sink of an order term of the scheme `S` over the declared type
-/// `T`: one scalar, or a null. It returns the order encoding of the scalar
-/// at the target of `T`.
+/// The sink of an order term of `scheme` over the declared type `T`: one
+/// scalar, or a null. It returns the order encoding of the scalar at the
+/// target of `T`.
 ///
-/// A value that the index refuses does not stop the walk. The sink returns
-/// the reason, and the fold refuses the value with it before any key is
-/// requested. So the other sink of the walk, such as the sink of a
-/// ciphertext, still gets the value.
-pub struct OrderSink<S, T>(PhantomData<fn() -> (S, T)>);
+/// Every value that the index refuses stops the walk, before any key is
+/// requested. When a scalar does not convert to `T`, the error names the
+/// field or the row of the scalar.
+pub struct OrderSink<S, T> {
+    scheme: S,
+    declared: PhantomData<fn() -> T>,
+}
 
 /// An order term takes a scalar or a null. `checked()` returns a sink that
 /// refuses every other shape when the code runs, as the sink of a
@@ -361,7 +344,7 @@ impl<S: OrderScheme, T: OrderValue> TakesScalar for OrderSink<S, T> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<OrderStaged, WalkError> {
         match (ty, value) {
             (None, Physical::Null) => self.null(),
-            _ => OrderStaged::of_scalar::<S, T>(ty, value),
+            _ => OrderStaged::encode::<S, T>(self.scheme, ty, value),
         }
     }
 }
@@ -369,51 +352,12 @@ impl<S: OrderScheme, T: OrderValue> TakesScalar for OrderSink<S, T> {
 /// A null has no order term.
 impl<S: OrderScheme, T: OrderValue> TakesNull for OrderSink<S, T> {
     fn null(self) -> Result<OrderStaged, WalkError> {
-        Ok(OrderStaged(Encoding::Null))
+        Ok(OrderStaged(None))
     }
 
     fn typed_null(self, _: FixedType) -> Result<OrderStaged, WalkError> {
-        Ok(OrderStaged(Encoding::Null))
+        Ok(OrderStaged(None))
     }
-}
-
-/// The term of what the walk staged for the order index `S`, under the
-/// context of a term in `outer`. `None` for a null: a null has no order
-/// term. No key is requested for a null.
-///
-/// The context is checked first, so a declaration is refused for its
-/// context whatever its value. A value that the index refuses is refused
-/// next. Every refusal comes before any key is requested.
-fn order_term<'a, S, K>(
-    staged: OrderStaged,
-    cipher: &'a KeysetCipher<'_, K>,
-    outer: &OuterContext,
-) -> Pending<'a, Option<Vec<u8>>, K>
-where
-    S: OrderScheme,
-    K: 'static,
-{
-    outer
-        .check()
-        // The paths and the partitions. A bind is never in it.
-        .and_then(|()| {
-            outer
-                .term()
-                .ok_or_else(|| Error::Other(Box::new(EmptyError)))
-        })
-        .and_then(|context| staged.into_encoding().map(|encoding| (encoding, context)))
-        .map(|(encoding, context)| match encoding {
-            Some(encoding) => {
-                // The view of the call shows the term's context beside the
-                // context of the ciphertext that it is stored with.
-                let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
-                S::term_under(cipher, encoding, context.clone())
-                    .under_context(context, stored)
-                    .map(Some)
-            }
-            None => Pending::ready(cipher, Ok(None)),
-        })
-        .unwrap_or_else(|error| Pending::failed(cipher, error))
 }
 
 /// A type that an order index is declared over: the `T` of
@@ -649,9 +593,15 @@ where
     type Sink<'s> = OrderSink<S, T>;
 
     fn sink(&self) -> OrderSink<S, T> {
-        OrderSink(PhantomData)
+        OrderSink {
+            scheme: self.scheme,
+            declared: PhantomData,
+        }
     }
 
+    /// The walk has refused every value that the index refuses. So the
+    /// context is the one check left, and it comes before any key is
+    /// requested.
     fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
@@ -662,10 +612,21 @@ where
         K: 'static,
     {
         let output_key = self.spec().output_key();
-        order_term::<S, K>(staged, cipher, &outer).map(move |term| match term {
-            Some(term) => outputs::term(output_key, term),
-            None => outputs::nothing(),
-        })
+        match (staged.0, outer.checked_term()) {
+            (Some(encoding), Ok(context)) => {
+                // The view of the call shows the term's context beside the
+                // context of the ciphertext that it is stored with.
+                let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
+                let prf_context = context.clone().into_prf_context();
+                cipher
+                    .term(move |prf| self.scheme.derive(prf, &encoding, prf_context))
+                    .under_context(context, stored)
+                    .map(move |term| outputs::term(output_key, term))
+            }
+            // A null has no order term, so the store writes none.
+            (None, Ok(_)) => Pending::ready(cipher, Ok(outputs::nothing())),
+            (_, Err(error)) => Pending::failed(cipher, error),
+        }
     }
 }
 
@@ -692,9 +653,12 @@ where
     type Term = Vec<u8>;
 
     fn spec(&self) -> IndexSpec {
-        S::spec()
+        self.scheme.spec()
     }
 
+    /// As [`fold_encrypt`](EncryptFold::fold_encrypt), but a query of a
+    /// null is refused with [`TermError::NoOrderTerm`]. No query takes a
+    /// null: an order index takes no `Option`.
     fn derive_term<'a, K>(
         self,
         staged: OrderStaged,
@@ -704,7 +668,17 @@ where
     where
         K: 'static,
     {
-        order_term_of_a_value::<S, K>(staged, cipher, outer)
+        match (staged.0, outer.checked_term()) {
+            (Some(encoding), Ok(context)) => {
+                let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
+                let prf_context = context.clone().into_prf_context();
+                cipher
+                    .term(move |prf| self.scheme.derive(prf, &encoding, prf_context))
+                    .under_context(context, stored)
+            }
+            (None, Ok(_)) => Pending::failed(cipher, TermError::NoOrderTerm.into()),
+            (_, Err(error)) => Pending::failed(cipher, error),
+        }
     }
 }
 
@@ -739,29 +713,13 @@ where
     }
 }
 
-/// The order term of what the walk staged, for a query or a term alone. A
-/// null has no order term, so a null is refused here with
-/// [`TermError::NoOrderTerm`]. No query takes a null: an order index takes
-/// no `Option`.
-fn order_term_of_a_value<'a, S, K>(
-    staged: OrderStaged,
-    cipher: &'a KeysetCipher<'_, K>,
-    outer: &OuterContext,
-) -> Pending<'a, Vec<u8>, K>
-where
-    S: OrderScheme,
-    K: 'static,
-{
-    order_term::<S, K>(staged, cipher, outer)
-        .try_map(|term| term.ok_or_else(|| TermError::NoOrderTerm.into()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::encrypt::traits::StageError;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
-    use crate::{Encrypt, StackCipher};
+    use crate::{EmptyError, Encrypt, Error, StackCipher};
 
     // A declaration that can run has a component in its context, so no
     // public call reaches a context with none. The tests call the step
@@ -779,7 +737,7 @@ mod tests {
     {
         let staged = value
             .visit(index.sink().checked())
-            .expect("the walk should take the value");
+            .map_err(|refused| Error::from(StageError::of(refused)))?;
         index
             .derive_term(staged, &cipher.default_keyset(), &outer)
             .await
@@ -822,19 +780,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn refuses_a_bool_for_its_context_first() {
-            let cipher = cipher().await;
-
-            let refused = derive(&cipher, ore::<u32>(), true, OuterContext::empty()).await;
-
-            assert!(
-                has_no_component(&refused),
-                "the context should be checked before the value, got: {refused:?}"
-            );
-        }
-
-        #[tokio::test]
-        async fn refuses_text_too_long_for_block_ore_for_its_context_first() {
+        async fn refuses_text_too_long_for_block_ore_before_its_context() {
             let cipher = cipher().await;
 
             let refused = derive(
@@ -846,8 +792,8 @@ mod tests {
             .await;
 
             assert!(
-                has_no_component(&refused),
-                "the context should be checked before the text, got: {refused:?}"
+                matches!(refused, Err(Error::Term(TermError::OreBlockTooLong))),
+                "the walk should refuse the text before the context is checked, got: {refused:?}"
             );
         }
     }
@@ -915,6 +861,7 @@ mod tests {
 
     mod given_a_scalar_of_another_type {
         use super::*;
+        use crate::error::refusal::Reason;
 
         /// The reason of `refused`, when it refuses an input.
         fn reason(refused: &Result<Vec<u8>, Error>) -> Option<Reason> {

@@ -1050,6 +1050,35 @@ pub trait OperatorAnswer<Op: Operator> {
     type Answer: Answer;
 }
 
+/// A term or an index that states its answer to each operator that the
+/// indexes of a field take: [`Eq`](struct@Eq), [`Lt`], [`Lte`], [`Gt`],
+/// [`Gte`], [`Between`], and [`Matches`](struct@Matches).
+///
+/// The bound is the seven bounds of [`OperatorAnswer`], written once.
+/// Every type with those seven impls has this trait.
+#[doc(hidden)]
+pub trait AnswersEachOperator:
+    OperatorAnswer<Eq>
+    + OperatorAnswer<Lt>
+    + OperatorAnswer<Lte>
+    + OperatorAnswer<Gt>
+    + OperatorAnswer<Gte>
+    + OperatorAnswer<Between>
+    + OperatorAnswer<Matches>
+{
+}
+
+impl<T> AnswersEachOperator for T where
+    T: OperatorAnswer<Eq>
+        + OperatorAnswer<Lt>
+        + OperatorAnswer<Lte>
+        + OperatorAnswer<Gt>
+        + OperatorAnswer<Gte>
+        + OperatorAnswer<Between>
+        + OperatorAnswer<Matches>
+{
+}
+
 /// A term's answer to an operator, as a type: [`Yes`] or [`No`].
 pub trait Answer: answer_sealed::Sealed {}
 mod answer_sealed {
@@ -1354,13 +1383,7 @@ mod tests {
         // (`extra_unused_type_parameters`).
         fn each<I, T>(declared: &[Op], term: PhantomData<T>) -> Vec<&'static str>
         where
-            I: OperatorAnswer<Eq>
-                + OperatorAnswer<Lt>
-                + OperatorAnswer<Lte>
-                + OperatorAnswer<Gt>
-                + OperatorAnswer<Gte>
-                + OperatorAnswer<Between>
-                + OperatorAnswer<Matches>,
+            I: AnswersEachOperator,
             T: OperatorAnswer<Eq, Answer = <I as OperatorAnswer<Eq>>::Answer>
                 + OperatorAnswer<Lt, Answer = <I as OperatorAnswer<Lt>>::Answer>
                 + OperatorAnswer<Lte, Answer = <I as OperatorAnswer<Lte>>::Answer>

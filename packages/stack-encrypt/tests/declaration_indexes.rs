@@ -278,6 +278,40 @@ mod given_a_value_that_the_index_refuses {
             "text with an unassigned code point should be refused, got: {refused:?}"
         );
     }
+
+    /// The walk stops at the refused field. The refusal is the term error,
+    /// and names no place.
+    #[tokio::test]
+    async fn refuses_text_with_no_normal_form_in_a_field_of_a_record() {
+        #[derive(Encrypt)]
+        struct Contact {
+            name: String,
+        }
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = record()
+            .path(segment!("contacts"))
+            .field(
+                "name",
+                ciphertext().index(equality()).path(segment!("name")),
+            )
+            .encrypt(
+                Contact {
+                    name: "a\u{0378}b".to_owned(),
+                },
+                &keyset,
+            )
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert!(
+            matches!(refused, Some(Error::Term(TermError::Normalize(_)))),
+            "the field's text should be refused with its term error, got: {refused:?}"
+        );
+    }
 }
 
 mod given_an_encrypted_value {

@@ -1,10 +1,11 @@
 //! The [`Encrypts`] trait.
 
-use recipher_aead::plaintext::{Sink as _, Step};
+use recipher_aead::plaintext::{Sink as _, SourceError, Step};
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptFold, WalkError};
 use crate::error::refusal::{self, Reason};
+use crate::index::TermError;
 use crate::{Error, Unspecified};
 
 /// A declaration that encrypts a value of the type `V`: the value has the
@@ -270,10 +271,12 @@ impl From<StageError> for refusal::Error {
                     Unencryptable::MissingKey => (Reason::FieldMissing, true),
                     // A record, a sequence, and a ciphertext do not know the
                     // name of a field. `InField` adds the name when the whole
-                    // value of a field has the wrong shape.
+                    // value of a field has the wrong shape or the wrong type.
                     Unencryptable::NotAMap => (Reason::NotAnObject, true),
                     Unencryptable::NotASequence => (Reason::NotAnArray, true),
                     Unencryptable::NotAScalar => (Reason::NotAScalar, true),
+                    // An index that takes values of some types only.
+                    Unencryptable::WrongType => (Reason::FieldType, true),
                     _ => (Reason::Unframeable, false),
                 };
                 let refused = refusal::Error::bad_source(reason);
@@ -293,14 +296,37 @@ impl From<StageError> for refusal::Error {
 }
 
 /// The refusal of a walk, as the crate's error: the refusal that a record
-/// described as data gives for the same value.
+/// described as data gives for the same value. An index that refused a
+/// value stops the walk with its [`TermError`] ([`TermError::into_walk_error`]).
+/// That refusal is the [`Error::Term`] that it holds.
 ///
 /// Hidden from the docs: code outside this crate cannot name
 /// `StageError`.
 #[doc(hidden)]
 impl From<StageError> for Error {
     fn from(refused: StageError) -> Self {
-        refusal::Error::from(refused).into()
+        let refused = match refused.0 {
+            Refused::Walk {
+                error: EncryptError::Source(cause),
+                row,
+            } => match cause.downcast::<TermError>() {
+                Ok(term) => return Error::Term(term),
+                Err(cause) => Refused::Walk {
+                    error: EncryptError::Source(cause),
+                    row,
+                },
+            },
+            refused => refused,
+        };
+        refusal::Error::from(StageError(refused)).into()
+    }
+}
+
+impl TermError {
+    /// This refusal of a value by an index, as the error that stops the
+    /// walk of the value. The crate's error for the walk is this refusal.
+    pub(crate) fn into_walk_error(self) -> WalkError {
+        EncryptError::Source(SourceError::new(self))
     }
 }
 

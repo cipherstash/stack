@@ -20,8 +20,8 @@ mod passthrough;
 mod query;
 mod sequence;
 
-pub(crate) use ciphertext::not_a_scalar;
 pub use ciphertext::{ciphertext, Ciphertext};
+pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
 pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 #[doc(hidden)]

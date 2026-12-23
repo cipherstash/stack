@@ -93,6 +93,14 @@ fn field_type(refused: Option<Error>) -> Option<Reason> {
     }
 }
 
+/// The field and the row that `refused` names, when it refuses an input.
+fn place(refused: &Option<Error>) -> (Option<&str>, Option<usize>) {
+    match refused {
+        Some(Error::Input(refusal)) => (refusal.field(), refusal.row()),
+        _ => (None, None),
+    }
+}
+
 /// The context of the older terms: the label of the paths `users`, `age`.
 fn users_age() -> NonEmpty<Label> {
     NonEmpty::from(Label::parse("users/age").expect("a label"))
@@ -362,7 +370,104 @@ mod given_the_equality_index_and_an_order_index {
 }
 
 mod given_a_value_that_the_index_refuses {
+    use recipher_aead::plaintext::{AnySink, Logical, Physical};
+
     use super::*;
+
+    /// A record of users, with an order index over `u32` on the age.
+    fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
+           + Encrypts<TextAge>
+           + Encrypts<UndefinedAge> {
+        record().path(segment!("users")).field(
+            "age",
+            ciphertext().index(ore::<u32>()).path(segment!("age")),
+        )
+    }
+
+    /// A record whose age is text.
+    #[derive(Encrypt)]
+    struct TextAge {
+        age: String,
+    }
+
+    #[tokio::test]
+    async fn names_the_field_whose_value_is_not_of_the_declared_type() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = users()
+            .encrypt(
+                TextAge {
+                    age: "7".to_owned(),
+                },
+                &keyset,
+            )
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert_eq!(
+            place(&refused),
+            (Some("age"), None),
+            "the error should name the field"
+        );
+        assert_eq!(
+            field_type(refused),
+            Some(Reason::FieldType),
+            "text is not a `u32`"
+        );
+    }
+
+    /// A value as a host walks an `undefined`. An `undefined` is not a
+    /// null: a ciphertext seals it as a value, and opens it as `undefined`.
+    struct Undefined;
+
+    impl Encrypt for Undefined {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(Some(Logical::Undefined), Physical::Null)
+        }
+    }
+
+    impl Encrypt for &Undefined {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            sink.scalar(Some(Logical::Undefined), Physical::Null)
+        }
+    }
+
+    impl stack_encrypt::EncryptNull for Undefined {}
+
+    /// A record whose age is `undefined`.
+    #[derive(Encrypt)]
+    struct UndefinedAge {
+        age: Undefined,
+    }
+
+    /// An `undefined` is not a null. So an order index refuses it, and the
+    /// error names its field.
+    #[tokio::test]
+    async fn refuses_an_undefined_value_as_not_of_the_declared_type() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = users()
+            .encrypt(UndefinedAge { age: Undefined }, &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert_eq!(
+            place(&refused),
+            (Some("age"), None),
+            "the error should name the field"
+        );
+        assert_eq!(
+            field_type(refused),
+            Some(Reason::FieldType),
+            "an `undefined` has no order term"
+        );
+    }
 
     #[tokio::test]
     async fn refuses_a_boolean_in_a_record_as_not_of_the_declared_type() {
@@ -1714,6 +1819,11 @@ mod given_a_value_whose_type_is_known_at_run_time {
 
             assert!(failed, "the call should fail before any key is requested");
             assert_eq!(
+                place(&refused),
+                (Some("age"), None),
+                "the error should name the field"
+            );
+            assert_eq!(
                 field_type(refused),
                 Some(Reason::FieldType),
                 "a value that does not convert to `u32` should be refused"
@@ -1734,6 +1844,11 @@ mod given_a_value_whose_type_is_known_at_run_time {
         let refused = call.await.err();
 
         assert!(failed, "the call should fail before any key is requested");
+        assert_eq!(
+            place(&refused),
+            (None, Some(1)),
+            "the error should name the row of the element"
+        );
         assert_eq!(
             field_type(refused),
             Some(Reason::FieldType),
