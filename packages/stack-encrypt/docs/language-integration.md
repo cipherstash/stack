@@ -463,6 +463,53 @@ Map each type of your language onto this list. Refuse any other type
 before it reaches the engine, with an error that names the field and the
 type. Section 8 says what code to give that error.
 
+### Nulls
+
+Where the engine seals a null, it seals it as it seals a value. A sealed
+null requests a data key, as a value does. So a key request does not show
+whether a value is a null. [`crate::encrypt::ciphertext()`] states this
+rule for Rust.
+
+Whether a field takes a null is another rule. For a field of a plan, the
+`null` setting of section 4 is that rule.
+
+AES-GCM does not hide the length of a plaintext. So the form of a sealed
+null depends on the kind of the column. The rule is vitaminc's
+([`crate::dynamic::plaintext::ValueKind::sealed_null`]):
+
+- **A typed null**, for a kind of fixed width: an integer, a float, a
+  decimal, a date, a timestamp, or a UUID. A typed null is padded to the
+  length of a value of the kind. The typed null of a timestamp has the
+  length of a timestamp in nanoseconds.
+- **The plain null**, for a boolean, text, bytes, an array, an object, or
+  a JSON document. The plain null is one byte. A boolean, an empty text,
+  and empty bytes are one byte too.
+
+Choose the form by the kind that the column declares, not by the type
+that a null arrives with. In a column of dates, a plain null is shorter than every
+date. So its length shows which rows have no date.
+
+A frame can contain a null in either form. A typed null is a null of one
+type ([`crate::dynamic::frame::OwnedFrame::typed_null`]). The engine seals
+a typed null padded, and a plain null as one byte.
+
+- [`crate::dynamic::frame::OwnedFrame::of`] writes a plain null in place
+  of a typed null. So does [`crate::dynamic::frame::FrameWriter`].
+- [`crate::dynamic::frame::OwnedFrame::from_buffer`] accepts a typed null
+  as it is.
+- The Go SDK's frame codec writes a typed null for a nil pointer to a
+  type of fixed width (`languages/golang/encrypt/frame/encoder.go`).
+
+A decrypted frame has a plain null in place of every null. The padding
+exists only in the sealed value.
+
+A ciphertext declared as data ([`crate::dynamic::DynamicDeclaration`]) has
+no declared kind. Such a ciphertext takes a scalar or a null. A single
+value takes no null (section 3).
+
+Never write a placeholder in place of a null, such as zero or an empty
+text. A placeholder opens as a value.
+
 ## 6. Plaintext hygiene
 
 The engine's rule is that plaintext lives in one place, for as long as the
