@@ -778,7 +778,7 @@ func TestRequireLockedMemoryRefusesUnlockedCredentials(t *testing.T) {
 		},
 		"AutoCredentials": func(t *testing.T) Credentials {
 			cleanEnv(t, newProfile(t, loggedIn("profile-token")))
-			return AutoCredentials()
+			return AutoCredentials(auth.WithSkipTokenVerification())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

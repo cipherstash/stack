@@ -163,7 +163,7 @@ func TestOIDCFederationThroughTheClientTransport(t *testing.T) {
 	})
 	rt := &countingTransport{}
 	_, err := NewClient(context.Background(),
-		WithCredentials(OIDCFederation(testCRN, provider)),
+		WithCredentials(OIDCFederation(testCRN, provider, auth.WithSkipTokenVerification())),
 		withZeroKMSURL(stub.URL),
 		WithTransport(rt),
 	)
