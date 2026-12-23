@@ -5,6 +5,7 @@ extends: ADR-0003, ADR-0004
 amended:
   - 2026-10-16, proposed with ADR-0009 and in effect when ADR-0009 is accepted
   - 2026-11-09, the derive emits the combinators and a data plan lowers to them through `Planned`
+  - 2026-12-23, the record plan is being deleted
 ---
 
 # Bindings enter the engine through a plan lowered from data, never through a second executor
@@ -47,6 +48,18 @@ amended:
 > `Planned`, which is a target, and the plan builder is removed. The rest of
 > the decision stands: one executor, and a binding enters through a plan.
 > The details, the reasons and the cost are in the last section.
+>
+> **Amended 2026-12-23**, by the one-walk plan
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`). The
+> record plan that this ADR describes is being deleted: `dynamic::record`,
+> `Planned`, the parsed `Plan`, `FieldValues`, and the `IndexSpec` wire
+> form. A binding will send a declaration as data, a `DynamicDeclaration`.
+> Each language will build its stored types from the tree (step 1.6), and
+> step 1.7 removes the resolver.
+>
+> The rule of the decision stands: one executor, and a binding enters
+> through a declaration as data. The plan asks for a new decision record
+> of the declaration design. That record will change this one.
 
 Stack Encrypt has one execution engine: the `Encryption` and `Decryption`
 descriptions in `target/` and the batched `Pending` they produce. ADR-0003
@@ -238,7 +251,7 @@ declares no ORE. A field that does not answer the operator is refused with
 the same shape of error as a mistyped field: an input error naming the field,
 with the reason `operator_not_answered` (or `unknown_operator`,
 `not_a_range`). The refusal the typed path makes before a term exists,
-match text that cuts no token, is made the same way here, before the cipher
+match text that gives no token, is made the same way here, before the cipher
 is consulted. A range the wrong way round is not refused on either path: it
 matches no row, as SQL's `BETWEEN` does.
 
@@ -260,7 +273,7 @@ one call. `se_target_limit(term, stats, plan, field, operator, want)` answers
 the rows to fetch, or null for no finite fetch. Neither uses a key, so each
 runs in a guest that holds no cipher, as `se_plan_check` does. `verify` names
 the query as it was derived, by the field, the operator and the input, and
-the engine cuts the input's tokens again with the field's own tokenizer and
+the engine tokenizes the input again with the field's own tokenizer and
 options. The tokens are plaintext, so no term carries them across the
 binding. Sending the input and a page of decrypted values back in is no new
 exposure: the input came from the host, and the values came out of the
@@ -288,7 +301,7 @@ decision 4 of ADR-0009 in a language without traits. Today `TextEq` answers
 `eq`, `TextMatch` answers `matches`, and the storage-only types have no twin,
 so answer nothing. A type answers `matches` through its twin only when the
 engine knows the options its match index is built under, since `verify`
-must cut the query's tokens as the stored filter was cut: `eql-bindings`
+must tokenize the query as the stored filter was tokenized: `eql-bindings`
 gives them for each type with a match index (`Target::match_options`, EQL's
 one match configuration), and the guest hands them to the engine with the
 type's descriptor. They are not on the wire, because a host has no use for
