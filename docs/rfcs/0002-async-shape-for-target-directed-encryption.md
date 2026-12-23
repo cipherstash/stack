@@ -2,11 +2,15 @@
 
 | | |
 | -- | -- |
-| **Status** | Accepted — implemented on PR #2146 (sem visitors) and #2147 (target layer) |
+| **Status** | Accepted — implemented on PR cipherstash/cipherstash-suite#2146 (sem visitors) and cipherstash/cipherstash-suite#2147 (target layer) |
 | **Author** | Dan Draper |
 | **Area** | `packages/stack-encrypt` (`target`, `sem`, `cipher`), `vitaminc` (`prf`) |
 | **Supersedes** | The "Batching and async" section of `target-directed-encryption.md` (whose snippets have since been reconciled with the shipped API) |
-| **Prompted by** | Review of PR #2147 |
+| **Prompted by** | Review of PR cipherstash/cipherstash-suite#2147 |
+
+> **History.** `EncryptFrom` was removed (#1661). The declarations of the
+> one-walk plan replace it
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`, step 1.4).
 
 > **Companion:** [`target-directed-encryption.md`](../target-directed-encryption.md) —
 > the design: *what* the target type decides. Its snippets match the shipped
@@ -15,7 +19,7 @@
 
 ## 1. Summary
 
-`EncryptFrom` as implemented in #2147 hardcodes a boxed future as its return
+`EncryptFrom` as implemented in cipherstash/cipherstash-suite#2147 hardcodes a boxed future as its return
 type. Three consequences:
 
 1. Every cipher is forced to be async, including ones that do no I/O.
@@ -537,7 +541,7 @@ The implementation kept the design and changed three names/details:
   today). When ZeroKMS grows the combined keys-plus-PRF operation, `dispatch`
   is the one function that changes.
 
-Review of #2146/#2147 then corrected three more:
+Review of cipherstash/cipherstash-suite#2146 and cipherstash/cipherstash-suite#2147 then corrected three more:
 
 - **`EncryptFrom` / `DecryptFrom`** — first shipped as `EncryptedFrom` /
   `DecryptedFrom`; renamed to the names this RFC uses.
@@ -584,7 +588,7 @@ the same own context, extended the same way. This is how a field is bound to
 its record as well as its name without the type knowing the id. (First
 shipped the other way round — field literals *replacing* the record's
 context, the caller passing `()` — which let a literal-only record accept a
-context and seal nothing under it; #2180 made extension the rule. The
+context and seal nothing under it; cipherstash/cipherstash-suite#2180 made extension the rule. The
 contract is stated in `packages/stack-encrypt/CONTEXT.md` under "Own
 context" and in ADR-0001.)
 
