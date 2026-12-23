@@ -12,8 +12,6 @@
 - [Migrate](./languages/typescript/packages/migrate/CONTEXT.md) — moves an
   existing column between plaintext and encrypted form, resumably, for the
   Stack CLI and customer workers.
-- [Migration Harness](./e2e/migration-harness/CONTEXT.md) — tests the
-  Protect.js upgrade guide by having agents follow it and judging the result.
 - [CI](./.github/CONTEXT.md) — runs the checks that verify a change, and pays
   for the machines that run them, within a shared monthly budget.
 
