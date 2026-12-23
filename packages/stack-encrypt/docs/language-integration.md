@@ -430,6 +430,149 @@ engine does.
   Rust. The Go SDK's is in `languages/golang/internal/guest`. It targets one
   version of the frame format and says which.
 
+### The value model
+
+The engine accepts these values in a frame, the *value model*:
+
+- a null, and JavaScript's `undefined`;
+- booleans, and integers of every width from `i8` to `u128`, each at its
+  own width;
+- `float32` and `float64`, UTF-8 text, and bytes;
+- four of vitaminc's logical types:
+  - a date, as days since 1970-01-01, from the year -9999 to 9999;
+  - a timestamp, in seconds, milliseconds, microseconds, or nanoseconds
+    since the Unix epoch;
+  - a decimal, with a scale from 0 to 28 on each value;
+  - a UUID, as 16 bytes;
+- arrays, objects with text keys, and passthroughs of these values.
+
+The engine refuses a logical value outside its range. It refuses a UUID
+that is not 16 bytes too. [`crate::dynamic::plaintext::Logical::admits`]
+is the rule. The frame reader refuses such a value, as the paragraph on
+plaintext above says. [`crate::dynamic::frame::OwnedFrame::of`] refuses
+one too.
+
+The engine seals a timestamp in nanoseconds, whatever unit it arrives in.
+So one instant has one sealed form. A decimal is sealed with its scale.
+
+A declared kind ([`crate::dynamic::ValueKind`]) is one type of this list,
+or `json`. A null, `undefined`, and a passthrough have no kind. The kind
+`json` is a JSON document, as UTF-8 JSON text in a text or bytes value.
+
+Map each type of your language onto this list. Refuse any other type
+before it reaches the engine, with an error that names the field and the
+type. Section 8 says what code to give that error.
+
+### Nulls
+
+Where the engine seals a null, it seals it as it seals a value. A sealed
+null requests a data key, as a value does. So a key request does not show
+whether a value is a null. [`crate::encrypt::ciphertext()`] states this
+rule for Rust.
+
+Whether a field takes a null is another rule. For a field of a plan, the
+`null` setting of section 4 is that rule.
+
+AES-GCM does not hide the length of a plaintext. So the form of a sealed
+null depends on the kind of the column. The rule is vitaminc's
+([`crate::dynamic::plaintext::ValueKind::sealed_null`]):
+
+- **A typed null**, for a kind of fixed width: an integer, a float, a
+  decimal, a date, a timestamp, or a UUID. A typed null is padded to the
+  length of a value of the kind. The typed null of a timestamp has the
+  length of a timestamp in nanoseconds.
+- **The plain null**, for a boolean, text, bytes, an array, an object, or
+  a JSON document. The plain null is one byte. A boolean, an empty text,
+  and empty bytes are one byte too.
+
+Choose the form by the kind that the column declares, not by the type
+that a null arrives with. In a column of dates, a plain null is shorter than every
+date. So its length shows which rows have no date.
+
+A frame can contain a null in either form. A typed null is a null of one
+type ([`crate::dynamic::frame::OwnedFrame::typed_null`]). The engine seals
+a typed null padded, and a plain null as one byte.
+
+- [`crate::dynamic::frame::OwnedFrame::of`] writes a plain null in place
+  of a typed null. So does [`crate::dynamic::frame::FrameWriter`].
+- [`crate::dynamic::frame::OwnedFrame::from_buffer`] accepts a typed null
+  as it is.
+- The Go SDK's frame codec writes a typed null for a nil pointer to a
+  type of fixed width (`languages/golang/encrypt/frame/encoder.go`).
+
+A decrypted frame has a plain null in place of every null. The padding
+exists only in the sealed value.
+
+A ciphertext declared as data ([`crate::dynamic::DynamicDeclaration`]) has
+no declared kind. Such a ciphertext takes a scalar or a null. A single
+value takes no null (section 3).
+
+Never write a placeholder in place of a null, such as zero or an empty
+text. A placeholder opens as a value.
+
+### A whole object as one value
+
+An *opaque* value is a whole object sealed as one ciphertext. Nothing
+inside it can be searched. In Rust it is [`crate::OpaqueBlob`]. In the Go
+SDK it is an opaque struct.
+
+An opaque value is not a frame. An opaque value is a *storage blob*, in
+version 1 of vitaminc's storage profile ([`crate::dynamic::frame::storage`]).
+The `STORAGE.md` file of the `recipher-frame` crate specifies the profile.
+
+The engine seals a blob as one bytes value. A blob decrypted as bytes gives
+the bytes of the blob. Bytes that are a blob decrypt as an `OpaqueBlob`.
+
+Three formats are involved. They are easy to confuse:
+
+| Format | What it is | Stored? |
+|---|---|---|
+| Sealed leaf | One scalar or one null, inside the encryption | Yes. Its format does not change |
+| Frame | One value that crosses between a host and the engine | No. Its format can change in any release |
+| Storage blob | One whole object, written before it is sealed as bytes | Yes. Version 1 does not change |
+
+The storage profile uses the sealed leaf's scalar tags and the frame's
+containers. A blob differs from a frame in four ways:
+
+- A blob starts with a header: `VCS`, then a version byte.
+- A blob marks an optional value that is present. So `None` and
+  `Some(None)` are different blobs.
+- A map key in a blob is an integer, text, or bytes. An object key in a
+  frame is text.
+- Version 1 has plain scalars only. A reader refuses a date, a timestamp,
+  a decimal, a typed null, `undefined`, and a passthrough. It refuses the
+  envelope of a logical type, such as a UUID, too.
+
+So a blob is written from a value of your language, not converted from a
+frame. Rust writes one with [`crate::dynamic::frame::storage::to_vec`],
+from a type's serde `Serialize`. The Go SDK writes one with
+`frame.MarshalStorage` (`languages/golang/encrypt/frame/storage.go`). A
+native extension seals the blob as bytes, for example with
+[`crate::dynamic::value::encrypt`] and the kind `bytes`.
+
+Sealing uses a random nonce. So one blob seals to a different ciphertext
+each time. A test across languages compares blobs, not ciphertexts. Go and
+Rust each open the blobs that the other writes, when their types match.
+The module [`crate::value::blob`] lists those types.
+
+A value with no form in the storage profile is refused, or written as
+another type. Each language has its own rule:
+
+- Go's `frame.MarshalStorage` refuses a date (`encrypt.Date`), a decimal
+  (`encrypt.Decimal`), a `value.Timestamp`, a `value.Tagged`, and a
+  passthrough (`value.Plain`). The error is `frame.ErrUnwritable`. It
+  names the type.
+- Go writes a type that implements `encoding.TextMarshaler` as text. So a
+  `time.Time` in an opaque struct is RFC 3339 text in the blob, not a
+  timestamp.
+- Go writes a UUID as its 16 bytes.
+- Rust writes what a type's `Serialize` writes in a compact format. A
+  `uuid::Uuid` is its 16 bytes. A date, a timestamp, or a decimal is
+  usually text.
+
+Write down the rule of your language. Make a refusal name the field where
+it can.
+
 ## 6. Plaintext hygiene
 
 The engine's rule is that plaintext lives in one place, for as long as the
@@ -648,6 +791,33 @@ How the Go guest maps the engine's errors onto those numbers, and what
 for a native extension's exceptions: a refused credential, a wrong keyset
 and a tampered value are different failures, and a caller acts on each
 differently.
+
+**Codes.** A caller acts on the code of an error. So keep each code
+stable. Keep your codes apart from the engine's:
+
+- **Pass the engine's code on unchanged.** An engine error has a code,
+  such as `stack_encrypt::aead`, with its help, fields, and causes. Never
+  replace or rename the code. A binding can add a coarser kind, as the
+  guest's status numbers do, if the full code still reaches the caller. In
+  Go, an error wraps a sentinel such as `encrypt.ErrEncoding`.
+  `Diagnostic.Code` is the full code
+  (`languages/golang/internal/guest/diagnostic.go`).
+- **Name your own codes under a name that you own.** A code is the name of
+  a crate, then the name of an error: `stack_encrypt::aead`. The errors of
+  a binding crate take the name of that crate. The TypeScript addon's
+  codes are `recipher_js::not_a_scalar` and the like
+  (`languages/typescript/packages/recipher-js/crate/src/error.rs`). The
+  errors of a language SDK take the name of its package or module. Then no
+  code of yours can clash with one that the engine adds later.
+- **Report a refused value as an error that a caller can match.** When
+  your conversion refuses a value, return an error with a code, or the
+  typed form of an error in your language. Never make a caller, or your
+  own SDK, read the words of a message. In Go, a caller matches an error
+  with `errors.Is` and `errors.As`.
+
+How an error reaches a caller is the choice of your language: an
+exception, a `Result`, or an `error` value as in Go. The codes are the
+same in every form.
 
 **Never a value.** No error, warning or log line holds a plaintext value, a
 key, a token, a ciphertext or a context value. The guest's configuration
@@ -923,7 +1093,13 @@ done:
 5. **A stored-rows fixture exists and is frozen** (section 9): rows your
    binding wrote with its first release, opened on every build and never
    regenerated.
-6. **The versions are tied.** The engine version, the frame-format version
+6. **Your type mapping is written down and tested.** Each type of your
+   language maps onto the value model (section 5), or is refused with an
+   error that has a code. A sealed null of a kind of fixed width is as long
+   as a sealed value of that kind. An opaque value is a storage blob. A
+   blob that your SDK writes opens in Rust and Go. A blob that Rust or Go
+   writes opens in your SDK.
+7. **The versions are tied.** The engine version, the frame-format version
    and your binding's version move together, and a reader of your release
    notes can tell which engine a release carries.
 
