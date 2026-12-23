@@ -267,14 +267,50 @@ impl From<Unencryptable> for Reason {
     }
 }
 
+/// Where a walk refused a value: the place, and the row of a batch.
+struct Placed {
+    /// Each field and each element from the root, or from inside the row.
+    place: Path,
+    /// The row of a batch, counted from 0.
+    row: Option<usize>,
+}
+
+impl Placed {
+    /// The place of a refusal whose path is `path`. When the walk read a
+    /// batch, the first step of the path is the row, and the place starts
+    /// after it.
+    fn of(path: Path, batch: bool) -> Self {
+        let mut place = Vec::from(path);
+        let row = match place.first() {
+            Some(&Step::Index(row)) if batch => {
+                // The first step is the row, and not a step of the place.
+                drop(place.remove(0));
+                Some(row)
+            }
+            _ => None,
+        };
+        Self {
+            place: Path::new(place),
+            row,
+        }
+    }
+}
+
 /// The refusal of a walk, as the refusal that a record described as data
 /// gives for the same value.
 ///
-/// A refusal for a reason names the place of the refused value: each
-/// field and each element from the root. When the walk read a batch, the
-/// first step of the place is the row, and the place starts after it. A
-/// value's own error names no place and no row. That error comes from the
-/// value, and the value can fail between two rows.
+/// A refusal names the place of the refused value: each field and each
+/// element from the root. When the walk read a batch, the first step of
+/// the place is the row, and the place starts after it.
+///
+/// | The error of the walk | The refusal |
+/// |---|---|
+/// | A refusal for a reason | [`Source`](refusal::Error::Source), with the reason |
+/// | An index's [`TermError`] ([`TermError::into_walk_error`]) | [`IndexRefused`](refusal::Error::IndexRefused), with the `TermError` |
+/// | Any other error of the source | [`SourceFailed`](refusal::Error::SourceFailed) |
+///
+/// A value's own error names no place and no row. That error comes from
+/// the value, and does not pass the sinks that name a place.
 ///
 /// Hidden from the docs: code outside this crate cannot name
 /// `StageError`.
@@ -286,24 +322,27 @@ impl From<StageError> for refusal::Error {
             Refused::Declaration(refused) => return refused,
         };
         match error {
-            EncryptError::Source(cause) => refusal::Error::SourceFailed {
-                place: Path::default(),
-                row: None,
-                cause,
+            EncryptError::Source(cause) => match cause.downcast::<TermError>() {
+                Ok((term, path)) => {
+                    let Placed { place, row } = Placed::of(path, batch);
+                    refusal::Error::IndexRefused {
+                        place,
+                        row,
+                        cause: term,
+                    }
+                }
+                // The refusal keeps the cause, path and all, and names its
+                // place beside it.
+                Err(cause) => {
+                    let Placed { place, row } = Placed::of(cause.path().clone(), batch);
+                    refusal::Error::SourceFailed { place, row, cause }
+                }
             },
             EncryptError::Shape(shape) => {
                 let reason = shape.reason().into();
-                let mut place = Vec::from(shape.into_path());
-                let row = match place.first() {
-                    Some(&Step::Index(row)) if batch => {
-                        // The first step is the row, and not a step of the place.
-                        drop(place.remove(0));
-                        Some(row)
-                    }
-                    _ => None,
-                };
+                let Placed { place, row } = Placed::of(shape.into_path(), batch);
                 refusal::Error::Source {
-                    place: Path::new(place),
+                    place,
                     row,
                     reason,
                     found: None,
@@ -316,35 +355,22 @@ impl From<StageError> for refusal::Error {
 }
 
 /// The refusal of a walk, as the crate's error: the refusal that a record
-/// described as data gives for the same value. An index that refused a
-/// value stops the walk with its [`TermError`] ([`TermError::into_walk_error`]).
-/// That refusal is the [`Error::Term`] that it holds.
+/// described as data gives for the same value. So an index's refusal is an
+/// [`Error::Input`] that names the place of the value.
 ///
 /// Hidden from the docs: code outside this crate cannot name
 /// `StageError`.
 #[doc(hidden)]
 impl From<StageError> for Error {
     fn from(refused: StageError) -> Self {
-        let refused = match refused.0 {
-            Refused::Walk {
-                error: EncryptError::Source(cause),
-                batch,
-            } => match cause.downcast::<TermError>() {
-                Ok((term, _path)) => return Error::Term(term),
-                Err(cause) => Refused::Walk {
-                    error: EncryptError::Source(cause),
-                    batch,
-                },
-            },
-            refused => refused,
-        };
-        refusal::Error::from(StageError(refused)).into()
+        refusal::Error::from(refused).into()
     }
 }
 
 impl TermError {
     /// This refusal of a value by an index, as the error that stops the
-    /// walk of the value. The crate's error for the walk is this refusal.
+    /// walk of the value. On its way out, each field and each element puts
+    /// its step in front of the place of the error.
     pub(crate) fn into_walk_error(self) -> WalkError {
         EncryptError::Source(SourceError::new(self))
     }

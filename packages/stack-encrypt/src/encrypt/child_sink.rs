@@ -99,8 +99,10 @@ impl From<ChildStep> for Step {
 /// opens is a `ChildSink` too, with the same step. So a refusal of an
 /// element or an entry of the child gets the step on its way out.
 ///
-/// An error with no place, such as the value's own error, comes back as it
-/// is ([`EncryptError::under`](recipher_aead::EncryptError::under)). The
+/// A refusal of a sink is a refusal for a reason, or the error of an index
+/// in a [`SourceError`](recipher_aead::plaintext::SourceError). Each gets
+/// the step ([`EncryptError::under`](recipher_aead::EncryptError::under)).
+/// A value's own error does not pass this sink, so it names no place. The
 /// sink stores no part of the value.
 pub struct ChildSink<S> {
     step: ChildStep,
@@ -346,21 +348,28 @@ mod tests {
     mod given_an_error_with_no_place {
         use super::*;
 
+        /// An index returns its error in a `SourceError`. The error gets
+        /// the step, and its text does not change.
         #[test]
-        fn keeps_the_error_of_the_value() {
+        fn places_the_error_of_an_index() {
             let placed = ChildSink::<()>::placed(
                 ChildStep::Field("email"),
-                Err::<(), _>(EncryptError::Source(SourceError::msg("the source failed"))),
+                Err::<(), _>(EncryptError::Source(SourceError::msg("the index refused"))),
             );
 
             let message = match placed {
-                Err(EncryptError::Source(cause)) => Some(cause.to_string()),
+                Err(EncryptError::Source(cause)) => {
+                    Some((cause.to_string(), cause.path().steps().to_vec()))
+                }
                 _ => None,
             };
             assert_eq!(
-                message.as_deref(),
-                Some("the source failed"),
-                "the value's own error has no place, so it should come back as it is"
+                message,
+                Some((
+                    String::from("the index refused"),
+                    vec![Step::Key(String::from("email"))]
+                )),
+                "the error should get the step of the field, and keep its text"
             );
         }
 

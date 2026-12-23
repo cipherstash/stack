@@ -270,14 +270,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A refusal of a value names its place** (#2157). The place has each
   field and each element on the way to the refused value, from the root.
   A step is a field's declared name or an element's position. The place
-  is for a refusal in the walk of a declaration. Two refusals come after
-  the walk, and have no place (see below).
-  - `refusal::Error::place()` returns the place of a `Source` or a
-    `SourceFailed` error, as a `refusal::Path` of `refusal::Step`s. These
-    are `recipher-aead`'s `Path` and `Step`, re-exported. For every other
-    error, `place()` returns `None`.
-  - The payload has the new field `place` for those two variants, when the
-    place has a step. A field is a JSON string. An element is a JSON
+  is for a refusal in the walk of a declaration.
+  - `refusal::Error::place()` returns the place of a `Source`, a
+    `SourceFailed`, or an `IndexRefused` error, as a `refusal::Path` of
+    `refusal::Step`s. These are `recipher-aead`'s `Path` and `Step`,
+    re-exported. For every other error, `place()` returns `None`.
+  - The payload has the new field `place` for those three variants, when
+    the place has a step. A field is a JSON string. An element is a JSON
     integer: `"place": ["tags", 0]`. The fields `field` and `row` stay.
   - For example, a record has the field `tags`, a sequence of
     ciphertexts. It refuses `{"tags": [["admin"]]}` with the reason
@@ -289,9 +288,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - An order index refuses a scalar that does not convert to its declared
     type at the place of the scalar, as `["ages", 1]`. The reason is
     `field_type`, as before.
-  - An order index refuses two kinds of scalar after the walk: text with
-    no normal form, and an encoding that block ORE does not take. Each is
-    an `Error::Term` with no place, as before.
+  - The new variant `refusal::Error::IndexRefused` is a value that an
+    index of a declaration refused. Text with no normal form is one. It
+    has the index's `TermError` as its cause, with the place and the row.
+    A declaration returns it as `Error::Input`, at the root too. Before,
+    the error was an `Error::Term` with no place.
+  - The payload of `IndexRefused` has the code of the cause as `cause`,
+    and the payload fields of the cause. The cause is the miette
+    `diagnostic_source` too, so a report shows its code and its help.
   - `recipher_aead::Unencryptable::WrongType` gives `Reason::FieldType`.
   - A plan as data names only the field, as a place of one step.
   - The error names the position of an element. That position is not bound

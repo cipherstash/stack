@@ -57,6 +57,11 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// [`TermError::NoEqualityTerm`]. Text with a code point that Unicode 16
 /// does not assign is refused with [`TermError::Normalize`]. No key is
 /// requested for a refused value.
+///
+/// When a value is encrypted, the error is
+/// [`Error::Input`](crate::Error::Input), with the `TermError` as the cause
+/// of [`IndexRefused`](crate::error::refusal::Error::IndexRefused). A query
+/// returns the `TermError` as [`Error::Term`](crate::Error::Term).
 pub fn equality() -> Equality {
     Equality
 }
@@ -98,7 +103,8 @@ impl EqualityStaged {
     ///
     /// The [`TermError`] of a value with no equality term, such as a
     /// boolean, or of text that has no normal form. The error stops the
-    /// walk, and names no place.
+    /// walk. On its way out, each field and each element puts its step in
+    /// front of the place. So the error names where the value is.
     fn normalize(ty: Option<Logical>, value: Physical<'_>) -> Result<Self, WalkError> {
         match recipher_normalize::normalize(ty, value) {
             Ok(normalized) => Ok(Self(normalized)),
@@ -248,6 +254,7 @@ impl IndexDeclaration for Equality {
 mod tests {
     use super::*;
     use crate::encrypt::traits::StageError;
+    use crate::error::refusal;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::{EmptyError, Encrypt, Error, StackCipher};
@@ -308,7 +315,13 @@ mod tests {
             let refused = derive(&cipher, true, OuterContext::empty()).await;
 
             assert!(
-                matches!(refused, Err(Error::Term(TermError::NoEqualityTerm))),
+                matches!(
+                    refused,
+                    Err(Error::Input(ref refusal)) if matches!(
+                        **refusal,
+                        refusal::Error::IndexRefused { cause: TermError::NoEqualityTerm, .. }
+                    )
+                ),
                 "the walk should refuse the value before the context is checked, got: {refused:?}"
             );
         }
@@ -321,7 +334,13 @@ mod tests {
             let refused = derive(&cipher, "\u{0378}", OuterContext::empty()).await;
 
             assert!(
-                matches!(refused, Err(Error::Term(TermError::Normalize(_)))),
+                matches!(
+                    refused,
+                    Err(Error::Input(ref refusal)) if matches!(
+                        **refusal,
+                        refusal::Error::IndexRefused { cause: TermError::Normalize(_), .. }
+                    )
+                ),
                 "the walk should refuse the text before the context is checked, got: {refused:?}"
             );
         }

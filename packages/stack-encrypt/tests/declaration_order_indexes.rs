@@ -17,6 +17,8 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use common::stack_cipher;
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
@@ -24,7 +26,7 @@ use stack_encrypt::encrypt::{
     ciphertext, equality, ope, ore, ore_block, record, sequence, Declaration as _,
     EncryptionDeclaration, Encrypts, OrderValue, RecordDeclaration as _,
 };
-use stack_encrypt::error::refusal::{Reason, Step};
+use stack_encrypt::error::refusal::{self, Reason, Step};
 use stack_encrypt::index::{OpeTerm, OreBlockTerm, OreTerm, TermError};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{
@@ -107,6 +109,20 @@ fn place(refused: &Option<Error>) -> (Option<&str>, Option<usize>, Vec<Step>) {
                 .unwrap_or_default(),
         ),
         _ => (None, None, Vec::new()),
+    }
+}
+
+/// The place, the row, and the cause of `refused`, when an index refused
+/// a value in the walk. `None` for every other error.
+fn index_refused(refused: Option<Error>) -> Option<(Vec<Step>, Option<usize>, TermError)> {
+    match refused {
+        Some(Error::Input(refusal)) => match *refusal {
+            refusal::Error::IndexRefused {
+                place, row, cause, ..
+            } => Some((place.steps().to_vec(), row, cause)),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -1019,8 +1035,11 @@ mod given_a_value_that_the_index_refuses {
 
         assert!(failed, "the call should fail before any key is requested");
         assert!(
-            matches!(refused, Some(Error::Term(TermError::Normalize(_)))),
-            "text with an unassigned code point should be refused, got: {refused:?}"
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::Normalize(_))) if place.is_empty()
+            ),
+            "text with an unassigned code point should be refused at the root"
         );
     }
 
@@ -1039,8 +1058,94 @@ mod given_a_value_that_the_index_refuses {
 
         assert!(failed, "the call should fail before any key is requested");
         assert!(
-            matches!(refused, Some(Error::Term(TermError::OreBlockTooLong))),
-            "block ORE should refuse text over its limit, got: {refused:?}"
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::OreBlockTooLong)) if place.is_empty()
+            ),
+            "block ORE should refuse text over its limit, at the root"
+        );
+    }
+
+    /// In a record, the refusal names the field.
+    #[tokio::test]
+    async fn names_the_field_of_a_record() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let users = record().path(segment!("users")).field(
+            "name",
+            ciphertext()
+                .index(ore_block::<String>())
+                .path(segment!("name")),
+        );
+        let value = HashMap::from([(String::from("name"), "a".repeat(2000))]);
+
+        let refused = users.encrypt(value, &keyset).await.err();
+
+        assert!(
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::OreBlockTooLong))
+                    if place == [Step::Key(String::from("name"))]
+            ),
+            "the refusal should name the field"
+        );
+    }
+
+    /// In a batch, the refusal names the row, then the field.
+    #[tokio::test]
+    async fn names_the_row_of_a_batch_and_the_field() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let users = sequence().each(record().path(segment!("users")).field(
+            "name",
+            ciphertext().index(ope::<String>()).path(segment!("name")),
+        ));
+        let rows = vec![
+            HashMap::from([(String::from("name"), String::from("Ada"))]),
+            HashMap::from([(String::from("name"), String::from("Grace"))]),
+            HashMap::from([(String::from("name"), String::from("a\u{0378}b"))]),
+        ];
+
+        let refused = users.encrypt(rows, &keyset).await.err();
+
+        assert!(
+            matches!(
+                index_refused(refused),
+                Some((place, Some(2), TermError::Normalize(_)))
+                    if place == [Step::Key(String::from("name"))]
+            ),
+            "the refusal should name the third row, then the field"
+        );
+    }
+
+    /// In a sequence in a field, the refusal names the field, then the
+    /// element.
+    #[tokio::test]
+    async fn names_the_field_and_the_element_of_a_sequence() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let users = record().path(segment!("users")).field(
+            "names",
+            sequence().each(
+                ciphertext()
+                    .index(ore_block::<String>())
+                    .path(segment!("names")),
+            ),
+        );
+        let value = HashMap::from([(
+            String::from("names"),
+            vec![String::from("Ada"), "a".repeat(2000)],
+        )]);
+
+        let refused = users.encrypt(value, &keyset).await.err();
+
+        assert!(
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::OreBlockTooLong))
+                    if place == [Step::Key(String::from("names")), Step::Index(1)]
+            ),
+            "the refusal should name the field, then the second element"
         );
     }
 }
@@ -2254,7 +2359,6 @@ mod given_an_integer_literal {
 /// declared type.
 #[cfg(feature = "dynamic")]
 mod given_a_value_whose_type_is_known_at_run_time {
-    use std::collections::HashMap;
 
     use super::*;
     use common::frames::frame;

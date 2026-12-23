@@ -220,6 +220,11 @@ fn dynamic_variants() -> Vec<Row> {
             row: None,
             cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
         },
+        Error::IndexRefused { .. } => Error::IndexRefused {
+            place: Path::new(vec![Step::Key(name())]),
+            row: None,
+            cause: TermError::OreBlockTooLong,
+        },
         Error::Record { .. } => Error::bad_record(Reason::NoCiphertextNode),
         Error::Predicate { .. } => Error::Predicate {
             field: Some(name()),
@@ -357,6 +362,64 @@ fn a_kms_error_shows_through() {
         Some("stack_kms::unexpected")
     );
     assert_eq!(error.to_string(), "Unexpected error: kms");
+}
+
+/// The code and the help of an error, as text.
+fn code_and_help(error: &dyn Diagnostic) -> (Option<String>, Option<String>) {
+    (
+        error.code().map(|code| code.to_string()),
+        error.help().map(|help| help.to_string()),
+    )
+}
+
+/// A report of an index's refusal shows the refusal's code and help, and
+/// the code and help of its cause below them. The crate's error shows the
+/// same, through `Input`.
+#[test]
+fn an_index_refusal_reports_the_code_and_help_of_its_cause() {
+    use crate::error::refusal::{self, Path, Step};
+
+    let refused = refusal::Error::IndexRefused {
+        place: Path::new(vec![Step::Key(String::from("tags")), Step::Index(1)]),
+        row: None,
+        cause: TermError::OreBlockTooLong,
+    };
+    let error = Error::Input(Box::new(refused));
+
+    let (code, help) = code_and_help(&error);
+    assert_eq!(code.as_deref(), Some("stack_encrypt::index_refused"));
+    assert!(
+        help.is_some_and(|help| help.starts_with("The cause says why")),
+        "the refusal should have its own help"
+    );
+
+    let cause = error.diagnostic_source().map(code_and_help);
+    assert_eq!(
+        cause
+            .as_ref()
+            .map(|(code, help)| (code.as_deref(), help.is_some())),
+        Some((Some("stack_encrypt::ore_block_too_long"), true)),
+        "the cause should be a diagnostic, with its code and its help"
+    );
+
+    let mut report = String::new();
+    miette::NarratableReportHandler::new()
+        .render_report(&mut report, &error)
+        .expect("the report should render");
+    assert_eq!(
+        report.lines().collect::<Vec<_>>(),
+        [
+            "an index refused a value (field \"tags\"[1]): the value is too long for a block \
+             ORE term: it is longer than 1023 bytes, text counted by its fold",
+            "    Diagnostic severity: error",
+            "    Caused by: the value is too long for a block ORE term: it is longer than 1023 \
+             bytes, text counted by its fold",
+            "diagnostic help: The cause says why the index has no term for the value. The \
+             place names the field and each element on the way to the value.",
+            "diagnostic code: stack_encrypt::index_refused",
+        ],
+        "the report should name the place, the cause, the help, and the code"
+    );
 }
 
 /// Every error type's structured fields, one variant per arm. A binding
@@ -607,6 +670,20 @@ fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> 
                 cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
             }),
             json!({ "field": "email", "place": ["email"], "reason": "source_failed", "row": 0 }),
+        ),
+        (
+            // The code of the cause, then the place and the row.
+            Box::new(Error::IndexRefused {
+                place: Path::new(vec![Step::Key(String::from("tags")), Step::Index(1)]),
+                row: Some(2),
+                cause: TermError::OreBlockTooLong,
+            }),
+            json!({
+                "cause": "stack_encrypt::ore_block_too_long",
+                "field": "tags",
+                "place": ["tags", 1],
+                "row": 2
+            }),
         ),
         (
             // A field is a string. An element is an integer.

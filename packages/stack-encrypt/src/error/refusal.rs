@@ -56,8 +56,9 @@ mod tests;
 /// Each input error names the field it is about, where there is one: in the
 /// message and in the [`ErrorPayload`](crate::ErrorPayload) (`field`), so a
 /// binding's caller can tell a bad plan field from a bad record field
-/// without parsing text. A [`Source`](Error::Source) or
-/// [`SourceFailed`](Error::SourceFailed) error names a place, from which
+/// without parsing text. A [`Source`](Error::Source),
+/// [`SourceFailed`](Error::SourceFailed), or
+/// [`IndexRefused`](Error::IndexRefused) error names a place, from which
 /// [`field`](Self::field) is read. See [`place`](Self::place). A field is `None` where the error is about the
 /// whole plan, value or record, or where the function that raised it never
 /// sees a field ([`context`](crate::dynamic::context()),
@@ -98,14 +99,17 @@ mod tests;
 /// - A [`sequence()`](crate::encrypt::sequence()) refused the row. The
 ///   error names the row with its field, and with each element inside the
 ///   field.
+/// - An index of the declaration refused a value in the row
+///   ([`IndexRefused`](Error::IndexRefused)).
 ///
 /// An error from comparing the fields of a row of a plan as data with the
 /// plan names the field and no row. Examples are a missing field, a field
 /// that the plan does not name, and a value of another type than the field
 /// declares.
 ///
-/// A [`Source`](Error::Source) or [`SourceFailed`](Error::SourceFailed)
-/// error names the place of the value at fault: [`place`](Self::place).
+/// A [`Source`](Error::Source), [`SourceFailed`](Error::SourceFailed), or
+/// [`IndexRefused`](Error::IndexRefused) error names the place of the
+/// value at fault: [`place`](Self::place).
 /// The place has each field and each element from the root, as [`Step`]s.
 /// In a batch, the place starts inside the row. For example, the place of
 /// the first element of the field `tags` is `["tags", 0]`. The place is in
@@ -128,6 +132,8 @@ mod tests;
 /// The other variants have payload fields of their own:
 ///
 /// - [`Term`](Error::Term) names the index that was asked for (`index`).
+/// - [`IndexRefused`](Error::IndexRefused) has the code of its cause
+///   (`cause`), the payload fields of its cause, and its place and row.
 /// - [`UntypedIndex`](Error::UntypedIndex) names the field (`field`).
 /// - `Target` and `Cipher` have the payload of the error they wrap.
 /// - `Internal` has no payload.
@@ -313,6 +319,35 @@ pub enum Error {
         /// The error that the value returned.
         #[source]
         cause: recipher_aead::plaintext::SourceError,
+    },
+
+    /// An index of a declaration refused a value. Text that has no normal
+    /// form is one, and so is text too long for block ORE. The error names
+    /// where the value is.
+    ///
+    /// The cause is the index's [`TermError`](crate::index::TermError), and
+    /// [`source`](std::error::Error::source) returns it. The message has
+    /// the text of the cause. The payload has the code of the cause, as
+    /// `cause`, and the payload fields of the cause. The cause is the
+    /// [`diagnostic_source`](miette::Diagnostic::diagnostic_source) too, so
+    /// a report shows the code and the help of the cause.
+    #[error("{}", index_refused_text(cause, *row, place))]
+    #[diagnostic(
+        code(stack_encrypt::index_refused),
+        help("The cause says why the index has no term for the value. The place names the field and each element on the way to the value.")
+    )]
+    IndexRefused {
+        /// The place of the value: each field and each element from the
+        /// root. In a batch, the place starts inside the row. No steps when
+        /// the index refused the whole value.
+        place: Path,
+        /// The position of the row in a batch, counted from 0. `None` when
+        /// the input is one value and not a batch.
+        row: Option<usize>,
+        /// Why the index refused the value.
+        #[source]
+        #[diagnostic_source]
+        cause: crate::index::TermError,
     },
 
     /// A stored record to decrypt does not match the plan, in one of these
@@ -514,6 +549,17 @@ fn place_text(row: Option<usize>, place: Option<String>) -> String {
         (None, Some(place)) => format!(" ({place})"),
         (None, None) => String::new(),
     }
+}
+
+/// The message of an [`Error::IndexRefused`]: the place, then the text of
+/// the cause.
+fn index_refused_text(cause: &crate::index::TermError, row: Option<usize>, place: &Path) -> String {
+    let place = named_place(place);
+    let what = match place {
+        Some(_) => "a value",
+        None => "the value",
+    };
+    format!("an index refused {what}{}: {cause}", place_text(row, place))
 }
 
 /// The message of an [`Error::SourceFailed`].
@@ -741,7 +787,9 @@ impl Error {
             {
                 *field = Some(name.to_owned());
             }
-            Self::Source { place, .. } | Self::SourceFailed { place, .. }
+            Self::Source { place, .. }
+            | Self::SourceFailed { place, .. }
+            | Self::IndexRefused { place, .. }
                 if place.steps().is_empty() =>
             {
                 *place = Path::new(vec![Step::Key(name.to_owned())]);
@@ -759,12 +807,12 @@ impl Error {
     /// record inside a record, that is the field of the outer record.
     pub fn field(&self) -> Option<&str> {
         match self {
-            Self::Source { place, .. } | Self::SourceFailed { place, .. } => {
-                match place.steps().first() {
-                    Some(Step::Key(field)) => Some(field),
-                    _ => None,
-                }
-            }
+            Self::Source { place, .. }
+            | Self::SourceFailed { place, .. }
+            | Self::IndexRefused { place, .. } => match place.steps().first() {
+                Some(Step::Key(field)) => Some(field),
+                _ => None,
+            },
             Self::Context { field, .. }
             | Self::Term { field, .. }
             | Self::Plan { field, .. }
@@ -777,8 +825,9 @@ impl Error {
         }
     }
 
-    /// The place of the value at fault, for a [`Source`](Self::Source) or
-    /// a [`SourceFailed`](Self::SourceFailed) error. `None` for every other
+    /// The place of the value at fault, for a [`Source`](Self::Source), a
+    /// [`SourceFailed`](Self::SourceFailed), or an
+    /// [`IndexRefused`](Self::IndexRefused) error. `None` for every other
     /// error.
     ///
     /// The place has each field and each element from the root, as
@@ -842,12 +891,14 @@ impl Error {
     /// place there, because it does not pass the sinks that name one. A
     /// plan as data names only the field, as a place of one step.
     ///
-    /// An order index refuses two kinds of scalar after the walk: text with
-    /// no normal form, and an encoding that block ORE does not take. Each is
-    /// a [`crate::Error::Term`] with no place, not an error of this type.
+    /// An index of a declaration refuses a value in the walk, such as text
+    /// with no normal form. That refusal passes the same sinks, so it
+    /// names its place too ([`IndexRefused`](Self::IndexRefused)).
     pub fn place(&self) -> Option<&Path> {
         match self {
-            Self::Source { place, .. } | Self::SourceFailed { place, .. } => Some(place),
+            Self::Source { place, .. }
+            | Self::SourceFailed { place, .. }
+            | Self::IndexRefused { place, .. } => Some(place),
             _ => None,
         }
     }
@@ -865,9 +916,11 @@ impl Error {
             Self::SourceFailed { .. } => Some(Reason::SourceFailed),
             #[cfg(feature = "dynamic")]
             Self::Target(_) => None,
-            Self::Term { .. } | Self::UntypedIndex { .. } | Self::Internal | Self::Cipher(_) => {
-                None
-            }
+            Self::Term { .. }
+            | Self::UntypedIndex { .. }
+            | Self::IndexRefused { .. }
+            | Self::Internal
+            | Self::Cipher(_) => None,
         }
     }
 
@@ -879,6 +932,8 @@ impl Error {
     /// - A row of a record source or of a stored record is not an object.
     /// - A value in the row returned an error of its own
     ///   ([`SourceFailed`](Error::SourceFailed)).
+    /// - An index of a declaration refused a value in the row
+    ///   ([`IndexRefused`](Error::IndexRefused)).
     /// - The engine could not copy a value in the row of a record source.
     /// - A [`sequence()`](crate::encrypt::sequence()) refused the row for
     ///   its shape. The row is the element of the sequence. For example,
@@ -892,6 +947,7 @@ impl Error {
         match self {
             Self::Source { row, .. }
             | Self::SourceFailed { row, .. }
+            | Self::IndexRefused { row, .. }
             | Self::Record { row, .. } => *row,
             _ => None,
         }
@@ -953,6 +1009,13 @@ impl crate::ErrorPayload for Error {
                 ("construct", (*construct).into()),
                 ("at", (*at as u64).into()),
             ]),
+            Self::IndexRefused { cause, .. } => {
+                let mut fields = cause.payload();
+                if let Some(code) = miette::Diagnostic::code(cause) {
+                    let _ = fields.insert("cause".to_owned(), code.to_string().into());
+                }
+                fields
+            }
             _ => serde_json::Map::new(),
         };
         if let Some(field) = self.field() {

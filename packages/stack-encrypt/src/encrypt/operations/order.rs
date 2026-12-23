@@ -116,6 +116,11 @@ pub fn ope<T: OrderValue>() -> OrderIndex<Ope, T::Declared> {
 /// ends in NUL is refused with [`TermError::OreBlockTrailingNul`]. No key
 /// is requested for a refused value.
 ///
+/// When a value is encrypted, the error is [`Error::Input`], with the
+/// `TermError` as the cause of
+/// [`IndexRefused`](crate::error::refusal::Error::IndexRefused). A query
+/// returns the `TermError` as [`Error::Term`].
+///
 /// ```
 /// use stack_encrypt::encrypt::{ciphertext, ore_block, Declaration as _};
 /// use stack_encrypt::segment;
@@ -321,7 +326,10 @@ impl OrderStaged {
     ///   scalar is, with
     ///   [`Reason::FieldType`](crate::error::refusal::Reason::FieldType).
     /// - The [`TermError`] of text with no normal form, or of an encoding
-    ///   that `scheme` does not take. The error names no place.
+    ///   that `scheme` does not take. The error names its place in the
+    ///   same way. The crate's error is
+    ///   [`IndexRefused`](crate::error::refusal::Error::IndexRefused), with
+    ///   the `TermError` as its cause.
     fn encode<S: OrderScheme, T: OrderValue>(
         scheme: S,
         ty: Option<Logical>,
@@ -866,6 +874,7 @@ where
 mod tests {
     use super::*;
     use crate::encrypt::traits::StageError;
+    use crate::error::refusal;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::{EmptyError, Encrypt, Error, StackCipher};
@@ -941,7 +950,13 @@ mod tests {
             .await;
 
             assert!(
-                matches!(refused, Err(Error::Term(TermError::OreBlockTooLong))),
+                matches!(
+                    refused,
+                    Err(Error::Input(ref refusal)) if matches!(
+                        **refusal,
+                        refusal::Error::IndexRefused { cause: TermError::OreBlockTooLong, .. }
+                    )
+                ),
                 "the walk should refuse the text before the context is checked, got: {refused:?}"
             );
         }
