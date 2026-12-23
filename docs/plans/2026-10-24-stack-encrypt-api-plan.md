@@ -6,6 +6,31 @@ builder, and `Planned` is a target (ADR-0007, amended). Tracking lines
 refreshed on 15 November 2026, against `next` at `360530276` and the open
 stack of pull requests #1613, #1659, #1664 and #1666.
 
+> **Partly replaced on 1 December 2026** by the one-walk plan
+> ([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md)).
+> Read that plan for the declaration design, the record plan, the match
+> options, the Go SDK, and the crate layout. The record plan of this
+> document is being deleted: `dynamic::record`, `Planned`, and the
+> `IndexSpec` wire form.
+>
+> So these sections are history:
+>
+> - "A declaration as data", "A value under a plan: `Planned`", and "A
+>   query plan";
+> - "Call it from Go";
+> - "Configurable match options in Go";
+> - "`Planned` and its serialised form";
+> - "Context from fields and from the caller", for its combinators;
+> - "Match configuration: one analyzer";
+> - step 4 of "The engine's rules, and the order of the work";
+> - the crate layout row of "Open questions and decisions to be made";
+> - every mention of Go's struct tags and of the generator `stashgen`.
+>   Both are being deleted. Examples are in "The dynamic field handle",
+>   "Other rules", and "Show the context".
+>
+> The terms "Executor", "Plan", "Planned", "Serialised `Planned`", and
+> "Query plan" are history too.
+
 Stack Encrypt encrypts each value under its own data key from ZeroKMS,
 CipherStash's key service. It also makes the search terms that let
 PostgreSQL query the encrypted value. The Rust crate `stack-encrypt` is the
@@ -398,7 +423,7 @@ decrypts in one step.
 ```rust
 use eql_bindings::{v4::json_tree::JsonTreeDocument, Identifier};
 use serde_json::json;
-use stack_encrypt::json::JsonPlaintext;
+use stack_encrypt::index::json::JsonPlaintext;
 
 let column = Identifier::for_column("customers", "profile")?;
 
@@ -410,8 +435,10 @@ let encrypted: JsonTreeDocument = profile
     .await?;
 
 // On decrypt the column is checked against the one stored in the document.
-let opened = JsonPlaintext::decrypt_from_with_context(encrypted, &keyset, Scope::new(&column)).await?;
-let name = &opened.value()["name"]; // `opened` wipes the document when it is dropped
+// Not on `next` yet: a `JsonTreeDocument` that decrypts into a
+// `serde_json::Value`. A declared JSON document does, since #2163.
+let opened = serde_json::Value::decrypt_from_with_context(encrypted, &keyset, Scope::new(&column)).await?;
+let name = &opened["name"];
 ```
 
 `JsonPlaintext` contains a `serde_json::Value`. It wipes the value when it
@@ -566,7 +593,7 @@ each query. A scope chains on a JSON
 query as on a scalar one: `.contains(doc).scope(tenant)`.
 
 The field reference methods build the same inputs the dynamic interface reads a
-binding's frames into (`json::inputs`, compiled without the `dynamic`
+binding's frames into (`index::json::inputs`, compiled without the `dynamic`
 feature), so the typed form and the dynamic form share one set of input
 rules and derive the same operands. The operand types `Contains`, `AtPath`,
 `ElementMatch`, `Predicate`, and `Children` that the plan proposed earlier
@@ -591,9 +618,8 @@ writes the same format for its opaque structs. So each language can read
 the blobs that the other one writes.
 
 ```rust
-use stack_encrypt::blob::OpaqueBlob;
+use stack_encrypt::OpaqueBlob;
 
-// Not on `next` yet: `OpaqueBlob`.
 let sealed = keyset
     .encrypt_with_context(OpaqueBlob::new(settings), ("users", "settings"))
     .await?;
@@ -998,6 +1024,11 @@ that Stack Encrypt writes to the database:
 - the entries of JSON documents;
 - the declaration names that a stored row depends on.
 
+Narrowed on 23 December 2026: only the stored forms of the EQL types must
+stay readable and searchable. The one customer uses Stack Encrypt only
+through EQL. Other stored forms may change, such as a derive with
+`scope(..)` or `bind(..)`. #2085 lists the planned exceptions.
+
 The baseline is the tag `languages/golang/v0.1.0-rc.3`, at commit
 `114e08448`. It includes the `eql-v4-install.sql` bundle attached to that
 release.
@@ -1312,11 +1343,9 @@ release leaves behind.
 
 #### Configurable match options in Go
 
-- **What to build.** Match options that a Go program can set, as the
-  stages of the analyzer's dynamic subset: the tokeniser, the filters,
-  and the n-gram length. Issue #1112 tracks the part in the generator.
-  [Match configuration: one analyzer](#match-configuration-one-analyzer)
-  has the design.
+- **What to build.** Match options that a Go program can set. Step 1.1 of
+  the one-walk plan has the design: Go's plan writes the options of a
+  match index. #2070 built it.
 - **Why.** Today Go uses only the default match options.
 - **Done already.** Words of two letters can be searched (#1397).
 - **Tracked in.** Issue #1112 is open for the generator. Issue #1673 is open for the analyzer that defines the options. Issues #1398 and #1399 are open for match-index follow-ups. Issue #1299 is an open question on short substrings. Issue #1396 is closed. Pull request #1397 is merged.
@@ -1657,7 +1686,7 @@ Base64.
   needs the dynamic interface for element match, predicates, and children.
   Go already has typed methods for these.
 - **Done** in the pull request for #1459. Each method builds the input
-  the dynamic parser reads into (`json::inputs`, out of the `dynamic`
+  the dynamic parser reads into (`index::json::inputs`, out of the `dynamic`
   feature), and returns the field type's query type (`JsonQueries`):
   the EQL types for `JsonTreeDocument`. A field's options are its
   `#[stash(json(..))]`, decided on 16 November 2026. Pull request #1687
@@ -2012,19 +2041,20 @@ parameter named `aad`.
 
 #### A public `JsonPlaintext`
 
-- **What to build.** A public `stack_encrypt::json::JsonPlaintext`, with:
+- **What to build.** A public `stack_encrypt::index::json::JsonPlaintext`, with:
   - `From<serde_json::Value>`;
   - `parse(&str)`, with the strict checks on JSON input;
   - `value()`, to read the document by reference.
 
   Encryption into a JSON target accepts a `JsonPlaintext`, or a borrowed
-  `&serde_json::Value`. Decryption returns a `JsonPlaintext`.
+  `&serde_json::Value`. Decryption returns a `serde_json::Value`. A
+  follow-up decrypts into the caller's own type through a visitor.
 - **Why.** The new traits need a plaintext that can be wiped.
   `serde_json::Value` does not implement `Zeroize`. Rust's orphan rule
   stops this repository adding that, so a wrapper is needed. A program
   that already has a `serde_json::Value` must not have to print it and
   parse it again.
-- **Done already.** `stack_encrypt::json::JsonPlaintext` is public on
+- **Done already.** `stack_encrypt::index::json::JsonPlaintext` is public on
   `next` (#1636), with `From<serde_json::Value>`, `parse(&str)` and
   `value()`, and wipes the value when it is dropped. Every JSON target
   encrypts from a `JsonPlaintext` or decrypts to one through the new
@@ -2232,33 +2262,19 @@ Decided on 7 November 2026, as area two of the query design review.
 Decided on 7 November 2026, as area five of the query design review. The
 design is the query artifact's; the adjustments below are the plan's.
 
-- **What to build.**
-  - An analyzer pipeline, typed first: `Words.downcase().stop(..).stem(..).ngrams(3)`,
-    built like an iterator chain. The order is checked by type, so a
-    stemmer after n-grams does not compile. Any type that implements
-    `Stage` can join, so a customer's own filter needs no change to the
-    crate.
-  - A closed dynamic subset, `StageSpec`: `Words`, `Whole`, `Downcase`,
-    `Stop`, `Stem`, `Ngrams`, `EdgeNgrams`, `Shingles`. A plan names its
-    stages, and every reader of the plan runs exactly those: Rust, the Go
-    verify path, and EQL. A typed stage joins the subset by an explicit
-    change. Until then a configuration that uses it is typed-only, and a
-    serialised plan that names it is refused with `NotPortable`.
-  - Case stated once, as whether `downcase()` is in the analyzer.
-  - Two types: `Match<O>`, with the options in the type, and
-    `Match<Dynamic>`, with the options in the value. Both derive terms
-    through one `sem::match_terms`. A stored field and its query agree by
-    type on the typed path, and by reading one plan entry on the dynamic
-    path.
-  - Versioned stop lists and stemmers, such as `english@1`. Changing a
-    list is a new id, never a silent change to stored terms.
-  - Refusals written once, in the `sem` functions, for both paths: empty
-    text, text that cannot be normalised, and invalid options.
-- **Stored format.** A declaration is data that a stored row depends on.
-  A rc.3 declaration, `{tokenizer, downcase, short_words}`, keeps loading,
-  mapped to the equivalent stage list. A conformance case shows that the
-  mapped list produces the same terms as rc.3, for both tokenisers. New
-  declarations may write `analyzer` instead.
+- **What to build.** Decided on 23 December 2026, in place of the list
+  that was here. The match index merged on 24 December 2026, in PR #2161.
+  - A match index's options are a value. `matching()` starts with no token
+    filter.
+  - `.with_tokenizer(..)`, `.with_filter(..)`, and `.with_bloom_filter(k,
+    m)` set the options. `downcase()` and `short_words()` are token
+    filters.
+  - `downcase` is a token filter, not an option. The EQL types add
+    `downcase` themselves.
+  - `Match::<O>::new()` and `MatchConfig` leave the declaration API.
+    `MatchOptions::default()` and `DefaultMatch` go with the older code.
+
+  The rest of this section is history.
 - **Short words.** The short-word channel (#1397) is a stage in the
   analyzer, not a sibling index. A second filter is a second index only
   if it answers a different operator. The privacy question about short
@@ -2512,4 +2528,4 @@ renames.
 | `scope(..)`, `bind(..)`, `bind(claim = ..)`, `keyset(name(field = ..))` | The declaration attributes. Confirmed |
 | `stack-kms` to `stack-zerokms` | Not decided. The crate rename is part of the crate layout question, which stays open |
 | `scope = ".."`, Go `scope=` | The record's name is its first scope, so the attribute and the Go tag both say `scope`. Today they say `context = ".."` and `context=`. The builder's `Plan::scope(..)` was part of this decision and goes with the builder. Decided by Dan on 8 November 2026 |
-| `plan.query(field, op)`, `plan.field(name)`, `FieldIndexes`, `StageSpec`, `Match<Dynamic>`, `NotPortable` | The dynamic interface names. Confirmed. `IndexNotDeclared` was on this list and is removed (#1671): no query takes an index from the caller |
+| `plan.query(field, op)`, `plan.field(name)`, `FieldIndexes` | The dynamic interface names. Confirmed. `IndexNotDeclared` was on this list and is removed (#1671): no query takes an index from the caller |
