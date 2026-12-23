@@ -2171,8 +2171,9 @@ second dependency.
   `target/operations.rs` until they are deleted. New index code goes into
   `index/`, never into `target/`. Step 1.4 did not follow this layout at
   first. It put the operation of each index in `encrypt/operations/`, and
-  the index types in `target/index.rs`. The match index moves in #2161. A
-  layout pull request moves the rest, after the work in flight is pushed.
+  the index types in `target/index.rs`. #2161 moved the match index to
+  `index/matching/`. A layout pull request moves the rest, after the work
+  in flight is pushed.
 
 ## Groundwork
 
@@ -2575,7 +2576,7 @@ step" below lists them.
      question 27). An absent value at the root stores no document, as the
      older code does. A document decrypts into a `serde_json::Value`, a
      `JsonPlaintext`, or its JSON text.
-6. **The targets.** The built-in targets and the 19 targets of
+6. **The targets.** The built-in targets and the targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 7. **The derive** writes a struct's record: `record()`, with a named
    field for each field of the struct. The plaintext struct has
@@ -3190,9 +3191,12 @@ suites and the PostgreSQL tests pass unchanged.
 
 ## What does not change
 
-- **Stored bytes.** The sealed leaf, every EQL value, every term's bytes,
-  and the prefix on `c`. A change to stored bytes during this work is a
-  defect.
+- **Stored bytes of the EQL types.** The sealed leaf, every EQL value, every
+  term's bytes, and the prefix on `c`. A change to the stored bytes of an
+  EQL type is a defect. Only the EQL types constrain compatibility: one
+  customer uses this code, and only through EQL. #2085 lists the planned
+  exceptions: a scope or a bind, in a plan or a derived record, and a plan
+  field whose value is a list or a map.
 - **Where the security is.** Rust does the sealing, the term derivation,
   and the context binding. A host type formats bytes that Rust gave it.
 - **The number of key requests.** A call makes one, for any number of rows
@@ -3200,10 +3204,9 @@ suites and the PostgreSQL tests pass unchanged.
 - **What a stored value authenticates.** A map's membership and a
   sequence's order are still not bound. A passthrough field is still not
   authenticated.
-- **How a Rust target is written.** The derive still writes one expression
-  of combinators for a record, and the `eql-bindings` types stay. The
-  combinators are declarations after step 1.4, and their paths change with
-  the layout.
+- **How a Rust target is written.** The `eql-bindings` types stay. Their
+  paths change with the layout. The derive writes a declaration after step
+  1.4, item 7 (#2079).
 
 ## Checks that must move with the code
 
@@ -3261,20 +3264,35 @@ codec. After step 1.3, that fuzzing covers the new node.
   `i`. Both refusals are rules of the EQL types. Each language then has a
   copy, so the conformance suite has to cover both.
 - **Decision records.** This plan needs a record of its own. That record
-  changes what four records of `stack-encrypt` describe
+  changes what six records of `stack-encrypt` describe
   (`packages/stack-encrypt/docs/adr`):
   - the target model (0003);
   - one context for each target, threaded through the declaration tree
     (0004). The rule stays. The context becomes an associated type of a
     declaration, where it is a type parameter of `Encryption` today;
   - how a binding enters (0007, with its amendment for the EQL guest);
-  - the query term (0009).
+  - the query term (0009);
+  - the owned records and their `split` (0012);
+  - the source modes of an operation (0014).
 
   The first decision record of `vitaminc-aead` describes `AsyncCipher` and
   the sink that has a context. Both go in step 1.4.
-- **The targets of `eql-bindings`, and the derive.** 19 types in
-  `eql-bindings` implement `EncryptTarget`, and the derive's output names 78
-  paths in `target::`. Step 1.4 changes both.
+- **The targets of `eql-bindings`, and the derive.** The `eql-bindings`
+  types that implement `EncryptTarget`, by hand or through the derive, and
+  the 78 paths in `target::` that the derive's output names. Step 1.4
+  changes both.
+- **The older plans.** This plan replaces in part the designs of the API
+  plan (`docs/plans/2026-10-24-stack-encrypt-api-plan.md`), the packaging
+  plan (`docs/plans/2026-10-25-stack-encrypt-packaging.md`), the
+  conformance plan (`docs/plans/2026-10-31-stack-encrypt-conformance.md`),
+  and the context examples
+  (`docs/plans/2026-10-24-stack-encrypt-context-examples.md`).
+- **The language integration guide**
+  (`packages/stack-encrypt/docs/language-integration.md`). It documents
+  `Planned`, `Planned::with_resolver`, `TargetResolver`, and the exports
+  of the Go guest. The record plan is being deleted, with `Planned`. Step
+  1.7 removes `TargetResolver` and the second form of every dynamic entry
+  point. So the guide changes with item 8 of step 1.4, and with step 1.7.
 - **Public paths.** The layout moves `sem`, `json`, and `field_reference`,
   and takes 68 names off the root. See [Crate layout](#crate-layout).
 - **Draft PR #2031.** That PR builds typed records that cross through
