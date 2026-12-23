@@ -3264,7 +3264,9 @@ codec. After step 1.3, that fuzzing covers the new node.
   `packages/eql/crates/eql-bindings/src/encryption.rs:420`) and the stored
   `i`. Both refusals are rules of the EQL types. Each language then has a
   copy, so the conformance suite has to cover both.
-- **Decision records.** This plan needs a record of its own. That record
+- **Decision records.** This plan needs a record of its own. Its number is
+  reserved: ADR 0015 of `stack-encrypt`. No other record takes that
+  number. That record
   changes what six records of `stack-encrypt` describe
   (`packages/stack-encrypt/docs/adr`):
   - the target model (0003);
