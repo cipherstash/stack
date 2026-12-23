@@ -86,7 +86,7 @@ where
 {
     declaration: D,
     /// What the walk staged, or why the walk refused the value.
-    staged: Result<D::StagedPlaintext, Error>,
+    pub(crate) staged: Result<D::StagedPlaintext, Error>,
     cipher: &'a KeysetCipher<'a, K>,
     /// The values that the caller has given so far.
     outer: OuterContext,

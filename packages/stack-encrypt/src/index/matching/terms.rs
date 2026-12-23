@@ -382,6 +382,13 @@ impl<O: MatchConfig> TryFrom<&[u8]> for MatchTerms<O> {
     }
 }
 
+/// The transport byte encoding, as [`MatchTerms::to_bytes`] gives it.
+impl<O> From<MatchTerms<O>> for Vec<u8> {
+    fn from(terms: MatchTerms<O>) -> Self {
+        terms.to_bytes()
+    }
+}
+
 impl<O> fmt::Debug for MatchTerms<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MatchTerms")

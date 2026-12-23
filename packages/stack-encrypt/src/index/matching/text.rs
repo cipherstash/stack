@@ -7,7 +7,7 @@ use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroizing;
 
 use super::terms::{bloom_positions, MATCH_DOMAIN, MATCH_WORD_DOMAIN};
-use super::{tokenize, MatchOptions, MatchTerms, QueryTokens, Side};
+use super::{tokenize, MatchOptions, MatchTerms, MatchVerifier, QueryTokens, Side};
 use crate::index::TermError;
 
 /// The tokens of one text, ready to derive the match terms of the text.
@@ -23,8 +23,10 @@ use crate::index::TermError;
 #[derive(OpaqueDebug)]
 pub(crate) struct TokenizedText {
     tokens: Zeroizing<tokenize::Tokens>,
-    /// The options that the text was tokenized under. The filter reads
-    /// them.
+    /// What the text was tokenized for: a value to store, or a query.
+    side: Side,
+    /// The options that the text was tokenized under. The filter and the
+    /// verifier of a query read them.
     options: MatchOptions,
 }
 
@@ -43,6 +45,7 @@ impl TokenizedText {
         let tokens = Zeroizing::new(tokenize::tokens(text, options, Side::Stored)?);
         Ok(Self {
             tokens,
+            side: Side::Stored,
             options: options.clone(),
         })
     }
@@ -63,7 +66,22 @@ impl TokenizedText {
         let QueryTokens(tokens) = QueryTokens::of_query(text, options)?;
         Ok(Self {
             tokens,
+            side: Side::Query,
             options: options.clone(),
+        })
+    }
+
+    /// The verifier of the rows that a query of this text finds: a copy of
+    /// its tokens, with its options and `expected_tokens`. `None` for a
+    /// value to store, whose tokens are not the tokens that a query of the
+    /// same text sends.
+    pub(crate) fn verifier(&self, expected_tokens: Option<u32>) -> Option<MatchVerifier> {
+        (self.side == Side::Query).then(|| {
+            MatchVerifier::new(
+                QueryTokens(self.tokens.clone()),
+                self.options.clone(),
+                expected_tokens,
+            )
         })
     }
 
@@ -84,11 +102,11 @@ impl TokenizedText {
     ) -> Result<MatchTerms<O>, TermError> {
         let bloom = self.options.bloom_visitor()?;
         let mut tokens = self.tokens;
-        // The PRF takes each list of tokens by value. It moves each
-        // `String`'s buffer into a `Protected`, which wipes it on drop. A
-        // list that the PRF has not taken yet stays in `tokens`, which
-        // wipes it on drop. So a failure deriving the tokenizer's tokens
-        // does not free the short words unwiped.
+        // The PRF takes each list of tokens by value. It moves the buffer
+        // of each `String` into a `Protected` that wipes it on drop. A list
+        // that the PRF has not taken yet stays in `tokens`, in a wrapper
+        // that wipes it on drop. So a failure deriving the tokenizer's
+        // tokens does not free the short words unwiped.
         let mut positions = bloom_positions(
             prf,
             std::mem::take(&mut tokens.tokenizer),

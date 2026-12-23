@@ -5,7 +5,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, 
   |                                                  ^^^^^ this declaration has no `query::<stack_encrypt::op::Eq>()`
   |
   = help: the trait `Queries<stack_encrypt::op::Eq>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
-  = note: add an index that answers `stack_encrypt::op::Eq` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text
+  = note: add an index that answers `stack_encrypt::op::Eq` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
 help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
  --> src/encrypt/traits/queries.rs
   |
@@ -23,7 +23,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciph
    |          ^^^^^ this declaration has no `query::<stack_encrypt::op::Lt>()`
    |
    = help: the trait `Queries<stack_encrypt::op::Lt>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>`
-   = note: add an index that answers `stack_encrypt::op::Lt` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text
+   = note: add an index that answers `stack_encrypt::op::Lt` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
 help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
   --> src/encrypt/traits/queries.rs
    |

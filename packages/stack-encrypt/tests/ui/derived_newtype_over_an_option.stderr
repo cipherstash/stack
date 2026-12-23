@@ -14,11 +14,11 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Nickname`
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
-             stack_encrypt::encrypt::Passthrough
-             stack_encrypt::encrypt::Path<A, P>
+           and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Nickname>`
    = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Nickname>`

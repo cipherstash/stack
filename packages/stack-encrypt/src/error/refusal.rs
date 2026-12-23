@@ -323,7 +323,8 @@ pub enum Error {
 
     /// An index of a declaration refused a value. Text that has no normal
     /// form is one, and so is text too long for block ORE. The error names
-    /// where the value is.
+    /// where the value is. The match index refuses options that it cannot
+    /// use this way too, whatever the value.
     ///
     /// The cause is the index's [`TermError`](crate::index::TermError), and
     /// [`source`](std::error::Error::source) returns it. The message has

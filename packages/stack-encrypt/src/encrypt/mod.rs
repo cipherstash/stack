@@ -653,8 +653,9 @@ pub use adapters::{
 };
 pub use call::EncryptCall;
 pub use operations::{
-    ciphertext, equality, ope, ore, ore_block, passthrough, sequence, Ciphertext, Each,
-    ElementDeclaration, IndexQuery, OrderIndex, OrderValue, Passthrough, Sequence,
+    ciphertext, downcase, equality, matching, ope, ore, ore_block, passthrough, sequence,
+    short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, MatchIndex, OrderIndex,
+    OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,

@@ -179,7 +179,7 @@
 //! where no column holds them.
 
 pub mod json;
-mod matching;
+pub(crate) mod matching;
 pub(crate) mod query;
 
 #[cfg(feature = "dynamic")]
@@ -191,6 +191,7 @@ pub(crate) use matching::MatchOption;
 pub use matching::MatchTerm;
 pub(crate) use matching::Side;
 pub use matching::Tokenizer;
+pub use matching::{downcase, short_words, MatchIndex, MatchVerifier, TokenFilter};
 pub use matching::{DefaultMatch, MatchConfig, MatchOptions, MatchQuery, MatchTerms, QueryTokens};
 
 use std::fmt;

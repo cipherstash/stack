@@ -20,6 +20,9 @@ mod passthrough;
 mod query;
 mod sequence;
 
+#[doc(hidden)]
+pub use crate::index::matching::MatchText;
+pub use crate::index::matching::{downcase, matching, short_words, MatchIndex, TokenFilter};
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
@@ -28,6 +31,7 @@ pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 pub use order::{OrderValueOf, QueryValueOf};
 pub use passthrough::{passthrough, Passthrough};
 pub use query::IndexQuery;
+pub(crate) use query::{PreparesQuery, QueryOf, QueryStaged};
 #[doc(hidden)]
 pub use query::{StagesQuery, TakesQuery};
 pub use sequence::{sequence, Each, ElementDeclaration, Sequence};
