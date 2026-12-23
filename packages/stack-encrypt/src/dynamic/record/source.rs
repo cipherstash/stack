@@ -51,7 +51,7 @@ use super::{absence, take, Absent, FieldPlan, NullMode, Output, Plan};
 use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
 use crate::dynamic::{Error, Reason, TargetError};
-use crate::error::refusal::Found;
+use crate::error::refusal::{Found, Path, Step};
 use recipher_aead::plaintext::SealedNull;
 
 // =============================================================================
@@ -87,7 +87,7 @@ pub(super) fn into_source_records(
     let row = |at: Option<usize>, record: RawRecord| match record {
         Ok(fields) => source_record(fields, plan),
         Err(NotARecord(found)) => Err(Error::Source {
-            field: None,
+            place: Path::default(),
             row: at,
             reason: Reason::NotAnObject,
             found: Some(found),
@@ -106,7 +106,8 @@ pub(super) fn into_source_records(
 
 /// Converts the error from `into_raw_fields` into the [`Error`] that the
 /// caller gets. The result keeps the field and the row that the split
-/// names.
+/// names. The field is the place, as one step: the split names no place
+/// inside a field.
 ///
 /// An error that the source returned becomes [`Error::SourceFailed`], with
 /// the source's error as its cause.
@@ -130,17 +131,19 @@ pub(super) fn into_source_records(
 ///   the field ended.
 impl From<SourceRecordError> for Error {
     fn from(SourceRecordError { row, field, error }: SourceRecordError) -> Self {
+        let named = field.is_some();
+        let place = Path::new(field.map(Step::Key).into_iter().collect());
         let error = match error {
-            FrameWriteError::Source(cause) => return Error::SourceFailed { field, row, cause },
+            FrameWriteError::Source(cause) => return Error::SourceFailed { place, row, cause },
             error => error,
         };
-        let reason = match (error, field.is_some()) {
+        let reason = match (error, named) {
             (FrameWriteError::DuplicateKey, true) => Reason::RepeatedKey,
             (FrameWriteError::Invalid, true) => Reason::FieldType,
             _ => Reason::Unframeable,
         };
         Error::Source {
-            field,
+            place,
             row,
             reason,
             found: None,

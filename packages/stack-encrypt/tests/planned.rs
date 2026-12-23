@@ -403,8 +403,11 @@ mod a_query_plan {
         assert!(
             matches!(
                 &refused,
-                dynamic::Error::Source { field: Some(field), reason: dynamic::Reason::OperatorNotAnswered, .. } if field == "email"
-            ),
+                dynamic::Error::Source {
+                    reason: dynamic::Reason::OperatorNotAnswered,
+                    ..
+                }
+            ) && refused.field() == Some("email"),
             "{refused}"
         );
         let missing = plan.query("name", Op::Eq).unwrap_err();

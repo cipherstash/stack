@@ -2,7 +2,7 @@ use super::*;
 use crate::plaintext::kinds::{Int, Width};
 use crate::plaintext::record::{record, Event, Owned, RecordError};
 use crate::plaintext::{
-    AnySink, Discard, EncryptRef, Error, SeqSink, SourceError, TakesMap, TakesNull,
+    AnySink, Discard, EncryptRef, Error, SeqSink, SourceError, Step, TakesMap, TakesNull,
     TakesPassthrough, TakesScalar, TakesSeq,
 };
 
@@ -82,24 +82,29 @@ fn a_source_error_keeps_its_cause() {
 }
 
 /// `downcast` gives the wrapped error, owned, when it is of the type asked
-/// for.
+/// for. The path of the source error comes with it.
 #[test]
 fn a_source_error_gives_back_an_error_of_its_type() {
-    let err = SourceError::new(Getter(std::io::Error::other("disk gone")));
+    let err = SourceError::new(Getter(std::io::Error::other("disk gone")))
+        .under(Step::Key(String::from("email")));
 
     let owned = err.downcast::<Getter>().ok();
 
     assert_eq!(
-        owned.map(|getter| getter.0.to_string()),
-        Some("disk gone".into()),
-        "the owned error should be the error that the source error wraps"
+        owned.map(|(getter, path)| (getter.0.to_string(), path.steps().to_vec())),
+        Some((
+            String::from("disk gone"),
+            vec![Step::Key(String::from("email"))]
+        )),
+        "the owned error should be the error that the source error wraps, at its path"
     );
 }
 
-/// `downcast` to another type gives the source error back, unchanged.
+/// `downcast` to another type gives the source error back, unchanged: its
+/// error and its path.
 #[test]
 fn a_source_error_of_another_type_comes_back_unchanged() {
-    let err = SourceError::new(Getter(std::io::Error::other("disk gone")));
+    let err = SourceError::new(Getter(std::io::Error::other("disk gone"))).under(Step::Index(2));
 
     let back = err.downcast::<std::fmt::Error>().err();
 
@@ -107,14 +112,42 @@ fn a_source_error_of_another_type_comes_back_unchanged() {
         back.map(|err| (
             err.to_string(),
             err.inner().is::<Getter>(),
+            err.path().steps().to_vec(),
             format!("{err:?}")
         )),
         Some((
             String::from("getter threw"),
             true,
+            vec![Step::Index(2)],
             String::from("SourceError(..)")
         )),
-        "the source error should come back with its error, and Debug should print no error"
+        "the source error should come back with its error and its path, and Debug should print no error"
+    );
+}
+
+/// A source error starts at the root. Each step goes in front of its path,
+/// and the text of the error does not change.
+#[test]
+fn a_source_error_takes_the_steps_of_its_place() {
+    let err = SourceError::msg("refused");
+    assert!(err.path().steps().is_empty(), "a new error is at the root");
+
+    let placed = err
+        .under(Step::Index(3))
+        .under(Step::Key(String::from("tags")));
+
+    assert_eq!(
+        (placed.to_string(), placed.path().steps().to_vec()),
+        (
+            String::from("refused"),
+            vec![Step::Key(String::from("tags")), Step::Index(3)]
+        ),
+        "the outer step should come first, and the text should not change"
+    );
+    assert_eq!(
+        format!("{placed:?}"),
+        "SourceError(..)",
+        "`Debug` should print neither the error nor the path"
     );
 }
 

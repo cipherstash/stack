@@ -15,6 +15,8 @@
 
 mod common;
 
+use std::collections::HashMap;
+
 use common::stack_cipher;
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
@@ -22,6 +24,7 @@ use stack_encrypt::encrypt::{
     ciphertext, equality, record, sequence, Declaration as _, EncryptionDeclaration, Encrypts,
     Queries, RecordDeclaration as _,
 };
+use stack_encrypt::error::refusal::{self, Step};
 use stack_encrypt::index::{EqualityTerm, TermError};
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::{
@@ -30,6 +33,20 @@ use stack_encrypt::{
 use zeroize::Zeroize;
 
 const EMAIL: &str = "ada@example.com";
+
+/// The place, the row, and the cause of `refused`, when an index refused
+/// a value in the walk. `None` for every other error.
+fn index_refused(refused: Option<Error>) -> Option<(Vec<Step>, Option<usize>, TermError)> {
+    match refused {
+        Some(Error::Input(refusal)) => match *refusal {
+            refusal::Error::IndexRefused {
+                place, row, cause, ..
+            } => Some((place.steps().to_vec(), row, cause)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 /// The key of each output of `encrypted`, in order.
 fn keys(encrypted: &StackCipherText) -> Vec<String> {
@@ -254,8 +271,11 @@ mod given_a_value_that_the_index_refuses {
 
         assert!(failed, "the call should fail before any key is requested");
         assert!(
-            matches!(refused, Some(Error::Term(TermError::NoEqualityTerm))),
-            "a boolean has no equality term, got: {refused:?}"
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::NoEqualityTerm)) if place.is_empty()
+            ),
+            "a boolean has no equality term, and the place should be the root"
         );
     }
 
@@ -274,13 +294,16 @@ mod given_a_value_that_the_index_refuses {
 
         assert!(failed, "the call should fail before any key is requested");
         assert!(
-            matches!(refused, Some(Error::Term(TermError::Normalize(_)))),
-            "text with an unassigned code point should be refused, got: {refused:?}"
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::Normalize(_))) if place.is_empty()
+            ),
+            "text with an unassigned code point should be refused at the root"
         );
     }
 
-    /// The walk stops at the refused field. The refusal is the term error,
-    /// and names no place.
+    /// The walk stops at the refused field. The refusal names the field,
+    /// and has the term error.
     #[tokio::test]
     async fn refuses_text_with_no_normal_form_in_a_field_of_a_record() {
         #[derive(Encrypt)]
@@ -308,8 +331,65 @@ mod given_a_value_that_the_index_refuses {
 
         assert!(failed, "the call should fail before any key is requested");
         assert!(
-            matches!(refused, Some(Error::Term(TermError::Normalize(_)))),
-            "the field's text should be refused with its term error, got: {refused:?}"
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::Normalize(_)))
+                    if place == [Step::Key(String::from("name"))]
+            ),
+            "the field's text should be refused at the field, with its term error"
+        );
+    }
+
+    /// In a batch, the refusal names the row, then the field.
+    #[tokio::test]
+    async fn names_the_row_of_a_batch_and_the_field() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let contacts = sequence().each(record().path(segment!("contacts")).field(
+            "name",
+            ciphertext().index(equality()).path(segment!("name")),
+        ));
+        let rows = vec![
+            HashMap::from([(String::from("name"), String::from("Ada"))]),
+            HashMap::from([(String::from("name"), String::from("a\u{0378}b"))]),
+        ];
+
+        let refused = contacts.encrypt(rows, &keyset).await.err();
+
+        assert!(
+            matches!(
+                index_refused(refused),
+                Some((place, Some(1), TermError::Normalize(_)))
+                    if place == [Step::Key(String::from("name"))]
+            ),
+            "the refusal should name the second row, then the field"
+        );
+    }
+
+    /// In a sequence in a field, the refusal names the field, then the
+    /// element.
+    #[tokio::test]
+    async fn names_the_field_and_the_element_of_a_sequence() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let tags = record().path(segment!("contacts")).field(
+            "tags",
+            sequence().each(ciphertext().index(equality()).path(segment!("tags"))),
+        );
+        let value = HashMap::from([(
+            String::from("tags"),
+            vec![String::from("admin"), String::from("a\u{0378}b")],
+        )]);
+
+        let refused = tags.encrypt(value, &keyset).await.err();
+
+        assert!(
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::Normalize(_)))
+                    if place == [Step::Key(String::from("tags")), Step::Index(1)]
+            ),
+            "the refusal should name the field, then the second element"
         );
     }
 }

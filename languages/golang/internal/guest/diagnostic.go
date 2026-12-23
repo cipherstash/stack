@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"strconv"
 
 	"github.com/cipherstash/stack/languages/golang/encrypt/frame"
 	"github.com/cipherstash/stack/languages/golang/encrypt/value"
@@ -25,7 +26,7 @@ import (
 // ErrorPayload allows:
 //
 //   - keyset ids and names, field names, and counts
-//   - row positions, and the kinds of values
+//   - the positions of rows and of elements, and the kinds of values
 //   - index kinds, ZeroKMS request kinds, and HTTP statuses
 //   - workspace ids, CRNs, and regions
 //   - profile file paths
@@ -125,6 +126,100 @@ func (d *Diagnostic) foreignKeyset(key string) ([16]byte, bool) {
 func (d *Diagnostic) Field() string {
 	field, _ := d.Fields["field"].(string)
 	return field
+}
+
+// Step is one step of a [Diagnostic.Place]: a field, by its name, or an
+// element, by its position counted from 0. Read it with [Step.Field] and
+// [Step.Element]. For each step that Place returns, exactly one of them
+// returns ok as true.
+//
+// The zero Step is neither a field nor an element, so it cannot be read as
+// a field named "". Steps compare with ==, so a test can compare a place
+// with one built from [FieldStep] and [ElementStep].
+type Step struct {
+	name     string
+	position int
+	kind     stepKind
+}
+
+// stepKind says what a [Step] is. Its zero value is no step at all.
+type stepKind uint8
+
+const (
+	noStep stepKind = iota
+	fieldStep
+	elementStep
+)
+
+// FieldStep returns the step to the field called name.
+func FieldStep(name string) Step {
+	return Step{name: name, kind: fieldStep}
+}
+
+// ElementStep returns the step to the element at position, counted from 0.
+func ElementStep(position int) Step {
+	return Step{position: position, kind: elementStep}
+}
+
+// Field returns the name of the field. ok is false when the step is not a
+// field.
+func (s Step) Field() (name string, ok bool) {
+	return s.name, s.kind == fieldStep
+}
+
+// Element returns the position of the element, counted from 0. ok is false
+// when the step is not an element.
+func (s Step) Element() (position int, ok bool) {
+	return s.position, s.kind == elementStep
+}
+
+// String returns the name of a field in quotes, such as "tags", or the
+// position of an element in brackets, such as [0]. It returns "" for the
+// zero Step. So a place prints as ["tags" [0]].
+func (s Step) String() string {
+	switch s.kind {
+	case fieldStep:
+		return strconv.Quote(s.name)
+	case elementStep:
+		return "[" + strconv.Itoa(s.position) + "]"
+	}
+	return ""
+}
+
+// Place is the place of the refused value, as steps from the root: each
+// field and each element on the way to it. In a batch, [Diagnostic.Row]
+// names the row, and the place starts inside the row.
+//
+// An error from this SDK names no place inside a field, such as an element
+// of a sequence. So its place has one step: the field that
+// [Diagnostic.Field] names. Code that reads every step still works when an
+// error names more.
+//
+// A step is the name of a field, or the position of an element. It has no
+// part of the value, except the key of an entry that no field takes.
+// The caller gave that key. The position of an element is in the error
+// only: a sequence binds no position in what is sealed.
+//
+// Place is nil when the error names no place. It is nil too when a step is
+// neither a field nor a position that fits an int.
+func (d *Diagnostic) Place() []Step {
+	raw, _ := d.Fields["place"].([]any)
+	if len(raw) == 0 {
+		return nil
+	}
+	steps := make([]Step, 0, len(raw))
+	for _, v := range raw {
+		if field, ok := v.(string); ok {
+			steps = append(steps, FieldStep(field))
+			continue
+		}
+		position, ok := nonNegativeInt(v)
+		if !ok {
+			return nil
+		}
+		steps = append(steps, ElementStep(position))
+	}
+	return steps
 }
 
 // Reason is what was wrong with a plan, context, value or stored record, as

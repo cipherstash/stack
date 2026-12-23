@@ -151,7 +151,9 @@ use self::source::{into_source_records, SourceRecord};
 use super::one_or_many::OneOrMany;
 use super::ValueKind;
 use recipher_aead::frame::{Frame, FrameWriter, OwnedFrame};
-use recipher_aead::plaintext::{Logical, MapSink, Physical, SeqSink, TakesMap, TakesSeq};
+use recipher_aead::plaintext::{
+    Logical, MapSink, Path, Physical, SeqSink, Step, TakesMap, TakesSeq,
+};
 use recipher_aead::Encrypt;
 use vitaminc_protected::{Controlled, Protected};
 
@@ -481,7 +483,7 @@ pub fn check_source(source: impl Encrypt, plan: &Plan) -> Result<(), Error> {
         check_values(plan, &row.values, &row.absent).map_err(|error| {
             let (field, reason) = refusal(error);
             Error::Source {
-                field,
+                place: Path::new(field.map(Step::Key).into_iter().collect()),
                 reason,
                 found: None,
                 row: None,

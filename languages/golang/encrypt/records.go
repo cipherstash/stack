@@ -738,9 +738,10 @@ func indexWord(o record.Output) string {
 
 // The adapter reports the same source semantics as the engine, even when it
 // can refuse the row before encoding it. Seal preserves this diagnostic chain.
+// The place is the field alone, as the engine names it for a record.
 func sourceDiagnostic(reason, field, message string) error {
 	return &Diagnostic{Code: "stack_encrypt::dynamic_source", Message: message,
-		Fields: map[string]any{"reason": reason, "field": field}}
+		Fields: map[string]any{"reason": reason, "field": field, "place": []any{field}}}
 }
 
 // countMismatch returns the problem with an answer that has the wrong

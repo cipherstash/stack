@@ -424,12 +424,15 @@ fn parse_query<'f>(
         .ok()
         .and_then(dynamic::Op::parse)
         .ok_or_else(|| {
-            fail_dynamic(&dynamic::Error::Source {
-                field: Some(field.to_owned()),
-                row: None,
-                reason: dynamic::Reason::UnknownOperator,
-                found: None,
-            })
+            fail_dynamic(
+                &dynamic::Error::Source {
+                    place: Default::default(),
+                    row: None,
+                    reason: dynamic::Reason::UnknownOperator,
+                    found: None,
+                }
+                .in_field(field),
+            )
         })?;
     Ok((plan, field, operator))
 }

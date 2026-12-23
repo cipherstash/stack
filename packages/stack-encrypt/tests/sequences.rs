@@ -22,7 +22,7 @@ use stack_encrypt::encrypt::{
     ciphertext, record, sequence, Declaration as _, ElementDeclaration, EncryptionDeclaration,
     Encrypts, RecordDeclaration as _,
 };
-use stack_encrypt::error::refusal::Reason;
+use stack_encrypt::error::refusal::{Reason, Step};
 use stack_encrypt::{
     segment, CipherText, Decrypt, Encrypt, Error, Protected, SealedValue, Seq, StackCipherText,
 };
@@ -981,6 +981,15 @@ mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
     /// Why a record refuses `value`, and the field that the error names.
     /// The field `tags` of the record is a sequence of ciphertexts.
     async fn refusal_of(value: impl recipher_aead::EncryptMap) -> (Option<Reason>, Option<String>) {
+        let (reason, field, _) = placed_refusal_of(value).await;
+        (reason, field)
+    }
+
+    /// Why a record refuses `value`, the field that the error names, and
+    /// the steps of its place. The record is the one of [`refusal_of`].
+    async fn placed_refusal_of(
+        value: impl recipher_aead::EncryptMap,
+    ) -> (Option<Reason>, Option<String>, Vec<Step>) {
         let (cipher, _) = recording_cipher().await;
         let refused = record()
             .path(segment!("users"))
@@ -988,8 +997,15 @@ mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
             .encrypt(value, &cipher.default_keyset())
             .await;
         match &refused {
-            Err(Error::Input(refusal)) => (refusal.reason(), refusal.field().map(str::to_owned)),
-            _ => (None, None),
+            Err(Error::Input(refusal)) => (
+                refusal.reason(),
+                refusal.field().map(str::to_owned),
+                refusal
+                    .place()
+                    .map(|place| place.steps().to_vec())
+                    .unwrap_or_default(),
+            ),
+            _ => (None, None, Vec::new()),
         }
     }
 
@@ -1005,13 +1021,87 @@ mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
     }
 
     #[tokio::test]
-    async fn names_no_field_for_an_element_that_is_not_a_scalar() {
+    async fn names_the_field_and_the_element_that_is_not_a_scalar() {
         let tags = std::collections::BTreeMap::from([("tags", vec![vec!["admin"]])]);
 
         assert_eq!(
-            refusal_of(tags).await,
-            (Some(Reason::NotAScalar), None),
-            "the refusal of an element does not have the name of the field"
+            placed_refusal_of(tags).await,
+            (
+                Some(Reason::NotAScalar),
+                Some(String::from("tags")),
+                vec![Step::Key(String::from("tags")), Step::Index(0)]
+            ),
+            "the refusal of an element should name the field and the element"
+        );
+    }
+
+    /// The message and the payload of the refusal of `refused`.
+    fn message_and_payload<T>(refused: &Result<T, Error>) -> Option<(String, serde_json::Value)> {
+        match refused {
+            Err(Error::Input(refusal)) => Some((
+                refusal.to_string(),
+                serde_json::Value::Object(stack_encrypt::ErrorPayload::payload(refusal.as_ref())),
+            )),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn names_the_place_in_the_message_and_the_payload() {
+        let (cipher, _) = recording_cipher().await;
+        let tags = std::collections::BTreeMap::from([("tags", vec![vec!["admin"]])]);
+
+        let refused = record()
+            .path(segment!("users"))
+            .field("tags", sequence().each(ciphertext().path(segment!("tags"))))
+            .encrypt(tags, &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            message_and_payload(&refused),
+            Some((
+                String::from(
+                    "the record to encrypt does not match the plan: the value is not a scalar, \
+                     and one ciphertext contains one scalar (field \"tags\"[0])"
+                ),
+                serde_json::json!({ "field": "tags", "place": ["tags", 0], "reason": "not_a_scalar" })
+            )),
+            "the message and the payload should name the field and the element"
+        );
+    }
+
+    #[tokio::test]
+    async fn names_the_row_and_the_place_in_a_batch() {
+        let (cipher, _) = recording_cipher().await;
+        let users = vec![
+            std::collections::BTreeMap::from([("tags", Vec::<Vec<&str>>::new())]),
+            std::collections::BTreeMap::from([("tags", vec![vec!["admin"]])]),
+        ];
+
+        let refused = sequence()
+            .each(
+                record()
+                    .path(segment!("users"))
+                    .field("tags", sequence().each(ciphertext().path(segment!("tags")))),
+            )
+            .encrypt(users, &cipher.default_keyset())
+            .await;
+
+        assert_eq!(
+            message_and_payload(&refused),
+            Some((
+                String::from(
+                    "the record to encrypt does not match the plan: the value is not a scalar, \
+                     and one ciphertext contains one scalar (row 1, field \"tags\"[0])"
+                ),
+                serde_json::json!({
+                    "field": "tags",
+                    "place": ["tags", 0],
+                    "reason": "not_a_scalar",
+                    "row": 1
+                })
+            )),
+            "the message and the payload should name the row, the field, and the element"
         );
     }
 }

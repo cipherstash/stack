@@ -168,9 +168,9 @@ mod tests {
         Error::from(StageError::of(error))
     }
 
-    /// The error of a call that stopped in `row` of a batch.
-    fn stage_error(error: WalkError, row: Option<usize>) -> Error {
-        StageError::of(error).in_row(row).into()
+    /// The error of a call that read a batch.
+    fn stage_error_of_batch(error: WalkError) -> Error {
+        Error::from(StageError::of_batch(error))
     }
 
     /// A value whose walk fails before it writes anything.
@@ -423,12 +423,12 @@ mod tests {
                 matches!(
                     refusal_of(&refused),
                     Some(refusal::Error::SourceFailed {
-                        field: None,
+                        place,
                         row: None,
                         ..
-                    })
+                    }) if place.steps().is_empty()
                 ),
-                "one value has no field and no row, got: {refused:?}"
+                "one value has no place and no row, got: {refused:?}"
             );
         }
 
@@ -733,11 +733,43 @@ mod tests {
         }
 
         #[test]
-        fn names_no_field_for_another_reason_at_a_key() {
+        fn names_the_field_for_every_reason_at_a_key() {
             assert_eq!(
                 refused(Unencryptable::InvalidValue, in_email()),
-                (Some(Reason::Unframeable), None),
-                "a key of another refusal can be a key of the value, and not a field"
+                (Some(Reason::Unframeable), Some(String::from("email"))),
+                "the first step of the place is a field, for every reason"
+            );
+        }
+
+        #[test]
+        fn names_the_outer_field_of_a_record_in_a_record() {
+            let in_profile = vec![
+                Step::Key(String::from("profile")),
+                Step::Key(String::from("nickname")),
+            ];
+
+            assert_eq!(
+                refused(Unencryptable::MissingKey, in_profile),
+                (Some(Reason::FieldMissing), Some(String::from("profile"))),
+                "the field is the first step of the place"
+            );
+        }
+
+        #[test]
+        fn keeps_each_step_of_the_place() {
+            let steps = vec![Step::Key(String::from("tags")), Step::Index(0)];
+            let error = stage_error_of(EncryptError::Shape(Refusal::new(
+                Unencryptable::NotAScalar,
+                Path::new(steps.clone()),
+            )));
+            let refused: Result<(), Error> = Err(error);
+
+            assert_eq!(
+                refusal_of(&refused)
+                    .and_then(refusal::Error::place)
+                    .map(Path::steps),
+                Some(&steps[..]),
+                "the place should be the path of the refusal"
             );
         }
     }
@@ -748,14 +780,22 @@ mod tests {
 
         use super::*;
 
-        /// The row and the field of the error for `error`, when the call
-        /// stopped in row 2.
-        fn in_row_2(error: WalkError) -> (Option<usize>, Option<String>) {
-            let refused: Result<(), Error> = Err(stage_error(error, Some(2)));
+        /// The row, the field, and the steps of the place of the error
+        /// for `error`, when `batch` says whether the call read a batch.
+        fn placed(error: WalkError, batch: bool) -> (Option<usize>, Option<String>, Vec<Step>) {
+            let error = match batch {
+                true => stage_error_of_batch(error),
+                false => stage_error_of(error),
+            };
+            let refused: Result<(), Error> = Err(error);
             let refusal = refusal_of(&refused);
             (
                 refusal.and_then(refusal::Error::row),
                 refusal.and_then(refusal::Error::field).map(str::to_owned),
+                refusal
+                    .and_then(refusal::Error::place)
+                    .map(|place| place.steps().to_vec())
+                    .unwrap_or_default(),
             )
         }
 
@@ -766,20 +806,43 @@ mod tests {
         #[test]
         fn names_the_row_of_a_value_with_the_wrong_shape() {
             assert_eq!(
-                in_row_2(shape(Unencryptable::NotAMap, Vec::new())),
-                (Some(2), None),
+                placed(shape(Unencryptable::NotAMap, vec![Step::Index(2)]), true),
+                (Some(2), None, Vec::new()),
                 "a row that is not a map should be named"
             );
         }
 
         #[test]
         fn names_the_row_and_the_field() {
-            let in_email = vec![Step::Key(String::from("email"))];
+            let in_email = vec![Step::Index(2), Step::Key(String::from("email"))];
 
             assert_eq!(
-                in_row_2(shape(Unencryptable::MissingKey, in_email)),
-                (Some(2), Some(String::from("email"))),
+                placed(shape(Unencryptable::MissingKey, in_email), true),
+                (
+                    Some(2),
+                    Some(String::from("email")),
+                    vec![Step::Key(String::from("email"))]
+                ),
                 "a field that a row lacks should be named with its row"
+            );
+        }
+
+        #[test]
+        fn names_the_row_and_each_step_inside_it() {
+            let in_tags = vec![
+                Step::Index(1),
+                Step::Key(String::from("tags")),
+                Step::Index(0),
+            ];
+
+            assert_eq!(
+                placed(shape(Unencryptable::DroppedChild, in_tags), true),
+                (
+                    Some(1),
+                    Some(String::from("tags")),
+                    vec![Step::Key(String::from("tags")), Step::Index(0)]
+                ),
+                "the place should start inside the row"
             );
         }
 
@@ -788,21 +851,21 @@ mod tests {
             let error = WalkError::source(SourceError::msg("the source failed"));
 
             assert_eq!(
-                in_row_2(error),
-                (None, None),
+                placed(error, true),
+                (None, None, Vec::new()),
                 "a value can fail between two rows, so its error names no row"
             );
         }
 
         #[test]
-        fn names_no_row_when_the_walk_read_no_row() {
-            let error = stage_error(shape(Unencryptable::NotAMap, Vec::new()), None);
-            let refused: Result<(), Error> = Err(error);
-
+        fn names_no_row_when_the_walk_read_no_batch() {
             assert_eq!(
-                refusal_of(&refused).and_then(refusal::Error::row),
-                None,
-                "a walk of one record has no row to name"
+                placed(
+                    shape(Unencryptable::NotAScalar, vec![Step::Index(2)]),
+                    false
+                ),
+                (None, None, vec![Step::Index(2)]),
+                "a walk of one value has no row to name, so the element stays in the place"
             );
         }
     }

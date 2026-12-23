@@ -1,6 +1,7 @@
-//! How a refusal becomes the crate's error through `From`.
+//! How a refusal becomes the crate's error through `From`, and how its message
+//! names a place.
 
-use super::{Error, Reason};
+use super::{Error, Path, Reason, Step};
 
 /// The refusal inside the crate's error, for an error that keeps one.
 fn refusal_in(error: &crate::Error) -> Option<&Error> {
@@ -63,4 +64,37 @@ fn a_target_that_the_plan_names_wrongly_is_input() {
     };
     let error = crate::Error::from(Error::Target(unknown));
     assert!(matches!(error, crate::Error::Input(_)), "{error:?}");
+}
+
+/// A refusal of a source, at `place`, for a value that is not a scalar.
+fn not_a_scalar_at(place: Vec<Step>) -> Error {
+    Error::Source {
+        place: Path::new(place),
+        row: None,
+        reason: Reason::NotAScalar,
+        found: None,
+    }
+}
+
+#[test]
+fn a_place_that_starts_at_an_element_names_the_element() {
+    let error = not_a_scalar_at(vec![Step::Index(2)]);
+    assert_eq!(
+        error.to_string(),
+        "the record to encrypt does not match the plan: the value is not a scalar, and one ciphertext contains one scalar (element [2])",
+        "the message should name the element"
+    );
+}
+
+#[test]
+fn a_key_after_the_first_step_is_named_after_a_dot() {
+    let error = not_a_scalar_at(vec![
+        Step::Key(String::from("profile")),
+        Step::Key(String::from("name")),
+    ]);
+    assert_eq!(
+        error.to_string(),
+        r#"the record to encrypt does not match the plan: the value is not a scalar, and one ciphertext contains one scalar (field "profile"."name")"#,
+        "the message should name the field and then the key"
+    );
 }

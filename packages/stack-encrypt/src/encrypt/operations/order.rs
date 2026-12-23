@@ -116,6 +116,11 @@ pub fn ope<T: OrderValue>() -> OrderIndex<Ope, T::Declared> {
 /// ends in NUL is refused with [`TermError::OreBlockTrailingNul`]. No key
 /// is requested for a refused value.
 ///
+/// When a value is encrypted, the error is [`Error::Input`], with the
+/// `TermError` as the cause of
+/// [`IndexRefused`](crate::error::refusal::Error::IndexRefused). A query
+/// returns the `TermError` as [`Error::Term`].
+///
 /// ```
 /// use stack_encrypt::encrypt::{ciphertext, ore_block, Declaration as _};
 /// use stack_encrypt::segment;
@@ -316,14 +321,15 @@ impl OrderStaged {
     ///
     /// - [`Unencryptable::WrongType`](recipher_aead::Unencryptable::WrongType)
     ///   for a scalar that does not convert to `T`, or that has no order,
-    ///   such as a boolean. The crate's error for it is
+    ///   such as a boolean. On its way out, each field and each element
+    ///   puts its step in front of the place. So the error names where the
+    ///   scalar is, with
     ///   [`Reason::FieldType`](crate::error::refusal::Reason::FieldType).
-    ///   When the scalar is the whole value of a record's field, the error
-    ///   names the field. When the scalar is a row of a batch, the error
-    ///   names the row. An element of a sequence inside a field gets
-    ///   neither name.
     /// - The [`TermError`] of text with no normal form, or of an encoding
-    ///   that `scheme` does not take. The error names no place.
+    ///   that `scheme` does not take. The error names its place in the
+    ///   same way. The crate's error is
+    ///   [`IndexRefused`](crate::error::refusal::Error::IndexRefused), with
+    ///   the `TermError` as its cause.
     fn encode<S: OrderScheme, T: OrderValue>(
         scheme: S,
         ty: Option<Logical>,
@@ -347,8 +353,7 @@ impl OrderStaged {
 /// target of `T`.
 ///
 /// Every value that the index refuses stops the walk, before any key is
-/// requested. When a scalar does not convert to `T`, the error names the
-/// field or the row of the scalar.
+/// requested. A scalar that does not convert to `T` names its place.
 pub struct OrderSink<S, T> {
     scheme: S,
     declared: PhantomData<fn() -> T>,
@@ -869,6 +874,7 @@ where
 mod tests {
     use super::*;
     use crate::encrypt::traits::StageError;
+    use crate::error::refusal;
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::{EmptyError, Encrypt, Error, StackCipher};
@@ -944,7 +950,13 @@ mod tests {
             .await;
 
             assert!(
-                matches!(refused, Err(Error::Term(TermError::OreBlockTooLong))),
+                matches!(
+                    refused,
+                    Err(Error::Input(ref refusal)) if matches!(
+                        **refusal,
+                        refusal::Error::IndexRefused { cause: TermError::OreBlockTooLong, .. }
+                    )
+                ),
                 "the walk should refuse the text before the context is checked, got: {refused:?}"
             );
         }

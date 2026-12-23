@@ -331,12 +331,7 @@ impl JsonText {
     pub(super) fn parse(&self) -> Result<Parsed, Error> {
         parse_text(&self.0)
             .map(Parsed::of)
-            .map_err(|error| Error::Source {
-                field: None,
-                reason: json_reason(error),
-                found: None,
-                row: None,
-            })
+            .map_err(|error| Error::bad_source(json_reason(error)))
     }
 }
 
@@ -408,12 +403,8 @@ struct MatchInput {
 }
 
 fn read_frame<T: for<'de> Deserialize<'de>>(input: Frame<'_>) -> Result<T, Error> {
-    recipher_frame::serde::from_slice(input.as_bytes()).map_err(|_| Error::Source {
-        field: None,
-        reason: Reason::JsonInput,
-        found: None,
-        row: None,
-    })
+    recipher_frame::serde::from_slice(input.as_bytes())
+        .map_err(|_| Error::bad_source(Reason::JsonInput))
 }
 
 /// Read and check an operator's input against the field's options: the

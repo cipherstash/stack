@@ -850,6 +850,13 @@ pub trait Error: Sized {
 /// wrapped error's, so a reporter that walks the chain sees what lies behind
 /// a failed getter.
 ///
+/// It has a place in the value too: its [`path`](Self::path). A sink teed
+/// beside another, such as an index that refuses a value, returns its own
+/// error in a `SourceError`. A container puts the step of each child in
+/// front of the path of an error from that child ([`under`](Self::under)).
+/// So the path says where the sink refused the value. An error that no
+/// container placed has the root as its path.
+///
 /// `Debug` prints `SourceError(..)` and none of the wrapped error. The
 /// wrapped error comes from the caller's code, and its text can include the
 /// value that failed. So an error type that contains a `SourceError` can
@@ -864,9 +871,25 @@ pub trait Error: Sized {
 /// assert_eq!(format!("{error:?}"), "SourceError(..)");
 /// assert_eq!(error.to_string(), "the getter saw 4111 1111 1111 1111");
 /// ```
-#[derive(thiserror::Error)]
-#[error(transparent)]
-pub struct SourceError(Box<dyn core::error::Error + Send + Sync>);
+pub struct SourceError {
+    error: Box<dyn core::error::Error + Send + Sync>,
+    path: Path,
+}
+
+/// The wrapped error's text.
+impl core::fmt::Display for SourceError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Display::fmt(&self.error, f)
+    }
+}
+
+/// The wrapped error's `source()`, so the chain goes on from the wrapped
+/// error.
+impl core::error::Error for SourceError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        self.error.source()
+    }
+}
 
 /// Prints a placeholder for the wrapped error, in both `{:?}` and `{:#?}`.
 impl core::fmt::Debug for SourceError {
@@ -876,27 +899,52 @@ impl core::fmt::Debug for SourceError {
 }
 
 impl SourceError {
-    /// A source error from any error type.
+    /// A source error from any error type, at the root.
     pub fn new(error: impl core::error::Error + Send + Sync + 'static) -> Self {
-        Self(Box::new(error))
+        Self {
+            error: Box::new(error),
+            path: Path::default(),
+        }
     }
 
-    /// A source error from a message.
+    /// A source error from a message, at the root.
     pub fn msg(msg: impl Into<String>) -> Self {
-        Self(msg.into().into())
+        Self {
+            error: msg.into().into(),
+            path: Path::default(),
+        }
     }
 
     /// The underlying error, which can be downcast to its concrete type.
     pub fn inner(&self) -> &(dyn core::error::Error + Send + Sync + 'static) {
-        &*self.0
+        &*self.error
     }
 
-    /// The wrapped error as a `T`, owned. When the wrapped error is of
-    /// another type, the `Err` is this `SourceError`, unchanged.
-    pub fn downcast<T: core::error::Error + 'static>(self) -> Result<T, Self> {
-        match self.0.downcast::<T>() {
-            Ok(error) => Ok(*error),
-            Err(error) => Err(Self(error)),
+    /// The wrapped error as a `T`, owned, with its [`path`](Self::path).
+    /// When the wrapped error is of another type, the `Err` is this
+    /// `SourceError`, unchanged: its path too.
+    pub fn downcast<T: core::error::Error + 'static>(self) -> Result<(T, Path), Self> {
+        match self.error.downcast::<T>() {
+            Ok(error) => Ok((*error, self.path)),
+            Err(error) => Err(Self {
+                error,
+                path: self.path,
+            }),
+        }
+    }
+
+    /// Where in the value the error happened: each field and each element
+    /// from the root. The root when no container put its step in front.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// This error, from the child at `step` of a container: `step` goes in
+    /// front of its path.
+    pub fn under(self, step: Step) -> Self {
+        Self {
+            error: self.error,
+            path: self.path.under(step),
         }
     }
 }

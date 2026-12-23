@@ -38,6 +38,22 @@ impl Path {
     pub fn steps(&self) -> &[Step] {
         &self.0
     }
+
+    /// This path, one step further from the root: `step` comes first.
+    ///
+    /// A container uses it for a path that a child gave. The path then
+    /// starts at the container, not at the child.
+    pub fn under(mut self, step: Step) -> Self {
+        self.0.insert(0, step);
+        self
+    }
+}
+
+/// The steps of a path, root first, moved out of it.
+impl From<Path> for Vec<Step> {
+    fn from(path: Path) -> Self {
+        path.0
+    }
 }
 
 /// A path written out for a test's assertion: `.key` for an entry and
@@ -79,6 +95,31 @@ mod tests {
         let path = Path::new(vec![Step::Key("a".into()), Step::Index(2)]);
         assert_eq!(path.steps(), [Step::Key("a".into()), Step::Index(2)]);
         assert!(Path::default().steps().is_empty());
+    }
+
+    #[test]
+    fn under_puts_the_step_first() {
+        let path = Path::new(vec![Step::Index(0)]).under(Step::Key("tags".into()));
+        assert_eq!(
+            path.steps(),
+            [Step::Key("tags".into()), Step::Index(0)],
+            "the new step should come before the steps of the path"
+        );
+        assert_eq!(
+            Path::default().under(Step::Index(2)).steps(),
+            [Step::Index(2)],
+            "under a path with no steps, the new step should be the only step"
+        );
+    }
+
+    #[test]
+    fn the_steps_move_out_root_first() {
+        let path = Path::new(vec![Step::Key("tags".into()), Step::Index(0)]);
+        assert_eq!(
+            Vec::from(path),
+            [Step::Key("tags".into()), Step::Index(0)],
+            "the steps should come out in the order of the path"
+        );
     }
 
     #[test]

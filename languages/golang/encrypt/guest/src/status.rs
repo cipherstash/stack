@@ -167,9 +167,9 @@ pub fn status_for_error(error: &stack_encrypt::Error) -> u32 {
 ///
 /// The library separates errors about the caller's input from every other
 /// error, and the ABI needs the same separation. `Context`, `Term`, `Plan`,
-/// `UntypedIndex`, `Source`, `SourceFailed`, `Record`, and `Predicate` are
-/// each about the caller's input. The library decides each one before any
-/// key is minted or retrieved. So each one is [`STATUS_ENCODING`]. The
+/// `UntypedIndex`, `Source`, `SourceFailed`, `IndexRefused`, `Record`, and
+/// `Predicate` are each about the caller's input. The library decides each
+/// one before any key is minted or retrieved. So each one is [`STATUS_ENCODING`]. The
 /// match names them one by one, because the host acts on that status, so
 /// the choice must be deliberate.
 ///
@@ -193,6 +193,8 @@ pub fn status_for_dynamic(error: &stack_encrypt::dynamic::Error) -> u32 {
         | Error::UntypedIndex { .. }
         | Error::Source { .. }
         | Error::SourceFailed { .. }
+        // An index of a declaration refused a value, at a place in it.
+        | Error::IndexRefused { .. }
         // One value that a single ciphertext cannot contain: an array, an
         // object, a null, a passthrough, `undefined`, or a value of another
         // kind than the one declared.
@@ -440,7 +442,7 @@ mod tests {
     fn an_input_refusal_is_the_callers_input() {
         use stack_encrypt::error::refusal::{Error, Reason};
         let refused = Error::Source {
-            field: None,
+            place: Default::default(),
             row: None,
             reason: Reason::JsonPathNoWildcard,
             found: None,
@@ -549,9 +551,11 @@ mod tests {
     #[test]
     fn dynamic_input_errors_are_encoding_and_a_library_bug_is_internal() {
         use stack_encrypt::dynamic::{Error, Found, Reason};
+        use stack_encrypt::error::refusal::{Path, Step};
         use stack_encrypt::index::MatchOptions;
         use stack_encrypt::target::IndexSpec;
         let age = || Some("age".to_string());
+        let in_age = || Path::new(vec![Step::Key("age".to_string())]);
         for (label, err) in [
             (
                 "a bad context",
@@ -584,7 +588,7 @@ mod tests {
             (
                 "a bad source",
                 Error::Source {
-                    field: age(),
+                    place: in_age(),
                     row: None,
                     reason: Reason::FieldMissing,
                     found: None,
@@ -593,9 +597,17 @@ mod tests {
             (
                 "a source that failed while it was read",
                 Error::SourceFailed {
-                    field: age(),
+                    place: in_age(),
                     row: Some(2),
                     cause: stack_encrypt::dynamic::plaintext::SourceError::msg("getter threw"),
+                },
+            ),
+            (
+                "a value that an index refused",
+                Error::IndexRefused {
+                    place: in_age(),
+                    row: None,
+                    cause: stack_encrypt::index::TermError::OreBlockTooLong,
                 },
             ),
             (
