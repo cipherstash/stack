@@ -14,6 +14,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -46,6 +47,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -78,6 +80,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShap
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -110,6 +113,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -139,6 +143,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -168,6 +173,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `recipher_
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -200,6 +206,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough

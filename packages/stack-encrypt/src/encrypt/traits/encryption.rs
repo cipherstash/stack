@@ -1,7 +1,7 @@
 //! The [`EncryptionDeclaration`] trait.
 
 use crate::encrypt::{EncryptCall, EncryptFold, Encrypts};
-use crate::{Encrypt, KeysetCipher};
+use crate::KeysetCipher;
 
 /// A declaration that can encrypt: each ciphertext in it has a context.
 ///
@@ -54,9 +54,9 @@ pub trait EncryptionDeclaration: EncryptFold {
     ///
     /// The value has the shape that the declaration takes: the bound is
     /// [`Encrypts<V>`](Encrypts). A value of another shape does not
-    /// compile. Every value with a shape is an [`Encrypt`], and a
-    /// declaration that refuses the call walks the value into a sink that
-    /// keeps nothing, so that it is wiped as a walk wipes it.
+    /// compile. A query of `op::Between` takes a pair of bounds, so the
+    /// value need not be an [`Encrypt`](crate::Encrypt). A declaration that
+    /// refuses the value in [`stage`](Encrypts::stage) wipes it there.
     ///
     /// The result is a map of each output under its key.
     ///
@@ -123,7 +123,6 @@ pub trait EncryptionDeclaration: EncryptFold {
     ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
     where
         Self: Encrypts<V>,
-        V: Encrypt,
         K: 'static,
     {
         walk(self, value, cipher)
@@ -132,7 +131,7 @@ pub trait EncryptionDeclaration: EncryptFold {
 
 /// The call of `encrypt`: `value` walked once into the sink of
 /// `declaration`, with [`stage`](Encrypts::stage).
-pub(crate) fn walk<'a, D, V, K>(
+fn walk<'a, D, V, K>(
     declaration: D,
     value: V,
     cipher: &'a KeysetCipher<'_, K>,
@@ -155,7 +154,7 @@ mod tests {
 
     use super::*;
     use crate::context::OuterContext;
-    use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
+    use crate::encrypt::traits::{stage_any_shape, StageError};
     use crate::encrypt::{
         ciphertext, passthrough, record, sequence, Declaration, RecordDeclaration as _, WalkError,
     };
@@ -165,13 +164,13 @@ mod tests {
     use crate::{Pending, StackCipherText};
 
     /// The error of a call that was not reading a row of a batch.
-    fn walk_refusal_of(error: WalkError) -> Error {
-        Error::from(WalkRefusal::of(error))
+    fn stage_error_of(error: WalkError) -> Error {
+        Error::from(StageError::of(error))
     }
 
     /// The error of a call that stopped in `row` of a batch.
-    fn walk_refusal(error: WalkError, row: Option<usize>) -> Error {
-        WalkRefusal::of(error).in_row(row).into()
+    fn stage_error(error: WalkError, row: Option<usize>) -> Error {
+        StageError::of(error).in_row(row).into()
     }
 
     /// A value whose walk fails before it writes anything.
@@ -336,7 +335,7 @@ mod tests {
         A: EncryptFold,
         V: Encrypt,
     {
-        fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+        fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
             stage_any_shape(self, value)
         }
     }
@@ -666,7 +665,7 @@ mod tests {
 
         #[test]
         fn is_refused_as_not_an_array() {
-            let error = walk_refusal_of(EncryptError::Shape(Refusal::new(
+            let error = stage_error_of(EncryptError::Shape(Refusal::new(
                 Unencryptable::NotASequence,
                 Path::new(Vec::new()),
             )));
@@ -688,8 +687,7 @@ mod tests {
 
         /// The reason and the field of the error for `reason` at `steps`.
         fn refused(reason: Unencryptable, steps: Vec<Step>) -> (Option<Reason>, Option<String>) {
-            let error =
-                walk_refusal_of(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
+            let error = stage_error_of(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
             let refused: Result<(), Error> = Err(error);
             let refusal = refusal_of(&refused);
             (
@@ -753,7 +751,7 @@ mod tests {
         /// The row and the field of the error for `error`, when the call
         /// stopped in row 2.
         fn in_row_2(error: WalkError) -> (Option<usize>, Option<String>) {
-            let refused: Result<(), Error> = Err(walk_refusal(error, Some(2)));
+            let refused: Result<(), Error> = Err(stage_error(error, Some(2)));
             let refusal = refusal_of(&refused);
             (
                 refusal.and_then(refusal::Error::row),
@@ -798,7 +796,7 @@ mod tests {
 
         #[test]
         fn names_no_row_when_the_walk_read_no_row() {
-            let error = walk_refusal(shape(Unencryptable::NotAMap, Vec::new()), None);
+            let error = stage_error(shape(Unencryptable::NotAMap, Vec::new()), None);
             let refused: Result<(), Error> = Err(error);
 
             assert_eq!(
@@ -814,7 +812,7 @@ mod tests {
 
         #[test]
         fn is_an_aead_error() {
-            let error = walk_refusal_of(EncryptError::Cipher(Unspecified));
+            let error = stage_error_of(EncryptError::Cipher(Unspecified));
 
             assert!(
                 matches!(error, Error::Aead),

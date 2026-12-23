@@ -8,7 +8,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling, WalkError,
 };
@@ -89,8 +89,8 @@ impl<V> Encrypts<V> for Passthrough
 where
     V: Encrypt,
 {
-    fn stage(&self, value: V) -> Result<OwnedFrame, WalkRefusal> {
-        value.visit(self.sink()).map_err(WalkRefusal::of)
+    fn stage(&self, value: V) -> Result<OwnedFrame, StageError> {
+        value.visit(self.sink()).map_err(StageError::of)
     }
 }
 

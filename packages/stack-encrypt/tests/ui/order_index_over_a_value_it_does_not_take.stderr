@@ -1,0 +1,659 @@
+error[E0277]: an order index is not declared over `bool`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:13:38
+   |
+13 |     let _ = ciphertext().index(ore::<bool>()).path(segment!("flag")).encrypt(true, keyset);
+   |                                      ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `bool`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::ore`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
+   |               ^^^^^^^^^^ required by this bound in `ore`
+
+error[E0277]: an order index over `bool` does not take a `bool`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:13:78
+   |
+13 |     let _ = ciphertext().index(ore::<bool>()).path(segment!("flag")).encrypt(true, keyset);
+   |                                                                              ^^^^ the order index of this declaration is over `bool`
+   |
+   = help: the trait `OrderValueOf<bool>` is not implemented for `bool`
+   = note: the terms of two types do not compare: give a `bool`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+help: the trait `OrderValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl OrderValueOf<String> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, bool>` to implement `Encrypts<bool>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, bool>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<bool>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index is not declared over `bool`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:13:47
+   |
+13 |     let _ = ciphertext().index(ore::<bool>()).path(segment!("flag")).encrypt(true, keyset);
+   |                                               ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `bool`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ore, bool>` to implement `IndexDeclaration`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, bool>>` to implement `Declaration`
+
+error[E0277]: an order index is not declared over `bool`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:13:32
+   |
+13 |     let _ = ciphertext().index(ore::<bool>()).path(segment!("flag")).encrypt(true, keyset);
+   |                          ----- ^^^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `OrderValue` is not implemented for `bool`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ore, bool>` to implement `IndexDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn index<I>(self, index: I) -> Indexed<Self, I>
+   |        ----- required by a bound in this associated function
+...
+   |         I: IndexDeclaration,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: an order index is not declared over `i8`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:16:38
+   |
+16 |     let _ = ciphertext().index(ope::<i8>()).path(segment!("rank")).encrypt(7i8, keyset);
+   |                                      ^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `i8`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             u128
+             u16
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::ope`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub fn ope<T: OrderValue>() -> OrderIndex<Ope, T::Declared> {
+   |               ^^^^^^^^^^ required by this bound in `ope`
+
+error[E0277]: an order index over `i8` does not take a `i8`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:16:76
+   |
+16 |     let _ = ciphertext().index(ope::<i8>()).path(segment!("rank")).encrypt(7i8, keyset);
+   |                                                                            ^^^ the order index of this declaration is over `i8`
+   |
+   = help: the trait `OrderValueOf<i8>` is not implemented for `i8`
+   = note: the terms of two types do not compare: give a `i8`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+help: the trait `OrderValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl OrderValueOf<String> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ope, i8>` to implement `Encrypts<i8>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ope, i8>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<i8>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index is not declared over `i8`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:16:45
+   |
+16 |     let _ = ciphertext().index(ope::<i8>()).path(segment!("rank")).encrypt(7i8, keyset);
+   |                                             ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `i8`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             u128
+             u16
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ope, i8>` to implement `IndexDeclaration`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ope, i8>>` to implement `Declaration`
+
+error[E0277]: an order index is not declared over `i8`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:16:32
+   |
+16 |     let _ = ciphertext().index(ope::<i8>()).path(segment!("rank")).encrypt(7i8, keyset);
+   |                          ----- ^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `OrderValue` is not implemented for `i8`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             u128
+             u16
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ope, i8>` to implement `IndexDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn index<I>(self, index: I) -> Indexed<Self, I>
+   |        ----- required by a bound in this associated function
+...
+   |         I: IndexDeclaration,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: an order index is not declared over `Vec<u8>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:19:25
+   |
+19 |     let _ = ore_block::<Vec<u8>>().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                         ^^^^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `Vec<u8>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::ore_block`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub fn ore_block<T: OrderValue>() -> OrderIndex<OreBlock, T::Declared> {
+   |                     ^^^^^^^^^^ required by this bound in `ore_block`
+
+error[E0277]: an order index over `Vec<u8>` does not take a `Vec<u8>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:19:67
+   |
+19 |     let _ = ore_block::<Vec<u8>>().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                                                                   ^^^^^^^^^^^^ the order index of this declaration is over `Vec<u8>`
+   |
+   = help: the trait `OrderValueOf<Vec<u8>>` is not implemented for `Vec<u8>`
+   = note: the terms of two types do not compare: give a `Vec<u8>`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+help: the trait `OrderValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl OrderValueOf<String> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::OreBlock, Vec<u8>>` to implement `Encrypts<Vec<u8>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<OrderIndex<stack_encrypt::OreBlock, Vec<u8>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u8>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index is not declared over `Vec<u8>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:19:59
+   |
+19 |     let _ = ore_block::<Vec<u8>>().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                                                           ^^^^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `Vec<u8>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::OreBlock, Vec<u8>>` to implement `EncryptFold`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<OrderIndex<stack_encrypt::OreBlock, Vec<u8>>, stack_encrypt::context::PathSegment>` to implement `EncryptFold`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   | pub trait EncryptionDeclaration: EncryptFold {
+   |                                  ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+...
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+
+error[E0277]: an order index is not declared over `Vec<u8>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:19:36
+   |
+19 |     let _ = ore_block::<Vec<u8>>().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                                    ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `Vec<u8>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::OreBlock, Vec<u8>>` to implement `Declaration`
+
+error[E0277]: an order index is not declared over `Vec<u8>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:19:41
+   |
+19 |     let _ = ore_block::<Vec<u8>>().path(segment!("blob")).encrypt(vec![1u8, 2], keyset);
+   |                                    ---- ^^^^^^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |                                    |
+   |                                    required by a bound introduced by this call
+   |
+   = help: the trait `OrderValue` is not implemented for `Vec<u8>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::OreBlock, Vec<u8>>` to implement `PathLabelling<stack_encrypt::context::PathSegment>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+
+error[E0277]: an order index is not declared over `stack_encrypt::value::Uuid`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:23:38
+   |
+23 |     let _ = ciphertext().index(ore::<Uuid>()).path(segment!("id")).encrypt(id, keyset);
+   |                                      ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `stack_encrypt::value::Uuid`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::ore`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
+   |               ^^^^^^^^^^ required by this bound in `ore`
+
+error[E0277]: an order index over `stack_encrypt::value::Uuid` does not take a `stack_encrypt::value::Uuid`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:23:76
+   |
+23 |     let _ = ciphertext().index(ore::<Uuid>()).path(segment!("id")).encrypt(id, keyset);
+   |                                                                            ^^ the order index of this declaration is over `stack_encrypt::value::Uuid`
+   |
+   = help: the trait `OrderValueOf<stack_encrypt::value::Uuid>` is not implemented for `stack_encrypt::value::Uuid`
+   = note: the terms of two types do not compare: give a `stack_encrypt::value::Uuid`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+help: the trait `OrderValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl OrderValueOf<String> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, stack_encrypt::value::Uuid>` to implement `Encrypts<stack_encrypt::value::Uuid>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, stack_encrypt::value::Uuid>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<stack_encrypt::value::Uuid>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index is not declared over `stack_encrypt::value::Uuid`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:23:47
+   |
+23 |     let _ = ciphertext().index(ore::<Uuid>()).path(segment!("id")).encrypt(id, keyset);
+   |                                               ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `stack_encrypt::value::Uuid`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ore, stack_encrypt::value::Uuid>` to implement `IndexDeclaration`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, stack_encrypt::value::Uuid>>` to implement `Declaration`
+
+error[E0277]: an order index is not declared over `stack_encrypt::value::Uuid`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:23:32
+   |
+23 |     let _ = ciphertext().index(ore::<Uuid>()).path(segment!("id")).encrypt(id, keyset);
+   |                          ----- ^^^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `OrderValue` is not implemented for `stack_encrypt::value::Uuid`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ore, stack_encrypt::value::Uuid>` to implement `IndexDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn index<I>(self, index: I) -> Indexed<Self, I>
+   |        ----- required by a bound in this associated function
+...
+   |         I: IndexDeclaration,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: an order index is not declared over `Option<u32>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:27:22
+   |
+27 |         .index(ore::<Option<u32>>())
+   |                      ^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `Option<u32>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::ore`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
+   |               ^^^^^^^^^^ required by this bound in `ore`
+
+error[E0277]: an order index over `Option<u32>` does not take a `Option<u32>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:29:18
+   |
+29 |         .encrypt(Some(34u32), keyset);
+   |                  ^^^^^^^^^^^ the order index of this declaration is over `Option<u32>`
+   |
+   = help: the trait `OrderValueOf<Option<u32>>` is not implemented for `Option<u32>`
+   = note: the terms of two types do not compare: give a `Option<u32>`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+help: the trait `OrderValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl OrderValueOf<String> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, Option<u32>>` to implement `Encrypts<Option<u32>>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, Option<u32>>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<u32>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index is not declared over `Option<u32>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:28:10
+   |
+28 |         .path(segment!("age"))
+   |          ^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `Option<u32>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ore, Option<u32>>` to implement `IndexDeclaration`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, Option<u32>>>` to implement `Declaration`
+
+error[E0277]: an order index is not declared over `Option<u32>`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:27:16
+   |
+27 |         .index(ore::<Option<u32>>())
+   |          ----- ^^^^^^^^^^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `OrderValue` is not implemented for `Option<u32>`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+   = help: the following other types implement trait `OrderValue`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             stack_encrypt::value::Date
+             stack_encrypt::value::Decimal
+           and $N others
+   = note: required for `OrderIndex<stack_encrypt::Ore, Option<u32>>` to implement `IndexDeclaration`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn index<I>(self, index: I) -> Indexed<Self, I>
+   |        ----- required by a bound in this associated function
+...
+   |         I: IndexDeclaration,
+   |            ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: an order index is not declared over `&'static str`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:33:28
+   |
+33 |         .index(ore_block::<&'static str>())
+   |                            ^^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `&'static str`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+help: the trait `OrderValue` is implemented for `std::string::String`
+  --> src/encrypt/operations/order.rs
+   |
+   |         impl OrderValue for $value {
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | order_values!(i16, u16, i32, u32, i64, u64, i128, u128, f32, f64, String);
+   | ------------------------------------------------------------------------- in this macro invocation
+note: required by a bound in `stack_encrypt::encrypt::ore_block`
+  --> src/encrypt/operations/order.rs
+   |
+   | pub fn ore_block<T: OrderValue>() -> OrderIndex<OreBlock, T::Declared> {
+   |                     ^^^^^^^^^^ required by this bound in `ore_block`
+   = note: this error originates in the macro `order_values` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a query of an order index over `u32` does not take a `bool`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:42:18
+   |
+42 |         .encrypt(true, keyset);
+   |          ------- ^^^^ the order index of this declaration is over `u32`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `QueryValueOf<u32>` is not implemented for `bool`
+   = note: the terms of two types do not compare: give a `u32`
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a query stores its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
+help: the trait `QueryValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl QueryValueOf<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `TakesQuery<bool>`
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Lt, OrderIndex<stack_encrypt::Ore, u32>, bool>`
+   = note: required for `IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>` to implement `Encrypts<bool>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<bool>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index is not declared over `&'static str`
+  --> tests/ui/order_index_over_a_value_it_does_not_take.rs:33:16
+   |
+33 |         .index(ore_block::<&'static str>())
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^ an order index is declared over the type of a value that it orders
+   |
+   = help: the trait `OrderValue` is not implemented for `&'static str`
+   = note: an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`
+   = note: name the owned type, and not a reference: `ore::<String>()` takes a `&str` too
+   = note: a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid
+   = note: a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it
+help: the trait `OrderValue` is implemented for `std::string::String`
+  --> src/encrypt/operations/order.rs
+   |
+   |         impl OrderValue for $value {
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | order_values!(i16, u16, i32, u32, i64, u64, i128, u128, f32, f64, String);
+   | ------------------------------------------------------------------------- in this macro invocation
+   = note: this error originates in the macro `order_values` (in Nightly builds, run with -Z macro-backtrace for more info)

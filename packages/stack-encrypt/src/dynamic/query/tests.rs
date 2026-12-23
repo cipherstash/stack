@@ -152,7 +152,7 @@ fn the_answering_index_is_the_typed_paths_default() {
     ];
     assert_eq!(
         crate::target::index::overlapping(&[IndexSpec::Ope, IndexSpec::Ore])
-            .map(|(first, second, op)| (first.key(), second.key(), op)),
+            .map(|(first, second, op)| (first.output_key(), second.output_key(), op)),
         Some(("ope", "ore", Op::Lt)),
         "two order indexes declare one operator"
     );

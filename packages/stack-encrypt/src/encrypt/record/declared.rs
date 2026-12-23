@@ -122,7 +122,7 @@ impl DeclaredRecord {
     ///   second field.
     /// - `shared_identity` when two ciphertext fields have one context. It
     ///   names the second field.
-    pub(crate) fn check_fields(&self) -> Result<(), Error> {
+    pub(crate) fn check_fields(&self) -> Result<(), refusal::Error> {
         let earlier = |place: usize| self.fields[..place].iter();
         let named_twice = self
             .fields
@@ -130,17 +130,15 @@ impl DeclaredRecord {
             .enumerate()
             .find(|(place, field)| earlier(*place).any(|other| other.name == field.name));
         if let Some((_, field)) = named_twice {
-            return Err(refusal::Error::bad_plan(Reason::DuplicateField)
-                .in_field(field.name)
-                .into());
+            return Err(refusal::Error::bad_plan(Reason::DuplicateField).in_field(field.name));
         }
         let one_context = self.fields.iter().enumerate().find(|(place, field)| {
             field.context.is_some() && earlier(*place).any(|other| other.context == field.context)
         });
         match one_context {
-            Some((_, field)) => Err(refusal::Error::bad_plan(Reason::SharedIdentity)
-                .in_field(field.name)
-                .into()),
+            Some((_, field)) => {
+                Err(refusal::Error::bad_plan(Reason::SharedIdentity).in_field(field.name))
+            }
             None => Ok(()),
         }
     }

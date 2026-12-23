@@ -314,7 +314,7 @@ pub enum Operand {
 /// |---|---|
 /// | `operator` | string: the [operator's name](Op::name), `"matches"` |
 /// | `fidelity` | string: `"exact"` or `"probabilistic"` ([`Fidelity::name`]) |
-/// | `index` | string: the [key](IndexSpec::key) of the index that answers, `"match"` |
+/// | `index` | string: the [output key](IndexSpec::output_key) of the index that answers, `"match"` |
 /// | `domain` | string or null: the SQL type the operand binds as: an EQL query domain for a field that names an EQL type, `text` or `text[]` for a selector or tokens, null for an index term's bytes |
 /// | `encoding` | string: what `term` holds: `bytes` (an index term), `eql` (an EQL query value's JSON), `text` or `text_array` |
 /// | `term` | bytes, or for a range a list of two (the low bound's then the high's); a string for `text`; a list of strings for `text_array` |
@@ -340,7 +340,7 @@ impl Serialize for QueryTerm {
         Wire {
             operator: self.operator.name(),
             fidelity: self.fidelity().name(),
-            index: self.index.key(),
+            index: self.index.output_key(),
             domain: self.domain.as_deref(),
             encoding: self.encoding(),
             term: match &self.operand {
@@ -547,7 +547,7 @@ pub fn field_operators(
 /// | `operator` | string: the operator's name, `eq` ([`Op::name`]) |
 /// | `fidelity` | string: `exact` or `probabilistic` ([`Fidelity::name`]) |
 /// | `arity` | string: `one`, or `pair` for an operator whose input is two values, low then high |
-/// | `index` | string: the [key](IndexSpec::key) of the index that answers it, `eq` |
+/// | `index` | string: the [output key](IndexSpec::output_key) of the index that answers it, `eq` |
 /// | `input` | string: the shape of the operator's input ([`Op::input`]): `value`, `pair`, `json`, `path_json`, `path_pair`, `path` or `path_bound` |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct OperatorEntry {
@@ -565,7 +565,7 @@ impl OperatorEntry {
             operator: operator.name(),
             fidelity: operator.fidelity().name(),
             arity: if operator.takes_pair() { "pair" } else { "one" },
-            index: index.key(),
+            index: index.output_key(),
             input: operator.input(),
         }
     }

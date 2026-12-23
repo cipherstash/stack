@@ -1,10 +1,11 @@
 //! The [`Encrypts`] trait.
 
-use recipher_aead::plaintext::{Sink as _, Step};
+use recipher_aead::plaintext::{Sink as _, SourceError, Step};
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptFold, WalkError};
 use crate::error::refusal::{self, Reason};
+use crate::index::TermError;
 use crate::{Error, Unspecified};
 
 /// A declaration that encrypts a value of the type `V`: the value has the
@@ -24,7 +25,10 @@ use crate::{Error, Unspecified};
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
 /// | [`a.index(i)`](crate::encrypt::Declaration::index) | What both `a` and the index `i` take | |
 /// | [`equality()`](crate::encrypt::equality()), a term alone | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
-/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
+/// | [`ore::<T>()`](crate::encrypt::ore()), [`ope::<T>()`](crate::encrypt::ope()), or [`ore_block::<T>()`](crate::encrypt::ore_block()), a term alone | A `T`, or a reference to one. An index of `String` takes a `&str` too | [`OrderValue`](crate::encrypt::OrderValue), for `T` |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of the equality index | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of an order index of `T` | A `T`. A reference to a `T` that can be copied, or a `&str` for `String` | |
+/// | [`a.query::<op::Between>()`](crate::encrypt::Declaration::query) | A pair of two bounds, each as for a query of one value | [`QueryInput`](crate::field_reference::QueryInput), for each bound |
 /// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:
@@ -183,31 +187,55 @@ pub trait Encrypts<V>: EncryptFold {
     /// The refusal of the walk: the value's own error, or the reason that
     /// the sink refuses the value for. For a
     /// [`sequence()`](crate::encrypt::sequence()), the refusal has the row
-    /// that the walk stopped in.
+    /// that the walk stopped in. A declaration that is refused itself, such
+    /// as a record whose fields repeat a name, is refused before the walk.
+    /// The value is then wiped, as a walk wipes it.
     #[doc(hidden)]
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal>;
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError>;
 }
 
-/// The refusal of a walk, and the row of a batch that the walk stopped in.
+/// The error that [`Encrypts::stage`] returns.
 ///
-/// It is `pub` because the hidden method [`Encrypts::stage`] returns it.
+/// The refusal of a walk, and the row of a batch that the walk stopped in.
+/// Or the refusal of the declaration itself, before the walk.
+///
+/// It is `pub` because that hidden method returns it.
 /// Its module is visible only in this crate. So code outside this crate
-/// cannot name `WalkRefusal`.
+/// cannot name `StageError`.
 #[derive(Debug)]
-pub struct WalkRefusal {
-    error: WalkError,
-    row: Option<usize>,
+pub struct StageError(Refused);
+
+/// The error inside a [`StageError`]: why a value was not staged.
+#[derive(Debug)]
+enum Refused {
+    /// The walk refused the value, in `row` of a batch, or in none.
+    Walk {
+        error: WalkError,
+        row: Option<usize>,
+    },
+    /// The declaration was refused before the value was walked, such as a
+    /// record whose fields repeat a name.
+    Declaration(refusal::Error),
 }
 
-impl WalkRefusal {
+impl StageError {
     /// The refusal `error`, in no row.
     pub(crate) fn of(error: WalkError) -> Self {
-        Self { error, row: None }
+        Self(Refused::Walk { error, row: None })
     }
 
-    /// This refusal, in `row`. The rows are counted from 0.
+    /// The refusal of the declaration, before any walk: `error`.
+    pub(crate) fn of_declaration(error: refusal::Error) -> Self {
+        Self(Refused::Declaration(error))
+    }
+
+    /// This refusal, in `row`. The rows are counted from 0. A refusal of
+    /// the declaration is in no row, and stays so.
     pub(crate) fn in_row(self, row: Option<usize>) -> Self {
-        Self { row, ..self }
+        match self.0 {
+            Refused::Walk { error, .. } => Self(Refused::Walk { error, row }),
+            declaration @ Refused::Declaration(_) => Self(declaration),
+        }
     }
 }
 
@@ -222,10 +250,14 @@ impl WalkRefusal {
 /// the value can fail between two rows.
 ///
 /// Hidden from the docs: code outside this crate cannot name
-/// `WalkRefusal`.
+/// `StageError`.
 #[doc(hidden)]
-impl From<WalkRefusal> for refusal::Error {
-    fn from(WalkRefusal { error, row }: WalkRefusal) -> Self {
+impl From<StageError> for refusal::Error {
+    fn from(StageError(refused): StageError) -> Self {
+        let (error, row) = match refused {
+            Refused::Walk { error, row } => (error, row),
+            Refused::Declaration(refused) => return refused,
+        };
         match error {
             EncryptError::Source(cause) => refusal::Error::SourceFailed {
                 field: None,
@@ -239,10 +271,12 @@ impl From<WalkRefusal> for refusal::Error {
                     Unencryptable::MissingKey => (Reason::FieldMissing, true),
                     // A record, a sequence, and a ciphertext do not know the
                     // name of a field. `InField` adds the name when the whole
-                    // value of a field has the wrong shape.
+                    // value of a field has the wrong shape or the wrong type.
                     Unencryptable::NotAMap => (Reason::NotAnObject, true),
                     Unencryptable::NotASequence => (Reason::NotAnArray, true),
                     Unencryptable::NotAScalar => (Reason::NotAScalar, true),
+                    // An index that takes values of some types only.
+                    Unencryptable::WrongType => (Reason::FieldType, true),
                     _ => (Reason::Unframeable, false),
                 };
                 let refused = refusal::Error::bad_source(reason);
@@ -262,14 +296,37 @@ impl From<WalkRefusal> for refusal::Error {
 }
 
 /// The refusal of a walk, as the crate's error: the refusal that a record
-/// described as data gives for the same value.
+/// described as data gives for the same value. An index that refused a
+/// value stops the walk with its [`TermError`] ([`TermError::into_walk_error`]).
+/// That refusal is the [`Error::Term`] that it holds.
 ///
 /// Hidden from the docs: code outside this crate cannot name
-/// `WalkRefusal`.
+/// `StageError`.
 #[doc(hidden)]
-impl From<WalkRefusal> for Error {
-    fn from(refused: WalkRefusal) -> Self {
-        refusal::Error::from(refused).into()
+impl From<StageError> for Error {
+    fn from(refused: StageError) -> Self {
+        let refused = match refused.0 {
+            Refused::Walk {
+                error: EncryptError::Source(cause),
+                row,
+            } => match cause.downcast::<TermError>() {
+                Ok(term) => return Error::Term(term),
+                Err(cause) => Refused::Walk {
+                    error: EncryptError::Source(cause),
+                    row,
+                },
+            },
+            refused => refused,
+        };
+        refusal::Error::from(StageError(refused)).into()
+    }
+}
+
+impl TermError {
+    /// This refusal of a value by an index, as the error that stops the
+    /// walk of the value. The crate's error for the walk is this refusal.
+    pub(crate) fn into_walk_error(self) -> WalkError {
+        EncryptError::Source(SourceError::new(self))
     }
 }
 
@@ -285,12 +342,12 @@ impl From<WalkRefusal> for Error {
 pub(crate) fn stage_any_shape<D, V>(
     declaration: &D,
     value: V,
-) -> Result<D::StagedPlaintext, WalkRefusal>
+) -> Result<D::StagedPlaintext, StageError>
 where
     D: EncryptFold,
     V: crate::Encrypt,
 {
     value
         .visit(declaration.sink().checked())
-        .map_err(WalkRefusal::of)
+        .map_err(StageError::of)
 }

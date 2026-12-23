@@ -6,7 +6,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{AtMostFour, IntoPartition, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     BindDeclaration, Declaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
 };
@@ -90,7 +90,7 @@ where
     P: IntoPartition,
     P::Given<A::GivenPartitions>: AtMostFour,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         self.0.stage(value)
     }
 }

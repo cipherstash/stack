@@ -54,7 +54,7 @@ use crate::render::EqlVersion;
 /// The version every target is produced into.
 const TARGET_VERSION: EqlVersion = EqlVersion::V4;
 
-/// The `IndexSpec::key()` a catalog term rides under in a plan — the
+/// The `IndexSpec::output_key()` a catalog term rides under in a plan — the
 /// `"eq"` / `"match"` / `"ore_block"` / `"ope"` strings of stack-encrypt's
 /// data grammar — so a Go generator can match a target's indexes against the
 /// indexes a plan field may ask for by the same names. Exhaustive on
@@ -68,7 +68,7 @@ pub fn index_key(term: Term) -> &'static str {
 }
 
 /// An engine index a catalog term rides under, named by its
-/// `IndexSpec::key()` ([`as_str`](Self::as_str)). Each rule the typed query
+/// `IndexSpec::output_key()` ([`as_str`](Self::as_str)). Each rule the typed query
 /// generator applies to an index matches on it exhaustively, so a new index
 /// is a compile error in every rule rather than a missing arm. A row's
 /// indexes stay strings, as the table spells them; [`parse`](Self::parse)
@@ -115,7 +115,7 @@ impl IndexKey {
         }
     }
 
-    /// The key `IndexSpec::key()` spells.
+    /// The key `IndexSpec::output_key()` spells.
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             IndexKey::Eq => "eq",
@@ -764,7 +764,7 @@ fn render_targets_from(rows: &[Row]) -> String {
                 })
                 .collect();
             Some(quote! {
-                #name => match index.key() {
+                #name => match index.output_key() {
                     #by_index
                     _ => Err(no_index(#name, index)),
                 },
@@ -1074,7 +1074,7 @@ mod tests {
 
     #[test]
     fn index_keys_are_the_engine_index_spec_keys() {
-        // The `IndexSpec::key()` strings of stack-encrypt's data grammar;
+        // The `IndexSpec::output_key()` strings of stack-encrypt's data grammar;
         // a plan field spells an index by exactly these.
         assert_eq!(index_key(Term::Hm), "eq");
         assert_eq!(index_key(Term::Bloom), "match");

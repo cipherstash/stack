@@ -14,6 +14,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Tags`
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -46,6 +47,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<st
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -75,6 +77,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough

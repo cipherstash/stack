@@ -1,0 +1,90 @@
+error[E0277]: a query of an order index over `u32` does not take a `i64`
+  --> tests/ui/order_index_of_another_type.rs:13:43
+   |
+13 |     let _ = age.query::<op::Lt>().encrypt(65i64, keyset);
+   |                                   ------- ^^^^^ the order index of this declaration is over `u32`
+   |                                   |
+   |                                   required by a bound introduced by this call
+   |
+   = help: the trait `QueryValueOf<u32>` is not implemented for `i64`
+   = note: the terms of two types do not compare: give a `u32`
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a query stores its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
+help: the trait `QueryValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl QueryValueOf<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `TakesQuery<i64>`
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Lt, OrderIndex<stack_encrypt::Ore, u32>, i64>`
+   = note: required for `IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>` to implement `Encrypts<i64>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<i64>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: an order index over `u32` does not take a `u16`
+  --> tests/ui/order_index_of_another_type.rs:16:25
+   |
+16 |     let _ = age.encrypt(34u16, keyset);
+   |                 ------- ^^^^^ the order index of this declaration is over `u32`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+   = help: the trait `OrderValueOf<u32>` is not implemented for `u16`
+   = note: the terms of two types do not compare: give a `u32`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+help: the trait `OrderValueOf<std::string::String>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl OrderValueOf<String> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `Encrypts<u16>`
+   = note: 2 redundant requirements hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<u16>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: a query of an order index over `u32` does not take a `&str`
+  --> tests/ui/order_index_of_another_type.rs:20:41
+   |
+20 |     let _ = n.query::<op::Gt>().encrypt("7", keyset);
+   |                                 ------- ^^^ the order index of this declaration is over `u32`
+   |                                 |
+   |                                 required by a bound introduced by this call
+   |
+   = note: the terms of two types do not compare: give a `u32`
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a query stores its own copy of the value: a `value::Date` or a `value::Timestamp` cannot be copied, so give it by value
+help: the trait `QueryValueOf<u32>` is not implemented for `&str`
+      but trait `QueryValueOf<std::string::String>` is implemented for it
+  --> src/encrypt/operations/order.rs
+   |
+   | impl QueryValueOf<String> for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `u32`
+   = note: required for `OrderIndex<stack_encrypt::OreBlock, u32>` to implement `TakesQuery<&str>`
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Gt, OrderIndex<stack_encrypt::OreBlock, u32>, &str>`
+   = note: required for `IndexQuery<OrderIndex<stack_encrypt::OreBlock, u32>, stack_encrypt::op::Gt>` to implement `Encrypts<&str>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<OrderIndex<stack_encrypt::OreBlock, u32>, stack_encrypt::op::Gt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<&str>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`

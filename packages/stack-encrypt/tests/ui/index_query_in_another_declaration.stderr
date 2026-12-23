@@ -14,10 +14,10 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              WithField<A, D>
              stack_encrypt::Equality
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
 note: required by a bound in `stack_encrypt::encrypt::Sequence::each`
@@ -50,10 +50,10 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              WithField<A, D>
              stack_encrypt::Equality
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
    = note: 1 redundant requirement hidden
@@ -121,17 +121,25 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
   --> tests/ui/index_query_in_another_declaration.rs:26:32
    |
 26 |     let _ = ciphertext().index(tag().query::<op::Eq>());
-   |                          ----- ^^^^^^^^^^^^^^^^^^^^^^^ `index(..)` takes an index, such as `equality()`
+   |                          ----- ^^^^^^^^^^^^^^^^^^^^^^^ `index(..)` takes an index, such as `equality()` or `ore()`
    |                          |
    |                          required by a bound introduced by this call
    |
    = help: the trait `IndexDeclaration` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
    = note: an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`
-help: the trait `IndexDeclaration` is implemented for `stack_encrypt::Equality`
+help: the following other types implement trait `IndexDeclaration`
   --> src/encrypt/operations/equality.rs
    |
-   | impl IndexDeclaration for Equality {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |   impl IndexDeclaration for Equality {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::Equality`
+   |
+  ::: src/encrypt/operations/order.rs
+   |
+   | / impl<S, T> IndexDeclaration for OrderIndex<S, T>
+   | | where
+   | |     S: OrderScheme,
+   | |     T: OrderValue,
+   | |__________________^ `OrderIndex<S, T>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
   --> src/encrypt/traits/declaration.rs
    |

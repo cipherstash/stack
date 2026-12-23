@@ -13,7 +13,7 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
+use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
     EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling,
@@ -229,7 +229,7 @@ impl<V> Encrypts<V> for DynamicCiphertext
 where
     V: Encrypt,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         stage_any_shape(self, value)
     }
 }

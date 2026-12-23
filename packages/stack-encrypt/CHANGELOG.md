@@ -176,14 +176,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     too. The query of a field of a record is not built yet.
   - The view of a call (`Pending::context`) shows the context of a term
     beside the context of the ciphertext that it is stored with.
-  - The order and match indexes, and the JSON tree, are not declarations
-    yet. A declaration with an index has no form as data yet:
+  - The match index and the JSON tree are not declarations yet. The order
+    indexes are: see the next entry. A declaration with an index has no
+    form as data yet:
     `DynamicDeclaration::from_declaration` refuses it with
     `NotDynamic::Kind`.
   - `Declaration::zip`, with `encrypt::Zip` and `encrypt::ZipDeclaration`,
     is removed. The method was added after the last release, so no
     released code used it. A term joins a ciphertext with `index(..)`, and
     a record joins its fields with `field(..)`.
+
+- **A declaration takes the three order indexes: `ore::<T>()`,
+  `ope::<T>()`, and `ore_block::<T>()` (#2138).** A value that a
+  declaration encrypted could not be found by a range query. Now
+  `index(..)` takes an `OrderIndex` of a scheme and a type, beside the
+  equality index.
+  - The term is stored beside the ciphertext, under the key that a plan
+    as data writes: `ore`, `ope`, or `ore_block`. The term is the frozen
+    encoding of the older index of the same scheme, byte for byte. A test
+    derives the frozen order terms of `stored_rows_v1.json`. No stored
+    term changes.
+  - The term of a value depends on the type of the value: a `u32` and an
+    `i32` of the same number have different terms. So an order index
+    names the type of its value, as in `ore::<u32>()`. The types are
+    listed at `encrypt::OrderValue`: an integer of 16 bits or wider, a
+    float, `String`, `value::Date`, `value::Timestamp`, and
+    `value::Decimal`. `ore()` alone does not compile. A `bool`, an `i8`,
+    bytes, a uuid, an `Option`, or a reference does not compile either,
+    and the error says why.
+  - The compiler checks the value at the top of a call. The index takes
+    a value of its type, or a reference to one. An index of `String`
+    takes a `&str` too. A value of another type does not compile. An
+    integer literal takes the type of the index, so a query of `40` on
+    `ore::<u32>()` is a query of a `u32`.
+  - The compiler does not check the value of a field of a record, or of
+    an element of a sequence. There the index converts each scalar to its
+    type, as a record plan converts a value to the type of its field. A
+    frame of `34u16` and one of `34u64` both have the term of `34u32`. A
+    scalar that does not convert is refused with `Reason::FieldType`,
+    before any key is requested. The error names the field of a record, or
+    the row of a batch, that has the scalar. A float is not converted to
+    an integer.
+    A null gets no order term, and the ciphertext beside it still seals
+    the null. Block ORE refuses text that it cannot take before any key is
+    requested too.
+  - A null has no order term. So a query of a null is refused with the
+    new `TermError::NoOrderTerm` (`stack_encrypt::no_order_term`).
+  - A declaration takes one order index. Two do not compile, and the
+    compiler gives one error for that mistake, not one for each operator.
+    An order index of every type except text answers `op::Eq` too, so it
+    takes no equality index beside it. The error names the type of the
+    order index, and says to remove `equality()`. An order index of text
+    does not answer `op::Eq`: its terms fold case and accents. With an
+    equality index beside it, each operator gets the index that answers
+    it.
+  - The compiler reports a second index for an operator once, at the
+    call that adds it. An index after that call gives no second error.
+  - `query::<Op>()` gives the query of `op::Lt`, `op::Lte`, `op::Gt`, and
+    `op::Gte` on an order index. The query of `op::Between` takes its two
+    bounds as a pair: `query::<op::Between>().encrypt((low, high), &keyset)`.
+    Under the key of the index, it writes a sequence of two terms: the
+    low bound, then the high bound. The terms are what the older code
+    sends in a `RangeQuery`. A refused bound requests no key.
+  - Decryption does not read the term. A stored value with no term
+    decrypts.
+  - `EncryptionDeclaration::encrypt` no longer needs the value to
+    implement `Encrypt`: `Self: Encrypts<V>` is the bound. That is what
+    lets a query take a pair. A record still refuses its fields before
+    its sink takes the value: `Encrypts::stage` gives that refusal now.
+  - A declaration with an order index has no form as data yet:
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
 
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
@@ -205,6 +268,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Error::Input`.
 
 ### Changed
+
+- **Breaking: `IndexSpec::key` is now `IndexSpec::output_key`.** It
+  returns the output key of an index, such as `eq` or `ore`. That is the
+  name of the node that stores the term of the index in a stack
+  ciphertext. It is not a cryptographic key. The old name could be read
+  as one. The names that it returns are the same.
 
 - **Breaking: the sink of a declaration returns what it staged.**
   `EncryptFold::sink` takes only the declaration, and its `Ok` is the

@@ -28,7 +28,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
-use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
+use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     passthrough, Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts,
     Passthrough, PathLabelling,
@@ -301,7 +301,7 @@ impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         stage_any_shape(self, value)
     }
 }

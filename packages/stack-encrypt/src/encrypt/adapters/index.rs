@@ -1,6 +1,8 @@
 //! The [`Indexed`] adapter, and the search for the index that answers an
 //! operator.
 
+use std::marker::PhantomData;
+
 use recipher_aead::plaintext::Tee;
 use recipher_aead::{Encrypt, Node, Plaintext};
 
@@ -9,14 +11,16 @@ use crate::cipher::CipherRef;
 use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
-use crate::encrypt::traits::{stage_any_shape, WalkRefusal};
+use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
-    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, Partition,
-    PartitionDeclaration, Path, PathDeclaration, PathLabelling,
+    outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, OrderIndex,
+    Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
 };
-use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes};
+use crate::op::{
+    AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes,
+};
 use crate::target::IndexSpec;
-use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
+use crate::{ContextPiece, Equality, KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with an index: the ciphertext of `A`, and the term of the
 /// index `I` beside it. See [`Declaration::index`].
@@ -39,7 +43,10 @@ where
 }
 
 /// An index that [`index`](Declaration::index) takes: an operation that
-/// derives a term of the value. Today that is [`equality()`](crate::encrypt::equality()).
+/// derives a term of the value. The indexes are the equality index,
+/// [`equality()`](crate::encrypt::equality()), and the order indexes,
+/// [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()), and
+/// [`ore_block()`](crate::encrypt::ore_block()).
 ///
 /// The term of the index is derived from the walk of the value that the
 /// ciphertext beside it reads. The term is derived under the context of a
@@ -62,27 +69,19 @@ where
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an index that `index(..)` takes",
-    label = "`index(..)` takes an index, such as `equality()`",
+    label = "`index(..)` takes an index, such as `equality()` or `ore()`",
     note = "an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`"
 )]
 pub trait IndexDeclaration:
-    EncryptFold<GivenPartitions = (), GivenBinds = ()>
-    + OperatorAnswer<Eq>
-    + OperatorAnswer<Lt>
-    + OperatorAnswer<Lte>
-    + OperatorAnswer<Gt>
-    + OperatorAnswer<Gte>
-    + OperatorAnswer<Between>
-    + OperatorAnswer<Matches>
-    + Clone
-    + 'static
+    EncryptFold<GivenPartitions = (), GivenBinds = ()> + AnswersEachOperator + Clone + 'static
 {
     /// The term that this index derives.
     #[doc(hidden)]
     type Term: Into<Vec<u8>> + 'static;
 
-    /// This index as data. The [`key`](IndexSpec::key) of the data is the
-    /// output key of the term: `eq` for the equality index.
+    /// This index as data. The [`output_key`](IndexSpec::output_key) of the data is the
+    /// output key of the term: `eq` for the equality index, and `ore`,
+    /// `ope`, or `ore_block` for an order index.
     #[doc(hidden)]
     fn spec(&self) -> IndexSpec;
 
@@ -226,7 +225,7 @@ where
     I: Encrypts<V> + IndexDeclaration,
     V: Encrypt,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
         stage_any_shape(self, value)
     }
 }
@@ -296,15 +295,22 @@ pub struct NoIndex;
 #[derive(Debug)]
 pub struct Found<I>(I);
 
-/// The index of a declaration that answers `Op`: [`NoIndex`] or
-/// [`Found<I>`]. Each index gives its answer to `Op` ([`OperatorAnswer`]),
-/// and the answers are joined from the ciphertext outwards. Two answers
-/// of `Yes` do not join ([`AddIndex`]).
+/// Two indexes of the declaration answer the operator: `F`, then `I`. The
+/// bound of [`index`](Declaration::index) refuses the second one. So no
+/// declaration that compiles has this search.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct FoundTwice<F, I>(PhantomData<fn() -> (F, I)>);
+
+/// The index of a declaration that answers `Op`: [`NoIndex`],
+/// [`Found<I>`], or [`FoundTwice`]. Each index gives its answer to `Op`
+/// ([`OperatorAnswer`]), and the answers are joined from the ciphertext
+/// outwards ([`AddIndex`]).
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
 pub trait IndexAnswering<Op>: Declaration {
-    /// [`NoIndex`] or [`Found<I>`].
+    /// [`NoIndex`], [`Found<I>`], or [`FoundTwice`].
     type Found;
     /// The index that answers `Op`, if one does.
     fn found(self) -> Self::Found;
@@ -340,16 +346,14 @@ where
     }
 }
 
-/// An index that answers `Op`, added to what was found. Only [`NoIndex`]
-/// has this trait. So a second index that answers `Op` does not compile.
-/// With two such indexes, a query of `Op` would need a choice. The choice
-/// decides what the query reveals.
+/// An index that answers `Op`, added to what was found. The first one is
+/// [`Found`], and a second one gives [`FoundTwice`].
+///
+/// The join always succeeds. The bound of [`index`](Declaration::index)
+/// checks the index that it adds, with [`TakesIndex`]. So the compiler
+/// reports a second index once, at the call that adds it. Each index
+/// after it joins, and the compiler does not report the mistake again.
 #[doc(hidden)]
-#[diagnostic::on_unimplemented(
-    message = "two indexes of this declaration answer `{Op}`",
-    label = "a declaration has at most one index for each operator",
-    note = "`{I}` answers `{Op}`, and an index before it does too: remove one of the two"
-)]
 pub trait AddIndex<Op, I>: PrivateTrait {
     /// What was found, with `I`.
     type Added;
@@ -359,6 +363,7 @@ pub trait AddIndex<Op, I>: PrivateTrait {
 
 impl PrivateTrait for NoIndex {}
 impl<I> PrivateTrait for Found<I> {}
+impl<F, I> PrivateTrait for FoundTwice<F, I> {}
 
 impl<Op, I> AddIndex<Op, I> for NoIndex {
     type Added = Found<I>;
@@ -367,6 +372,111 @@ impl<Op, I> AddIndex<Op, I> for NoIndex {
     }
 }
 
+impl<Op, F, I> AddIndex<Op, I> for Found<F> {
+    type Added = FoundTwice<F, I>;
+    fn add(self, _: I) -> FoundTwice<F, I> {
+        FoundTwice(PhantomData)
+    }
+}
+
+impl<Op, F, G, I> AddIndex<Op, I> for FoundTwice<F, G> {
+    type Added = Self;
+    fn add(self, _: I) -> Self {
+        self
+    }
+}
+
+/// The last index of a declaration answers `Op` alone: it does not answer
+/// `Op`, or no index before it does. The bound of
+/// [`index`](Declaration::index) checks each index that it adds, so the
+/// indexes before the last one were checked when each was added.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+pub trait LastIndexAlone<Op>: PrivateTrait {}
+
+/// A ciphertext has no index.
+impl<Op> LastIndexAlone<Op> for Ciphertext {}
+
+/// What `A` found for `Op` takes the answer of `I`.
+impl<Op, A, I> LastIndexAlone<Op> for Indexed<A, I>
+where
+    Op: Operator,
+    A: IndexAnswering<Op>,
+    I: IndexDeclaration + OperatorAnswer<Op>,
+    <I as OperatorAnswer<Op>>::Answer: AnswerBeside<Op, A::Found, I>,
+{
+}
+
+/// The answer of the last index `I` to `Op`, beside `F`, what was found
+/// before it. [`No`] goes beside any index. [`Yes`] asks `F` to take `I`
+/// ([`TakesIndex`]).
+#[doc(hidden)]
+pub trait AnswerBeside<Op, F, I>: PrivateTrait {}
+
+impl<Op, F, I> AnswerBeside<Op, F, I> for No {}
+
+impl<Op, F, I> AnswerBeside<Op, F, I> for Yes where F: TakesIndex<Op, I> {}
+
+/// What was found for `Op` takes the index `I`. `I` answers `Op` too.
+///
+/// Each pair of indexes that both answer an operator has an impl here.
+/// The bound of each impl says what is wrong, so the compiler gives its
+/// text. A pair with no impl gets the text of this trait.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "two indexes of this declaration answer `{Op}`",
+    label = "a declaration has at most one index for each operator",
+    note = "`{I}` answers `{Op}`, and an index before it does too: remove one of the two"
+)]
+pub trait TakesIndex<Op, I>: PrivateTrait {}
+
+/// The first index that answers `Op`.
+impl<Op, I> TakesIndex<Op, I> for NoIndex {}
+
+/// The compiler reported the second index already, at the call that
+/// added it.
+impl<Op, F, G, I> TakesIndex<Op, I> for FoundTwice<F, G> {}
+
+/// Two equality indexes.
+impl<Op> TakesIndex<Op, Equality> for Found<Equality> where Equality: TwoIndexes<Op, Equality> {}
+
+/// Two order indexes, in the search for `op::Eq` only. [`OneOrderIndex`]
+/// refuses the pair. So the compiler gives one error for them, and not a
+/// second one for `op::Eq`.
+impl<S, T, S2, T2> TakesIndex<Eq, OrderIndex<S2, T2>> for Found<OrderIndex<S, T>> {}
+
+/// The equality index, then an order index that answers `op::Eq`.
+impl<S, T> TakesIndex<Eq, OrderIndex<S, T>> for Found<Equality> where T: TakesEqualityBeside {}
+
+/// An order index that answers `op::Eq`, then the equality index.
+impl<S, T> TakesIndex<Eq, Equality> for Found<OrderIndex<S, T>> where T: TakesEqualityBeside {}
+
+/// Two indexes of one kind that both answer `Op`. No type implements
+/// this trait, so the compiler gives its text.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "two indexes of this declaration answer `{Op}`",
+    label = "a declaration has at most one index for each operator",
+    note = "`{I}` answers `{Op}`, and an index before it does too: remove one of the two"
+)]
+pub trait TwoIndexes<Op, I>: PrivateTrait {}
+
+/// An order index over `Self`, beside the equality index. No type
+/// implements this trait. [`TakesIndex`] asks for it only when the order
+/// index answers `op::Eq`, and so for every type except text. Then the
+/// equality index is a second index for `op::Eq`. The compiler gives the
+/// text of this trait, and the text names the type.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "an order index of `{Self}` is an index for `op::Eq` too, so this declaration takes no `equality()`",
+    label = "the order index of `{Self}` is an index for `op::Eq`, as `equality()` is",
+    note = "an order index of every type but text is an index for `op::Eq`: equal order terms mean equal equality terms",
+    note = "remove `equality()`: `query::<op::Eq>()` uses the order index",
+    note = "only an order index of text takes `equality()` beside it: its terms fold case and accents"
+)]
+pub trait TakesEqualityBeside: PrivateTrait {}
+
 /// The index that the search found: implemented for [`Found<I>`] only. So
 /// a query of an operator that no index of the declaration answers does
 /// not compile.
@@ -374,7 +484,7 @@ impl<Op, I> AddIndex<Op, I> for NoIndex {
 #[diagnostic::on_unimplemented(
     message = "no index of this declaration answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
-    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`"
+    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text"
 )]
 pub trait FoundIndex<Op>: PrivateTrait {
     /// The index that answers `Op`.
@@ -453,31 +563,63 @@ where
     }
 }
 
-/// A declaration with at most one index for each operator that an index
-/// answers: the bound of [`index`](Declaration::index).
+/// The last index of a declaration answers no operator that an index
+/// before it answers: the bound of [`index`](Declaration::index).
+///
+/// The bound checks the index that `index` adds, and not the indexes
+/// before it. Each of those was checked by the call that added it. So the
+/// compiler reports a mistake once, at that call, and not again at each
+/// call after it.
 ///
 /// The bound lists the operators that [`OperatorAnswer`] covers. The JSON
 /// index alone answers the JSON operators. A declaration does not take
 /// the JSON index yet.
+///
+/// The orderings are one bound, [`OneOrderIndex`]. Each order index answers
+/// all five, so two order indexes break the rule for each of them. One
+/// bound gives the developer one error for that mistake, and not five.
+///
+/// The compiler reports two equality indexes with the message of
+/// [`TwoIndexes`]. It reports the equality index beside an order index of
+/// a type other than text with the message of [`TakesEqualityBeside`]. It
+/// reports two order indexes with the message of this trait. The impl of [`OneOrderIndex`] is not
+/// recommended, so the compiler names the bound of that impl.
 #[doc(hidden)]
-pub trait OneIndexForEachOperator:
-    IndexAnswering<Eq>
-    + IndexAnswering<Lt>
-    + IndexAnswering<Lte>
-    + IndexAnswering<Gt>
-    + IndexAnswering<Gte>
-    + IndexAnswering<Between>
-    + IndexAnswering<Matches>
+#[diagnostic::on_unimplemented(
+    message = "two indexes of this declaration answer the ordering operators",
+    label = "a declaration has at most one index for each operator",
+    note = "a declaration takes one of `ore()`, `ope()`, and `ore_block()`: each is an index for `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`"
+)]
+pub trait OneIndexForEachOperator {}
+
+impl<D> OneIndexForEachOperator for D where
+    D: LastIndexAlone<Eq> + LastIndexAlone<Matches> + OneOrderIndex
 {
 }
 
-impl<D> OneIndexForEachOperator for D where
-    D: IndexAnswering<Eq>
-        + IndexAnswering<Lt>
-        + IndexAnswering<Lte>
-        + IndexAnswering<Gt>
-        + IndexAnswering<Gte>
-        + IndexAnswering<Between>
-        + IndexAnswering<Matches>
+/// The last index of a declaration answers no ordering operator that an
+/// index before it answers: `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and
+/// `op::Between`. A part of [`OneIndexForEachOperator`], whose text the
+/// compiler reports when this trait is not implemented.
+#[doc(hidden)]
+pub trait OneOrderIndex:
+    LastIndexAlone<Lt>
+    + LastIndexAlone<Lte>
+    + LastIndexAlone<Gt>
+    + LastIndexAlone<Gte>
+    + LastIndexAlone<Between>
+{
+}
+
+// The compiler does not go on to the bound of each operator inside this
+// impl. So two order indexes give one error, and not one for each
+// operator.
+#[diagnostic::do_not_recommend]
+impl<D> OneOrderIndex for D where
+    D: LastIndexAlone<Lt>
+        + LastIndexAlone<Lte>
+        + LastIndexAlone<Gt>
+        + LastIndexAlone<Gte>
+        + LastIndexAlone<Between>
 {
 }

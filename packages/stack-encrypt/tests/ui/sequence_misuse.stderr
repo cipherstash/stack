@@ -11,6 +11,7 @@ error[E0277]: `stack_encrypt::encrypt::Sequence` does not take a path
    = help: the following other types implement trait `PathDeclaration`:
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              stack_encrypt::Equality
              stack_encrypt::encrypt::Ciphertext
              stack_encrypt::encrypt::Path<A, P>
@@ -38,6 +39,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `PathDeclaration`:
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              stack_encrypt::Equality
              stack_encrypt::encrypt::Ciphertext
              stack_encrypt::encrypt::Path<A, P>
@@ -65,6 +67,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
@@ -203,6 +206,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -234,6 +238,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -263,6 +268,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough

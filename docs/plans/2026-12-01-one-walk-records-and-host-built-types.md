@@ -755,7 +755,7 @@ are the same thing.
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
 | Operation | `json_document(options)` | Seal a document as a JSON tree | No |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. Order, match, and the JSON tree follow |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. Match and the JSON tree follow |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
@@ -942,7 +942,7 @@ Built in the pull request of #2136, for the equality index:
   `TakesAnIndex`.
 - The term is derived from the same walk as the ciphertext, under the
   context of a term: the paths and the partitions. The term is written
-  after the outputs of the ciphertext, under `IndexSpec::key`, `eq`. A
+  after the outputs of the ciphertext, under `IndexSpec::output_key`, `eq`. A
   test compares the term, byte for byte, with the term that the older
   code derives under the same label.
 - A term alone, `equality().path(..)`, is a declaration. A term alone
@@ -1381,7 +1381,7 @@ when the plan moves:
 |---|---|---|---|
 | Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
 | Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
-| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in the pull request of #2136. Not for a field of a record |
+| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in the pull request of #2136. The orderings, in the pull request of #2138: `Lt`, `Lte`, `Gt`, `Gte`, and `Between`. Not for a field of a record |
 
 The query is built on the traits of decision record 0009, with no second
 table of which index answers which operator:
@@ -2361,7 +2361,7 @@ term's bytes. In the transport codec a term is a new kind, `0x08`. That is
 the next free kind. A `u32` length and the bytes follow the kind.
 
 The node does not record what kind of term it is. The map key above the
-node, such as `eq`, says that. This is the rule today (`IndexSpec::key`,
+node, such as `eq`, says that. This is the rule today (`IndexSpec::output_key`,
 `packages/stack-encrypt/src/target/index.rs:127`).
 
 What the node gives every reader:
@@ -2504,6 +2504,30 @@ step" below lists them.
      decision record 0009. See [A declaration](#a-declaration). The
      public `zip` is removed. Order, match, and the JSON tree follow, each
      in a pull request of its own.
+   - The order indexes are built, in the pull request of #2138:
+     `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, each returning
+     an `OrderIndex` of its scheme and the type `T`. Each term
+     is the term of the older index of the same scheme, byte for byte. A
+     test compares them for each `Orderable` type, and a declaration
+     derives the frozen order terms of `stored_rows_v1.json`. A
+     declaration takes the equality index and one order index. Two order
+     indexes give one compile error.
+   - An order index names the type of its value, because the term
+     depends on it. The compiler checks the value at the top of a call:
+     it must be a `T` or a reference to one, so an `Option` does not
+     compile. An integer literal takes the type `T`. The compiler does
+     not check a field of a record or an element of a sequence. There,
+     the scalar is converted to `T`, as a record plan converts a value to
+     the type of its field. A scalar that does not convert is refused
+     with `Reason::FieldType`. A null has no order term, so the index
+     writes none. The ciphertext still seals the null.
+   - `IndexQuery` takes every operator of an exact index, with the
+     index's `Supports` impl as its bound. The query calls `prepare`, and
+     builds no `Label`, as for `op::Eq`. `query::<op::Lt>()`, `Lte`,
+     `Gt`, and `Gte` take one value. A query of `op::Between` takes a pair
+     of bounds of one type. It writes "the same map, with a sequence of
+     two terms" (Phase 2.1). The two terms are the bounds of the older
+     `RangeQuery`, in its order. See open question 48.
 6. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 7. **The derive** writes a struct's record: `record()`, with a named
@@ -2605,7 +2629,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136) | The equality index is built. Not merged yet. Order, match, and the JSON tree follow |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138) | The equality index is built (#2136), and the order indexes (#2138). Not merged yet. Match and the JSON tree follow |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
@@ -2616,9 +2640,9 @@ issue for each. Each issue is a sub-issue of #2085:
 | Piece | Today | In a declaration |
 |---|---|---|
 | Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Built (#2136): its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
-| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))` |
+| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))`. Built (#2138): `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`. The sink takes the target of the declared type `T`, converts the scalar to it, and keeps the order encoding. The fold derives the term through the scheme of the index |
 | Match terms | No sink. `MatchTerms` takes text | An operation whose sink keeps a wiped copy of the text, as `match_deferred` does (`sem/mod.rs:1450`) |
-| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` the query sends the stored term, and calls no `Supports::query` (#2136). `between` sends two terms, and is not built. An index whose query term is not its stored term, such as match, is not built |
+| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` and the orderings the query sends the stored term, and calls no `Supports::query` (#2136, #2138). `between` sends the stored terms of its two bounds (#2138). An index whose query term is not its stored term, such as match, is not built |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
 | Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null. Decided on 17 December 2026 |
@@ -3511,3 +3535,13 @@ codec. After step 1.3, that fuzzing covers the new node.
     cover either.
     Replaced on 8 December 2026: a record is not built from closures.
     `field(..)` gives a context component from a field of the record.
+48. The call of a query of `op::Between`: what value does `encrypt` take?
+    `Supports<Between, (S, S)>` names a pair of bounds. But
+    `EncryptionDeclaration::encrypt` took `V: Encrypt`, and no pair is an
+    `Encrypt`.
+    Answered on 21 December 2026, in the pull request of #2138: `encrypt`
+    takes no `V: Encrypt`. `Self: Encrypts<V>` is its bound. A record used
+    the old bound to wipe a value that it refuses before the walk. That
+    refusal is now in `Encrypts::stage`. That method takes the value, and
+    wipes a value that it refuses. So the call is
+    `query::<op::Between>().encrypt((18u32, 65u32), &keyset)`.

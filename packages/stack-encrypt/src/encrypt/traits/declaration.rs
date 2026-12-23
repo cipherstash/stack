@@ -361,9 +361,24 @@ pub trait Declaration: Sized + PrivateTrait {
     /// This declaration with the term of `index` beside its ciphertext.
     ///
     /// The term is derived from the walk of the value that the ciphertext
-    /// reads: the value is walked once. Today the one index is
-    /// [`equality()`](crate::encrypt::equality()). The equality term is
-    /// written under `eq`, beside `c`.
+    /// reads: the value is walked once. The indexes are the equality index,
+    /// [`equality()`](crate::encrypt::equality()), and the order indexes,
+    /// [`ore()`](crate::encrypt::ore()), [`ope()`](crate::encrypt::ope()),
+    /// and [`ore_block()`](crate::encrypt::ore_block()). The term is written
+    /// beside `c`, under the key of the index: `eq`, `ore`, `ope`, or
+    /// `ore_block`. The equality index can go beside an order index of text:
+    ///
+    /// ```
+    /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
+    /// use stack_encrypt::segment;
+    ///
+    /// let name = ciphertext()
+    ///     .index(equality())
+    ///     .index(ore::<String>())
+    ///     .path(segment!("users"))
+    ///     .path(segment!("name"));
+    /// # let _ = name;
+    /// ```
     ///
     /// The index goes on [`ciphertext()`](crate::encrypt::ciphertext),
     /// before the path. Each path and each partition after the index is a
@@ -392,12 +407,33 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// A declaration has at most one index for each operator, as each
     /// field has ([`op`](crate::op)). A second index that answers an operator does not
-    /// compile, and the error names the operator:
+    /// compile, and the error names the operator. The compiler reports the
+    /// mistake once, at the call that adds the second index:
     ///
     /// ```compile_fail
     /// use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
     ///
     /// let email = ciphertext().index(equality()).index(equality());
+    /// ```
+    ///
+    /// Each order index answers the same five operators, so two order
+    /// indexes do not compile either:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, ope, ore, Declaration as _};
+    ///
+    /// let age = ciphertext().index(ore::<u32>()).index(ope::<u32>());
+    /// ```
+    ///
+    /// An order index of every type except text answers `op::Eq` too, so
+    /// the equality index beside one does not compile, in either order. The
+    /// error names the type of the order index, and says to remove
+    /// `equality()`:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
+    ///
+    /// let age = ciphertext().index(equality()).index(ore::<u32>());
     /// ```
     fn index<I>(self, index: I) -> Indexed<Self, I>
     where

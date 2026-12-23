@@ -213,7 +213,7 @@ use stack_kms::MaybeSend;
 
 use crate::target::core::Term;
 use crate::target::{DecryptField, Decryptable, Decryption};
-use crate::{ContextPiece, Error, KeysetCipher, Pending};
+use crate::{Error, KeysetCipher, Pending};
 
 // The version suffix (`/v1`, `/v2`) versions the *derivation* (domain +
 // input framing), not the crate. Any change to the bytes a term derives from must bump it: a changed
@@ -333,6 +333,16 @@ pub enum TermError {
         help("An equality term is defined for one integer, float, text, bytes, date, timestamp, decimal, uuid or null value, not for a boolean or a container.")
     )]
     NoEqualityTerm,
+    /// The value is not one scalar that has an order term, such as a
+    /// boolean, an 8-bit integer, bytes, a uuid, or a null. The
+    /// [`Orderable`] types have order terms: an integer of 16 bits or
+    /// wider, a float, text, a date, a timestamp, and a decimal.
+    #[error("no order term is defined for this value")]
+    #[diagnostic(
+        code(stack_encrypt::no_order_term),
+        help("An order term is defined for one integer of 16 bits or wider, float, text, date, timestamp or decimal value. It is not defined for a boolean, an 8-bit integer, bytes, a uuid or a null.")
+    )]
+    NoOrderTerm,
     /// The value cannot be normalized for its term: text with a code point
     /// unassigned in Unicode 16 (an equality or match term), or a value not
     /// valid for its logical type. The reason is vitaminc's, and names no
@@ -435,6 +445,7 @@ impl crate::ErrorPayload for TermError {
             | Self::InvalidOptions(_)
             | Self::EmptyTermText
             | Self::NoEqualityTerm
+            | Self::NoOrderTerm
             | Self::Normalize(_)
             | Self::JsonTooDeep
             | Self::JsonTooWide
@@ -520,21 +531,6 @@ impl crate::ErrorPayload for TermBytesError {
 }
 
 impl TermError {
-    /// The refusal of the equality index in `error`: text that the index
-    /// cannot normalize. `None` when `error` is any other error.
-    ///
-    /// The sink of `recipher-normalize` reports the refusal as the source
-    /// of a walk error.
-    pub(crate) fn of_normalize(error: &crate::encrypt::WalkError) -> Option<Self> {
-        match error {
-            recipher_aead::EncryptError::Source(source) => source
-                .inner()
-                .downcast_ref::<recipher_normalize::TermError>()
-                .map(|term| Self::Normalize(term.error())),
-            _ => None,
-        }
-    }
-
     pub(crate) fn from_prf<E>(err: PrfError<E>) -> Self
     where
         E: std::error::Error + Send + Sync + 'static,
@@ -657,9 +653,10 @@ where
 
 /// The equality term of a scalar already normalized: the PRF over its
 /// bytes, under its `recipher-normalize` domain and the PAE-framed
-/// `[EQUALITY_DOMAIN, context]`. [`equality`] and the `dynamic` path, which
-/// normalizes the one scalar it walks to, both end here.
-fn equality_of_normalized(
+/// `[EQUALITY_DOMAIN, context]`. [`equality`], the equality index of a
+/// declaration, and the `dynamic` path all end here. The last two
+/// normalize the scalar first.
+pub(crate) fn equality_of_normalized(
     prf: &HmacSha256Prf,
     normalized: Normalized,
     context: Context<'_>,
@@ -1990,25 +1987,23 @@ pub(crate) fn order_pending<'a, K, V, U, E>(
     value: V,
     context: Context<'static>,
     refused: fn(OrderError<E>) -> TermError,
-    derive: fn(&HmacSha256Prf, &OrderPlaintext, Context<'_>) -> Result<U, TermError>,
+    derive: DeriveOrder<U>,
 ) -> Pending<'a, U, K>
 where
     V: Encrypt,
     U: MaybeSend + 'a,
 {
-    let encoding = match order_encoding(target, value) {
-        Ok(encoding) => encoding,
-        Err(error) => return Pending::ready(cipher, Err(refused(error).into())),
-    };
-    match cipher.loaded_state() {
-        Some(keyset) => {
-            let term = derive(&keyset.prf, &encoding, context).map_err(Error::from);
-            Pending::ready(cipher, term)
-        }
-        None => cipher
-            .deferred(move |keyset| derive(&keyset.prf, &encoding, context).map_err(Error::from)),
+    match order_encoding(target, value) {
+        Ok(encoding) => cipher.term(move |prf| derive(prf, &encoding, context)),
+        Err(error) => Pending::ready(cipher, Err(refused(error).into())),
     }
 }
+
+/// The derivation of an order term from an order encoding: [`ore`],
+/// [`ope`], or [`ore_block`]. It takes the PRF of the keyset and the
+/// context of the term. It returns the term in the form that the caller
+/// keeps.
+type DeriveOrder<U> = fn(&HmacSha256Prf, &OrderPlaintext, Context<'_>) -> Result<U, TermError>;
 
 /// The ORE term of an order encoding, at the target it was made for: PRF
 /// of the encoded context under a PAE-encoded `[domain, context]` framing,
@@ -2085,6 +2080,18 @@ pub(crate) fn ore_block_fits(encoded: &[u8]) -> Result<(), TermError> {
         return Err(TermError::OreBlockTrailingNul);
     }
     Ok(())
+}
+
+/// Whether block ORE takes an order encoding: the rule of
+/// [`ore_block_fits`] for text, and nothing to refuse for any other
+/// target. The bytes are read in place, and not copied.
+pub(crate) fn ore_block_takes(encoding: &OrderPlaintext) -> Result<(), TermError> {
+    match encoding.target() {
+        OrderTarget::Text => {
+            ore_block_fits(vitaminc_protected::Controlled::risky_ref(encoding.bytes()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The longest text or bytes order encoding block ORE takes: ore-rs's
@@ -2178,35 +2185,29 @@ impl<K> KeysetCipher<'_, K> {
         normalized: Normalized,
         descriptor: NonEmpty<impl IntoPrfContext<'c>>,
     ) -> Pending<'_, EqualityTerm, K> {
-        self.equality_term_in(normalized, descriptor.into_prf_context().into_owned())
+        let context = descriptor.into_prf_context().into_owned();
+        self.term(move |prf| equality_of_normalized(prf, normalized, context))
     }
 
-    /// The equality term of one normalized scalar, under the context of a
-    /// term that a declaration gives: its paths and its partitions. The
-    /// PRF is the one that every other equality term goes through.
-    pub(crate) fn equality_term_under(
-        &self,
-        normalized: Normalized,
-        context: ContextPiece<'static>,
-    ) -> Pending<'_, EqualityTerm, K> {
-        self.equality_term_in(normalized, context.into_prf_context())
-    }
-
-    /// The equality term of `normalized` under the encoded `context`: now
-    /// when the keyset is loaded, or when the pending has loaded it.
-    fn equality_term_in(
-        &self,
-        normalized: Normalized,
-        context: Context<'static>,
-    ) -> Pending<'_, EqualityTerm, K> {
+    /// The term that `derive` makes with the keyset's index key: now when
+    /// the keyset is loaded, or when the pending has loaded it. The pending
+    /// keeps what `derive` holds until then, such as an order encoding or a
+    /// normalized value, and both are wiped when they are dropped.
+    ///
+    /// Every equality term and every order term is derived here: the
+    /// indexes of a declaration, the order term types through
+    /// [`order_pending`], and the `dynamic` path.
+    pub(crate) fn term<'s, U, D>(&'s self, derive: D) -> Pending<'s, U, K>
+    where
+        U: MaybeSend + 's,
+        D: FnOnce(&HmacSha256Prf) -> Result<U, TermError> + MaybeSend + 's,
+    {
         match self.loaded_state() {
             Some(keyset) => {
-                let term = equality_of_normalized(&keyset.prf, normalized, context);
-                Pending::ready(self, term.map_err(Error::from))
+                let term = derive(&keyset.prf).map_err(Error::from);
+                Pending::ready(self, term)
             }
-            None => self.deferred(move |keyset| {
-                equality_of_normalized(&keyset.prf, normalized, context).map_err(Error::from)
-            }),
+            None => self.deferred(move |keyset| derive(&keyset.prf).map_err(Error::from)),
         }
     }
 

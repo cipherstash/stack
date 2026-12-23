@@ -801,7 +801,9 @@ impl crate::ErrorPayload for Error {
             #[cfg(feature = "dynamic")]
             Self::Target(error) => return error.payload(),
             Self::Cipher(error) => return error.payload(),
-            Self::Term { kind, .. } => crate::diagnostic::payload([("index", kind.key().into())]),
+            Self::Term { kind, .. } => {
+                crate::diagnostic::payload([("index", kind.output_key().into())])
+            }
             Self::Predicate { construct, at, .. } => crate::diagnostic::payload([
                 ("construct", (*construct).into()),
                 ("at", (*at as u64).into()),

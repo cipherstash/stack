@@ -51,7 +51,7 @@
 //! | `suffix` | What a query can do, as the plan's table of suffixes spells it: `""` (stored and read only), `Eq`, `Ord`, `OrdOpe`, `OrdOre`, `Match`, `Search`, `SearchOre`; `""` too for a document family's stored type, whose queries are the JSON index's operators. |
 //! | `plaintext` | The name of the [`ValueKind`] the type is produced from — the same names a plan field's `"type"` key uses — or `null` while the family's plaintext encoding for the stack-encrypt producer profile is unspecified. |
 //! | `sql_domain` | The schema-qualified PostgreSQL domain the stored value inhabits. |
-//! | `indexes` | The indexes the type carries, by the engine's `IndexSpec::key()` names: `eq`, `match`, `ore`, `ope`, and `json` for a document family's stored type. A query may ask a field typed with this target for exactly these. |
+//! | `indexes` | The indexes the type carries, by the engine's `IndexSpec::output_key()` names: `eq`, `match`, `ore`, `ope`, and `json` for a document family's stored type. A query may ask a field typed with this target for exactly these. |
 //! | `query` | The query twin's type name (`TextEqQuery`, `JsonSearchQuery`), or `null` for a storage-only type, which answers no query. |
 //! | `query_sql_domain` | The query twin's PostgreSQL domain, `null` likewise. |
 //! | `producible` | Whether the engine can produce this type today. [`encrypt`] and [`query`] refuse a type that is not, and a generator should too. |
@@ -131,7 +131,7 @@ pub struct Target {
     pub plaintext: Option<ValueKind>,
     /// The stored value's PostgreSQL domain: `public.eql_v4_text_eq`.
     pub sql_domain: &'static str,
-    /// The indexes the type carries, by `IndexSpec::key()` name.
+    /// The indexes the type carries, by `IndexSpec::output_key()` name.
     pub indexes: &'static [&'static str],
     /// The query twin's type name, or `None` for a storage-only type.
     pub query: Option<&'static str>,
@@ -278,7 +278,7 @@ pub enum TargetError {
     NoIndex {
         /// The type's name.
         name: &'static str,
-        /// The index asked for, by its `IndexSpec::key()`.
+        /// The index asked for, by its `IndexSpec::output_key()`.
         index: &'static str,
     },
     /// The field's context is not an EQL column: an [`Identifier`] is a
@@ -708,7 +708,11 @@ pub(crate) fn query_under<'a, K: 'static>(
 
 /// Refuse a query through an index the type does not carry.
 fn carries(target: &'static Target, index: &IndexSpec) -> Result<(), TargetError> {
-    match target.indexes.iter().find(|key| **key == index.key()) {
+    match target
+        .indexes
+        .iter()
+        .find(|key| **key == index.output_key())
+    {
         Some(_) => Ok(()),
         None => Err(no_index(target.name, index)),
     }
@@ -720,7 +724,7 @@ fn carries(target: &'static Target, index: &IndexSpec) -> Result<(), TargetError
 pub(crate) fn no_index(name: &'static str, index: &IndexSpec) -> TargetError {
     TargetError::NoIndex {
         name,
-        index: index.key(),
+        index: index.output_key(),
     }
 }
 

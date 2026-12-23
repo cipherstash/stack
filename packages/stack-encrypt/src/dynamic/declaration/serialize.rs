@@ -115,7 +115,7 @@ mod tests {
 
     use super::*;
     use crate::context::{given, label, SegmentError, TenantId, UniqueId};
-    use crate::encrypt::{ciphertext, equality, passthrough};
+    use crate::encrypt::{ciphertext, equality, ore, passthrough};
     use crate::{segment, ContextPiece, NonEmpty};
 
     mod given_a_declaration_in_rust {
@@ -216,6 +216,54 @@ mod tests {
                 serde_json::to_value(passthrough()).ok(),
                 Some(json!("passthrough")),
                 "a passthrough should be the text `passthrough`"
+            );
+        }
+
+        // An index has no form as data yet. These tests check what that
+        // form must give: the declaration has data, and its JSON reads back
+        // as the same data. Until then, the tests of the refusal below
+        // check the behaviour of today.
+
+        #[test]
+        #[ignore = "an index has no form as data yet"]
+        fn is_written_and_read_back_with_an_index() {
+            let in_rust = ciphertext()
+                .index(equality())
+                .path(segment!("users"))
+                .path(segment!("email"));
+
+            assert_written_and_read_back(in_rust);
+        }
+
+        #[test]
+        #[ignore = "an order index has no form as data yet"]
+        fn is_written_and_read_back_with_an_order_index() {
+            let in_rust = ciphertext()
+                .index(ore::<u32>())
+                .path(segment!("users"))
+                .path(segment!("age"));
+
+            assert_written_and_read_back(in_rust);
+        }
+
+        /// `in_rust` has data. Its JSON is the JSON of the data, and the
+        /// JSON reads back as the same data.
+        fn assert_written_and_read_back<D: Declaration + Serialize>(in_rust: D) {
+            let as_json =
+                serde_json::to_string(&in_rust).expect("the declaration should be written as JSON");
+            let data = DynamicDeclaration::from_declaration(in_rust)
+                .expect("the declaration should have data");
+            let read_back = serde_json::from_str::<DynamicDeclaration>(&as_json)
+                .expect("the JSON should be read back as data");
+
+            assert_eq!(
+                serde_json::to_string(&data).ok(),
+                Some(as_json),
+                "the JSON of the declaration should be the JSON of its data"
+            );
+            assert_eq!(
+                read_back, data,
+                "the JSON should read back as the data of the declaration"
             );
         }
     }
@@ -338,6 +386,8 @@ mod tests {
             );
         }
 
+        // The refusal is the behaviour until an index has a form as data.
+        // `is_written_and_read_back_with_an_index` is the test of that form.
         #[test]
         fn says_that_an_index_has_none_yet() {
             let in_rust = ciphertext()
@@ -356,6 +406,30 @@ mod tests {
                 as_json.as_deref(),
                 Some("this kind of declaration has no form as data yet"),
                 "the declaration with an index should not be written as JSON"
+            );
+        }
+
+        // The refusal is the behaviour until an order index has a form as
+        // data. `is_written_and_read_back_with_an_order_index` is the test
+        // of that form.
+        #[test]
+        fn says_that_an_order_index_has_none_yet() {
+            let in_rust = ciphertext()
+                .index(ore::<u32>())
+                .path(segment!("users"))
+                .path(segment!("age"));
+
+            let refused = DynamicDeclaration::from_declaration(in_rust).err();
+            let as_json = serde_json::to_string(&in_rust).err().map(|e| e.to_string());
+
+            assert!(
+                matches!(refused, Some(NotDynamic::Kind)),
+                "expected `NotDynamic::Kind`, got: {refused:?}"
+            );
+            assert_eq!(
+                as_json.as_deref(),
+                Some("this kind of declaration has no form as data yet"),
+                "the declaration with an order index should not be written as JSON"
             );
         }
 

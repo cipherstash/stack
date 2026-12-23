@@ -21,13 +21,12 @@ use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
     DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
 };
-use crate::encrypt::traits::{walk, WalkRefusal};
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    Bind, BindDeclaration, Ciphertext, Declaration, EncryptCall, EncryptFold,
-    EncryptionDeclaration, Encrypts, Partition, PartitionDeclaration, Passthrough, Path,
-    PathLabelling, WalkError,
+    Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
+    Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
 };
-use crate::{CipherText, ContextPiece, Encrypt, KeysetCipher, Pending, StackCipherText};
+use crate::{CipherText, ContextPiece, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
 /// [`field`](crate::encrypt::RecordDeclaration::field) returns it.
@@ -85,7 +84,7 @@ where
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 /// | A record | No |
-/// | [`equality()`](crate::encrypt::equality()) alone, or a [query](crate::encrypt::Declaration::query) | No |
+/// | An index alone, such as [`equality()`](crate::encrypt::equality()) or [`ore()`](crate::encrypt::ore()), or a [query](crate::encrypt::Declaration::query) | No |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | Yes, when `a` can be a field. The path of `a` is then the path of the field |
 ///
 /// A field must also take the partition and the bind of its record: see
@@ -492,13 +491,16 @@ impl<S> Slot<S> for &mut FieldSlot<S> {
 ///
 /// A record gives the value of each field to the declaration of that
 /// field. The declaration does not know the field's name. So when the
-/// declaration refuses the value for its shape, the error names no field.
-/// `InField` receives the value first and passes it on. When that error
-/// comes back, `InField` adds the field's name to it.
+/// declaration refuses the value for its shape or its type, the error
+/// names no field. `InField` receives the value first and passes it on.
+/// When that error comes back, `InField` adds the field's name to it.
 ///
-/// Two examples are a sequence in a field with a
-/// [`ciphertext()`](crate::encrypt::ciphertext), and a scalar in a field
-/// with a [`sequence()`](crate::encrypt::sequence()).
+/// Three examples:
+///
+/// - a sequence in a field with a
+///   [`ciphertext()`](crate::encrypt::ciphertext);
+/// - a scalar in a field with a [`sequence()`](crate::encrypt::sequence());
+/// - text in a field with [`ore::<u32>()`](crate::encrypt::ore()).
 ///
 /// Only an error about the whole value of the field gets the name. An
 /// error from further inside the value, such as for one element of a
@@ -509,11 +511,12 @@ pub struct InField<S> {
 }
 
 impl<S> InField<S> {
-    /// Return `result`. If `result` is an error about the shape of the
-    /// field's whole value, add the field's name to the error first.
+    /// Return `result`. If `result` is an error about the shape or the
+    /// type of the field's whole value, add the field's name to the error
+    /// first.
     fn named<T>(name: &'static str, result: Result<T, WalkError>) -> Result<T, WalkError> {
         result.map_err(|error| match error {
-            EncryptError::Shape(refusal) if is_a_wrong_shape(&refusal) => {
+            EncryptError::Shape(refusal) if is_about_the_whole_value(&refusal) => {
                 let place = PlacePath::new(vec![Step::Key(name.to_owned())]);
                 EncryptError::Shape(Refusal::new(refusal.reason(), place))
             }
@@ -522,15 +525,19 @@ impl<S> InField<S> {
     }
 }
 
-/// Whether `refusal` is about the shape of a whole value: the value is
-/// not a scalar, not a sequence, or not a map. Such a refusal has an empty
-/// path, because nothing has added a place to it yet.
-fn is_a_wrong_shape(refusal: &Refusal) -> bool {
-    let wrong_shape = matches!(
+/// Whether `refusal` is about the whole value of a field. The value is
+/// not a scalar, not a sequence, or not a map. Or the value is a scalar of
+/// a type that the sink does not take. Such a refusal has an empty path,
+/// because nothing has added a place to it yet.
+fn is_about_the_whole_value(refusal: &Refusal) -> bool {
+    let whole_value = matches!(
         refusal.reason(),
-        Unencryptable::NotAScalar | Unencryptable::NotASequence | Unencryptable::NotAMap
+        Unencryptable::NotAScalar
+            | Unencryptable::NotASequence
+            | Unencryptable::NotAMap
+            | Unencryptable::WrongType
     );
-    wrong_shape && refusal.path().steps().is_empty()
+    whole_value && refusal.path().steps().is_empty()
 }
 
 /// `InField` accepts a value of every shape, as the sink that it wraps
@@ -865,42 +872,12 @@ where
                 self.fold_encrypt_fields(staged, cipher, outer)
                     .into_stored(cipher)
             })
-            .unwrap_or_else(|error| Pending::failed(cipher, error))
+            .unwrap_or_else(|refused| Pending::failed(cipher, refused.into()))
     }
 }
 
 /// A record has a path. So each ciphertext in it has a context.
-impl<A, D> EncryptionDeclaration for WithField<A, D>
-where
-    Self: EncryptFold + RecordFields,
-{
-    /// Encrypt `value` as this record says. See
-    /// [`EncryptionDeclaration::encrypt`].
-    ///
-    /// A record whose fields repeat a name, or that has two ciphertext
-    /// fields of one context, is refused first. The value is then not
-    /// walked into the sink of the record, so nothing is staged. It is
-    /// walked into a sink that keeps nothing instead, so that it is wiped
-    /// as a walk wipes it.
-    fn encrypt<'a, V, K>(
-        self,
-        value: V,
-        cipher: &'a KeysetCipher<'_, K>,
-    ) -> EncryptCall<'a, Self, K, Self::GivenPartitions, Self::GivenBinds>
-    where
-        Self: Encrypts<V>,
-        V: Encrypt,
-        K: 'static,
-    {
-        match self.declared().check_fields() {
-            Err(error) => {
-                discard_one(value);
-                EncryptCall::new(self, Err(error), cipher)
-            }
-            Ok(()) => walk(self, value, cipher),
-        }
-    }
-}
+impl<A, D> EncryptionDeclaration for WithField<A, D> where Self: EncryptFold + RecordFields {}
 
 /// A record encrypts a map: a struct with named fields, or a map of names
 /// to values. The compiler checks the walk of the value against a sink
@@ -918,8 +895,19 @@ where
     Self: RecordEncryptFold + RecordFields,
     V: EncryptMap,
 {
-    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, WalkRefusal> {
-        value.visit_map(self.sink()).map_err(WalkRefusal::of)
+    /// A record whose fields repeat a name, or that has two ciphertext
+    /// fields of one context, is refused first. The value is then not
+    /// walked into the sink of the record, so nothing is staged. It is
+    /// walked into a sink that keeps nothing instead, so that it is wiped
+    /// as a walk wipes it.
+    fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
+        match self.declared().check_fields() {
+            Err(refused) => {
+                discard_one(value);
+                Err(StageError::of_declaration(refused))
+            }
+            Ok(()) => value.visit_map(self.sink()).map_err(StageError::of),
+        }
     }
 }
 
@@ -959,6 +947,7 @@ where
         let declared = self.declared();
         declared
             .check_fields()
+            .map_err(crate::Error::from)
             .and_then(|()| StoredRecord::new(encrypted).check_label_copies(&declared))
             .and_then(|checked| checked.into_fields(&declared))
             .map(|stored| {
@@ -1125,7 +1114,7 @@ mod tests {
     {
         let staged = value
             .visit(declaration.sink().checked())
-            .map_err(WalkRefusal::of)?;
+            .map_err(StageError::of)?;
         declaration
             .fold_encrypt(staged, &cipher.default_keyset(), OuterContext::empty())
             .await
@@ -1583,12 +1572,11 @@ mod tests {
     where
         R: RecordFields,
     {
-        match record.declared().check_fields() {
-            Err(Error::Input(refused)) => {
-                Some((refused.reason(), refused.field().map(str::to_owned)))
-            }
-            _ => None,
-        }
+        record
+            .declared()
+            .check_fields()
+            .err()
+            .map(|refused| (refused.reason(), refused.field().map(str::to_owned)))
     }
 
     mod given_two_fields_of_one_name {

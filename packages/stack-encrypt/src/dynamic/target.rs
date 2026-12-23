@@ -53,7 +53,7 @@ use crate::{KeysetCipher, Label, Pending, StackCipher};
 /// | `suffix` | string: the query-capability suffix, `Eq`; empty for a storage-only type |
 /// | `plaintext` | string or null: the [`ValueKind`] name the type is produced from — the same names a field's `"type"` key uses — or null while unspecified |
 /// | `sql_domain` | string: the stored value's PostgreSQL domain |
-/// | `indexes` | list of strings: the indexes the type carries, by `IndexSpec::key()`: `eq`, `match`, `ore`, `ope`, and `json` for a document family's stored type (`JsonSearch`) |
+/// | `indexes` | list of strings: the indexes the type carries, by `IndexSpec::output_key()`: `eq`, `match`, `ore`, `ope`, and `json` for a document family's stored type (`JsonSearch`) |
 /// | `query` | string or null: the query twin's type name |
 /// | `query_sql_domain` | string or null: the query twin's PostgreSQL domain |
 /// | `producible` | bool: whether the engine produces the type today |
@@ -86,7 +86,7 @@ pub struct TargetDescriptor {
     pub plaintext: Option<ValueKind>,
     /// The stored value's PostgreSQL domain.
     pub sql_domain: String,
-    /// The indexes the type carries, by `IndexSpec::key()` name.
+    /// The indexes the type carries, by `IndexSpec::output_key()` name.
     pub indexes: Vec<String>,
     /// The query twin's type name, or `None` for a storage-only type.
     pub query: Option<String>,

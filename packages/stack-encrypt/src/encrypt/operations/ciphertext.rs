@@ -12,7 +12,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts};
-use crate::encrypt::traits::WalkRefusal;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
 };
@@ -132,6 +132,15 @@ pub(crate) fn not_a_scalar() -> WalkError {
     ))
 }
 
+/// The error for a scalar that an index does not take. An order index
+/// gives it for a scalar that does not convert to the declared type.
+pub(crate) fn wrong_type() -> WalkError {
+    EncryptError::Shape(Refusal::new(
+        Unencryptable::WrongType,
+        PlacePath::new(Vec::new()),
+    ))
+}
+
 /// A ciphertext takes a scalar or a null. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a scalar.
@@ -217,10 +226,10 @@ impl<V> Encrypts<V> for Ciphertext
 where
     V: ScalarOrNull,
 {
-    fn stage(&self, value: V) -> Result<CiphertextStaged, WalkRefusal> {
+    fn stage(&self, value: V) -> Result<CiphertextStaged, StageError> {
         value
             .visit_scalar_or_null(self.sink())
-            .map_err(WalkRefusal::of)
+            .map_err(StageError::of)
     }
 }
 

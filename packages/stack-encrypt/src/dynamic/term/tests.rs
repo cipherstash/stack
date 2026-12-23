@@ -821,7 +821,7 @@ mod given_an_index_spec {
             (IndexSpec::Ope, "ope"),
         ];
         for (spec, key) in cases {
-            assert_eq!(spec.key(), key, "{spec:?} rides under {key}");
+            assert_eq!(spec.output_key(), key, "{spec:?} rides under {key}");
             assert_eq!(
                 spec.to_string(),
                 key,
@@ -844,7 +844,7 @@ mod given_an_index_spec {
         ] {
             let wire = crate::dynamic::test_frame::value_of(&spec);
             assert!(
-                matches!(&wire, Tree::String(k) if k == spec.key()),
+                matches!(&wire, Tree::String(k) if k == spec.output_key()),
                 "{spec} writes as its bare key"
             );
             assert_eq!(
@@ -852,9 +852,9 @@ mod given_an_index_spec {
                 spec,
                 "{spec} reads back from its key"
             );
-            assert_eq!(IndexSpec::parse(spec.key()), Some(spec.clone()));
+            assert_eq!(IndexSpec::parse(spec.output_key()), Some(spec.clone()));
             assert_eq!(
-                Output::parse(spec.key()),
+                Output::parse(spec.output_key()),
                 Some(Output::Term(spec.clone())),
                 "a plan spelling {spec} by its key names that index"
             );

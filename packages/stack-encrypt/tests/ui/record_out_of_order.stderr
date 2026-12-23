@@ -74,6 +74,7 @@ error[E0277]: `stack_encrypt::encrypt::Record` does not take a partition
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
@@ -101,6 +102,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the following other types implement trait `PathDeclaration`:
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              stack_encrypt::Equality
              stack_encrypt::encrypt::Ciphertext
              stack_encrypt::encrypt::Path<A, P>
@@ -134,6 +136,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
@@ -199,6 +202,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the following other types implement trait `PathDeclaration`:
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              stack_encrypt::Equality
              stack_encrypt::encrypt::Ciphertext
              stack_encrypt::encrypt::Path<A, P>
@@ -232,6 +236,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
@@ -265,6 +270,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>

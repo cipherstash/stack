@@ -463,7 +463,7 @@ fn a_document_field_answers_the_json_operators() {
             .unwrap()
             .into_iter()
             .map(|(op, index)| {
-                assert_eq!(index.key(), "json");
+                assert_eq!(index.output_key(), "json");
                 (op.name(), op.input())
             })
             .collect()

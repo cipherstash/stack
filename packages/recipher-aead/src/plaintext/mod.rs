@@ -890,6 +890,15 @@ impl SourceError {
     pub fn inner(&self) -> &(dyn core::error::Error + Send + Sync + 'static) {
         &*self.0
     }
+
+    /// The wrapped error as a `T`, owned. When the wrapped error is of
+    /// another type, the `Err` is this `SourceError`, unchanged.
+    pub fn downcast<T: core::error::Error + 'static>(self) -> Result<T, Self> {
+        match self.0.downcast::<T>() {
+            Ok(error) => Ok(*error),
+            Err(error) => Err(Self(error)),
+        }
+    }
 }
 
 /// A consumer of one value's description. This is the base of every sink:

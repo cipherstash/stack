@@ -240,14 +240,17 @@ fn a_text_target_leaves_no_plaintext_on_the_heap() {
         }
         for index in indexes_of(target) {
             let query = text(&marked("query"));
-            watched(&format!("{name} query through {}", index.key()), || {
-                rt.block_on(async {
-                    targets::query(name, &index, &keyset, &label, query.frame())
-                        .unwrap()
-                        .await
-                        .unwrap()
-                })
-            });
+            watched(
+                &format!("{name} query through {}", index.output_key()),
+                || {
+                    rt.block_on(async {
+                        targets::query(name, &index, &keyset, &label, query.frame())
+                            .unwrap()
+                            .await
+                            .unwrap()
+                    })
+                },
+            );
         }
     }
 }
@@ -307,7 +310,7 @@ fn a_text_target_whose_plaintext_grows_leaves_no_plaintext_on_the_heap() {
         for index in indexes_of(target) {
             let query = text(&growing("query"));
             watched(
-                &format!("{name} query through {} (growing)", index.key()),
+                &format!("{name} query through {} (growing)", index.output_key()),
                 || {
                     rt.block_on(async {
                         targets::query(name, &index, &keyset, &label, query.frame())
@@ -358,7 +361,7 @@ fn a_refused_or_failed_text_target_leaves_no_plaintext_on_the_heap() {
                 watched(
                     &format!(
                         "{name} query through {}, a plaintext of another kind",
-                        index.key()
+                        index.output_key()
                     ),
                     || {
                         assert!(
@@ -509,12 +512,15 @@ fn a_cancelled_text_target_leaves_no_plaintext_on_the_heap() {
             for index in indexes_of(target) {
                 let query = text(&marked("unpolled-query"));
                 watched(
-                    &format!("{name} query through {}, dropped unpolled", index.key()),
+                    &format!(
+                        "{name} query through {}, dropped unpolled",
+                        index.output_key()
+                    ),
                     || drop(targets::query(name, &index, &keyset, &label, query.frame()).unwrap()),
                 );
                 let query = text(&marked("in-flight-query"));
                 watched(
-                    &format!("{name} query through {}, polled once", index.key()),
+                    &format!("{name} query through {}, polled once", index.output_key()),
                     || {
                         let pending =
                             targets::query(name, &index, &keyset, &label, query.frame()).unwrap();

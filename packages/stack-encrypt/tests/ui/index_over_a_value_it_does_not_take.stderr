@@ -14,6 +14,7 @@ error[E0277]: `stack_encrypt::Equality` does not encrypt a `Vec<std::string::Str
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough
@@ -44,6 +45,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<std::
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
              stack_encrypt::encrypt::Passthrough

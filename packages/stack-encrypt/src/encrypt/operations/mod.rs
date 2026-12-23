@@ -1,10 +1,12 @@
 //! The operations: [`ciphertext()`], [`passthrough()`], [`sequence()`],
-//! and the equality index, [`equality()`]. The query of an index,
+//! the equality index, [`equality()`], and the order indexes, [`ore()`],
+//! [`ope()`], and [`ore_block()`]. The query of an index,
 //! [`IndexQuery`], is an operation too: a declaration's
 //! [`query`](crate::encrypt::Declaration::query) returns it.
 //!
 //! An operation starts a declaration. A `ciphertext()`, a
-//! `passthrough()`, and an `equality()` each write one output. A
+//! `passthrough()`, and an index each write one output. A null has no
+//! order term, so an order index writes none for a null. A
 //! `sequence()` writes no output of its own. A `sequence()` gives each
 //! element to the declaration that it is given.
 //!
@@ -13,13 +15,19 @@
 
 mod ciphertext;
 mod equality;
+mod order;
 mod passthrough;
 mod query;
 mod sequence;
 
-pub(crate) use ciphertext::not_a_scalar;
 pub use ciphertext::{ciphertext, Ciphertext};
+pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
+pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
+#[doc(hidden)]
+pub use order::{OrderValueOf, QueryValueOf};
 pub use passthrough::{passthrough, Passthrough};
 pub use query::IndexQuery;
+#[doc(hidden)]
+pub use query::{StagesQuery, TakesQuery};
 pub use sequence::{sequence, Each, ElementDeclaration, Sequence};
