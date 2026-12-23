@@ -1,6 +1,6 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 18 December 2026. The decisions in
+Status: draft, 1 December 2026, updated 23 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
 A design review on 8 December 2026 changed the declaration design.
@@ -402,7 +402,7 @@ question of step 1.4. [A declaration](#a-declaration) and
   - So no public call is refused with `label_kind` after the walk. The
     other refusal after the walk is a context that is too long for a key
     descriptor. That refusal goes with issue #1566.
-  - Built, in the pull request of item 5 of the stack. Not merged yet.
+  - Built in PR #2131, merged on 20 December 2026.
 - **A record refuses a stored record whose copies of one label differ.**
   - When a partition or a bind that is a label is on the record, each
     ciphertext field stores a copy of the label. A passthrough field has
@@ -421,7 +421,7 @@ question of step 1.4. [A declaration](#a-declaration) and
     `expect(..)`. The record must have another copy of the label for
     that: in another ciphertext field, or in another element of a
     sequence field.
-  - Built, in the pull request of item 5 of the stack. Not merged yet.
+  - Built in PR #2131, merged on 20 December 2026.
 - **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
   `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
   `RecordDeclaration` is an intentional design: only a record has those
@@ -439,7 +439,7 @@ question of step 1.4. [A declaration](#a-declaration) and
   - The JSON form stays. JSON has no width for an integer, so a JSON
     number is read as 64 bits. The `Serialize` impl still refuses to write
     to JSON a value that JSON would read back as another value.
-  - Built, in the pull request of item 7 of the stack. Not merged yet.
+  - Built in PR #2135, merged on 21 December 2026.
     `DynamicValue` reads an integer of every width from a frame. The
     context of a dynamic call and the older plan keep their reader. That
     reader takes 32 and 64 bits only. So no conformance file changes.
@@ -474,7 +474,7 @@ question of step 1.4. [A declaration](#a-declaration) and
     readers in the Rust tests, the derive, and Go.
   - An EQL identifier is a table and a column. The identifier then maps to
     a path of two segments that is a label.
-  - Built, in the pull request of item 6 of the stack. Not merged yet.
+  - Built in PR #2133, merged on 21 December 2026.
     `segment!` and the data form refuse a segment that breaks the rule of
     20 December 2026 below. The attributes of the older derive keep the
     rule of the key descriptor.
@@ -1361,8 +1361,8 @@ Not built, and not decided:
   takes every width from `u8` to `u128`. A frame read fewer.
   - Replaced on 17 December 2026: decided. A declaration as data takes 8,
     16, 32, 64, and 128 bits, as Rust does. A JSON number is still read as
-    64 bits, because JSON has no width for an integer. Built, in the pull
-    request of item 7 of the stack. Not merged yet.
+    64 bits, because JSON has no width for an integer. Built in PR #2135,
+    merged on 21 December 2026.
 
 The older plan, in `dynamic/record/`, is not moved to this form yet.
 Today it stores a field whose value is a list or a map as one tree under
@@ -2626,8 +2626,8 @@ before that step. It has four parts:
      ciphertext that refuses a list leaves a list with no declaration,
      until a sequence exists. This is PR #2116, merged, on top of
      PR #2115.
-4. **The clean-up.** What the split makes redundant is removed. Built, in
-   the pull request of item 4 of the stack below. Not merged yet.
+4. **The clean-up.** What the split makes redundant is removed. Built in
+   PR #2129, merged on 20 December 2026.
    - `ScalarOrNull` is sealed, through a private supertrait. A compile
      test has the message for an impl in another crate. `Scalar`,
      `EncryptMap`, and `EncryptSeq` stay open.
@@ -2669,14 +2669,14 @@ issue for each. Each issue is a sub-issue of #2085:
 
 | | What | Done |
 |---:|---|---|
-| 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Built, in PR #2124. Not merged yet |
-| 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Built, in the pull request of #2125. Not merged yet |
-| 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
-| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
-| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
-| 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
-| 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). The JSON tree encrypts and decrypts, and has its queries (#2162). Not merged yet |
+| 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Merged on 19 December 2026, in PR #2124 |
+| 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Merged on 19 December 2026, in PR #2126 |
+| 3 | A derived newtype has the shape of its inner type (#2012) | Merged on 20 December 2026, in PR #2127 |
+| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Merged on 20 December 2026, in PR #2129 |
+| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Merged on 20 December 2026, in PR #2131 |
+| 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Merged on 21 December 2026, in PR #2133 |
+| 7 | A declaration as data takes an integer of every width (#2134) | Merged on 21 December 2026, in PR #2135 |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index merged on 21 December 2026, in PR #2137. The order indexes merged on 23 December 2026, in PR #2158. The match index merged on 24 December 2026, in PR #2161. The JSON tree merged on 24 December 2026: its encrypt and decrypt in PR #2163, and its queries in PR #2166 |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
