@@ -2,6 +2,15 @@
 
 Date: 2026-10-31. Status: scalar, declaration, initial runtime, read, context, EQL/JSON, lifecycle, value/refusal/raw-frame and fresh artifact exchange slices implemented; existing value-kind, query-operator and context-field fixtures enrolled. Python/TypeScript enrollment, JSON Schema files, protocol version identifiers, released-version combinations (first, Go rc.3 data read by this checkout) and release gates remain. The complete contract is not frozen.
 
+Partly replaced on 23 December 2026. The data plan grammar of this plan is
+the plan of `dynamic::record`, and that plan is being deleted. Step 1.7 of
+the one-walk plan
+([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md))
+removes the resolver. So the follow-up "Extend the data plan grammar to EQL
+resolver capabilities" is withdrawn. The one-walk plan's "A shared corpus of
+trees and refused inputs" (step 1.5) replaces the profiles that read a
+plan.
+
 This work is stacked on [PR #1404](https://github.com/cipherstash/stack/pull/1404),
 at `b684a217e2da629c762efa70fac958ec7e21646a`. It follows the accepted
 [SDK principles](../sdk-design-principles.md) and the interoperability deliverable
@@ -88,7 +97,7 @@ SQL requirements and Python/TypeScript runners remain open.
 
 ## Declaration checkpoint
 
-The [declaration grammar](../../conformance/stack-encrypt/declaration-grammar.md)
+The [data plan grammar](../../conformance/stack-encrypt/declaration-grammar.md)
 records the implemented syntax and semantic rules, including accepted enum
 aliases, defaults, context composition, all 22 kinds against five scalar indexes,
 null policies and target-capability refusal. Its cases run in native Rust
@@ -178,7 +187,7 @@ shared context-composition vectors, followed by EQL/JSON operation profiles.
 
 ## Follow-up slices
 
-- Extend the declaration grammar to EQL resolver capabilities and the operation
+- Extend the data plan grammar to EQL resolver capabilities and the operation
   request profiles. Generate structural schemas from shared models where faithful;
   keep semantic validation executable rather than assuming JSON Schema covers it.
 - Extend shared cases to runtime source/read/request shapes, missing/null values,
