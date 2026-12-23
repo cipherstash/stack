@@ -510,6 +510,69 @@ value takes no null (section 3).
 Never write a placeholder in place of a null, such as zero or an empty
 text. A placeholder opens as a value.
 
+### A whole object as one value
+
+An *opaque* value is a whole object sealed as one ciphertext. Nothing
+inside it can be searched. In Rust it is [`crate::OpaqueBlob`]. In the Go
+SDK it is an opaque struct.
+
+An opaque value is not a frame. An opaque value is a *storage blob*, in
+version 1 of vitaminc's storage profile ([`crate::dynamic::frame::storage`]).
+The `STORAGE.md` file of the `recipher-frame` crate specifies the profile.
+
+The engine seals a blob as one bytes value. A blob decrypted as bytes gives
+the bytes of the blob. Bytes that are a blob decrypt as an `OpaqueBlob`.
+
+Three formats are involved. They are easy to confuse:
+
+| Format | What it is | Stored? |
+|---|---|---|
+| Sealed leaf | One scalar or one null, inside the encryption | Yes. Its format does not change |
+| Frame | One value that crosses between a host and the engine | No. Its format can change in any release |
+| Storage blob | One whole object, written before it is sealed as bytes | Yes. Version 1 does not change |
+
+The storage profile uses the sealed leaf's scalar tags and the frame's
+containers. A blob differs from a frame in four ways:
+
+- A blob starts with a header: `VCS`, then a version byte.
+- A blob marks an optional value that is present. So `None` and
+  `Some(None)` are different blobs.
+- A map key in a blob is an integer, text, or bytes. An object key in a
+  frame is text.
+- Version 1 has plain scalars only. A reader refuses a date, a timestamp,
+  a decimal, a typed null, `undefined`, and a passthrough. It refuses the
+  envelope of a logical type, such as a UUID, too.
+
+So a blob is written from a value of your language, not converted from a
+frame. Rust writes one with [`crate::dynamic::frame::storage::to_vec`],
+from a type's serde `Serialize`. The Go SDK writes one with
+`frame.MarshalStorage` (`languages/golang/encrypt/frame/storage.go`). A
+native extension seals the blob as bytes, for example with
+[`crate::dynamic::value::encrypt`] and the kind `bytes`.
+
+Sealing uses a random nonce. So one blob seals to a different ciphertext
+each time. A test across languages compares blobs, not ciphertexts. Go and
+Rust each open the blobs that the other writes, when their types match.
+The module [`crate::value::blob`] lists those types.
+
+A value with no form in the storage profile is refused, or written as
+another type. Each language has its own rule:
+
+- Go's `frame.MarshalStorage` refuses a date (`encrypt.Date`), a decimal
+  (`encrypt.Decimal`), a `value.Timestamp`, a `value.Tagged`, and a
+  passthrough (`value.Plain`). The error is `frame.ErrUnwritable`. It
+  names the type.
+- Go writes a type that implements `encoding.TextMarshaler` as text. So a
+  `time.Time` in an opaque struct is RFC 3339 text in the blob, not a
+  timestamp.
+- Go writes a UUID as its 16 bytes.
+- Rust writes what a type's `Serialize` writes in a compact format. A
+  `uuid::Uuid` is its 16 bytes. A date, a timestamp, or a decimal is
+  usually text.
+
+Write down the rule of your language. Make a refusal name the field where
+it can.
+
 ## 6. Plaintext hygiene
 
 The engine's rule is that plaintext lives in one place, for as long as the
@@ -1003,7 +1066,13 @@ done:
 5. **A stored-rows fixture exists and is frozen** (section 9): rows your
    binding wrote with its first release, opened on every build and never
    regenerated.
-6. **The versions are tied.** The engine version, the frame-format version
+6. **Your type mapping is written down and tested.** Each type of your
+   language maps onto the value model (section 5), or is refused with an
+   error that has a code. A sealed null of a kind of fixed width is as long
+   as a sealed value of that kind. An opaque value is a storage blob. A
+   blob that your SDK writes opens in Rust and Go. A blob that Rust or Go
+   writes opens in your SDK.
+7. **The versions are tied.** The engine version, the frame-format version
    and your binding's version move together, and a reader of your release
    notes can tell which engine a release carries.
 
