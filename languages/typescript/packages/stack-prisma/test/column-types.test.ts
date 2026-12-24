@@ -22,7 +22,6 @@ describe('v3 TS factories', () => {
       expect(fn, `missing factory ${name}`).toBeTypeOf('function')
       expect((fn as () => unknown)()).toEqual({
         codecId,
-        nativeType: meta.nativeType,
         typeParams: { castAs: meta.castAs, capabilities: meta.capabilities },
       })
     }
@@ -31,7 +30,6 @@ describe('v3 TS factories', () => {
   it('bigIntOrd() emits public.eql_v3_bigint_ord with bigint castAs', () => {
     expect(columnTypes.bigIntOrd()).toMatchObject({
       codecId: 'cipherstash/eql-v3/eql_v3_bigint_ord@1',
-      nativeType: 'public.eql_v3_bigint_ord',
       typeParams: { castAs: 'bigint' },
     })
   })
@@ -39,7 +37,6 @@ describe('v3 TS factories', () => {
   it('textSearch() emits public.eql_v3_text_search with full capabilities', () => {
     expect(columnTypes.textSearch()).toEqual({
       codecId: 'cipherstash/eql-v3/eql_v3_text_search@1',
-      nativeType: 'public.eql_v3_text_search',
       typeParams: {
         castAs: 'string',
         capabilities: {
@@ -54,7 +51,6 @@ describe('v3 TS factories', () => {
   it('json() emits public.eql_v3_json_search with searchableJson-only capabilities', () => {
     expect(columnTypes.json()).toEqual({
       codecId: 'cipherstash/eql-v3/eql_v3_json_search@1',
-      nativeType: 'public.eql_v3_json_search',
       typeParams: {
         castAs: 'json',
         capabilities: {

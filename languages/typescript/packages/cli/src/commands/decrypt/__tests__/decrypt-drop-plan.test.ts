@@ -81,7 +81,7 @@ vi.mock('@/commands/encrypt/context.js', () => ({
 }))
 const detectMocks = vi.hoisted(() => ({
   detectDrizzle: vi.fn(() => false),
-  detectPrismaNext: vi.fn(() => false),
+  detectPrismaProject: vi.fn<() => 'prisma8' | 'preview' | false>(() => false),
 }))
 vi.mock('@/commands/db/detect.js', () => detectMocks)
 vi.mock('@/commands/init/utils.js', () => ({
@@ -420,7 +420,7 @@ describe('decrypt plan', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     detectMocks.detectDrizzle.mockReturnValue(false)
-    detectMocks.detectPrismaNext.mockReturnValue(false)
+    detectMocks.detectPrismaProject.mockReturnValue(false)
     migrateMocks.columnHasValues.mockResolvedValue(false)
     resolveMock.mockResolvedValue(
       fresh({ plaintextSqlType: null, via: 'convention' }),

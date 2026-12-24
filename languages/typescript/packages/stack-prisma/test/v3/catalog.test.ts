@@ -6,7 +6,7 @@ import {
   toV3CodecId,
   V3_CODEC_IDS,
   V3_DOMAIN_META_BY_CODEC_ID,
-  V3_FACTORY_BY_NATIVE_TYPE,
+  V3_FACTORY_BY_CODEC_ID,
 } from '../../src/v3/catalog'
 
 describe('v3 catalog derivation', () => {
@@ -95,7 +95,9 @@ describe('v3 catalog derivation', () => {
   })
 
   it('maps native type back to its concrete factory', () => {
-    const factory = V3_FACTORY_BY_NATIVE_TYPE.get('public.eql_v3_integer_ord')
+    const factory = V3_FACTORY_BY_CODEC_ID.get(
+      'cipherstash/eql-v3/eql_v3_integer_ord@1',
+    )
     expect(factory).toBeDefined()
     expect(factory?.('score').getEqlType()).toBe('public.eql_v3_integer_ord')
   })

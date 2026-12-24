@@ -26,7 +26,7 @@ But if DB functionality or performance suffers, you need to justify the pain.
 Searchable Encryption nukes the trade-off: encryption-level security without the pain.
 
 * Searchable Encryption for any Postgres including Supabase, RDS, Aurora, Prisma Postgres and Neon
-* Works with Supabase.js, Prisma Next, Drizzle or plain SQL
+* Works with Supabase.js, Prisma 8, Drizzle or plain SQL
 * Built-in key management — automatic rotation, auditing and up to 14x faster than AWS KMS
 * Integrates with Supabase Auth, Clerk, Auth0 and Okta
 
@@ -48,7 +48,7 @@ npx stash init
 | Quick start | Guide |
 |---|---|
 | **Supabase** | [Supabase quickstart →][supabase] |
-| **Prisma Next** | [Prisma Next quickstart →][prisma-next] |
+| **Prisma 8** | [Prisma 8 quickstart →][prisma-next] |
 | **Drizzle ORM** | [Drizzle quickstart →][drizzle] |
 | **Raw PostgreSQL (`pg`)** | [PostgreSQL quickstart →][encryption] |
 | **DynamoDB** | [DynamoDB quickstart →][dynamodb] |
@@ -191,7 +191,7 @@ const { data } = await db.from("users")
   .eq("email", "alice@acme.com"); // encrypted equality — runs on ciphertext
 ```
 
-**Prisma Next** — declare encrypted columns in `schema.prisma`, query with type-safe operators:
+**Prisma 8** — declare encrypted columns in `schema.prisma`, query with type-safe operators:
 
 ```prisma
 model User {
@@ -293,7 +293,7 @@ Postgres indexes keep working.
 <details>
 <summary><b>Do I have to change how I write queries?</b></summary>
 
-Barely. You keep your query builder: Supabase.js filters work unchanged, and Drizzle and Prisma Next
+Barely. You keep your query builder: Supabase.js filters work unchanged, and Drizzle and Prisma 8
 add encrypted-aware operators (`ops.eq`, `ops.matches`, `eqlMatch`, …) that take plaintext and encrypt
 it for you. There are no SQL rewrites.
 </details>

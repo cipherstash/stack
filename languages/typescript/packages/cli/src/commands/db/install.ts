@@ -13,7 +13,7 @@ import { messages } from '@/messages.js'
 import { detectPackageManager, runnerCommand } from '../init/utils.js'
 import { ensureEncryptionClient } from './client-scaffold.js'
 import { offerStashConfig } from './config-scaffold.js'
-import { detectPrismaNext, detectSupabase } from './detect.js'
+import { detectPrismaProject, detectSupabase } from './detect.js'
 import { reportSupabaseGrantsOutcome } from './grants-report.js'
 
 export const SAFE_MIGRATION_NAME = /^[\w-]+$/
@@ -315,11 +315,24 @@ export function prismaNextInstallGuard(
   cwd: string,
   options: Pick<InstallOptions, 'force'>,
 ): string | null {
-  if (options.force || !detectPrismaNext(cwd)) return null
+  if (options.force) return null
+  const kind = detectPrismaProject(cwd)
+  if (kind === false) return null
+  if (kind === 'preview') {
+    // A preview install has no `prisma` command: name the one it has, and
+    // say where the upgrade is.
+    return (
+      `${messages.eql.prismaPreviewDetected} (found its prisma-next.config.* or a Prisma Next dependency). ` +
+      'Prisma Next installs the EQL bundle through its own migration system — run ' +
+      '`prisma-next migrate` instead of `stash eql install`. ' +
+      `${messages.eql.prismaPreviewUpgrade} ` +
+      'Pass --force to run the standalone installer against this database anyway.'
+    )
+  }
   return (
-    `${messages.eql.prismaNextDetected} (found prisma-next.config.* or @cipherstash/stack-prisma). ` +
-    'Prisma Next installs the EQL bundle through its own migration system — run ' +
-    '`prisma-next migrate` instead of `stash eql install`. ' +
+    `${messages.eql.prismaNextDetected} (found its prisma.config.* or @cipherstash/stack-prisma). ` +
+    'Prisma 8 installs the EQL bundle through its own migration system — run ' +
+    '`prisma db migrate` instead of `stash eql install`. ' +
     'Pass --force to run the standalone installer against this database anyway.'
   )
 }

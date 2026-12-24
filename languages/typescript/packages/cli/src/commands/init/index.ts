@@ -125,12 +125,12 @@ export async function initCommand(
     throw new CliExit(1)
   }
 
-  // `--prisma-next` was renamed to `--prisma` for consistency with `--supabase`
-  // and `--drizzle`. It selects the same Prisma Next setup flow; error rather
-  // than silently ignore a previously-documented flag.
+  // `--prisma-next` was renamed to `--prisma`. The new name matches
+  // `--supabase` and `--drizzle`, and selects the same Prisma 8 setup flow. The
+  // old flag was documented, so fail with an error instead of ignoring it.
   if (flags['prisma-next'] === true || Object.hasOwn(values, 'prisma-next')) {
     p.log.error(
-      '`--prisma-next` has been renamed to `--prisma`. Re-run `stash init --prisma` — it selects the same Prisma Next setup flow.',
+      '`--prisma-next` has been renamed to `--prisma`. Re-run `stash init --prisma` — it selects the same Prisma 8 setup flow.',
     )
     throw new CliExit(1)
   }
@@ -168,13 +168,14 @@ export async function initCommand(
 
     const pm = detectPackageManager()
     const cli = runnerCommand(pm, 'stash')
-    // Only claim what actually happened. Auth throws on failure (reaching here
-    // means it succeeded); the database step *resolves* a URL but never opens a
-    // connection, so don't claim "verified"; the client scaffold is skipped for
-    // Prisma Next (no `clientFilePath` on state). `schemaGenerated` is true only
-    // when a placeholder was actually written — when an existing client file is
-    // kept, `clientFilePath` is still set but nothing was scaffolded, so don't
-    // claim we did.
+    // Claim only what this run did. Auth throws on failure, so a run that
+    // reaches this line authenticated. The database step resolves a URL and
+    // never opens a connection, so do not claim "verified". Prisma 8 skips the
+    // client scaffold and sets no `clientFilePath` on state.
+    //
+    // `schemaGenerated` is true only when this run wrote a placeholder. When
+    // the run keeps an existing client file, `clientFilePath` is still set.
+    // Nothing was scaffolded, so do not claim a scaffold.
     const checkmarks: string[] = [
       '✓ Authenticated to CipherStash',
       '✓ Database URL resolved',
@@ -255,13 +256,14 @@ export async function initCommand(
       )
     }
 
-    // EQL is required for encryption. Some integrations install it out-of-band
-    // and legitimately leave `eqlInstalled` false here: Prisma Next installs it
-    // via `prisma-next migrate`, and the Drizzle and Supabase flows generate a
-    // migration the user applies themselves (`eqlMigrationPending`). Only a
-    // run that neither installed EQL nor generated a migration to install it is
-    // genuinely incomplete — say so and exit non-zero so automation can't read
-    // a false success from a run where encryption would fail at query time.
+    // Encryption needs EQL. Some integrations install EQL outside this run, and
+    // correctly leave `eqlInstalled` false here. Prisma 8 installs EQL with
+    // `prisma db migrate`. The Drizzle and Supabase flows generate a migration
+    // that the user applies (`eqlMigrationPending`).
+    //
+    // A run is incomplete only when it neither installed EQL nor generated a
+    // migration that installs it. Say so and exit non-zero. Otherwise
+    // automation reads success when encryption would fail at query time.
     const eqlPending =
       !state.eqlInstalled &&
       !state.eqlMigrationPending &&

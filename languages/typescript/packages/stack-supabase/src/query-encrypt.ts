@@ -106,7 +106,7 @@ export function assertPostgrestCanQueryEncryptedOperator(
 ): void {
   if (!queryDomainsRequired) return
   throw new Error(
-    `[supabase v3]: ${method}() on encrypted column "${column}" is unavailable with EQL 3.0.2+: the SQL operator requires an eql_v3.query_* cast that PostgREST cannot express. Use the Drizzle or Prisma Next adapter, or a scoped SQL/RPC function.`,
+    `[supabase v3]: ${method}() on encrypted column "${column}" is unavailable with EQL 3.0.2+: the SQL operator requires an eql_v3.query_* cast that PostgREST cannot express. Use the Drizzle or Prisma 8 adapter, or a scoped SQL/RPC function.`,
   )
 }
 

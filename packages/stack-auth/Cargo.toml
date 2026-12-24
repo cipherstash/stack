@@ -49,9 +49,6 @@ zeroize = { workspace = true }
 # device-session tokens through it, while the native CLI holds its own lock.
 # Native-only:
 # - `open` launches a browser for device-code auth
-# - `jsonwebtoken` pulls `ring`, which doesn't compile on wasm32; it is now used
-#   only by native tests (to mint fixture JWTs). Claim decoding itself no longer
-#   uses it — see `decode_jwt_payload`.
 # - `tokio` with `full` features pulls `mio` (network IO), which doesn't
 #   compile on wasm32. Workspace dep is `features = ["full"]` so we can't
 #   subtract — split target-conditionally instead.
@@ -61,7 +58,6 @@ zeroize = { workspace = true }
 # `DeviceSessionStrategy::with_workspace_store` when their host holds the lock.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 open = "5.3.2"
-jsonwebtoken = { workspace = true }
 tokio = { workspace = true }
 # The bundled clients' TLS configuration (`tls`): the platform verifier with
 # a compiled-in SPKI blocklist around it. Native only, since on wasm32 reqwest
@@ -116,3 +112,9 @@ temp-env = { workspace = true }
 tempfile = "3.21.0"
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber = { workspace = true }
+
+# Mints the fixture JWTs in the unit tests. The crate itself never uses it (see
+# `decode_jwt_payload`), so it stays out of the published dependencies. Native
+# only: its crypto backend does not build on wasm32.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+jsonwebtoken = { workspace = true }

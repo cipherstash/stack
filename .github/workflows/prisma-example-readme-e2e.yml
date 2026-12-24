@@ -2,8 +2,8 @@ name: Prisma Example README E2E
 
 # Outside-in walkthrough of `languages/typescript/examples/prisma/README.md`'s "Run it"
 # section: copies .env.example, brings up the bundled Postgres, runs
-# `pnpm install`, `pnpm emit`, `pnpm migration:plan --name initial`,
-# `pnpm migration:apply`, then `pnpm start`, asserting each command
+# `pnpm install`, `pnpm emit`, `pnpm migration:apply`, then
+# `pnpm start`, asserting each command
 # exits 0 and that `pnpm start` prints the documented "Expected
 # output" lines.
 #
@@ -105,7 +105,7 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v6
 
-      - uses: pnpm/action-setup@v6.1.0
+      - uses: pnpm/action-setup@v6.1.1
         name: Install pnpm
         with:
           run_install: false

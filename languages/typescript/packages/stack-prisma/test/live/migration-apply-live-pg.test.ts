@@ -167,7 +167,7 @@ describeLivePg('v3 baseline migration bundle against live Postgres', () => {
     expect(op.operationClass).toBe('additive')
     expect(op.execute).toHaveLength(1)
     // Byte identity: what installEqlV3IfNeeded just applied IS the migration
-    // bundle the control descriptor gives to `prisma-next migrate`. Red by
+    // bundle the control descriptor gives to `prisma db migrate`. Red by
     // construction while an EQL bump's migration is on main ahead of the
     // Version Packages PR that moves @cipherstash/eql (DEVELOPING.md).
     expect(op.execute[0]?.sql).toBe(readInstallSql())
@@ -281,6 +281,117 @@ describeLivePg('v3 baseline migration bundle against live Postgres', () => {
       [CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME],
       '3.1.0',
     )
+  }, 480_000)
+
+  /**
+   * A schema of customer objects for the two tests below. Each test drops
+   * the schema when it ends, so a later `uninstallEqlV3` finds nothing of
+   * the customer's that depends on EQL.
+   */
+  const CUSTOMER_SCHEMA = 'cs_index_rebuild_live'
+
+  /** A database on eql-3.0.6 with three indexes on encrypted columns. */
+  async function start306WithIndexes(): Promise<void> {
+    await uninstallEqlV3(sql)
+    await sql.begin((tx) =>
+      applyEdge(tx, CIPHERSTASH_V3_306_UPGRADE_MIGRATION_NAME),
+    )
+    await sql.unsafe(`
+      DROP SCHEMA IF EXISTS ${CUSTOMER_SCHEMA} CASCADE;
+      CREATE SCHEMA ${CUSTOMER_SCHEMA};
+      CREATE TABLE ${CUSTOMER_SCHEMA}.users (
+        id text PRIMARY KEY,
+        email public.eql_v3_text_eq,
+        salary public.eql_v3_integer_ord,
+        note text
+      );
+      CREATE TABLE ${CUSTOMER_SCHEMA}."Odd Table" (
+        id integer,
+        "E mail" public.eql_v3_text_eq
+      );
+      CREATE INDEX users_email_eq ON ${CUSTOMER_SCHEMA}.users
+        USING btree (eql_v3.eq_term(email));
+      CREATE INDEX users_salary_ord ON ${CUSTOMER_SCHEMA}.users
+        USING btree (eql_v3.ord_term(salary));
+      CREATE INDEX "Odd Idx" ON ${CUSTOMER_SCHEMA}."Odd Table"
+        USING hash (eql_v3.eq_term("E mail")) WHERE id > 5;
+      CREATE INDEX users_note ON ${CUSTOMER_SCHEMA}.users (note);
+      COMMENT ON INDEX ${CUSTOMER_SCHEMA}.users_email_eq IS 'the user''s email';
+      ALTER INDEX ${CUSTOMER_SCHEMA}.users_salary_ord
+        ALTER COLUMN 1 SET STATISTICS 250;
+    `)
+  }
+
+  /** Everything the rebuild promises to keep, for each index in the schema. */
+  async function customerIndexes(): Promise<readonly unknown[]> {
+    return await sql`
+      SELECT c.relname AS name,
+             pg_catalog.pg_get_indexdef(i.indexrelid) AS definition,
+             i.indisvalid AS valid,
+             pg_catalog.obj_description(c.oid, 'pg_class') AS comment,
+             ARRAY(
+               SELECT a.attstattarget::integer
+               FROM pg_catalog.pg_attribute a
+               WHERE a.attrelid = c.oid AND a.attnum > 0
+               ORDER BY a.attnum
+             ) AS statistics_targets
+      FROM pg_catalog.pg_index i
+      JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = ${CUSTOMER_SCHEMA}
+      ORDER BY c.relname
+    `
+  }
+
+  it('migrate: the 3.1.0 edge rebuilds the indexes on encrypted columns that its install drops', async () => {
+    await start306WithIndexes()
+    try {
+      const before = await customerIndexes()
+      // Three indexes on `eql_v3.*` functions, one plain index, and the
+      // primary key.
+      expect(before).toHaveLength(5)
+
+      await sql.begin((tx) =>
+        applyEdge(tx, CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME),
+      )
+
+      expect(await eqlVersion(sql)).toBe('3.1.0')
+      expect(await customerIndexes()).toEqual(before)
+    } finally {
+      await sql.unsafe(`DROP SCHEMA IF EXISTS ${CUSTOMER_SCHEMA} CASCADE`)
+    }
+  }, 480_000)
+
+  it('migrate: the 3.1.0 edge stops before its install when a view depends on eql_v3', async () => {
+    await start306WithIndexes()
+    try {
+      await sql.unsafe(`
+        CREATE VIEW ${CUSTOMER_SCHEMA}.email_terms AS
+          SELECT id, eql_v3.eq_term(email) AS term
+          FROM ${CUSTOMER_SCHEMA}.users
+      `)
+      const before = await customerIndexes()
+
+      await expect(
+        sql.begin((tx) =>
+          applyEdge(tx, CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME),
+        ),
+      ).rejects.toThrow(
+        /stopped before it changed the database[\s\S]*view cs_index_rebuild_live\.email_terms/,
+      )
+
+      // The refusal changed nothing: the old EQL, the view, and the indexes
+      // are all still there.
+      expect(await eqlVersion(sql)).toBe('3.0.6')
+      expect(await customerIndexes()).toEqual(before)
+      const [view] = await sql<{ present: boolean }[]>`
+        SELECT pg_catalog.to_regclass(${`${CUSTOMER_SCHEMA}.email_terms`})
+                 IS NOT NULL AS present
+      `
+      expect(view?.present).toBe(true)
+    } finally {
+      await sql.unsafe(`DROP SCHEMA IF EXISTS ${CUSTOMER_SCHEMA} CASCADE`)
+    }
   }, 480_000)
 
   it('executes no v2-style search configuration (no add_search_config)', () => {

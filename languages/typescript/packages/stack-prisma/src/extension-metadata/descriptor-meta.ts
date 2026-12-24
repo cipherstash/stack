@@ -1,34 +1,31 @@
 /**
  * Pack metadata for the cipherstash extension.
  *
- * Mirrors `packages/3-extensions/pgvector/src/extension-metadata/descriptor-meta.ts` —
- * the metadata block that gets serialized into `contract.json`'s
- * `extensions.cipherstash` slot at emit time.
+ * The metadata block here is serialised into the `extensions.cipherstash`
+ * slot of `contract.json` at emit time.
  *
- * SDK-free: the runtime descriptor layers SDK-bound codec descriptors
- * on top at execution time. The `codecDescriptors` slot here uses the
- * metadata-only target descriptors from `./codec-metadata` because
- * pack-meta consumers only read codec metadata (typeId, targetTypes,
- * traits, renderOutputType, nativeType, JSON projection); runtime
- * encode/decode always go through the SDK-bound v3 codecs produced by
- * `createV3CodecDescriptors` (see `../v3/codec-runtime-v3`).
+ * The block uses no SDK. At execution time, the runtime descriptor adds the
+ * SDK-bound codec descriptors. The `codecDescriptors` slot here uses the
+ * metadata-only target descriptors from `./codec-metadata`. That is enough,
+ * because pack-meta consumers only read codec metadata: `codecId`,
+ * `dataType`, `traits`, `renderOutputType`, and JSON projection.
+ *
+ * Converting a value always uses the SDK-bound v3 codecs that
+ * `createV3CodecDescriptors` produces (see `../v3/codec-runtime-v3`).
  *
  * The control descriptor in `../exports/control.ts` spreads this pack
- * meta so the framework's contract emitter sees `authoring`,
- * `types.codecTypes.codecDescriptors`, and `types.storage` alongside
- * the contract-space and codec-lifecycle-hooks blocks already wired
- * by the codec lifecycle hook block.
+ * metadata. So the framework's contract emitter gets `authoring`,
+ * `dataTypes`, and `types.codecTypes.codecDescriptors` together with the
+ * contract space.
  */
 
 import { cipherstashAuthoringTypes } from '../contract-authoring'
-import {
-  cipherstashV3CodecDescriptors,
-  cipherstashV3StorageRows,
-} from './codec-metadata'
+import { cipherstashV3CodecDescriptors } from './codec-metadata'
 import {
   CIPHERSTASH_EXTENSION_VERSION,
   CIPHERSTASH_SPACE_ID,
 } from './constants'
+import { cipherstashV3DataTypes } from './data-types'
 
 export { CIPHERSTASH_EXTENSION_VERSION }
 
@@ -41,6 +38,10 @@ export const cipherstashPackMeta = {
   authoring: {
     type: cipherstashAuthoringTypes,
   },
+  // EQL (Encrypt Query Language) v3: one data type for each catalog
+  // domain, derived (see `data-types.ts`). A contract column stores the id of
+  // its type. The planner writes the column's SQL type from the declaration.
+  dataTypes: cipherstashV3DataTypes,
   types: {
     codecTypes: {
       codecDescriptors: [
@@ -109,10 +110,5 @@ export const cipherstashPackMeta = {
         alias: 'CipherstashQueryOperationTypes',
       },
     },
-    storage: [
-      // EQL v3 — one row per catalog domain, each targeting its own
-      // concrete `public.eql_v3_*` native type (see codec-metadata.ts).
-      ...cipherstashV3StorageRows,
-    ],
   },
 } as const

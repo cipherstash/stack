@@ -14,9 +14,7 @@ import { encryptedTable, types } from '@cipherstash/stack/eql/v3'
 import { describe, expect, it } from 'vitest'
 import { cipherstashFromStack } from '../../src/stack/from-stack-v3'
 
-function contract(
-  columns: Record<string, { codecId: string; nativeType?: string }>,
-) {
+function contract(columns: Record<string, { codecId: string }>) {
   return {
     storage: {
       namespaces: {
@@ -33,11 +31,9 @@ describe('cipherstashFromStack — v3-only hard errors', () => {
         contractJson: contract({
           email: {
             codecId: 'cipherstash/string@1',
-            nativeType: 'eql_v2_encrypted',
           },
           score: {
             codecId: 'cipherstash/eql-v3/eql_v3_integer_ord@1',
-            nativeType: 'public.eql_v3_integer_ord',
           },
         }),
       }),
@@ -48,7 +44,7 @@ describe('cipherstashFromStack — v3-only hard errors', () => {
     await expect(
       cipherstashFromStack({
         contractJson: contract({
-          id: { codecId: 'pg/text@1', nativeType: 'text' },
+          id: { codecId: 'pg/text@1' },
         }),
       }),
     ).rejects.toThrow(/no v3 cipherstash columns/)
@@ -60,7 +56,6 @@ describe('cipherstashFromStack — v3-only hard errors', () => {
         contractJson: contract({
           score: {
             codecId: 'cipherstash/eql-v3/eql_v3_integer_ord@1',
-            nativeType: 'public.eql_v3_integer_ord',
           },
         }),
         schemasV3: [

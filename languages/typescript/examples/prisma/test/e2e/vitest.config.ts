@@ -14,8 +14,9 @@ export default defineConfig({
     maxWorkers: 1,
     isolate: false,
     fileParallelism: false,
-    // Live SDK round-trips + per-file connect + prisma-next migrate (the
-    // first run on a cold container) need the long fuse.
+    // The timeouts are long because the tests make live SDK calls, each
+    // file connects, and the first run on a new container runs
+    // `prisma db migrate`.
     testTimeout: 60_000,
     hookTimeout: 120_000,
   },

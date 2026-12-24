@@ -48,12 +48,13 @@ languages/typescript/packages/stack-prisma/
 │   ├── stack/
 │   │   └── from-stack-v3.ts             cipherstashFromStack({ contractJson })
 │   ├── migration/
-│   │   ├── cipherstash-codec-v3.ts      v3 control-plane hooks (identity expandNativeType)
-│   │   └── eql-bundle-v3.ts             digest-verified EQL v3 install-SQL reader (baked at emit)
+│   │   ├── eql-bundle-v3.ts             digest-verified EQL v3 install-SQL reader (baked at emit)
+│   │   └── eql-index-rebuild-v3.ts      SQL that records the customer's EQL indexes and rebuilds them
 │   ├── extension-metadata/
 │   │   ├── constants.ts                 shared ids: space id, version, cipherstash:* traits
 │   │   ├── constants-v3.ts              v3 codec-id tuple, invariants, baseline name, guards
 │   │   ├── codec-metadata.ts            SDK-free v3 codec metadata for pack-meta
+│   │   ├── data-types.ts                one Prisma data type per v3 domain, named by its catalog text
 │   │   └── descriptor-meta.ts           cipherstashPackMeta (authoring + codecInstances + storage)
 │   ├── types/
 │   │   ├── codec-types.ts               CodecTypes (40 v3 codec-id entries, decode types)
@@ -74,8 +75,7 @@ languages/typescript/packages/stack-prisma/
     │                                           EQL v3 bundle (baked, digest-verified SQL)
     ├── 20260720T0000_upgrade_eql_v3_3_0_2/    invariant-only self-edge upgrading
     │                                           already-baselined DBs to the pinned release
-    ├── snapshots/<hex>/contract.{json,d.ts}   content-addressed contract store (0.17
-    │                                           layout; replaces sibling end-contract.*)
+    ├── snapshots/<hex>/contract.{json,d.ts}   content-addressed contract store
     └── refs/head.json                          hand-pinned head ref (both v3 invariants)
 ```
 
@@ -99,7 +99,7 @@ bijection, never a prettified transform. It exports:
   codec layer still decodes);
 - `EXPOSED_DOMAIN_ENTRIES` — the catalog minus `*_ord_ore` (the domains
   that get an authoring constructor);
-- `V3_FACTORY_BY_NATIVE_TYPE` / `toV3CodecId` — the `(codec id) ⟺
+- `V3_FACTORY_BY_CODEC_ID` / `toV3CodecId` — the `(codec id) ⟺
   (public.* domain)` bijection used by schema derivation;
 - `envelopeTypeNameForCastAs` — maps a domain's `cast_as` to the envelope
   class name that decodes it (numeric family → `EncryptedNumber`, bigint
@@ -176,19 +176,33 @@ that define the v3 wire:
   per-column option.
 
 The params shape matches the static `{ castAs, capabilities }` block v3
-authoring emits. `encode` reads the ciphertext off the handle; `decode`
+authoring emits. `toWire` reads the ciphertext off the handle; `fromWire`
 constructs the per-`castAs` envelope via `envelopeTypeNameForCastAs`.
 
-### v3 control-plane hooks — `cipherstashV3CodecControlHooks`
+### v3 data types — `cipherstashV3DataTypes`
 
-`src/migration/cipherstash-codec-v3.ts` registers an identity
-`expandNativeType` hook (which strips the `public.` qualifier so DDL and
-introspection agree on the bare domain name) and **no `onFieldEvent`**.
-The Postgres planner requires an `expandNativeType` hook to *exist* for
-any column carrying `typeParams` (and every v3 column carries the static
-`{ castAs, capabilities }` block); the absence of `onFieldEvent` is what
-guarantees v3 columns emit **no** `add_search_config` /
-`remove_search_config` ops — v3 domains carry their own index metadata.
+`src/extension-metadata/data-types.ts` declares one Prisma data type per
+catalog domain. A contract column stores the id of its data type
+(`cipherstash/eql-v3-text-search`), and Prisma reads the declaration for
+everything that writes or checks the column's SQL type.
+
+Every v3 type is a Postgres **domain**, and that decides how it is declared.
+Prisma matches a column the database reports as a domain only through a data
+type that claims the whole kind, never through a list of type texts, and one
+extension cannot claim every domain in a database. So each type is named by
+its catalog text (`nameIsCatalogText`): `render` returns the bare domain name,
+a migration writes it as given, and `prisma db verify` compares it with the
+text Postgres reports. Declaring `texts` instead loads and emits without
+complaint and then fails every `prisma db migrate` on a real database with
+`MIGRATION.SCHEMA_VERIFY_FAILED` ("which no data type in the configured stack
+declares"), so `test/v3/data-types.test.ts` holds the declaration to the
+comparison the schema check makes. The name is bare, not `public.`-qualified,
+because that is what Postgres prints for a domain on the `search_path` and the
+only text Prisma 8.0.0-rc.28, the oldest release this package supports, compares
+with; the file's header says when that can change.
+
+The types refuse every stored value (a literal default or an enum member): a
+plaintext would sit in `contract.json` and in the database in the clear.
 
 ## The operator surface — the `eql*` vocabulary
 
@@ -239,40 +253,48 @@ without importing the operator registry into the middleware/SDK:
    back as JSONB and is NOT stamped onto the envelope's ciphertext slot
    (a query term is not the cell's storage ciphertext).
 
-## Write-path lifecycle — two-pass codec encode + middleware rewrite
+## Write-path lifecycle — the middleware encrypts, then the codec passes it through
 
-The SQL family runtime calls `encode` (in `lower`/`encodeParams`)
-**before** the `beforeExecute` middleware chain, so the codec cannot read
-`handle.ciphertext` during `encode` on the write path — the envelope only
-carries plaintext at that point. The package handles this as a deliberate
-two-pass design:
+Prisma 8 runs a statement's `beforeEncode` middleware chain **before** it
+encodes any parameter (`prepareOperation` in the SQL runtime), so the write
+path is one pass in two steps:
 
-1. **First pass — `CipherstashV3CellCodec#encode`.** With
-   `handle.ciphertext === undefined` the codec returns the envelope
-   itself as the pre-encrypt sentinel (a bare string or `null`/`undefined`
-   passes straight through); the second-pass middleware fills in the
-   ciphertext. That sentinel is only legitimate if a second pass is
-   actually coming, so `encode` first consults the per-SDK
-   `middleware-registry` WeakSet that `bulkEncryptMiddlewareV3(sdk)`
-   marks its SDK in. An unregistered SDK means the two-pass flow can
-   never complete, so the codec raises `RUNTIME.ENCODE_FAILED` with a
-   copy-pasteable wiring snippet rather than letting the envelope reach
-   the pg driver as an opaque serialise error. The check is memoised per
-   codec (the registry is add-only), so it costs one WeakSet lookup, not
-   one per cell.
-2. **Second pass — `bulkEncryptMiddlewareV3#beforeExecute`.** Walks the
-   lowered AST to stamp `(table, column)` routing keys
-   (`stampRoutingKeysFromAst`, version-neutral, shared from
-   `src/execution/routing.ts`), collects every v3-codec'd envelope and
-   every marked query term, groups by `(table, column)`, issues one
-   `sdk.bulkEncrypt(...)` per group, and calls `params.replaceValues(...)`
-   with the plain-JSONB wire text. Storage envelopes get their ciphertext
-   slot stamped (plaintext retained) for follow-on reuse; query terms do
-   not.
+1. **`bulkEncryptMiddlewareV3#beforeEncode`.** Walks the lowered AST to stamp
+   `(table, column)` routing keys (`stampRoutingKeysFromAst`,
+   version-neutral, shared from `src/execution/routing.ts`), collects every
+   v3-codec'd envelope and every marked query term, groups by
+   `(table, column)`, issues one `sdk.bulkEncrypt(...)` per group, and calls
+   `params.replaceValues(...)` with the plain-JSONB wire text. Storage
+   envelopes get their ciphertext slot stamped (plaintext retained) for
+   follow-on reuse; query terms do not.
+2. **`CipherstashV3CellCodec#toWire`.** Receives the JSONB text the
+   middleware put there and passes it through, as it does `null` and
+   `undefined`. An envelope that still carries ciphertext (just decoded from a
+   `SELECT`, or encrypted by an earlier statement) is serialised from it.
 
-The read path degenerates to a single pass — when `handle.ciphertext` is
-already set (just decoded from a `SELECT`, or carried across queries),
-`encode` returns the wire format directly.
+An envelope that reaches `toWire` with **no** ciphertext has no wire form, and
+nothing runs afterwards to give it one. The codec throws
+`RUNTIME.ENCODE_FAILED` and never returns the envelope: the driver would send
+its opaque `toJSON` placeholder, which Postgres refuses with a domain error
+that names neither cause nor fix. The per-SDK `middleware-registry` WeakSet,
+which `bulkEncryptMiddlewareV3(sdk)` marks its SDK in, picks the message:
+
+- **Not registered** (`reason:
+  'cipherstash-bulk-encrypt-middleware-not-registered'`): no middleware was
+  ever built for this SDK. The message carries the wiring snippet.
+- **Registered, but did not run**
+  (`reason: 'cipherstash-bulk-encrypt-middleware-did-not-run'`): the app built
+  one, as `cipherstashFromStack` does, and left it out of
+  `postgres({ middleware })`; or the statement was encoded without its
+  middleware. Prisma's `planContentHash(plan)` is the one such caller: it is
+  documented to encode "without `beforeEncode`". A plan holding a value that
+  is not encrypted yet therefore has no content hash, which is deliberate. A
+  hash over the placeholder would be the same for every plaintext.
+
+Until Prisma 8 the order was the other way round (`encode` ran before a
+`beforeExecute` chain), and the codec returned the bare envelope as a
+"not encrypted yet" marker for a second pass to fill in. No second pass
+exists any more.
 
 Tests pin both halves and the jurisdiction split:
 `test/v3/bulk-encrypt-v3.test.ts` covers the wire-format `replaceValues`
@@ -284,16 +306,16 @@ params are invisible to the middleware.
 `cipherstashFromStack({ contractJson })` (`src/stack/from-stack-v3.ts`) is
 the one-call factory: it derives the v3 encryption schemas from the
 contract (`deriveStackSchemasV3` — one `public.eql_v3_*` domain per
-column, selected by `nativeType` via `V3_FACTORY_BY_NATIVE_TYPE`),
+column, selected by codec id via `V3_FACTORY_BY_CODEC_ID`),
 constructs the `@cipherstash/stack` `Encryption` client, adapts it to
 `CipherstashSdk` (`src/v3/sdk-adapter-v3.ts`), and returns ready-to-spread
-`extensions` / `middleware` for `postgres<Contract>({...})`. It rejects a
+`extensions` / `middleware` for `postgres({...})`. It rejects a
 contract carrying non-v3 cipherstash codec ids — the package is v3 only.
 
 The runtime extension descriptor
 (`createCipherstashV3RuntimeDescriptor({ sdk })`,
 `src/v3/runtime-v3.ts`) presents the **pack id** (`CIPHERSTASH_SPACE_ID` =
-`'cipherstash'`) so `postgres<Contract>({ extensions })` accepts contracts
+`'cipherstash'`) so `postgres({ extensions })` accepts contracts
 emitted by the cipherstash control descriptor, with v3's own version
 (`CIPHERSTASH_V3_EXTENSION_VERSION`).
 
@@ -336,8 +358,9 @@ integrity checker rejects it.
 
 ### The install SQL is baked at emit and digest-verified — NOT injected
 
-Each migration's `ops.json` embeds the full ~2.6 MB EQL install SQL. The
-self-emit script reads it from the installed `@cipherstash/eql` via
+Each migration's `ops.json` embeds the full EQL install SQL (~3.5 MB at
+eql-3.1.0). The self-emit script reads it from the installed
+`@cipherstash/eql` via
 `readVerifiedInstallSql()` (`src/migration/eql-bundle-v3.ts`), which refuses
 any bytes whose sha256 does not match the release manifest's
 `installSqlSha256`. The descriptor (`control.ts`) then wires the committed
@@ -353,7 +376,17 @@ bump (`PN-MIG-5002`).
 **Published migration directories are immutable — DO NOT re-emit them.**
 Their bytes live in consumers' repos and database ledgers; `migration-v3.test.ts`
 freezes each one's `migrationHash` and baked-SQL digest, and re-emitting
-would rewrite content-addressed history. An EQL version bump ships as a NEW
+would rewrite content-addressed history. The install directory has been
+rewritten five times all the same, and its `migration.ts` header records each
+one. Four were re-emits that moved the baked EQL bundle (to eql-3.0.4, 3.0.5,
+3.0.6 and 3.1.0). The fifth is the move to Prisma 8, and it is the only one
+that touched all six directories and the only one not made by this package's
+own emit: Prisma 8 reads none of the Prisma Next 0.17 files, so Prisma's own
+upgrade scripts rewrote every directory here. They rewrite a consumer's
+vendored copy to the same bytes, so the two still agree
+(`test/v3/stale-vendored-space.test.ts` records the run that showed it; no
+test in CI repeats it). The baked SQL did not change, and neither did any
+`installSqlSha256`. An EQL version bump ships as a NEW
 `migrations/<ts>_upgrade_eql_v3_<x>_<y>_<z>/` directory carrying a fresh
 invariant (modelled on `20260720T0000_upgrade_eql_v3_3_0_2`), never as an
 edit to an existing one.
@@ -362,8 +395,49 @@ Authoring loop (pre-publication of a NEW migration only): `migration.ts` is
 hand-edited, then `ops.json` / `migration.json` are emitted via
 `pnpm exec tsx migrations/<dirName>/migration.ts`. The contract-space
 artefacts (`src/contract.{json,d.ts}`) are re-emitted via
-`pnpm exec prisma-next contract emit`; `refs/head.json` is hand-pinned to
+`pnpm exec prisma contract emit`; `refs/head.json` is hand-pinned to
 the head migration's `to` hash and its invariants.
+
+### An upgrade edge records the customer's indexes and rebuilds them
+
+The install SQL starts with `DROP SCHEMA IF EXISTS eql_v3 CASCADE`. PostgreSQL
+drops every customer object that depends on an `eql_v3.*` function with the
+schema. The usual case is an index such as `CREATE INDEX … (eql_v3.eq_term(email))`.
+Prisma 8 checks the database against the contract after it migrates. A project
+that declares those indexes with `@@index` therefore got
+`MIGRATION.SCHEMA_VERIFY_FAILED`, and the upgrade rolled back.
+
+From the 3.1.0 edge, an upgrade op has three `execute` steps. The SQL for the
+first and the third is in `src/migration/eql-index-rebuild-v3.ts`:
+
+1. `CAPTURE_EQL_DEPENDENT_INDEXES_SQL` walks `pg_depend` from the two EQL
+   schemas. It writes each dependent index to a temporary table. It raises
+   when a dependant is not an ordinary index, so the op stops before the
+   install.
+2. `readVerifiedInstallSql()` is the EQL bundle, as before.
+3. `REBUILD_CAPTURED_EQL_INDEXES_SQL` runs each recorded `pg_get_indexdef`
+   definition. It restores the comment, the statistics targets, the `CLUSTER`
+   mark, and the replica identity. It runs `ANALYZE`, and it raises when an
+   index is missing or different.
+
+The three steps depend on Prisma's runner. The runner sends every step of a
+`migrate` on one connection, inside one transaction, so the temporary table
+lasts from step 1 to step 3. A failure in any step rolls back all three. The
+CLI does the same job for `stash eql upgrade` in
+`packages/cli/src/installer/derived-search-index-restoration.ts`, and the
+dependency query here was ported from it.
+
+**Model every new upgrade edge on the 3.1.0 edge, with all three steps.** The
+3.0.2 to 3.0.6 edges are published with the single bundle step, and they stay
+that way. A database that walks one of them loses its indexes before the 3.1.0
+edge can record them. Tests find the bundle step by its content
+(`test/v3/eql-bundle-step.helpers.ts`), not by its position.
+
+`test/live/migration-apply-live-pg.test.ts` runs the 3.1.0 edge against a
+database with indexes, and against one with a view. That suite needs
+`DATABASE_URL` and is not part of CI. Its three-edge walk from eql-3.0.4 needs
+`max_locks_per_transaction` above the default: three installs in one
+transaction hold about 30,000 locks. The suite passes at `512`.
 
 **An EQL bump's migration lands BEFORE the bump.** The Version Packages PR
 moves `@cipherstash/eql`, and its CI runs the lockstep test, so the migration
@@ -415,7 +489,7 @@ stays free of upstream-specific types.
 
 ### `decryptAll(rows, opts?)` — opt-in read-side amortisation
 
-`decode` returns envelopes that defer their SDK round-trip until
+`fromWire` returns envelopes that defer their SDK round-trip until
 `.decrypt()` is awaited, keeping SELECT plans cheap. `decryptAll(rows)`
 (`src/execution/decrypt-all.ts`) is the read-side amortisation: it walks
 the result graph (arrays, objects, nested envelopes; cycle-safe; skips
@@ -500,9 +574,9 @@ alongside.
 
 ### Codec runtime & operators
 
-- One v3 codec descriptor per catalog domain, each targeting its concrete
-  `public.eql_v3_*` native type, wired to the plain-JSONB wire — never a
-  composite literal. `decode` builds the right envelope via
+- One v3 codec descriptor per catalog domain, each bound to the data type
+  of its `public.eql_v3_*` domain and wired to the plain-JSONB wire — never
+  a composite literal. `fromWire` builds the right envelope via
   `envelopeTypeNameForCastAs`. No v3 descriptor advertises a framework
   built-in trait (`test/equality-trait-removal.test.ts`,
   `test/v3/runtime-v3.test.ts`).
@@ -543,6 +617,6 @@ alongside.
 
 ## References
 
-- [Prisma Next encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — user-facing reference for the extension.
+- [Prisma 8 encryption docs](https://cipherstash.com/docs/stack/cipherstash/encryption/prisma-next) — user-facing reference for the extension.
 - [`@cipherstash/stack`](../stack/README.md) — encryption SDK and schema DSL this package adapts.
 - [CipherStash EQL](https://github.com/cipherstash/encrypt-query-language) — the SQL the baseline migration installs.

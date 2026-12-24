@@ -1,10 +1,11 @@
 import * as p from '@clack/prompts'
 import { CliExit } from '../../../cli/exit.js'
 import { isInteractive } from '../../../config/tty.js'
+import { messages } from '../../../messages.js'
 import { pinnedSpec } from '../../../runtime-versions.js'
 import { ensureEncryptionClient } from '../../db/client-scaffold.js'
 import { offerStashConfig } from '../../db/config-scaffold.js'
-import { detectSupabaseProject } from '../../db/detect.js'
+import { detectPrismaProject, detectSupabaseProject } from '../../db/detect.js'
 import { installCommand } from '../../db/install.js'
 import {
   type EqlMigrationOptions,
@@ -212,15 +213,23 @@ export const installEqlStep: InitStep = {
   async run(state: InitState, provider: InitProvider): Promise<InitState> {
     const integration = state.integration ?? 'postgresql'
 
-    // Prisma Next ships the EQL bundle as a baseline migration inside
-    // `@cipherstash/stack-prisma`. `prisma-next migrate` runs
-    // it in the same control-plane sweep as the user's application
-    // migrations — running `stash eql install` here would be a
-    // duplicate install and would race with the framework's
-    // migration journal. Skip with guidance instead.
+    // For Prisma 8, `@cipherstash/stack-prisma` contains the EQL bundle as a
+    // baseline migration. `prisma db migrate` runs that migration in the same
+    // control-plane sweep as the user's application migrations. Running
+    // `stash eql install` here would be a duplicate install. The duplicate
+    // would race with the framework's migration journal. Skip the install
+    // and print guidance instead.
     if (integration === 'prisma-next' || provider.selected.includes('prisma')) {
+      if (detectPrismaProject(process.cwd()) === 'preview') {
+        // A preview install has no `prisma db migrate`. Say what the project
+        // needs first. Do not report the skip as a success.
+        p.log.warn(
+          `Skipping \`stash eql install\`: Prisma installs the EQL bundle through its own migrations. This project is still on Prisma Next. ${messages.eql.prismaPreviewUpgrade} Then run \`prisma db migrate\`.`,
+        )
+        return { ...state, eqlInstalled: false }
+      }
       p.log.success(
-        'Skipping `stash eql install` — Prisma Next installs the EQL bundle via `prisma-next migrate` (runs alongside your app migrations).',
+        'Skipping `stash eql install` — Prisma 8 installs the EQL bundle via `prisma db migrate` (runs alongside your app migrations).',
       )
       return { ...state, eqlInstalled: false }
     }

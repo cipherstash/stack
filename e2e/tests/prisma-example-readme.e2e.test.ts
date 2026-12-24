@@ -68,12 +68,19 @@ function runStep(commandLine: string, timeoutMs: number): StepResult {
   }
 }
 
-// `.env` is included so a developer's real credentials file survives the
-// walkthrough: the README's `cp .env.example .env` step overwrites it, and
-// without the snapshot the teardown would delete it outright. The snapshot
-// captures it before the run and the restore puts the original back.
+// `.env` is in the list so that a developer's real credentials file is not
+// lost. The README's `cp .env.example .env` step overwrites the file, and
+// without the snapshot the teardown would delete it. The snapshot copies
+// the file before the run, and the restore puts the original back.
+//
+// `migrations/app` itself is not transient, because the example commits
+// its migrations. Prisma 8 refuses to plan over existing migrations without
+// a named starting point. The README therefore does not plan before the
+// first run: a new clone applies the committed migrations. The walkthrough
+// does leave `refs/` there: the `db` ref that `prisma db migrate` writes
+// to record where the local database is.
 const TRANSIENT_PATHS = [
-  'migrations/app',
+  'migrations/app/refs',
   'src/prisma/contract.json',
   'src/prisma/contract.d.ts',
   '.env',

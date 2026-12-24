@@ -1,5 +1,197 @@
 # @cipherstash/stack-prisma
 
+## 1.3.0
+
+### Minor Changes
+
+- ae63dcd: Move the bundled EQL v3 migrations to **eql-3.1.0**. Its install SQL changes
+  the version stamp (`eql_v3.version()` returns `'3.1.0'` and the `eql_v3`
+  schema comment reads `'3.1.0'`) and the ORE block comparator behind every
+  ordered ORE operator and the ORE operator class. The comparator now runs a
+  constant number of operations whatever two values share, closing a timing
+  leak. Ordering results are unchanged for well-formed values, but a block-ORE
+  text value with a malformed or mismatched-width term now raises on every
+  comparison against it. Check your `_ore` text columns before migrating; see
+  [U-001](../../../../packages/eql/docs/upgrading/v3.1.md#u-001-block-ore-text-comparisons-check-every-term).
+  No domain, wire format or index term changes.
+
+  The bundle also has the other SQL changes of EQL 3.1.0. The
+  `@cipherstash/eql` changelog lists them. One change can affect a query. A
+  comparison of an encrypted column with a query operand from another domain
+  now raises. Before, that comparison returned no rows.
+
+  The bundle is now about 3.5 MB. It was about 2.6 MB.
+
+  Two artefacts carry the new bundle:
+
+  - A new upgrade edge, `20261005T0000_upgrade_eql_v3_3_1_0`, carrying the
+    invariant `cipherstash:upgrade-eql-v3-bundle-3.1.0-v1`. Existing databases
+    re-install through it on the next `prisma contract emit` or
+    `prisma migration plan`, followed by `prisma db migrate`. **`migrate` alone
+    is not enough**: only emit and plan copy the new directory into your repo.
+  - The baseline install migration `20260601T0100_install_eql_v3_bundle`, which
+    now bakes 3.1.0 and gains a sixth op, a no-SQL carrier for the new
+    invariant, so fresh databases land on 3.1.0 from the single all-additive
+    genesis edge and `db init` keeps working.
+
+  **A 1.2.x database walks one edge. A 1.0.0 or 1.1.x database walks three.**
+  1.2.x shipped eql-3.0.6, so `migrate` walks only the 3.1.0 edge. 1.0.0 and
+  1.1.x shipped eql-3.0.4, so `migrate` walks the 3.0.5, 3.0.6 and 3.1.0 edges in
+  one transaction, re-installing the bundle three times. As with every EQL
+  upgrade, each re-install opens with `DROP SCHEMA IF EXISTS eql_v3 CASCADE`:
+  re-run your grant script. The 3.1.0 edge rebuilds indexes on encrypted columns
+  itself. The 3.0.5 and 3.0.6 edges do not. So a database that walks three edges
+  still needs the extra index step in the package README.
+
+  **The upgrade needs lock memory.** The 3.1.0 edge holds about 10,800 locks
+  until `prisma db migrate` commits, and the three-edge walk holds about 30,000.
+  PostgreSQL with default settings reserves memory for 6,400. If the run stops
+  with `out of shared memory`, the database is unchanged: set
+  `max_locks_per_transaction` to `512`, restart PostgreSQL, and run it again.
+
+  **Action required, including on 1.2.x: the baseline changed again.** 1.2.0
+  and 1.2.1 shipped the baseline at eql-3.0.6, and this release changes those
+  published bytes. 1.0.0 to 1.1.1 shipped it at eql-3.0.4. If your project has a
+  `migrations/cipherstash/` directory generated against any earlier version,
+  delete it and regenerate it, **after every existing database has migrated**:
+
+  ```bash
+  rm -rf migrations/cipherstash
+  prisma contract emit
+  ```
+
+  This release also moves to Prisma 8, and that upgrade has an order to keep:
+  sign every existing database before the first `prisma contract emit` or
+  `prisma migration plan`, or Prisma can neither sign nor migrate it. Follow "Upgrading from Prisma Next
+  0.17" in the package README first, and do the delete as its last step.
+
+  Your database keeps its record of what it applied, so no migration runs twice.
+  If you skip the delete, a fresh `db init` from a 1.2.x directory refuses with
+  `Operation cipherstash.upgrade-eql-v3-bundle-3.1.0 has class "data" which is
+not allowed by policy.` From a 1.0.0 or 1.1.x directory it refuses on the 3.0.5
+  edge instead. See "Keeping `migrations/cipherstash/` current" in the package README.
+
+  **Why the baseline was re-emitted rather than given a second genesis edge.**
+  The 3.0.5 and 3.0.6 entries said this trade must be re-argued on adoption
+  numbers at each bump. Unlike the 3.0.6 re-emit, this one changes a published
+  baseline. The team chose it on these numbers: `@cipherstash/stack-prisma` had
+  481 npm downloads in the 30 days to 3 October 2026, and 384 in the last 7 of
+  those days, 305 of them on the 1.2.0 release day. The append-only alternative,
+  a second `from: null` genesis edge, would add another permanent copy of the
+  bundle. That choice was made when 3.1.0 changed only the version stamp. The
+  other SQL changes came after it. They do not alter the trade, because every
+  database reaches the same bundle either way.
+
+- 29ed5a8: Move the Prisma integration from Prisma Next 0.17 to **Prisma 8** (tested on
+  `@prisma/orm-*` 8.0.0-rc.29 with `prisma` 8.0.0-rc.45, and on 8.0.0-rc.28 with
+  `prisma` 8.0.0-rc.43). Consuming apps must move to
+  Prisma 8 to use this release; stay on 1.2.x for Prisma Next 0.17.
+
+  As with the 0.17 move in 1.1.0, this ships as a minor release: the integration
+  tracks an upstream surface that has not reached its stable release yet.
+
+  - **Peer dependencies.** `@prisma/orm-framework`, `@prisma/orm-family-sql`,
+    `@prisma/orm-target-postgres` and `@prisma/orm-toolchain` are now all peers at
+    `>=8.0.0-rc.28 <9`, so an app holds one copy of each. An app lists them beside
+    `@prisma/orm-postgres`. Use the `prisma` CLI version whose
+    `@prisma/orm-toolchain` dependency is the same version, or it refuses to run
+    with `CLI.SECOND_PACKAGE_COPY`.
+  - **Config and commands.** `prisma-next.config.ts` becomes `prisma.config.ts`,
+    with the extension under `orm: ormConfig({ extensions: [cipherstash] })` inside
+    `definePrismaConfig`. `prisma-next contract emit` is `prisma contract emit`,
+    and `prisma-next migrate` is `prisma db migrate`. The first line of
+    `schema.prisma` must be `// use prisma-8`, and the client takes the contract
+    as a value: `postgres({ contract: contractFromJson<Contract>(contractJson) })`.
+  - **Data types.** Every encrypted column now names a data type,
+    `cipherstash/eql-v3-<name>`, which Prisma 8 stores in the contract in place of
+    the database type name. When Prisma's `data-type-in-contract` upgrade script
+    asks for a codec's data type, codec `cipherstash/eql-v3/eql_v3_<name>@1` is
+    `cipherstash/eql-v3-<name>`, with `-` for every `_` in the name.
+  - **Stored contracts and migrations.** Prisma 8 refuses the 0.17 format, and
+    Prisma's upgrade scripts rewrite it, `migrations/cipherstash/` included.
+    Deploy pending migrations before upgrading. Afterwards **sign each existing
+    database before the first `prisma contract emit` or `prisma migration plan`**:
+    both add the EQL 3.1.0 upgrade, and Prisma neither signs nor migrates a
+    database that was emitted or planned for first. Prisma's own upgrade guide
+    runs `prisma contract emit` in many of its steps, so run its scripts and hold
+    its commands until the database is signed. The steps, in order, and the way
+    back if you emitted first, are under "Upgrading from Prisma Next 0.17" in the
+    package README. They were run against a database built by 1.2.1.
+  - **Column types are matched by name.** The `eql_v3_*` column types are
+    Postgres domains, and Prisma 8 checks a domain column by the name Postgres
+    reports for it, without a schema. Keep `public` on the `search_path` of the
+    connection Prisma migrates with, as it is by default.
+  - **Indexes on encrypted columns.** An `@@index` expression is now a `sql`
+    literal: ``expression: sql`eql_v3.eq_term(email)` ``. Prisma 8 also checks the
+    database against the contract after it migrates. An EQL upgrade drops these
+    indexes, so the EQL 3.1.0 upgrade now builds them again itself: see the
+    `stack-prisma-rebuild-eql-indexes` changeset.
+  - **A value that was never encrypted is refused before it reaches Postgres.**
+    The codec now throws `RUNTIME.ENCODE_FAILED` whenever an encrypted column
+    value arrives without ciphertext, and says whether the bulk-encrypt middleware
+    was never created or was left out of `postgres({ middleware })`. Before, the
+    second case sent a placeholder that Postgres rejected with a domain error.
+    Prisma's `planContentHash(plan)` encodes without middleware, so it throws the
+    same error for a plan that holds a value not yet encrypted.
+  - **PostgreSQL 15** is the oldest supported version.
+
+  Encrypted values are unaffected: the `public.eql_v3_*` domains, the payload
+  format and the `eql*` operators are the same.
+
+### Patch Changes
+
+- 43967d3: Two validation errors no longer quote the caller's search term: a free-text search term that is too short, and a `like`/`ilike` pattern with wildcards the encrypted search cannot honour. Each now reports the term's length instead.
+
+  The Supabase and DynamoDB adapters' error logs now record a failure's kind instead of its full message, which could quote a plaintext value. The kind is the error class plus any known encryption error type, FFI error code or auth code it carries; anything else is left out. The DynamoDB `options.logger` hook now receives a copy of the error whose message is that description, with the same `code`. The full message is still returned to the caller and passed to `errorHandler`. `@cipherstash/stack/adapter-kit` exports the shared `describeFailure` and `likeWildcardError` helpers that produce these messages.
+
+- 316a41d: The EQL 3.1.0 upgrade migration rebuilds the indexes on encrypted columns.
+
+  An EQL upgrade drops the `eql_v3` schema and creates it again, and PostgreSQL
+  drops every index over an `eql_v3.*` function with the schema. Prisma 8 checks
+  the database against the contract after it migrates, so it refused the upgrade
+  with `MIGRATION.SCHEMA_VERIFY_FAILED` while such indexes were declared.
+
+  The upgrade now does three things in one transaction. It records every index that
+  depends on the `eql_v3` schema. It installs EQL 3.1.0. It then builds each
+  index again from the recorded definition. Each index keeps its name,
+  definition, comment, and statistics targets.
+
+  `stash eql upgrade` already worked this way.
+
+  - A database that version 1.2 of this package built (EQL 3.0.6) needs no extra
+    step for its indexes.
+  - A database on EQL 3.0.4 or 3.0.5 still needs the extra step in the README.
+    The earlier upgrade migrations are published, so they do not rebuild
+    indexes.
+  - The upgrade rebuilds ordinary indexes only. A view, a row security policy,
+    or a generated column can also depend on the `eql_v3` schema. The upgrade
+    now stops before it changes the database, and its error lists each such
+    object. Before, PostgreSQL dropped those objects without a word.
+  - A table with such an index is locked until `prisma db migrate` finishes.
+
+  The README also says what to do when a database more than one EQL version
+  behind stops with `out of shared memory`. The `stash-prisma` and
+  `stash-indexing` skills ship in the `stash` package. Both now describe the
+  new behaviour.
+
+- Updated dependencies [ef3765b]
+- Updated dependencies [b15c1ad]
+- Updated dependencies [9412408]
+- Updated dependencies [37bf4cf]
+- Updated dependencies [e930e5b]
+- Updated dependencies [0275684]
+- Updated dependencies [c851db5]
+- Updated dependencies [169f985]
+- Updated dependencies [43967d3]
+- Updated dependencies [0308090]
+- Updated dependencies [fd0ee91]
+- Updated dependencies [4b14ee6]
+- Updated dependencies [bbb1bfa]
+- Updated dependencies [20ccab3]
+- Updated dependencies [ca79408]
+  - @cipherstash/stack@1.3.0
+  - @cipherstash/eql@3.1.0
+
 ## 1.2.1
 
 ### Patch Changes

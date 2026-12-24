@@ -1,0 +1,2577 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CipherStash CTS API",
+    "description": "CipherStash Token Service API",
+    "termsOfService": "https://cipherstash.com/terms",
+    "contact": {
+      "name": "CipherStash Support",
+      "url": "https://cipherstash.com/support",
+      "email": "support@cipherstash.com"
+    },
+    "version": "1.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://us-west-1.aws.cts.cipherstashmanaged.net/"
+    }
+  ],
+  "paths": {
+    "/.well-known/jwks.json": {
+      "get": {
+        "tags": [".well-known"],
+        "summary": "Get JSON Web Key Set",
+        "description": "Returns the public JSON Web Key Set (JWKS) used to verify JWTs issued by this service.",
+        "operationId": "get_jwks_handler",
+        "responses": {
+          "200": {
+            "description": "JSON Web Key Set",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/.well-known/openid-configuration": {
+      "get": {
+        "tags": [".well-known"],
+        "summary": "Get OpenID Connect Configuration",
+        "description": "Returns the OpenID Connect discovery document for this service.",
+        "operationId": "get_openid_config_handler",
+        "responses": {
+          "200": {
+            "description": "OpenID Connect configuration",
+            "content": {
+              "application/json": {}
+            }
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/activate": {
+      "get": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Enter a user code",
+        "description": "The page a user opens to activate a device login. Without a `user_code` it\nrenders the form; with one it redirects to that code's confirmation page.",
+        "operationId": "activate",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "query",
+            "description": "The code shown by the client, e.g. `BCDF-GHJK`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "BCDF-GHJK"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The enter-your-code page",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "303": {
+            "description": "Redirect to `/oauth/device/confirm/{user_code}`"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      },
+      "post": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Submit a user code",
+        "description": "The enter-your-code form posts here; it redirects to `/activate` with the\ncode in the query so the confirmation page is reached by a GET.",
+        "operationId": "activate_submit",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCodeParam"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "Redirect to `/activate?user_code=…`"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/access-key": {
+      "delete": {
+        "tags": ["Access Keys"],
+        "summary": "Delete Access Key",
+        "description": "Deletes (revokes) an access key by name.\nThe authenticated user must be able to delete access keys in this workspace.\n\nOnce deleted, the access key can no longer be used for authentication.",
+        "operationId": "delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccessKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access key deleted successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - invalid parameters"
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid token"
+          },
+          "403": {
+            "description": "Forbidden - insufficient permissions"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": ["Access Keys"],
+        "summary": "Update Access Key",
+        "description": "Updates the metadata of an existing access key without rotating its secret.\nThe authenticated user must have the `access_key:update` permission in the\nworkspace.\n\nOnly `keyName` and `tokenExpiry` can be changed. The access key secret\ncontinues to authenticate after the update.\n\nAccess-key principals are forbidden from calling this endpoint —\ncredential lifecycle operations must come from a human-authenticated\nsession, so a leaked access key cannot silently extend its own TTL or\nrename itself. The check uses [`PrincipalKind::AccessKey`] (not\n`is_cts_minted_token`) because dashboard humans also hold CTS-minted\ntokens and must remain allowed.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccessKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Access key updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - invalid parameters or duplicate name"
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid token"
+          },
+          "403": {
+            "description": "Forbidden - insufficient permissions"
+          },
+          "404": {
+            "description": "Access key not found"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/access-keys": {
+      "get": {
+        "tags": ["Access Keys"],
+        "summary": "List Access Keys",
+        "description": "Retrieves all access keys for the authenticated user in the specified workspace.\nThe user must have list access key permissions.\n\nReturns an array of access keys with metadata including creation date and last usage.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of access keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AccessKey"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid token"
+          },
+          "403": {
+            "description": "Forbidden - insufficient permissions"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["Access Keys"],
+        "summary": "Create Access Key",
+        "description": "Creates a new access key for the workspace.\nThe authenticated user must have admin privileges in the workspace.\n\nThe returned access key can only be retrieved once at creation time.\nStore it securely as it cannot be recovered later.\n\nAccess keys can be assigned different roles (Admin, Member, Control) to control permissions.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccessKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Access key created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAccessKeyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - invalid parameters or duplicate name"
+          },
+          "401": {
+            "description": "Unauthorized - missing or invalid token"
+          },
+          "403": {
+            "description": "Forbidden - insufficient permissions (requires admin)"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/actors": {
+      "get": {
+        "tags": ["Actors"],
+        "summary": "List Actors",
+        "description": "Retrieves a page of actors for the specified workspace, newest first.\nPass `nextCursor` from the response as `?cursor=` to fetch the next page.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum actors to return. Clamped to `[1, 200]`; defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor returned as `nextCursor` from a previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of actors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListActorsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor or limit"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["Actors"],
+        "summary": "Create Actor",
+        "description": "Creates a new actor (app or agent) with an associated access key.\nThe access key is returned once and cannot be retrieved again.\nRequires admin role in the workspace.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateActorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Actor created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateActorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - requires admin role"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/actors/{actor_identifier}": {
+      "delete": {
+        "tags": ["Actors"],
+        "summary": "Delete Actor",
+        "description": "Deletes an actor by its identifier. The associated access key is also deleted.",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "actor_identifier",
+            "in": "path",
+            "description": "The actor identifier (e.g. app-JBSWY3DPEHPK3PXP)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Actor deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteActorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Actor not found"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/authorise": {
+      "post": {
+        "tags": ["Authorization"],
+        "summary": "Authorize",
+        "description": "Exchange a credential for a CipherStash access token.\n\n## Credential Types\n\nThis endpoint accepts two types of credentials:\n\n### OIDC Token\nExchange an OIDC JWT from a configured provider for a CipherStash token.\nRequires:\n- `oidcToken`: A valid JWT from an OIDC provider configured for the workspace\n- `workspaceId`: The workspace to authorize against\n\n### Access Key\nExchange a CipherStash access key for a token.\nRequires:\n- `accessKey`: A valid CipherStash access key (format: `CSAKT...`)\n\n## Response\n\nReturns a signed JWT (`accessToken`) and an `expiry` timestamp.",
+        "operationId": "authorize",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Authorization successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid or expired credentials"
+          },
+          "402": {
+            "description": "Workspace has exceeded its usage limit, or its organisation is not provisioned for usage tracking — see cs_code to distinguish them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices": {
+      "get": {
+        "tags": ["Devices"],
+        "summary": "List Devices",
+        "description": "Retrieves a page of the CLI devices in the specified workspace, newest\nfirst. A device is one CLI installation, listed in the workspace it last\nlogged in to or refreshed a token for. Pass `nextCursor` from the response\nas `?cursor=` to fetch the next page.\n\nThe caller must have the `device:list` permission in the workspace, which\nonly the Admin role grants, to users and access keys alike. To list only\nthe caller's own devices, use `GET /devices/mine`.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum devices to return. Clamped to `[1, 200]`; defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor returned as `nextCursor` from a previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sub",
+            "in": "query",
+            "description": "Only list the devices of the user with this `sub`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDevicesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - requires the `device:list` permission (Admin role)"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/devices/mine": {
+      "get": {
+        "tags": ["Devices"],
+        "summary": "List My Devices",
+        "description": "Retrieves a page of the caller's own CLI devices in the specified\nworkspace, newest first: those whose `sub` is the caller's. Pass\n`nextCursor` from the response as `?cursor=` to fetch the next page.\n\nThe caller must have the `device:list_own` permission in the workspace,\nwhich the Admin and Member roles grant to users but not to access keys,\nand be a user who signs in through CipherStash. Only those users have devices, so access keys and the users\nof a workspace's own OIDC provider are refused. To list every device in\nthe workspace, use `GET /devices`, which needs `device:list`.",
+        "operationId": "list_mine",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Maximum devices to return. Clamped to `[1, 200]`; defaults to 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque cursor returned as `nextCursor` from a previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of the caller's devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDevicesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid cursor"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden - requires the `device:list_own` permission (Admin or Member role), as a user who signs in through CipherStash rather than a workspace OIDC provider or an access key"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          }
+        ]
+      }
+    },
+    "/api/federate": {
+      "post": {
+        "tags": ["Authorization"],
+        "summary": "Federate",
+        "description": "Deprecated: use the `/api/authorize` endpoint instead.",
+        "operationId": "federate",
+        "responses": {
+          "200": {
+            "description": "CipherStash JWT credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "402": {
+            "description": "Workspace has exceeded its usage limit, or its organisation is not provisioned for usage tracking — see cs_code to distinguish them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorizeErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        }
+      }
+    },
+    "/api/memberships": {
+      "get": {
+        "tags": ["Memberships"],
+        "summary": "List memberships",
+        "description": "Lists all memberships for the workspace.\n\n## Authentication\n\nValid authentication credential must be provided using the `Authorization` header.\n\n* **Access Key** - Requires an access key with the `admin` role.\n* **CipherStash ServiceToken** - Requires a ServiceToken (CTS-minted JWT) for a user who is an admin of the workspace.\n\n*NOTE: CipherStash ServiceTokens for human callers are only issued via the CipherStash Dashboard's OIDC exchange flow.*",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListMembershipsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["Memberships"],
+        "summary": "Create a membership",
+        "description": "Creates a new membership for a user in the workspace.\n\n## Authentication\n\nValid authentication credential must be provided using the `Authorization` header.\n\n* **Access Key** - Requires an access key with the `admin` role.\n* **CipherStash User JWT** - Requires a JWT for a user who is an admin of the workspace.\n\n*NOTE: CipherStash User JWTs are only used by the CipherStash Dashboard.*",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMembershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateMembershipResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "409": {
+            "description": "Membership already exists"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/memberships/{membership_id}": {
+      "delete": {
+        "tags": ["Memberships"],
+        "summary": "Delete a membership",
+        "description": "Deletes the specified membership from the workspace.\n\n## Authentication\n\nValid authentication credential must be provided using the `Authorization` header.\n\n* **Access Key** - Requires an access key with the `admin` role.\n* **CipherStash ServiceToken** - Requires a ServiceToken (CTS-minted JWT) for a user who is an admin of the workspace.\n\n*NOTE: CipherStash ServiceTokens for human callers are only issued via the CipherStash Dashboard's OIDC exchange flow.*",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "membership_id",
+            "in": "path",
+            "description": "Membership ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Membership deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteMembershipResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": "Membership not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/oidc/providers": {
+      "get": {
+        "tags": ["OIDC Providers"],
+        "summary": "List providers",
+        "description": "Retrieves all OIDC providers associated with the workspace.\n\n## Authentication\n\nValid authentication credential must be provided using the `Authorization` header.\n\n* **Access Key** - Requires an access key with the `admin` role.\n* **CipherStash User JWT** - Requires a JWT for a user who is an admin of the workspace.\n\n*NOTE: CipherStash User JWTs are only used by the CipherStash Dashboard.*",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvidersResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      },
+      "post": {
+        "tags": ["OIDC Providers"],
+        "summary": "Create an OIDC provider",
+        "description": "Creates a new OIDC provider for the workspace.\n\n## Authentication\n\nValid authentication credential must be provided using the `Authorization` header.\n\n* **Access Key** - Requires an access key with the `admin` role.\n* **CipherStash User JWT** - Requires a JWT for a user who is an admin of the workspace.\n\n*NOTE: CipherStash User JWTs are only used by the CipherStash Dashboard.*",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOidcProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OidcProvider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "412": {
+            "description": "Precondition failed (issuer already exists)"
+          },
+          "422": {
+            "description": "Root issuer conflict"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/oidc/providers/{id}": {
+      "delete": {
+        "tags": ["OIDC Providers"],
+        "summary": "Delete an OIDC provider",
+        "description": "Deletes the specified OIDC provider from the workspace.\n\n## Authentication\n\nValid authentication credential must be provided using the `Authorization` header.\n\n* **Access Key** - Requires an access key with the `admin` role.\n* **CipherStash User JWT** - Requires a JWT for a user who is an admin of the workspace.\n\n*NOTE: CipherStash User JWTs are only used by the CipherStash Dashboard.*",
+        "operationId": "delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "OIDC provider ID",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x-cs-workspace-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteProviderResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/regions": {
+      "get": {
+        "tags": ["Regions"],
+        "summary": "Regions",
+        "description": "List all regions where CipherStash services are available.",
+        "operationId": "list_regions",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListRegionsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workspaces": {
+      "post": {
+        "tags": ["Workspaces"],
+        "summary": "Create a workspace",
+        "description": "Creates a new workspace for the currently authenticated user.\nThe user will immediately be granted the admin role.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Workspace created"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": ""
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/workspaces/import": {
+      "put": {
+        "tags": ["Workspaces"],
+        "summary": "Import Workspace",
+        "description": "Import a workspace for cross-region migration. Uses replace semantics: if the workspace\nalready exists, all associated data (access keys, memberships, OIDC providers) is deleted\nand recreated from the import payload.\n\nRequires service principal authentication with admin role. The caller's organization must\nmatch the import organization ID.",
+        "operationId": "import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace imported successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request - validation error, invalid region, or duplicate data"
+          },
+          "403": {
+            "description": "Forbidden - not a service principal, not admin, or org mismatch"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}": {
+      "patch": {
+        "tags": ["Workspaces"],
+        "summary": "Update a workspace",
+        "description": "Updates the name of the specified workspace.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace ID",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WorkspaceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWorkspaceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace updated"
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": ""
+          },
+          "403": {
+            "description": ""
+          },
+          "404": {
+            "description": "Workspace not found"
+          },
+          "500": {
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "cipherstash_jwt": []
+          },
+          {
+            "access_key": []
+          }
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health check",
+        "description": "Shallow check used by the Application Load Balancer to confirm the application is ready to serve requests.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Service is healthy"
+          }
+        }
+      }
+    },
+    "/oauth/callback": {
+      "get": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Identity provider callback",
+        "description": "Where the identity provider returns the browser after login. Verifies the\nPKCE state, exchanges the code for tokens, and either completes the device\nlogin (one workspace) or sends the user to choose a workspace.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Authorization code from the identity provider (success)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "The encrypted state issued at `/oauth/pkce/start` (success)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "RFC 6749 error code from the identity provider (failure)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "description": "Description of the failure",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A self-submitting form that posts the selection token to `/oauth/device/select-workspace`, or the workspace creation prompt",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "303": {
+            "description": "Redirect to `/oauth/device/success`, or to the dashboard to create a first workspace"
+          },
+          "400": {
+            "description": "`invalid_request` / `invalid_scope` — the identity provider reported an error (its code is rendered with the status it maps to), or the device code is not awaiting authorization",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "401": {
+            "description": "`expired_token` — the device code expired or was removed before the login finished",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "403": {
+            "description": "`access_denied` — the identity provider denied the request, or the id_token it returned failed verification",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "500": {
+            "description": "`server_error` — the PKCE state could not be verified (invalid or expired), the token exchange with the identity provider failed, or an internal error",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/oauth/device/code": {
+      "post": {
+        "tags": ["OAuth"],
+        "summary": "Request a device code",
+        "description": "Starts the device authorization flow\n([RFC 8628 §3.1](https://datatracker.ietf.org/doc/html/rfc8628#section-3.1)).\nThe client polls `/oauth/device/token` with the returned `device_code`\nwhile the user enters `user_code` at `verification_uri` (or opens\n`verification_uri_complete`, which has it filled in).",
+        "operationId": "code_request",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceCodeAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Device code issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceCodeAuthorizationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` — the form is missing a field or malformed; `invalid_client` — only the `cli` client may start the device flow",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`server_error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/device/confirm/{user_code}": {
+      "get": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Confirm a device login",
+        "description": "Shows which client asked for access and lets the user continue to the\nidentity provider. The code must be one `/oauth/device/code` issued and\nstill be valid.",
+        "operationId": "confirm",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "path",
+            "description": "The code the user entered, e.g. `BCDF-GHJK`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The confirmation page",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "400": {
+            "description": "Unknown or expired code",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/oauth/device/select-workspace": {
+      "post": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Choose a workspace",
+        "description": "After the identity provider redirects back, a user with more than one\nworkspace is sent here. Without `workspace_id` it renders the list; with\none it binds the choice to the device login and redirects to the success\npage. Both steps are a POST so the selection token never appears in URL\nlogs.",
+        "operationId": "select_workspace_handler",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectWorkspaceForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The workspace selection page",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "303": {
+            "description": "Redirect to `/oauth/device/success`"
+          },
+          "400": {
+            "description": "`invalid_request` — malformed selection token, or the device code is not awaiting a selection",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "401": {
+            "description": "`expired_token` — the selection token or the device code has expired",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "403": {
+            "description": "`access_denied` — not a member of the chosen workspace, or the device code was denied or belongs to another login",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "500": {
+            "description": "`server_error`",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/oauth/device/success": {
+      "get": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Device login complete",
+        "description": "The page shown once the device login has been approved; the client's poll\nof `/oauth/device/token` succeeds from here on.",
+        "operationId": "success",
+        "responses": {
+          "200": {
+            "description": "The success page",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/oauth/device/token": {
+      "post": {
+        "tags": ["OAuth"],
+        "summary": "Exchange a device code for tokens",
+        "description": "The client polls this endpoint\n([RFC 8628 §3.4](https://datatracker.ietf.org/doc/html/rfc8628#section-3.4))\nuntil the user has finished logging in and choosing a workspace in the\nbrowser. Poll while the answer is `authorization_pending`; every other\nerror ends the flow.",
+        "operationId": "device_token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Login complete",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`authorization_pending` — keep polling; `invalid_request` — the form is missing a field or malformed; `invalid_client` — only the `cli` client; `invalid_grant` — wrong `grant_type`, or the stored refresh token cannot be used (log in again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`expired_token` — the device code expired before the login finished",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Workspace has exceeded its usage limit, or its organisation is not provisioned — see `cs_code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`access_denied` — the `device_code` failed verification (tampered or malformed), the login was denied in the browser, or the user is not a member of the selected workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`server_error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/pkce/start": {
+      "post": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Start a browser login",
+        "description": "Builds a PKCE authorization request ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636))\nand redirects the browser to the identity provider. The optional\n`user_code` ties the login to a device flow so `/oauth/callback` can\ncomplete it. An error is rendered as an HTML page (`HtmlOAuthError`).\n\nA `POST`, not a `GET`: the device confirmation page submits its form\nhere, with `user_code` in the query string and an empty body, so a\nlogin is only ever started by a user action rather than a link.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "user_code",
+            "in": "query",
+            "description": "The code shown by the client, e.g. `BCDF-GHJK`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "example": "BCDF-GHJK"
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to the identity provider's authorization endpoint"
+          },
+          "500": {
+            "description": "`server_error`",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    },
+    "/oauth/token": {
+      "post": {
+        "tags": ["OAuth"],
+        "summary": "Refresh an access token",
+        "description": "Exchanges the encrypted refresh token for a new access token and a rotated\nrefresh token ([RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749#section-6)),\ngoing through the identity provider so every refresh is visible to CTS.\nThe workspace is bound into the refresh token; it cannot be changed here.\n\nCurrently supports `grant_type=refresh_token` only: decrypts the client's\nencrypted refresh token, exchanges it with the upstream IDP for new tokens,\nverifies the returned id_token, validates workspace membership, and issues\na new CTS access token with a rotated encrypted refresh token.",
+        "operationId": "token",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New access token and rotated refresh token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_grant` — the refresh token could not be used: the envelope is malformed, it could not be verified (tampered, wrong workspace or context, or sealed by an earlier cipher wire format), or the identity provider rejected it as expired or revoked; the client must log in again. `invalid_request` — malformed form; `invalid_client` — only the `cli` client; `unsupported_grant_type` — only `refresh_token`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Workspace has exceeded its usage limit, or its organisation is not provisioned — see `cs_code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`access_denied` — the identity provider's refreshed `id_token` could not be verified, or the user is no longer a member of the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`server_error`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/workspace/callback": {
+      "get": {
+        "tags": ["OAuth device login (browser)"],
+        "summary": "Dashboard workspace creation callback",
+        "description": "Where the dashboard returns the browser after the user creates their first\nworkspace. Verifies the state, exchanges the code with the dashboard, binds\nthe new workspace to the device login and redirects to the success page.",
+        "operationId": "workspace_creation_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "One-time authorization code from the dashboard",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Encrypted PKCE state containing the code verifier and user code. Opaque.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to `/oauth/device/success`"
+          },
+          "400": {
+            "description": "`invalid_request` — malformed state, or the device code is not awaiting a selection",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "401": {
+            "description": "`expired_token` — the state or the device code has expired",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "403": {
+            "description": "`access_denied` — the device code was denied or belongs to another login",
+            "content": {
+              "text/html": {}
+            }
+          },
+          "500": {
+            "description": "`server_error` — the exchange with the dashboard failed, or an internal error",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccessKey": {
+        "type": "object",
+        "required": ["keyName", "workspaceId", "keyId", "role", "createdAt"],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "ISO 8601 timestamp when the key was created"
+          },
+          "keyId": {
+            "type": "string",
+            "description": "The unique identifier for this access key"
+          },
+          "keyName": {
+            "type": "string",
+            "description": "The name of the access key"
+          },
+          "lastUsedAt": {
+            "type": ["string", "null"],
+            "description": "ISO 8601 timestamp of the last time this key was used"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The role assigned to this access key"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId",
+            "description": "The workspace ID this key belongs to"
+          }
+        }
+      },
+      "AccessKeyUpdates": {
+        "type": "object",
+        "description": "Fields that can be changed on an access key.\n\nOmitted or `null` fields are left unchanged. At least one field must be\npresent.\n\n`role` is intentionally **not** included — changing an access key's role\npost-creation is a privilege-management operation that must go through\ndelete + recreate, so role changes are always paired with secret rotation.\n`deny_unknown_fields` is set so a client trying to send `role` (or any\nother unknown field) gets a 400 instead of having the field silently\ndropped, which would mask client/server protocol drift or active probing.",
+        "properties": {
+          "keyName": {
+            "type": ["string", "null"],
+            "description": "New name for the access key"
+          },
+          "tokenExpiry": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "New token expiry in seconds (max 86400)",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ActorKind": {
+        "type": "string",
+        "description": "The kind of actor — determines the prefix in the serialized `ActorIdentifier`.",
+        "enum": ["app", "agent"]
+      },
+      "ActorSummary": {
+        "type": "object",
+        "required": ["actorId", "name", "kind", "createdAt"],
+        "properties": {
+          "actorId": {
+            "type": "string",
+            "example": "agent-JBSWY3DPEHPK3PXP"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActorKind"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthorizeErrorBody": {
+        "type": "object",
+        "description": "Structured error body for `/api/authorize`.\n\nThis is the access-key path — the credential path the ZeroKMS data plane\nruns on — so the caller is nearly always a program. It previously returned\nbare `text/plain`, leaving clients to regex a prose sentence or infer\neverything from the status code.\n\nThe field names mirror the OAuth error bodies the other issuance paths\nreturn, so a client can parse one shape across all of them. Unlike those,\n`/api/authorize` is not an OAuth endpoint and so is not bound by RFC 6749's\nregistered `error` values — the code here can be precise.\n\n`cs_code` carries the same CipherStash-specific reason the OAuth paths use.\nIt is what [`stack_auth`]'s classifier keys on: without it this path is\ndistinguishable only by \"402 with no `cs_code`\", which cannot be narrowed\nlater without breaking every client relying on that fallback.",
+        "required": ["error", "error_description"],
+        "properties": {
+          "cs_code": {
+            "type": ["string", "null"]
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_description": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthorizeRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Credential"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "audience": {
+                "type": ["string", "null"],
+                "description": "Optional audience for the generated token. If not provided, defaults to the workspace's host FQDN."
+              }
+            }
+          }
+        ],
+        "description": "An authorize request containing a [`Credential`]\nand optional audience"
+      },
+      "AuthorizeResponse": {
+        "$ref": "#/components/schemas/SignedToken",
+        "description": "Response to an authorization request. Contains a signed JWT token that can be used to authenticate with CipherStash services.\nAlso used for the deprecated federate endpoint."
+      },
+      "CreateAccessKeyRequest": {
+        "type": "object",
+        "description": "Request to create a new access key",
+        "required": ["keyName", "workspaceId"],
+        "properties": {
+          "keyName": {
+            "type": "string",
+            "description": "Name for the new access key"
+          },
+          "role": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Role",
+                "description": "Optional role for the access key. Defaults to Member if not provided"
+              }
+            ]
+          },
+          "tokenExpiry": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Optional token expiry time in seconds (defaults to 15 minutes when `None`)",
+            "minimum": 0
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId",
+            "description": "The workspace ID where this key should be created"
+          }
+        }
+      },
+      "CreateAccessKeyResponse": {
+        "type": "object",
+        "description": "Response containing the newly created access key",
+        "required": ["accessKey", "role"],
+        "properties": {
+          "accessKey": {
+            "$ref": "#/components/schemas/RawAccessKey",
+            "description": "The newly created access key in format CSAKT..."
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role",
+            "description": "The role assigned to this access key"
+          }
+        }
+      },
+      "CreateActorRequest": {
+        "type": "object",
+        "required": ["name", "kind"],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ActorKind",
+            "description": "The type of actor: `app` or `agent`."
+          },
+          "name": {
+            "type": "string",
+            "description": "A human-readable name for the actor, unique within the workspace."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Role",
+                "description": "The role to assign to the actor's access key. Defaults to `member`."
+              }
+            ]
+          },
+          "tokenExpiry": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Optional TTL in seconds for tokens issued with this actor's access key.",
+            "minimum": 0
+          }
+        }
+      },
+      "CreateActorResponse": {
+        "type": "object",
+        "required": ["actorId", "name", "kind", "accessKey", "role"],
+        "properties": {
+          "accessKey": {
+            "$ref": "#/components/schemas/RawAccessKey"
+          },
+          "actorId": {
+            "type": "string",
+            "example": "agent-JBSWY3DPEHPK3PXP"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActorKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "CreateMembershipRequest": {
+        "type": "object",
+        "required": ["userId"],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateMembershipResponse": {
+        "type": "object",
+        "required": ["id", "sub", "workspaceId"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sub": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          }
+        }
+      },
+      "CreateOidcProviderRequest": {
+        "type": "object",
+        "required": ["issuer", "vendor"],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "format": "uri"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/OidcVendor"
+          }
+        }
+      },
+      "CreateWorkspaceRequest": {
+        "type": "object",
+        "required": ["name", "region"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          }
+        }
+      },
+      "Credential": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A CipherStash access key in the format `CSAKT...`",
+            "required": ["accessKey"],
+            "properties": {
+              "accessKey": {
+                "$ref": "#/components/schemas/RawAccessKey"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["oidcToken", "workspaceId"],
+            "properties": {
+              "oidcToken": {
+                "type": "string",
+                "format": "jwt",
+                "description": "A JWT from an OIDC provider"
+              },
+              "workspaceId": {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The workspace ID to authorize against"
+              }
+            }
+          }
+        ],
+        "description": "A credential for authorizing a request.\nCan be an access key or an OIDC token.\n\nSee [`cts_domain::Authorization`] for more information.\n"
+      },
+      "DeleteAccessKeyRequest": {
+        "type": "object",
+        "description": "Request to delete an access key",
+        "required": ["keyName", "workspaceId"],
+        "properties": {
+          "keyName": {
+            "type": "string",
+            "description": "The name of the access key to delete"
+          },
+          "workspaceId": {
+            "$ref": "#/components/schemas/WorkspaceId",
+            "description": "The workspace ID containing the access key"
+          }
+        }
+      },
+      "DeleteActorResponse": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "DeleteMembershipResponse": {
+        "type": "object",
+        "required": ["membership"],
+        "properties": {
+          "membership": {
+            "$ref": "#/components/schemas/DeletedMembership"
+          }
+        }
+      },
+      "DeleteProviderResponse": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "DeleteResponse": {
+        "type": "object",
+        "required": ["message"],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "Confirmation message"
+          }
+        }
+      },
+      "DeletedMembership": {
+        "type": "object",
+        "required": ["id", "workspace_id", "role", "sub"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          }
+        }
+      },
+      "DeviceCodeAuthorizationRequest": {
+        "type": "object",
+        "required": ["client_id"],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Must be `cli`.",
+            "example": "cli"
+          },
+          "device_instance_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "Identifies the installation across logins. The client generates the\nUUID once, persists it, and sends the same one on every login and\nrefresh, so CTS updates one installation record (`device_name`, first\nand last seen, current workspace) instead of creating another. The\nrecord belongs to the first user who logs in with the id; a login by\nanyone else with the same id leaves it unchanged. Workspace admins see\nthe id through `GET /api/devices`. It has no bearing on the refresh\ntoken, which is issued to every completed login and rotated on every\nrefresh. Without it the login is not recorded against an installation."
+          },
+          "device_name": {
+            "type": ["string", "null"],
+            "description": "Human-readable name for the installation, shown in the dashboard."
+          },
+          "scope": {
+            "type": ["string", "null"],
+            "description": "Accepted for RFC 8628 compatibility; ignored."
+          }
+        }
+      },
+      "DeviceCodeAuthorizationResponse": {
+        "type": "object",
+        "required": [
+          "user_code",
+          "device_code",
+          "verification_uri",
+          "verification_uri_complete",
+          "expires_in"
+        ],
+        "properties": {
+          "device_code": {
+            "type": "string",
+            "description": "The code the client polls `/oauth/device/token` with. Opaque."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until the codes expire.",
+            "minimum": 0
+          },
+          "user_code": {
+            "type": "string",
+            "description": "The code the user enters in the browser.",
+            "example": "BCDF-GHJK"
+          },
+          "verification_uri": {
+            "type": "string",
+            "format": "uri",
+            "description": "Where the user goes to enter `user_code`."
+          },
+          "verification_uri_complete": {
+            "type": "string",
+            "format": "uri",
+            "description": "`verification_uri` with `user_code` already filled in."
+          }
+        }
+      },
+      "DeviceSummary": {
+        "type": "object",
+        "required": ["id", "name", "sub", "firstSeenAt", "lastSeenAt"],
+        "properties": {
+          "firstSeenAt": {
+            "type": "string",
+            "description": "ISO 8601 timestamp of the device's first login."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The installation id the CLI generated and persisted for this device."
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "description": "ISO 8601 timestamp of the device's last login or token refresh."
+          },
+          "name": {
+            "type": "string",
+            "description": "The device's name, usually its hostname. Supplied by the client as\nis, so display it as text."
+          },
+          "sub": {
+            "type": "string",
+            "description": "The `sub` of the user the device belongs to: the first to log in on it."
+          }
+        }
+      },
+      "DeviceTokenRequest": {
+        "type": "object",
+        "required": ["grant_type", "device_code", "client_id"],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Must be `cli`.",
+            "example": "cli"
+          },
+          "device_code": {
+            "type": "string",
+            "description": "The `device_code` from `/oauth/device/code`."
+          },
+          "grant_type": {
+            "type": "string",
+            "description": "Must be `urn:ietf:params:oauth:grant-type:device_code`.",
+            "example": "urn:ietf:params:oauth:grant-type:device_code"
+          }
+        }
+      },
+      "DeviceTokenResponse": {
+        "type": "object",
+        "required": ["access_token", "token_type", "expires_in"],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "A CTS-signed JWT for the selected workspace."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until `access_token` expires.",
+            "minimum": 0
+          },
+          "refresh_token": {
+            "type": ["string", "null"],
+            "description": "Encrypted, opaque refresh token for `/oauth/token`. Present when the\nidentity provider issued one."
+          },
+          "token_type": {
+            "type": "string",
+            "description": "Always `Bearer`.",
+            "example": "Bearer"
+          }
+        }
+      },
+      "GrantType": {
+        "type": "string",
+        "description": "OAuth 2.0 grant types as defined in [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749#section-4).\n\nUsed for both outbound PKCE token requests (to Clerk) and inbound requests\nto the CTS `/oauth/token` endpoint.",
+        "enum": [
+          "authorization_code",
+          "refresh_token",
+          "urn:ietf:params:oauth:grant-type:device_code"
+        ]
+      },
+      "ImportMembership": {
+        "type": "object",
+        "required": ["sub", "role"],
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "The role to assign (e.g. \"admin\", \"member\")"
+          },
+          "sub": {
+            "type": "string",
+            "description": "The subject identifier for the membership"
+          }
+        }
+      },
+      "ImportOidcProvider": {
+        "type": "object",
+        "required": ["issuer", "vendor"],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "description": "The OIDC issuer URL"
+          },
+          "vendor": {
+            "type": "string",
+            "description": "The OIDC vendor identifier"
+          }
+        }
+      },
+      "ImportWorkspaceRequest": {
+        "type": "object",
+        "required": ["workspaceId", "orgId", "region"],
+        "properties": {
+          "memberships": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportMembership"
+            },
+            "description": "Memberships to import for this workspace"
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "Optional display name for the workspace"
+          },
+          "oidcProviders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportOidcProvider"
+            },
+            "description": "OIDC providers to import for this workspace"
+          },
+          "orgId": {
+            "type": "string",
+            "description": "The organization ID that owns this workspace"
+          },
+          "region": {
+            "type": "string",
+            "description": "The region this workspace belongs to (must be a valid region identifier)",
+            "example": "ap-southeast-2"
+          },
+          "workspaceId": {
+            "type": "string",
+            "description": "The workspace ID to import"
+          }
+        }
+      },
+      "ImportWorkspaceResponse": {
+        "type": "object",
+        "required": ["id", "membershipCount", "oidcProviderCount", "replaced"],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/WorkspaceId",
+            "description": "The ID of the imported workspace"
+          },
+          "membershipCount": {
+            "type": "integer",
+            "description": "Number of memberships imported",
+            "minimum": 0
+          },
+          "oidcProviderCount": {
+            "type": "integer",
+            "description": "Number of OIDC providers imported",
+            "minimum": 0
+          },
+          "replaced": {
+            "type": "boolean",
+            "description": "Whether an existing workspace was replaced"
+          }
+        }
+      },
+      "ListActorsResponse": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActorSummary"
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"],
+            "description": "Cursor to pass as `?cursor=` on the next request. Absent on the final page."
+          }
+        }
+      },
+      "ListDevicesResponse": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceSummary"
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"],
+            "description": "Cursor to pass as `?cursor=` on the next request. Absent on the final page."
+          }
+        }
+      },
+      "ListMembershipsResponse": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MembershipItem"
+        }
+      },
+      "ListRegionsResponse": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/RegionWithEndpoint"
+        },
+        "description": "This is the response type for the `list_regions` API."
+      },
+      "MembershipItem": {
+        "type": "object",
+        "required": ["id", "workspace_id", "role", "sub"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "$ref": "#/components/schemas/WorkspaceId"
+          }
+        }
+      },
+      "OAuthErrorBody": {
+        "type": "object",
+        "description": "The body of every error response from the JSON OAuth endpoints\n([RFC 6749 §5.2](https://www.rfc-editor.org/rfc/rfc6749#section-5.2)).\n\nDocumentation only: the wire form is produced by\n[`cts_domain::oauth::Error`]'s `Serialize` impl, and this struct mirrors\nit for the OpenAPI schema.",
+        "required": ["error", "error_description"],
+        "properties": {
+          "cs_code": {
+            "type": ["string", "null"],
+            "description": "CipherStash refinement of `error`, present when the RFC code is too\ncoarse to act on — e.g. `USAGE_LIMIT_EXCEEDED` or `ORG_NOT_PROVISIONED`\nunder a 402."
+          },
+          "error": {
+            "type": "string",
+            "description": "The RFC 6749 / RFC 8628 error code: `invalid_request`, `invalid_client`,\n`invalid_grant`, `invalid_scope`, `unauthorized_client`,\n`unsupported_grant_type`, `unsupported_response_type`, `access_denied`,\n`authorization_pending`, `expired_token`, `server_error` or\n`temporarily_unavailable`.",
+            "example": "invalid_grant"
+          },
+          "error_description": {
+            "type": "string",
+            "description": "Human-readable description of the error."
+          },
+          "error_uri": {
+            "type": ["string", "null"],
+            "description": "Link to further information about the error, when one exists."
+          }
+        }
+      },
+      "OidcProvider": {
+        "type": "object",
+        "description": "An OIDC provider for a specific vendor.",
+        "required": ["id", "issuer", "vendor"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/OidcVendor"
+          }
+        }
+      },
+      "OidcVendor": {
+        "type": "string",
+        "description": "OIDC vendors that we support.\n\nThe major difference between `CipherStash` and `Auth0`|`Okta`|`Clerk` is in how we determine workspace membership.\nTo validate `CipherStash` issued JWTs, we must check the `sub` claim against our membership table.  This is because\nthe issuer is shared among all workspaces.  In contrast, `Auth0` and all other OIDC vendors are associated with\nspecific workspaces.\n\n## Issuers associated with multiple workspaces\n\nNote that it is valid for a 3rd party issuer to be associated with more than one workspace.  In this case, users\nwithin the issuer's domain can be members of multiple workspaces.\n\nConstrast this to the `CipherStash` issuer which does not assume that a user is a member of a workspace, simply\nbecause they have a valid JWT.  The membership is determined by the `sub` claim and the workspace ID (by checking\n`memberships`).\n",
+        "enum": ["auth0", "okta", "clerk", "supabase"]
+      },
+      "ProvidersResponse": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/OidcProvider"
+        }
+      },
+      "RawAccessKey": {
+        "type": "string",
+        "description": "A raw access key that has not yet been verified.\nThe wrapper ensures safe handling of the key.\nThis is useful for deserialization from JSON or other formats.\n\nThe inner string is zeroized on drop so a full access-key credential does\nnot linger in freed memory once the `RawAccessKey` goes out of scope.\n\nEquality is `TimingSafeEq` (constant-time), not a plain `derive(PartialEq)`:\nthis type holds a full credential, so `==` must not leak length/prefix via\ntiming. Same choice as [`SecretToken`].",
+        "example": "CSAKT4ZMT2AUPXI7TCD2.ZAQRW2BWXP3Z6SHR4YG2TP3N35LLU46ZAWLR3BL5WUR4IIGA"
+      },
+      "RefreshTokenRequest": {
+        "type": "object",
+        "description": "Inbound request to the CTS `/oauth/token` endpoint.\n\nUsed by CLI clients to exchange an encrypted refresh token for a new\nCTS access token + rotated refresh token, via the upstream IDP.",
+        "required": ["grant_type", "client_id", "refresh_token"],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Must be `cli`.",
+            "example": "cli"
+          },
+          "device_instance_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The installation's persisted UUID, the same one sent to\n`/oauth/device/code`. Used to keep the installation record current\n(`device_name`, last seen) and to stamp the issued access token with\nthe installation. It has no bearing on rotation: the refresh token is\nrotated on every successful refresh."
+          },
+          "device_name": {
+            "type": ["string", "null"],
+            "description": "Human-readable name for the installation, shown in the dashboard."
+          },
+          "grant_type": {
+            "$ref": "#/components/schemas/GrantType",
+            "description": "Must be `refresh_token`."
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "The encrypted, opaque refresh token issued by `/oauth/device/token` or\nby a previous call here, as the base64url envelope it was issued as.\nDecoded in the handler rather than by the form extractor so a\nmalformed envelope is answered as `invalid_grant` like any other\nunusable refresh token, not as an `invalid_request` form rejection\n(which clients classify as a server error, with no login recovery)."
+          }
+        }
+      },
+      "RefreshTokenResponse": {
+        "type": "object",
+        "required": ["access_token", "token_type", "expires_in"],
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "A CTS-signed JWT for the workspace the refresh token was issued for."
+          },
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds until `access_token` expires.",
+            "minimum": 0
+          },
+          "refresh_token": {
+            "type": ["string", "null"],
+            "description": "The rotated refresh token. Replace the stored one with it: the token\nthat was sent is no longer valid."
+          },
+          "token_type": {
+            "$ref": "#/components/schemas/TokenType"
+          }
+        }
+      },
+      "Region": {
+        "type": "string",
+        "enum": [
+          "ap-southeast-2.aws",
+          "ca-central-1.aws",
+          "eu-central-1.aws",
+          "eu-west-1.aws",
+          "us-east-1.aws",
+          "us-east-2.aws",
+          "us-west-1.aws",
+          "us-west-2.aws"
+        ]
+      },
+      "RegionWithEndpoint": {
+        "type": "object",
+        "required": ["region", "endpoint"],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "format": "uri",
+            "examples": ["https://us-east-1.aws.viturhosted.net/"]
+          },
+          "region": {
+            "$ref": "#/components/schemas/Region"
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "description": "Defines a role in the system.",
+        "enum": ["admin", "control", "member"]
+      },
+      "SelectWorkspaceForm": {
+        "type": "object",
+        "description": "Form for workspace selection - workspace_id is optional to distinguish\nbetween initial page load (token only) and final submission (token + workspace_id).",
+        "required": ["token"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Encrypted selection state issued by the login callback. Opaque."
+          },
+          "workspace_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkspaceId",
+                "description": "The chosen workspace; absent on the first request, which renders the\nlist to choose from."
+              }
+            ]
+          }
+        }
+      },
+      "SignedToken": {
+        "type": "object",
+        "required": ["accessToken", "expiry"],
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "example": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "expiry": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1736392440,
+            "minimum": 0
+          }
+        }
+      },
+      "TokenType": {
+        "type": "string",
+        "description": "Type of token returned by the authorization server.\nOnly Bearer is supported for now.",
+        "enum": ["bearer"]
+      },
+      "UpdateAccessKeyRequest": {
+        "type": "object",
+        "description": "Request to update an existing access key",
+        "required": ["keyName", "updates"],
+        "properties": {
+          "keyName": {
+            "type": "string",
+            "description": "The current name of the access key to update"
+          },
+          "updates": {
+            "$ref": "#/components/schemas/AccessKeyUpdates",
+            "description": "The fields to update. At least one must be present."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateWorkspaceRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "UserCodeParam": {
+        "type": "object",
+        "properties": {
+          "user_code": {
+            "type": ["string", "null"],
+            "description": "The code shown by the client, e.g. `BCDF-GHJK`.",
+            "example": "BCDF-GHJK"
+          }
+        }
+      },
+      "WorkspaceId": {
+        "type": "string",
+        "description": "A unique identifier for a workspace.\nWorkspace IDs are 10-byte random strings formatted in base32.\n\nInternally, the workspace ID is stored as an [ArrayString] with a maximum length of 20 characters.\nThis means that values work entirely on the stack and implement the `Copy` trait.\n\n# Example\n\n```\nuse cts_common::WorkspaceId;\n\nlet workspace_id = WorkspaceId::generate().unwrap();\nprintln!(\"Workspace ID: {}\", workspace_id);\n```\n\nA [WorkspaceId] can be converted from a string but will fail if the string is not a valid workspace ID.\n\n```\nuse cts_common::WorkspaceId;\nlet workspace_id = WorkspaceId::try_from(\"JBSWY3DPEHPK3PXP\").unwrap();\n\n// This will fail because the string is not a valid workspace ID\nlet workspace_id = WorkspaceId::try_from(\"invalid-id\").unwrap_err();\n```\n\n## Comparison\n\nWorkspace IDs can be compared to strings.\n\n```\nuse cts_common::WorkspaceId;\nlet workspace_id = WorkspaceId::try_from(\"E4UMRN47WJNSMAKR\").unwrap();\nassert_eq!(workspace_id, \"E4UMRN47WJNSMAKR\");\n```\n\n## Use with Diesel\n\nWhen the `server` feature is enabled, [WorkspaceId] can be used with Diesel in models and queries.\nThe underlying data type is a `Text` column in the database.\n",
+        "example": "JBSWY3DPEHPK3PXP"
+      }
+    },
+    "securitySchemes": {
+      "access_key": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Access Key"
+      },
+      "cipherstash_jwt": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    }
+  },
+  "externalDocs": {
+    "url": "https://docs.cipherstash.com/",
+    "description": "CipherStash Documentation"
+  }
+}

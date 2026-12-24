@@ -29,11 +29,9 @@
  * behind it) come from the framework. See ADR 207 / 027.
  */
 
-import {
-  isRuntimeError,
-  RUNTIME_ABORTED,
-} from '@prisma/orm-framework/components/runtime'
+import { isRuntimeError } from '@prisma/orm-framework/components/runtime'
 import { describe, expect, it } from 'vitest'
+import { RUNTIME_ABORTED } from '../src/execution/abort'
 import { decryptAll } from '../src/execution/decrypt-all'
 import {
   EncryptedString,

@@ -99,11 +99,24 @@ export const messages = {
     unknownSubcommand: 'Unknown eql subcommand',
     /**
      * Stable leader of the guard shown when `stash eql install` runs in a
-     * Prisma Next project — Prisma Next owns EQL installation via its own
-     * migration system, so the standalone installer is the wrong tool. The
-     * actionable command + `--force` note are appended at the call site.
+     * Prisma 8 project. Prisma 8 installs EQL through its own migration
+     * system, so the standalone installer is the wrong tool. The call site
+     * appends the command to run and the `--force` note.
      */
-    prismaNextDetected: 'This looks like a Prisma Next project',
+    prismaNextDetected: 'This looks like a Prisma 8 project',
+    /**
+     * The same guard's leader for a project still on Prisma Next, the preview
+     * that came before Prisma 8. Prisma Next has the `prisma-next` command
+     * and none of the Prisma 8 commands. The call site therefore names
+     * `prisma-next` and directs the user to the upgrade.
+     */
+    prismaPreviewDetected: 'This looks like a Prisma Next project',
+    /**
+     * Tells the user of a Prisma Next project how to move to Prisma 8. The
+     * CLI appends this message wherever it recognises a Prisma Next project.
+     */
+    prismaPreviewUpgrade:
+      'Prisma Next is now Prisma 8, and current releases of @cipherstash/stack-prisma need Prisma 8. To move, follow "Upgrading from Prisma Next 0.17" in the @cipherstash/stack-prisma README.',
     /** `stash eql migration` with no `--drizzle`/`--supabase`/`--prisma` target. */
     migrationNeedsTarget:
       'Specify a target: `stash eql migration --drizzle` for a Drizzle project, or `stash eql migration --supabase` to write into supabase/migrations/ (or `--prisma`).',
@@ -114,14 +127,14 @@ export const messages = {
     migrationOneTarget:
       'Pass exactly one target: `--drizzle` or `--prisma`, not both. (`--supabase` is a target on its own, and the role-grants modifier when combined with `--drizzle`.)',
     /**
-     * `--prisma` is registered only to route people to the right mechanism:
-     * Prisma Next installs the EQL bundle through its own migration framework
-     * (the `migrations/cipherstash/` contract space), so there is no emitter
-     * here and never needs to be. Fail with a pointer rather than a silent
-     * no-op.
+     * `--prisma` is registered only to direct people to the right mechanism.
+     * Prisma 8 installs the EQL bundle through its own migration framework
+     * (the `migrations/cipherstash/` contract space). `stash eql migration`
+     * therefore has no Prisma emitter and never needs one. Fail with an error
+     * that names the commands to run, rather than doing nothing silently.
      */
     migrationPrismaNotNeeded:
-      'Prisma Next does not need `stash eql migration` — its extension pack installs the EQL bundle through its own migration framework (the `migrations/cipherstash/` contract space). Run `prisma-next migration plan` and `prisma-next migrate` instead.',
+      'Prisma 8 does not need `stash eql migration` — its extension pack installs the EQL bundle through its own migration framework (the `migrations/cipherstash/` contract space). Run `prisma migration plan` and `prisma db migrate` instead.',
     /** `--name` carried characters outside `[A-Za-z0-9_-]`. */
     migrationBadName:
       'Migration name must contain only letters, numbers, dashes, and underscores.',

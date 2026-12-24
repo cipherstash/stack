@@ -23,15 +23,13 @@
  */
 import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readInstallSql, releaseManifest } from '@cipherstash/eql/sql'
-import {
-  materialiseMigrationPackage,
-  readMigrationPackage,
-} from '@prisma/orm-toolchain/migration-tools/io'
+import { computeMigrationHash } from '@prisma/orm-toolchain/migration-tools/hash'
+import { materialiseExtensionMigrationPackageIfMissing } from '@prisma/orm-toolchain/migration-tools/io'
 import { describe, expect, it } from 'vitest'
 import v3Metadata from '../../migrations/20260601T0100_install_eql_v3_bundle/migration.json' with {
   type: 'json',
@@ -81,22 +79,35 @@ import {
   CIPHERSTASH_V3_INVARIANTS,
 } from '../../src/extension-metadata/constants-v3'
 import { assertInstallSqlDigest } from '../../src/migration/eql-bundle-v3'
+import {
+  CAPTURE_EQL_DEPENDENT_INDEXES_SQL,
+  REBUILD_CAPTURED_EQL_INDEXES_SQL,
+} from '../../src/migration/eql-index-rebuild-v3'
+import { onlyEqlBundleSqlOf } from './eql-bundle-step.helpers'
 
 function sha256Hex(input: string): string {
   return createHash('sha256').update(input).digest('hex')
 }
 
-function firstExecuteSql(ops: unknown): string {
+/** The EQL bundle that the first operation of `ops` installs. */
+function bundleSql(ops: unknown): string {
   const op = (
     ops as ReadonlyArray<{
       readonly execute?: ReadonlyArray<{ readonly sql?: unknown }>
     }>
   )[0]
-  const sql = op?.execute?.[0]?.sql
-  if (typeof sql !== 'string') throw new Error('op carries no execute[0].sql')
-  return sql
+  return onlyEqlBundleSqlOf(op)
 }
 
+/**
+ * A descriptor migration with its metadata as `migration.json` stores it.
+ *
+ * Prisma 8 keeps `formatVersion` out of the in-memory metadata, because the
+ * field describes the file, not the migration. `computeMigrationHash` leaves
+ * the field out, and the disk writer puts it back. The descriptor's metadata
+ * is therefore the committed file without that one field. This function adds
+ * the field for the comparison.
+ */
 function descriptorMigration(dirName: string) {
   const migration = cipherstashDescriptor.contractSpace?.migrations.find(
     (m) => m.dirName === dirName,
@@ -104,7 +115,12 @@ function descriptorMigration(dirName: string) {
   if (!migration) {
     throw new Error(`runtime descriptor is missing migration ${dirName}`)
   }
-  return migration
+  expect(migration.metadata).not.toHaveProperty('formatVersion')
+  return {
+    ...migration,
+    package: migration,
+    metadata: { formatVersion: 1, ...migration.metadata },
+  }
 }
 
 // The published migration set, with the three content-addressed facts this
@@ -157,21 +173,35 @@ const PUBLISHED_MIGRATIONS = [
     // The baseline is the ONE migration whose baked digest tracks the
     // pinned release rather than a historical one, which is why the
     // lockstep test below has something to match.
+
+    // Both 3.1.0 directories were emitted a second time before 3.1.0 was
+    // published. More EQL changes had merged after the bake. So the bundle
+    // on the Version Packages branch was different from the baked one. The
+    // hash below moved from `74443423…`. The digest moved from `c9404de3…`.
     createdAt: '2026-07-14T20:10:24.325Z',
     migrationHash:
-      'cd203837545c166b28762675b69591310ef35c4ad3783660b1bd7277e40d075c',
+      '69d43c211eab8f8fe30b433742a35ad21709496f023b0c09e09837c9c228a2c6',
     installSqlSha256:
-      'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
+      'fd5f49b83b2da6ea964bca14ca28bb1b7f3e1b3e2c5fb510c79b12d3a65a22d9',
   },
   {
     dirName: CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME,
     metadata: v3Upgrade310Metadata,
     ops: v3Upgrade310Ops,
+
+    // This edge was re-emitted a third time before 3.1.0 published. It
+    // gained the two steps that record and rebuild the customer's indexes.
+    // Its hash moved from `f7dba722…` to `5e2c8b17…`. The baseline did not
+    // change.
+    //
+    // It was re-emitted a fourth time with the baseline, from the bundle on
+    // the Version Packages branch. Its hash moved from `5e2c8b17…` to this
+    // one, and its steps did not change.
     createdAt: '2026-10-05T06:28:35.158Z',
     migrationHash:
-      'dbf05d613aefeee865fe56b4eec40e9fc29a5261c9b435971d76fa39621fff13',
+      'ea0630613f8a2f82f85dbeaa99a34f71ab255d4bfe9ab6562d353ee9b229033b',
     installSqlSha256:
-      'c9404de3dccd6702c7addf9fa748402e7de2ac11fb2b0f6a751d7ec3813d870a',
+      'fd5f49b83b2da6ea964bca14ca28bb1b7f3e1b3e2c5fb510c79b12d3a65a22d9',
   },
   {
     dirName: CIPHERSTASH_V3_306_UPGRADE_MIGRATION_NAME,
@@ -179,7 +209,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade306Ops,
     createdAt: '2026-10-02T04:18:42.588Z',
     migrationHash:
-      'b16c9fc5fbe87f2ec03bcae3fc3d619cb4aac0c5781da7ba2105d3e11a6e0a3a',
+      '70a6714ffb7beedf949b1da2cbf73e6cf40721b63c8f6defe0ed7a203d688f0e',
     installSqlSha256:
       '9b6dab789248f911707f7c1c468c5d455987b47aac4a30fc421bc813073fffb1',
   },
@@ -189,7 +219,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade305Ops,
     createdAt: '2026-08-14T00:45:14.365Z',
     migrationHash:
-      '8c47bd1d54ef49028c230466d9145d1d74bdaef12981a81230e3c10a266d4e93',
+      'fbb47670a2e58f88f6c08df6223e5c6f20df6a921eadb5ff66667c864f7cf852',
     installSqlSha256:
       'accde0030b8f356af616175640635f67661d51aa900624b7fb0fb059e8115048',
   },
@@ -199,7 +229,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3Upgrade304Ops,
     createdAt: '2026-07-28T10:44:32.390Z',
     migrationHash:
-      '94a2ce9c8e973b7a635d92571ff642429e6ebfb7a4600291ee626201e110e13e',
+      '0148288d044153f072e364316d96b34d4ecbdb4a2fddf86a9382d9a7b91615ef',
     installSqlSha256:
       '63104a81aac0aebd59fac3765cbe92c3364a7ecbb0bce99e53fbe518d30a0641',
   },
@@ -209,7 +239,7 @@ const PUBLISHED_MIGRATIONS = [
     ops: v3UpgradeOps,
     createdAt: '2026-07-20T11:40:17.876Z',
     migrationHash:
-      '0c56fe6b641c5839c82be72317b2af165fb574b0dcdfc4aa6b50425e371a9d0f',
+      '3853c332e471856e76f14849e30707dc24573fd5c054af7a2afc5343d6665353',
     installSqlSha256:
       '05860ae47b3760cbba9842b22ddf89cf3f03aa49c33b6386f736c271784094b1',
   },
@@ -301,7 +331,7 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
       expect(m.metadata.migrationHash, `${m.dirName} migrationHash`).toBe(
         m.migrationHash,
       )
-      const sql = firstExecuteSql(m.ops)
+      const sql = bundleSql(m.ops)
       expect(sha256Hex(sql), `${m.dirName} baked SQL digest`).toBe(
         m.installSqlSha256,
       )
@@ -381,21 +411,25 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
   })
 
   it('materialises the descriptor package and verifies it on read', async () => {
-    // Round-trip property: the exact package Prisma Next receives from the
-    // descriptor must survive its canonical disk writer + integrity-checking
-    // reader (readMigrationPackage recomputes the hash over the read bytes).
+    // Prisma's disk writer must write the package unchanged, exactly as
+    // Prisma receives it from the descriptor. The bytes read back must still
+    // have the hash the package names.
     const v3Baseline = descriptorMigration(
       CIPHERSTASH_V3_BASELINE_MIGRATION_NAME,
     )
     const root = await mkdtemp(join(tmpdir(), 'prisma-next-eql-v3-'))
     try {
-      await materialiseMigrationPackage(root, v3Baseline)
-      const reloaded = await readMigrationPackage(
-        join(root, v3Baseline.dirName),
-        { migrationsDir: root },
+      await materialiseExtensionMigrationPackageIfMissing(
+        root,
+        v3Baseline.package,
       )
-      expect(reloaded.metadata).toEqual(v3Metadata)
-      expect(reloaded.ops).toEqual(v3Ops)
+      const read = async (file: string) =>
+        JSON.parse(await readFile(join(root, v3Baseline.dirName, file), 'utf8'))
+      const metadata = await read('migration.json')
+      const ops = await read('ops.json')
+      expect(metadata).toEqual(v3Metadata)
+      expect(ops).toEqual(v3Ops)
+      expect(computeMigrationHash(metadata, ops)).toBe(metadata.migrationHash)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -544,7 +578,7 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
     // would now fail against the published bundle — so assert the SHAPE
     // instead: exactly two alias definitions, both delegating to the new
     // name, and no remaining call site that still routes through the old one.
-    const sql = firstExecuteSql(v3Upgrade305Ops)
+    const sql = bundleSql(v3Upgrade305Ops)
     expect(sql).toContain('eql_v3.jsonb_document_contains')
 
     const aliasDefs = sql.match(/CREATE FUNCTION eql_v3\.ste_vec_contains\(/g)
@@ -600,7 +634,7 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
     // the schema comment. So the stamp IS the behavioural content, and it is
     // what the edge's postcheck reads back — assert it in the baked bytes,
     // and that no 3.0.5 stamp is left behind.
-    const sql = firstExecuteSql(v3Upgrade306Ops)
+    const sql = bundleSql(v3Upgrade306Ops)
     expect(sql).toContain("SELECT '3.0.6';")
     expect(sql).toContain("COMMENT ON SCHEMA eql_v3 IS '3.0.6';")
     expect(sql).not.toContain("SELECT '3.0.5';")
@@ -643,16 +677,45 @@ describe('v3 baseline migration (20260601T0100_install_eql_v3_bundle)', () => {
     expect(runtimeUpgrade.ops).toEqual(v3Upgrade310Ops)
   })
 
+  it('the 3.1.0 upgrade edge records the indexes before the bundle and rebuilds them after it', () => {
+    // The bundle drops the `eql_v3` schema with CASCADE, and PostgreSQL drops
+    // every customer index on an `eql_v3.*` function with it. Prisma 8 then
+    // rolls the migration back, because the database no longer matches the
+    // contract. The order of the three steps is the fix, so it is pinned.
+    const [op] = v3Upgrade310Ops as Array<{
+      execute: ReadonlyArray<{ description: string; sql: string }>
+    }>
+    expect(op?.execute.map((step) => step.description)).toEqual([
+      'record the indexes that depend on the eql_v3 schema',
+      'Upgrade EQL v3 bundle to eql-3.1.0',
+      'rebuild the recorded indexes',
+    ])
+    expect(op?.execute[0]?.sql).toBe(CAPTURE_EQL_DEPENDENT_INDEXES_SQL)
+    expect(op?.execute[1]?.sql).toBe(bundleSql(v3Upgrade310Ops))
+    expect(op?.execute[2]?.sql).toBe(REBUILD_CAPTURED_EQL_INDEXES_SQL)
+  })
+
+  it('the older upgrade edges are published, so they keep their single bundle step', () => {
+    for (const ops of [
+      v3UpgradeOps,
+      v3Upgrade304Ops,
+      v3Upgrade305Ops,
+      v3Upgrade306Ops,
+    ]) {
+      const [op] = ops as Array<{ execute: ReadonlyArray<unknown> }>
+      expect(op?.execute).toHaveLength(1)
+    }
+  })
+
   it('the 3.1.0 upgrade edge and the genesis edge both bake eql-3.1.0', () => {
-    // 3.1.0's SQL changes nothing but the version stamp (the release is for
-    // the Rust crate), so the stamp is what each edge's postcheck reads
-    // back — assert it in the baked bytes of both edges that install this
-    // release, and that no 3.0.6 stamp is left behind.
+    // Each edge's postcheck reads the version stamp back. So assert the
+    // stamp in the baked bytes of both edges that install this release.
+    // Also assert that no 3.0.6 stamp is left behind.
     for (const [name, ops] of [
       [CIPHERSTASH_V3_310_UPGRADE_MIGRATION_NAME, v3Upgrade310Ops],
       [CIPHERSTASH_V3_BASELINE_MIGRATION_NAME, v3Ops],
     ] as const) {
-      const sql = firstExecuteSql(ops)
+      const sql = bundleSql(ops)
       expect(sql, `${name} version()`).toContain("SELECT '3.1.0';")
       expect(sql, `${name} schema comment`).toContain(
         "COMMENT ON SCHEMA eql_v3 IS '3.1.0';",

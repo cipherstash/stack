@@ -27,8 +27,8 @@ readable; `stash-encryption` covers that.
 > so the bare `stash <command>` form used below runs through whichever package
 > manager the project uses. Before init has run, prefix with your package
 > manager's one-shot runner (`bunx`, `pnpm dlx`, `yarn dlx`, `npx`). The same
-> substitution applies to the `prisma-next` and `@prisma/cli` invocations in the
-> Prisma section.
+> substitution applies to the `prisma` invocations in the Prisma
+> section, except that `prisma` must always be the copy installed in the project.
 
 ## When to Use This Skill
 
@@ -91,8 +91,8 @@ Before any application change, make sure the target environment can encrypt at a
 
 - **EQL installed** in the target database. Direct install is `stash eql install`;
   **Drizzle** generates an install migration instead (apply it with
-  `drizzle-kit migrate`), and **Prisma Next** installs it through the migration
-  graph (`prisma-next migrate`).
+  `drizzle-kit migrate`), and **Prisma 8** installs it through the migration
+  graph (`prisma db migrate`).
 - **`CS_*` credentials present** in the environment, minted with
   `stash env --name <app>-<env>`. On most platforms these are needed at **build**
   time as well as run time (see [Credentials](#credentials-in-a-deployed-environment)).
@@ -169,7 +169,7 @@ Then **build the `eql_v3.*` extractor indexes** for every capability you query a
 `ANALYZE` — after backfill, before the read switch. One bulk build instead of per-row
 index maintenance during the backfill, and the switched reads engage an index from
 the first query. Ship the DDL through whatever migration flow owns the schema —
-a Drizzle or Supabase migration, an index migration in the Prisma Next graph
+a Drizzle or Supabase migration, an index migration in the Prisma 8 graph
 (never out-of-band there — see `stash-prisma`), or your SQL migration tool.
 Never ad-hoc against production. Recipes in `stash-indexing`.
 
@@ -237,7 +237,7 @@ Generate the drop rather than hand-writing it where the tooling can:
 raises instead of dropping if any remain. That re-check matters: the coverage you
 verified at planning time is not the coverage at apply time.
 
-If you author the drop by hand (some integrations require it — see the Prisma Next
+If you author the drop by hand (some integrations require it — see the Prisma 8
 notes below), reproduce that property: the drop and the coverage check must be in
 **one transaction**, so a failed check rolls the drop back.
 
@@ -317,20 +317,21 @@ every deploy.
 
 ## Prisma Postgres and Prisma Compute
 
-> Observed on Prisma Compute (Public Beta) and Prisma Next Early Access, July 2026.
-> Both move quickly — verify against the current CLI help before relying on a detail.
+> The deploy behaviour below was observed on Prisma Compute (Public Beta) in July 2026,
+> before Prisma 8; the commands are those of the Prisma 8 CLI. Verify against the
+> current CLI help before relying on a detail.
 
-Prisma Next is **contract-first**: `contract.prisma` is emitted to `contract.json` /
+Prisma 8 is **contract-first**: `contract.prisma` is emitted to `contract.json` /
 `contract.d.ts`, and the database is advanced along a migration graph. CipherStash
 integrates through `@cipherstash/stack-prisma`, which contributes its own contract
-space, so **EQL installs as part of your migration graph** — `prisma-next migrate`
-(the top-level apply verb) installs the bundle alongside your schema. Never
-`stash eql install`, which refuses on a Prisma Next project.
+space, so **EQL installs as part of your migration graph** — `prisma db migrate`
+installs the bundle alongside your schema. Never
+`stash eql install`, which refuses on a Prisma 8 project.
 
 ### The deploy pipeline runs `db init`
 
 A Compute deploy (including every GitHub push-to-deploy build) runs
-`prisma-next contract emit` followed by **`prisma-next db init`** against the target
+`prisma contract emit` followed by **`prisma db init`** against the target
 branch database. Three consequences:
 
 **1. Additive migrations deploy themselves.** The EQL bundle install and the
@@ -341,7 +342,7 @@ additive-only *by policy*. A merge carrying `dropColumn` or `setNotNull` fails t
 build:
 
 ```text
-PN-CLI-4020: Migration planning failed
+Migration planning failed
 Operation "Set NOT NULL on "transaction"."amountEncrypted"" requires class
 "destructive", but policy allows only: additive
 ```
@@ -356,16 +357,28 @@ Deploy 3 merge (dual-write removal) is live**, so nothing still writes the
 plaintext column when it disappears:
 
 ```bash
-# 1. Mint a one-time connection URL for the PRODUCTION database
-npx @prisma/cli database list                       # identify the target — see below
-npx @prisma/cli database connection create <db_id>
+# 1. Create a one-time connection URL for the PRODUCTION database.
+# `connection create` prints the URL once, so save it. Step 2 uses it as
+# <connection-url-from-step-1>. The URL is a secret: do not log or commit it.
+prisma postgres list                        # identify the target — see below
+prisma postgres connection create <db_id> --name one-off-migration
 
 # 2. Apply the authored migration out-of-band, BEFORE merging the Deploy 4 PR
-npx prisma-next db update --db "<one-time-url>"
+# `db update` refuses to lose data until you name what goes. Preview with
+# --dry-run, then pass --delete once for each dropped field it lists.
+prisma db update --db "<connection-url-from-step-1>" --dry-run
+prisma db update --db "<connection-url-from-step-1>" --delete <Model.field>
 
 # 3. Remove the connection, then merge. `db init` sees no drift and passes.
-npx @prisma/cli database connection remove <connection_id>
+# `connection list` shows the id of the connection named one-off-migration.
+# `connection delete` asks you to confirm that id. With nobody at the
+# terminal, add: --confirm <connection_id>
+prisma postgres connection list <db_id>
+prisma postgres connection delete <connection_id>
 ```
+
+`connection create` prints the URL and not the connection id. Read the id from
+`connection list`, which shows each connection's name and id and no secret.
 
 Applying *before* the merge is strictly better than merging and recovering: the
 build passes on the first try. The deploy ordering is what makes the window
@@ -380,11 +393,11 @@ deploy will work.
 
 ### Identifying the production database
 
-`database list` shows one database per branch, and branch metadata is not a reliable
+`prisma postgres list` shows one database per branch, and branch metadata is not a reliable
 discriminator — entries can all report the same branch scope. Production is
 identified by its **name** (the primary/production database), not by list order and
 not by the entry named after your git branch. Confirm with
-`npx @prisma/cli database show <database> --json` before minting a connection.
+`prisma postgres show <database> --json` before minting a connection.
 
 Getting this wrong is quiet: applying a migration to a preview database **succeeds**,
 and the production deploy then fails with the identical error it failed with before.
@@ -424,9 +437,9 @@ Set both **before** the build, for **both** roles (preview and production):
 - Scale-to-zero: the first request after idle may cold-start or 404. Retry before
   diagnosing.
 
-### Authoring the Deploy 4 migration on Prisma Next
+### Authoring the Deploy 4 migration on Prisma 8
 
-`prisma-next migration plan` scaffolds `dropColumn` + `setNotNull` from the contract
+`prisma migration plan` scaffolds `dropColumn` + `setNotNull` from the contract
 diff, but the resulting migration has **no coverage guard** — and the usual remedy
 (a `dataTransform` that fills the nulls in SQL) is impossible here, because
 ciphertext cannot be produced in SQL and the plaintext source is dropped by the same
