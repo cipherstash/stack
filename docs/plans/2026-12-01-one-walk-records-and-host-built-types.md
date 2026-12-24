@@ -806,10 +806,10 @@ crate builds itself.
   nothing to compare. A field moved into it opens, unless the caller
   calls `expect(..)` or the label has its value in the declaration.
 - A changed label alone already fails with `Error::Aead`, because the
-  AAD differs. The check finds a whole field moved from the record of another tenant, when
-  the caller gives no value and calls no `expect(..)`. The record must
-  have another copy of the label for that: in another ciphertext field,
-  or in another element of a sequence field.
+  AAD differs. The check finds a whole field moved from the record of
+  another tenant, when the caller gives no value and calls no
+  `expect(..)`. The record must have another copy of the label for that:
+  in another ciphertext field, or in another element of a sequence field.
 - The check reads each copy that a ciphertext of the record reads: one
   in each ciphertext field, and one in each element of a field that is a
   `sequence()`. The copies are compared as values, not as bytes. A copy
@@ -836,13 +836,12 @@ The rules of an index:
 - `index(..)` takes an index that `IndexDeclaration` lists: `equality()`,
   the order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`,
   and the match index, `matching()`. An index goes on `ciphertext()`, or
-  on a ciphertext with an index, before any path.
-  The compiler refuses an index after a path, with the message of
-  `TakesAnIndex`.
+  on a ciphertext with an index, before any path. The compiler refuses an
+  index after a path, with the message of `TakesAnIndex`.
 - The term is derived from the same walk as the ciphertext, under the
   context of a term: the paths and the partitions. The term is written
-  after the outputs of the ciphertext, under `IndexSpec::output_key`, `eq`. A
-  test compares the term, byte for byte, with the term that the older
+  after the outputs of the ciphertext, under `IndexSpec::output_key`,
+  `eq`. A test compares the term, byte for byte, with the term that the older
   code derives under the same label.
 - A term alone, `equality().path(..)`, is a declaration. A term alone
   takes a partition and no bind.
@@ -865,8 +864,8 @@ or a reference to one, so an `Option` does not compile. An integer literal
 takes the type `T`.
 
 The compiler does not check a field of a record or an element of a
-sequence. There, the scalar is converted to `T`, as a record
-plan converts a value to the type of its field. A scalar that does not
+sequence. There, the scalar is converted to `T`, as a record plan
+converts a value to the type of its field. A scalar that does not
 convert is refused with `Reason::FieldType`. A null has no order term, so
 the index writes none. The ciphertext still seals the null.
 
@@ -994,8 +993,8 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
 
 A newtype that derives `Encrypt` has the shape of its inner type. The
 derive writes an impl of `recipher_aead::Transparent`, for the newtype and
-for a borrow of it. That impl names the inner type once, as `Inner`. `recipher-aead` has
-a blanket impl of `Scalar`, `EncryptSeq`, and `EncryptMap` over
+for a borrow of it. That impl names the inner type once, as `Inner`.
+`recipher-aead` has a blanket impl of `Scalar`, `EncryptSeq`, and `EncryptMap` over
 `Transparent`. Each blanket impl applies only when `Inner` has that
 shape. The method of `Transparent` is hidden, so only the derive
 implements the trait outside `recipher-aead`.
@@ -1114,10 +1113,10 @@ The impl for an owned `Option<T>` needs `T: Scalar` only. The other five
 walk `T` by reference. So each needs `T: EncryptRef` and `&T: Scalar`, and
 a `Protected` needs `T: Zeroize` too.
 
-An enum that derives `Encrypt` meets the first two. A derived newtype meets them only when a borrow of its
-inner type is a `Scalar`. A borrow of each scalar of `recipher-aead` is
-one. So an owned `Option` of such a newtype can be a `ScalarOrNull` when
-a borrowed one is not.
+An enum that derives `Encrypt` meets the first two. A derived newtype
+meets them only when a borrow of its inner type is a `Scalar`. A borrow of
+each scalar of `recipher-aead` is one. So an owned `Option` of such a
+newtype can be a `ScalarOrNull` when a borrowed one is not.
 
 The trait must be in the crate that has `Scalar`.
 `stack-encrypt` cannot write the impls for a trait of its own: the
@@ -1576,10 +1575,10 @@ A type that maps a row for an ORM is the place for a "not selected" state.
 Stack Encrypt does not define one.
 
 A record of a declaration follows the rule. The record opens the fields
-that the stored record has, and requests a key for those only. The opened map has no entry for a
-missing field. A stored record with no field of the record opens to an
-empty map, and requests no key. Each row of `sequence().each(record()..)`
-follows the rule on its own.
+that the stored record has, and requests a key for those only. The opened
+map has no entry for a missing field. A stored record with no field of the
+record opens to an empty map, and requests no key. Each row of
+`sequence().each(record()..)` follows the rule on its own.
 
 Two refusals still come before any key is requested. A value that is not
 a map is refused with `not_an_object`. A field of the declaration that is
@@ -1979,9 +1978,9 @@ second dependency.
 
 ### What the layout costs
 
-- **Public paths change.** `sem::*` becomes `index::*`, `json::*` becomes
-  `index::json::*`, and `field_reference` becomes
-  `query::field_reference`. `eql-bindings` uses all three.
+- **Public paths change.** `sem::*` is `index::*`. `json::*` is
+  `index::json::*`. `field_reference` becomes `query::field_reference`.
+  `eql-bindings` uses all three.
 - **The root loses 68 names.**
 - **Both designs exist for a time.** Today's combinators stay in
   `target/operations.rs` until they are deleted. New index code goes into
@@ -1993,7 +1992,8 @@ second dependency.
 ## Phase 1: the record path
 
 Issue #2085 tracks what has merged. The steps below give what is still to
-be built. Step numbers that have no section here are built.
+be built. Steps 1.1, 1.2, and 1.3 are built. Step 1.1 keeps a short
+section, because another plan refers to it.
 
 | Step | What | Depends on |
 |---:|---|---|
@@ -2157,9 +2157,9 @@ calls a visitor and builds no tree of its own. Go's reader and visitor are
 in `encrypt/frame`. The work that remains is the TypeScript half.
 
 The visitor has one method for each of the eight kinds of node. The kinds
-are a sealed leaf, a sequence, a map, the two empty markers, a passthrough,
-a term, and a label. A type embeds a default that refuses every kind, and writes only
-the methods for the shapes it stores.
+are a sealed leaf, a sequence, a map, the two empty markers, a
+passthrough, a term, and a label. A type embeds a default that refuses
+every kind, and writes only the methods for the shapes it stores.
 
 A visitor reads a map's entries in order. The reader skips an entry that the
 visitor does not read. The reader refuses a repeated key.
