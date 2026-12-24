@@ -311,6 +311,16 @@ describe('envCommand — a CTS refusal at session renewal', () => {
     )
   })
 
+  it('reports a token that did not verify as invalid_token, naming CS_CTS_HOST', async () => {
+    stubTokenFailure('INVALID_TOKEN', 'Invalid token: untrusted issuer')
+
+    await expectExit(envCommand({ name: 'x', json: true }), 1)
+
+    const event = lastJson()
+    expect(event).toMatchObject({ status: 'error', code: 'invalid_token' })
+    expect(event.hint).toMatch(/CS_CTS_HOST.*npx stash auth login/)
+  })
+
   it('leaves an ordinary session failure on session_invalid, with the login hint', async () => {
     stubTokenFailure('EXPIRED_TOKEN', 'Token expired')
 

@@ -385,7 +385,7 @@ async function mintCredentials(keyName: string): Promise<MintedCredentials> {
 
   // 2. Workspace region → CRN. The region in the workspace listing is
   //    server-authoritative (CTS derives it from the workspace's host), so
-  //    this works for self-hosted CTS too — no issuer-hostname parsing.
+  //    there is no issuer-hostname parsing.
   //    The list is validated loosely (only `id`), then OUR workspace
   //    strictly — an unrelated malformed entry must not block the mint.
   const wsResponse = await apiFetch(`${ctsBase}/api/workspaces`, token)

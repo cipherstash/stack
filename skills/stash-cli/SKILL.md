@@ -834,7 +834,13 @@ Things to know:
   branching on `code` is how an agent decides whether a re-login is worth
   attempting, and both of these answer no.
 
-  On `--json`, the remedy for either arrives in `hint`, not in `message`. See
+  **`invalid_token` means the token did not verify**: it did not come from the
+  CipherStash auth server for the workspace's region. Unset `CS_CTS_HOST` if it
+  is set, *then* run `stash auth login`; with it still set, a new login gets
+  another refused token. The CLI does not work with a mock or self-hosted auth
+  server.
+
+  On `--json`, the remedy for any of these arrives in `hint`, not in `message`. See
   the `stash-auth` skill for the full taxonomy.
 - **`--json` + `--write` compose**: the file is written and the JSON
   confirmation (`{ status: "written", path, … }`) is deliberately
