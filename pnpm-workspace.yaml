@@ -188,6 +188,14 @@ overrides:
   # a re-resolve can bring a vulnerable terser back. Remove it once vite's own
   # peer range starts at 5.51.3 or later.
   'terser@>=5.0.0 <5.51.3': '5.51.3'
+  # #309-#330 (CVE-2026-140252 and 21 others) — tar >=7 <8.0.2, patched 8.0.2
+  # (published 2026-11-28); there is no patched 7.x. Reached only through
+  # prisma > @prisma/compute-sdk > @vercel/nft > @mapbox/node-pre-gyp, all
+  # development dependencies here. node-pre-gyp declares ^7.4.0, and its
+  # `install` command cannot unpack with tar 8 (`extract` returns a promise, not
+  # a stream). Nothing here runs that command: nft only looks binaries up. Remove
+  # this once node-pre-gyp accepts a patched tar.
+  'tar@>=7.0.0 <8.0.2': '8.0.2'
 
 # Supply-chain hardening — see skills/stash-supply-chain-security/
 # 7 days in minutes; mirrors the Dependabot cooldown so manual + automated

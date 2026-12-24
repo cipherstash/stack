@@ -167,7 +167,7 @@ describe('supply chain — pnpm configuration', () => {
     ).toBe(runner)
   })
 
-  it('security overrides stay range-scoped and remain a small allowlist (≤14 entries)', () => {
+  it('security overrides stay range-scoped and remain a small allowlist (≤15 entries)', () => {
     // Every override must be scoped to the advisory's vulnerable range
     // (`pkg@<range>`), never a blanket `pkg` pin — a blanket pin silently
     // rewrites versions outside the vulnerable range forever. The count cap
@@ -176,7 +176,7 @@ describe('supply chain — pnpm configuration', () => {
       overrides?: Record<string, string>
     }
     const selectors = Object.keys(ws.overrides ?? {})
-    expect(selectors.length).toBeLessThanOrEqual(14)
+    expect(selectors.length).toBeLessThanOrEqual(15)
     for (const selector of selectors) {
       // A version-scoped selector has an `@` after the package name
       // (position > 0 handles `@scope/pkg@range`).
