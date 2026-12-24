@@ -172,6 +172,8 @@ export interface OidcFederationStrategyOptions {
    * local mock auth server — overriding region service discovery. Scoped to
    * this strategy alone. In wasm there is no `CS_CTS_HOST` env fallback, so
    * this is the only way to target a host other than the region-discovered one.
+   * Tokens from any other CTS are refused unless
+   * {@link skipTokenVerification} is `true`.
    */
   baseUrl?: string;
   /**

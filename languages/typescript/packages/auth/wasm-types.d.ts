@@ -91,7 +91,8 @@ export declare class AccessKeyStrategy {
    *
    * Every token is verified against the CTS for the CRN's region, unless
    * `skipTokenVerification` is `true`. Skip it only for a CTS you control,
-   * such as a local mock.
+   * such as a local mock. A value that is not a boolean, `null` or `undefined`
+   * throws a `TypeError`.
    */
   static create(
     workspaceCrn: string,
@@ -125,7 +126,8 @@ export declare class OidcFederationStrategy {
    * many distinct JWTs keep a CTS token (1024 unless set; `0` caches nothing).
    *
    * Tokens are verified against the CTS for the CRN's region whatever
-   * `baseUrl` says, unless `skipTokenVerification` is `true`.
+   * `baseUrl` says, unless `skipTokenVerification` is `true`. A value that is
+   * not a boolean, `null` or `undefined` throws a `TypeError`.
    */
   static create(
     workspaceCrn: string,

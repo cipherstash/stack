@@ -265,6 +265,20 @@ impl AccessKeyStrategyInner {
     }
 }
 
+/// Whether the caller passed `true` to skip verification.
+///
+/// Taken as a `JsValue` because wasm-bindgen turns an `Option<bool>` argument
+/// into a boolean by truthiness, so the string `"false"` would skip it.
+/// Anything that is not a boolean, `null` or `undefined` is refused.
+fn opts_out(skip_token_verification: &JsValue) -> Result<bool, JsValue> {
+    if skip_token_verification.is_null() || skip_token_verification.is_undefined() {
+        return Ok(false);
+    }
+    skip_token_verification
+        .as_bool()
+        .ok_or_else(|| js_sys::TypeError::new("skipTokenVerification must be a boolean").into())
+}
+
 #[wasm_bindgen]
 pub struct AccessKeyStrategy {
     inner: AccessKeyStrategyInner,
@@ -286,14 +300,14 @@ impl AccessKeyStrategy {
     pub fn create(
         workspace_crn: String,
         access_key: String,
-        skip_token_verification: Option<bool>,
+        skip_token_verification: JsValue,
     ) -> Result<AccessKeyStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let key: stack_auth::AccessKey = access_key
             .parse()
             .map_err(|e| to_js_error(AuthError::from(e)))?;
         let mut builder = stack_auth::AccessKeyStrategy::builder(crn, key);
-        if skip_token_verification == Some(true) {
+        if opts_out(&skip_token_verification)? {
             builder = builder.skip_token_verification();
         }
         let inner = builder.build().map_err(to_js_error)?;
@@ -319,7 +333,7 @@ impl AccessKeyStrategy {
         access_key: String,
         load_token: js_sys::Function,
         save_token: js_sys::Function,
-        skip_token_verification: Option<bool>,
+        skip_token_verification: JsValue,
     ) -> Result<AccessKeyStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let key: stack_auth::AccessKey = access_key
@@ -330,7 +344,7 @@ impl AccessKeyStrategy {
             save: save_token,
         };
         let mut builder = stack_auth::AccessKeyStrategy::builder(crn, key);
-        if skip_token_verification == Some(true) {
+        if opts_out(&skip_token_verification)? {
             builder = builder.skip_token_verification();
         }
         let inner = builder
@@ -427,7 +441,7 @@ impl OidcFederationStrategy {
         get_jwt: js_sys::Function,
         base_url: Option<String>,
         cache_capacity: Option<u32>,
-        skip_token_verification: Option<bool>,
+        skip_token_verification: JsValue,
     ) -> Result<OidcFederationStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let mut builder =
@@ -437,7 +451,7 @@ impl OidcFederationStrategy {
         if let Some(capacity) = cache_capacity {
             builder = builder.cache_capacity(capacity as usize);
         }
-        if skip_token_verification == Some(true) {
+        if opts_out(&skip_token_verification)? {
             builder = builder.skip_token_verification();
         }
         let inner = builder.build().map_err(to_js_error)?;
@@ -466,7 +480,7 @@ impl OidcFederationStrategy {
         save_token: js_sys::Function,
         base_url: Option<String>,
         cache_capacity: Option<u32>,
-        skip_token_verification: Option<bool>,
+        skip_token_verification: JsValue,
     ) -> Result<OidcFederationStrategy, JsValue> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let store = JsTokenStore {
@@ -480,7 +494,7 @@ impl OidcFederationStrategy {
         if let Some(capacity) = cache_capacity {
             builder = builder.cache_capacity(capacity as usize);
         }
-        if skip_token_verification == Some(true) {
+        if opts_out(&skip_token_verification)? {
             builder = builder.skip_token_verification();
         }
         let inner = builder
@@ -679,6 +693,22 @@ mod tests {
         assert_eq!(error_code_of(&err), "INVALID_TOKEN");
     }
 
+    #[wasm_bindgen_test]
+    fn only_true_skips_verification() {
+        for verifies in [JsValue::UNDEFINED, JsValue::NULL, JsValue::FALSE] {
+            assert_eq!(opts_out(&verifies), Ok(false), "{verifies:?}");
+        }
+        assert_eq!(opts_out(&JsValue::TRUE), Ok(true));
+        for refused in [JsValue::from_str("false"), JsValue::from_f64(1.0)] {
+            let err = expect_js_err(AccessKeyStrategy::create(
+                VALID_CRN.to_string(),
+                VALID_KEY.to_string(),
+                refused,
+            ));
+            assert!(err.is_instance_of::<js_sys::TypeError>(), "got {err:?}");
+        }
+    }
+
     const VALID_CRN: &str = "crn:ap-southeast-2.aws:ZVATKW3VHMFG27DY";
     const VALID_KEY: &str = "CSAKtestKeyId.testKeySecret";
 
@@ -687,7 +717,7 @@ mod tests {
         let err = expect_js_err(AccessKeyStrategy::create(
             "not-a-crn".to_string(),
             VALID_KEY.to_string(),
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
@@ -697,14 +727,18 @@ mod tests {
         let err = expect_js_err(AccessKeyStrategy::create(
             VALID_CRN.to_string(),
             "not-a-valid-key".to_string(),
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_ACCESS_KEY");
     }
 
     #[wasm_bindgen_test]
     fn access_key_strategy_accepts_valid_inputs() {
-        let result = AccessKeyStrategy::create(VALID_CRN.to_string(), VALID_KEY.to_string(), None);
+        let result = AccessKeyStrategy::create(
+            VALID_CRN.to_string(),
+            VALID_KEY.to_string(),
+            JsValue::UNDEFINED,
+        );
         assert!(result.is_ok());
     }
 
@@ -725,7 +759,7 @@ mod tests {
             VALID_KEY.to_string(),
             empty_load_fn(),
             noop_save_fn(),
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(
             error_code_of(&err),
@@ -741,7 +775,7 @@ mod tests {
             "not-a-valid-key".to_string(),
             empty_load_fn(),
             noop_save_fn(),
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(
             error_code_of(&err),
@@ -757,7 +791,7 @@ mod tests {
             VALID_KEY.to_string(),
             empty_load_fn(),
             noop_save_fn(),
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(
             result.is_ok(),
@@ -815,7 +849,7 @@ mod tests {
             jwt_fn("h.p.s"),
             None,
             None,
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
@@ -832,7 +866,7 @@ mod tests {
             jwt_fn("h.p.s"),
             None,
             None,
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
@@ -844,7 +878,7 @@ mod tests {
             jwt_fn("h.p.s"),
             None,
             None,
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -857,7 +891,7 @@ mod tests {
             jwt_fn("h.p.s"),
             Some("https://cts.example.com".to_string()),
             None,
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -871,7 +905,7 @@ mod tests {
             jwt_fn("h.p.s"),
             Some(String::new()),
             None,
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -884,7 +918,7 @@ mod tests {
             jwt_fn("h.p.s"),
             Some("not a url".to_string()),
             None,
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_URL");
     }
@@ -897,7 +931,7 @@ mod tests {
             jwt_fn("h.p.s"),
             None,
             Some(0),
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -911,7 +945,7 @@ mod tests {
             noop_save_fn(),
             None,
             None,
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_CRN");
     }
@@ -925,7 +959,7 @@ mod tests {
             noop_save_fn(),
             None,
             None,
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -941,7 +975,7 @@ mod tests {
             noop_save_fn(),
             Some("https://cts.example.com".to_string()),
             None,
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -957,7 +991,7 @@ mod tests {
             noop_save_fn(),
             Some(String::new()),
             None,
-            None,
+            JsValue::UNDEFINED,
         );
         assert!(result.is_ok());
     }
@@ -972,7 +1006,7 @@ mod tests {
             noop_save_fn(),
             Some("not a url".to_string()),
             None,
-            None,
+            JsValue::UNDEFINED,
         ));
         assert_eq!(error_code_of(&err), "INVALID_URL");
     }

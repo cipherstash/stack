@@ -240,9 +240,46 @@ describe.skipIf(!existsSync(WASM_SHIM))('wasm-inline strategies', () => {
     )
   })
 
-  it('fetches the signing keys once for many strategies', () => {
-    // An adapter builds a strategy per request. Every strategy above lives in
-    // this process and trusts one issuer, so they share one fetch.
-    expect(keyFetches).toBe(1)
+  it('fetches the signing keys once for many strategies', async () => {
+    // An adapter builds a strategy per request. Each strategy here trusts the
+    // same issuer, so they share one fetch, whether it was made here or by an
+    // earlier test in this process.
+    const wasm = await import('../wasm-inline.mjs')
+    stubCts(trusted)
+    expect(await outcome(strategies[0][1](wasm))).toBe('ok')
+    const fetchesBefore = keyFetches
+    expect(fetchesBefore).toBeGreaterThan(0)
+
+    for (const [name, create] of strategies) {
+      expect(await outcome(create(wasm)), name).toBe('ok')
+    }
+
+    expect(keyFetches).toBe(fetchesBefore)
+  })
+
+  it('replaces a stored token that is refused, in the same call', async () => {
+    // csFederate frees its strategy after one call, so a refused cookie would
+    // otherwise be loaded and refused again on every request.
+    const wasm = await import('../wasm-inline.mjs')
+    let saved: string | null = null
+    const shared = {
+      load: async () => saved,
+      save: async (json: string) => {
+        saved = json
+      },
+    }
+    const create = (options: Options) =>
+      wasm.OidcFederationStrategy.create(WORKSPACE_CRN, async () => 'a.b.c', {
+        store: shared,
+        ...options,
+      })
+    stubCts(forger)
+    expect(await outcome(create({ skipTokenVerification: true }))).toBe('ok')
+    const refused = saved
+    expect(refused).not.toBeNull()
+
+    stubCts(trusted)
+    expect(await outcome(create({}))).toBe('ok')
+    expect(saved).not.toBe(refused)
   })
 })

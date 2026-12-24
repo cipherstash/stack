@@ -286,7 +286,9 @@ Helper that returns a `TokenStore` backed by an HTTP-only cookie. Works in any r
 
 ## Token verification
 
-Every strategy verifies the service token CTS issues before handing it out. The token must be signed by a key published by the CTS for your workspace's region, name that CTS as its issuer, be unexpired, and be for your workspace. A token that fails is refused: `getToken()` resolves to `failure.type === "INVALID_TOKEN"`.
+Every strategy verifies the service token CTS issues before handing it out. The token must be signed by a key published by the CTS for your workspace's region, name that CTS as its issuer, be unexpired, and be for your workspace. A token that fails is refused: `getToken()` resolves to `failure.type === "WORKSPACE_MISMATCH"` for a genuine token of another workspace, and `"INVALID_TOKEN"` for any other. A token loaded from a `store` is verified too, and one that fails is replaced by a fresh one in the same call.
+
+The strategy `csAuthHeader` returns is the exception. It hands on the token in the request header as it is, because the middleware verified that token when it warmed it, so what it returns is only as trustworthy as [the header](#nextjs-app-router-adapter--cipherstashauthnext).
 
 `baseUrl` and `CS_CTS_HOST` change where tokens are requested, never which CTS is trusted. A redirected auth URL therefore cannot hand your app a token that sends its key requests to someone else's ZeroKMS. It also means the tokens of a local mock or self-hosted CTS are refused. To use one, pass `skipTokenVerification: true`:
 
