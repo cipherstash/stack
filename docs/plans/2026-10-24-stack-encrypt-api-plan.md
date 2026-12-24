@@ -203,7 +203,7 @@ derive seals each encrypted field under its own context, such as
 requests.
 
 ```rust
-use stack_encrypt::sem::EqualityTerm;
+use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::target::{DecryptSource, EncryptTarget};
 use stack_encrypt::{Ciphertext, DecryptFrom, EncryptInto};
 use zeroize::Zeroize;
@@ -1172,7 +1172,7 @@ assertions, in a testing package.
 // Not on `next` yet: the `testing` feature and `assert_context!`.
 #[cfg(test)]
 mod tests {
-    use stack_encrypt::testing::assert_context;
+    use stack_encrypt::assert_context;
 
     #[test]
     fn email_is_scoped_to_the_tenant_and_bound_to_the_row() {
@@ -2183,7 +2183,7 @@ table.
 - **Why.** Two APIs for the same job make the right one hard to find.
 - **Done already.** The first
   pull request for #1488 makes `Planned` the one lowering of a data plan:
-  `dynamic::planned::compose` and `opening` build each field's combinator
+  `dynamic::record::planned::compose` and `opening` build each field's combinator
   from the parsed plan, and `encrypt_with`, `decrypt_with`, `contexts()`
   and the checks read them. The dynamic path no longer uses the plan
   builder. `encrypt_with` and `decrypt_with` build a `Planned` and run
@@ -2327,7 +2327,7 @@ review. The rules are the query artifact's.
      declaration. There is no second table in the dynamic path, and no
      third in `eql-bindings`.
   4. Refusals are part of deriving the term. They are written once, in
-     the `sem` functions, for both paths.
+     the `index` functions, for both paths.
   5. The typed path is strict at compile time. The dynamic path checks
      the same rules at run time. Both lower to the same functions.
   6. Rust is the superset. The dynamic path is a named subset.
@@ -2346,7 +2346,7 @@ review. The rules are the query artifact's.
   operators.
 - **`check_query` stays, for Go.** The Go SDK promises to refuse a bad
   query before it resolves a keyset, and calls `dynamic::check_query` for
-  that. It becomes a thin call into the `sem` functions, with no cipher.
+  that. It becomes a thin call into the `index` functions, with no cipher.
   The typed path has no separate check step: a saving on the error path
   alone does not justify a trait method.
 - **The order of the work.** Four steps, each shippable on its own, each
@@ -2364,7 +2364,7 @@ review. The rules are the query artifact's.
      stored under such a declaration still opens once the index is removed
      from the plan, because opening ignores a stored term the plan does
      not declare.
-  2. Derivation once, refusals once. The `sem` query functions, the
+  2. Derivation once, refusals once. The `index::query` functions, the
      analyzer in place of `MatchCase`, and `Match<Dynamic>` arrive.
      `check`, `verifier`, `admit`, `QueryToken`, `check_input`, and the
      second tokenisation go. This is the `!` commit. It closes #1318 and
@@ -2384,7 +2384,7 @@ review. The rules are the query artifact's.
   `.via`. The `MatchConfig` documentation says a field and its query agree "by
   construction". That is true only for one-value plans today. Both
   are amended, not contradicted in silence.
-- **Tracked in.** Steps 1 and 2 are done: #1279, #1318, #1317 and #1233 are closed. They brought `prepare`, the `sem::query` rules and `Op`, and dropped `Matches`'s case parameter. The analyzer of "Match configuration: one analyzer" is its own work (#1673). Step 3 is done apart from its clean-up: the field references and `Planned` (#1486, closed), and the removal of `DefaultIndex` and `.via` (#1666). #1671 removes `PlanError::IndexOptions` and the six other variants nothing raised, and amends ADR-0009 and the `MatchConfig` documentation. Step 4 is issue #1672, open.
+- **Tracked in.** Steps 1 and 2 are done: #1279, #1318, #1317 and #1233 are closed. They brought `prepare`, the `index::query` rules and `Op`, and dropped `Matches`'s case parameter. The analyzer of "Match configuration: one analyzer" is its own work (#1673). Step 3 is done apart from its clean-up: the field references and `Planned` (#1486, closed), and the removal of `DefaultIndex` and `.via` (#1666). #1671 removes `PlanError::IndexOptions` and the six other variants nothing raised, and amends ADR-0009 and the `MatchConfig` documentation. Step 4 is issue #1672, open.
 - **Finished when** these are all true:
   - every index's operators appear in one declaration, and a test shows
     the typed and dynamic lookups agree on every index;
