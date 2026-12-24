@@ -3,9 +3,15 @@ status: accepted
 date: 2026-11-21
 revised: 2026-11-22
 extends: ADR-0012
+amended: 2026-12-23, the combinators
 ---
 
 # An operation reads the plaintext by reference, and at most one takes it
+
+> **Amended 2026-12-23.** This record describes the combinators in
+> `target/`. The declarations of the one-walk plan replace them
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`, step
+> 1.4).
 
 ## Summary
 

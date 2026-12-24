@@ -1,6 +1,6 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 18 December 2026. The decisions in
+Status: draft, 1 December 2026, updated 24 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
 A design review on 8 December 2026 changed the declaration design.
@@ -13,7 +13,7 @@ Dan Draper answered every open design question of step 1.4 on 17 December
 change says so.
 
 A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
-PR is not for merging. The table in [Groundwork](#groundwork) says which
+PR was not for merging. It was closed without merging. The table in [Groundwork](#groundwork) says which
 groundwork pull requests exist. Part of step 1.4 is built and merged into
 `next`: see [1.4 One walk: declarations](#14-one-walk-declarations).
 
@@ -99,7 +99,7 @@ The format of a stored type is written once for each language.
 | AAD | Additional authenticated data: bytes that a leaf is sealed under and must be opened under. Here they come from the leaf's context and its place in the tree |
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
 | Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
-| Spike | Code written to test the design, in draft PR #2043. It is not for merging |
+| Spike | Code written to test the design, in draft PR #2043. It was not for merging. It was closed without merging |
 | G1 to G9 | The nine groundwork pull requests. See [Groundwork](#groundwork) |
 
 ## Decisions
@@ -123,7 +123,7 @@ Decisions by Dan Draper:
 - The public API may change.
 - Decrypt needs only what opens. A stored value that has no term still
   decrypts. Decided on 5 December 2026.
-- A match filter is built the same way in every EQL type. Text that cuts
+- A match filter is built the same way in every EQL type. Text that gives
   no token is stored with the empty filter, in `TextMatch` as in
   `TextSearch`. Decided on 5 December 2026.
 - `vitaminc-prf` and `vitaminc-ore` move into this repository. Decided on 5
@@ -305,9 +305,9 @@ date. [A declaration](#a-declaration) has the detail:
   - Replaced on 17 December 2026: the compiler refuses a label whose value
     has no stored form, so `label_kind` goes. A context that is too long
     for a key descriptor is still refused after the walk, until #1566.
-    The check of a label is built, in the pull request of item 5 of the
-    stack in [1.4 One walk: declarations](#14-one-walk-declarations). Not
-    merged yet.
+    The check of a label is built in PR #2131, item 5 of the stack in
+    [1.4 One walk: declarations](#14-one-walk-declarations). It was
+    merged on 20 December 2026.
 - The depth of a type, and the type that its null stands for, stay on
   `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
   December 2026 that they are in a trait with no sink.
@@ -402,7 +402,7 @@ question of step 1.4. [A declaration](#a-declaration) and
   - So no public call is refused with `label_kind` after the walk. The
     other refusal after the walk is a context that is too long for a key
     descriptor. That refusal goes with issue #1566.
-  - Built, in the pull request of item 5 of the stack. Not merged yet.
+  - Built in PR #2131, merged on 20 December 2026.
 - **A record refuses a stored record whose copies of one label differ.**
   - When a partition or a bind that is a label is on the record, each
     ciphertext field stores a copy of the label. A passthrough field has
@@ -421,7 +421,7 @@ question of step 1.4. [A declaration](#a-declaration) and
     `expect(..)`. The record must have another copy of the label for
     that: in another ciphertext field, or in another element of a
     sequence field.
-  - Built, in the pull request of item 5 of the stack. Not merged yet.
+  - Built in PR #2131, merged on 20 December 2026.
 - **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
   `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
   `RecordDeclaration` is an intentional design: only a record has those
@@ -439,7 +439,7 @@ question of step 1.4. [A declaration](#a-declaration) and
   - The JSON form stays. JSON has no width for an integer, so a JSON
     number is read as 64 bits. The `Serialize` impl still refuses to write
     to JSON a value that JSON would read back as another value.
-  - Built, in the pull request of item 7 of the stack. Not merged yet.
+  - Built in PR #2135, merged on 21 December 2026.
     `DynamicValue` reads an integer of every width from a frame. The
     context of a dynamic call and the older plan keep their reader. That
     reader takes 32 and 64 bits only. So no conformance file changes.
@@ -474,7 +474,7 @@ question of step 1.4. [A declaration](#a-declaration) and
     readers in the Rust tests, the derive, and Go.
   - An EQL identifier is a table and a column. The identifier then maps to
     a path of two segments that is a label.
-  - Built, in the pull request of item 6 of the stack. Not merged yet.
+  - Built in PR #2133, merged on 21 December 2026.
     `segment!` and the data form refuse a segment that breaks the rule of
     20 December 2026 below. The attributes of the older derive keep the
     rule of the key descriptor.
@@ -702,6 +702,11 @@ has no path. The key descriptor escapes a segment that its own rule does not all
 as `2fa_secret`, as it does today. The code for it comes with the
 targets.
 
+Decided on 24 December 2026: an EQL value takes its path from its
+declaration, as every other value does. The path must also be a label.
+A visitor builds the EQL identifier from that label. The caller does not
+give the path.
+
 A changed name in the declaration is a different act. It changes the path,
 so old rows stop opening. The Go SDK's guide says not to do it
 (`languages/golang/cmd/stashgen/README.md:95`).
@@ -753,9 +758,9 @@ are the same thing.
 |---|---|---|---|
 | Operation | `ciphertext()` | Seal the value | Yes |
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
-| Operation | `json_tree()` | Seal a document as a JSON tree | Encryption and decryption, in the pull request of #2162. Its queries, in a second pull request of #2162 |
+| Operation | `json_tree()` | Seal a document as a JSON tree | Yes. Encryption and decryption in PR #2163, and its queries in PR #2166. Both were merged on 24 December 2026 |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. The match index, `matching()`, in the pull request of #2160. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | Yes. The equality index in PR #2137, merged on 21 December 2026. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in PR #2158, merged on 23 December 2026. The match index, `matching()`, in PR #2161, merged on 24 December 2026. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
@@ -865,8 +870,8 @@ value of a label. A partition or a bind that is not a label still takes
 one.
 
 The trait for this is `context::LabelValue`. Dan confirms the name in the
-pull request of item 5 of the stack. The check is built, in that pull
-request, and not merged yet. A labelled `TenantId` or `UniqueId` takes an
+pull request of item 5 of the stack. The check is built in that pull
+request, PR #2131, merged on 20 December 2026. A labelled `TenantId` or `UniqueId` takes an
 integer, text in a `NonEmpty`, bytes in a `NonEmpty`, an integer in a
 `NonEmpty`, or a `DynamicValue`. So no public call is refused with
 `label_kind` after the walk. `frame_of` keeps the refusal, for an outer
@@ -905,8 +910,8 @@ Only a label whose context had no form was refused, with `label_kind`.
   field's own is not compared. A record with one ciphertext field has
   nothing to compare. A field moved into it opens, unless the caller
   calls `expect(..)` or the label has its value in the declaration.
-- That check was decided on 17 December 2026. The check is built, in the
-  pull request of item 5 of the stack, and not merged yet. A changed label
+- That check was decided on 17 December 2026. The check is built in
+  PR #2131, item 5 of the stack, merged on 20 December 2026. A changed label
   alone already fails with `Error::Aead`, because the AAD differs. The
   check finds a whole field moved from the record of another tenant, when
   the caller gives no value and calls no `expect(..)`. The record must
@@ -921,7 +926,8 @@ Only a label whose context had no form was refused, with `label_kind`.
 
 An EQL identifier is a label of a path. The identifier is in the context of
 the query terms. It is also in the output. A table and a column map to a
-path of two segments. Decided on 17 December 2026.
+path of two segments. Decided on 17 December 2026. See also the
+decision of 24 December 2026 in [The design](#the-design).
 
 **A field.** A value with a ciphertext and an equality term is one
 declaration:
@@ -933,10 +939,13 @@ let email = ciphertext().index(equality()).path(segment!("email"));
 The result takes a bind, because the ciphertext does. The term is never
 derived under the bind.
 
-Built in the pull request of #2136, for the equality index:
+Built in PR #2137 (issue #2136), merged on 21 December 2026, for the
+equality index:
 
-- `index(..)` takes an index that `IndexDeclaration` lists. Today that is
-  `equality()`: the index type `Equality` as an operation. An index goes
+- `index(..)` takes an index that `IndexDeclaration` lists. In that pull
+  request it was `equality()`: the index type `Equality` as an operation.
+  Today the list also has the order indexes, `ore::<T>()`, `ope::<T>()`,
+  and `ore_block::<T>()`, and the match index, `matching()`. An index goes
   on `ciphertext()`, or on a ciphertext with an index, before any path.
   The compiler refuses an index after a path, with the message of
   `TakesAnIndex`.
@@ -1058,8 +1067,8 @@ a value on 16 December 2026.
 The change is built, and merged into `next` in three pull requests:
 PR #2114, PR #2115, and PR #2116, on top of PR #2106.
 [The order of work](#14-one-walk-declarations) says what each has. The
-clean-up of the sink traits is built, in the pull request of item 4 of the
-stack. It is not merged yet.
+clean-up of the sink traits is built in PR #2129, item 4 of the stack. It
+was merged on 20 December 2026.
 
 A spike tested it, as a module of `recipher-aead` on the local branch
 `spike/sink-traits-by-shape`. The spike is not merged. It has one file for
@@ -1361,8 +1370,8 @@ Not built, and not decided:
   takes every width from `u8` to `u128`. A frame read fewer.
   - Replaced on 17 December 2026: decided. A declaration as data takes 8,
     16, 32, 64, and 128 bits, as Rust does. A JSON number is still read as
-    64 bits, because JSON has no width for an integer. Built, in the pull
-    request of item 7 of the stack. Not merged yet.
+    64 bits, because JSON has no width for an integer. Built in PR #2135,
+    merged on 21 December 2026.
 
 The older plan, in `dynamic/record/`, is not moved to this form yet.
 Today it stores a field whose value is a list or a map as one tree under
@@ -1381,7 +1390,7 @@ when the plan moves:
 |---|---|---|---|
 | Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
 | Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
-| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in the pull request of #2136. The orderings, in the pull request of #2138: `Lt`, `Lte`, `Gt`, `Gte`, and `Between`. Not for a field of a record |
+| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in PR #2137, merged on 21 December 2026. The orderings, in PR #2158, merged on 23 December 2026: `Lt`, `Lte`, `Gt`, `Gte`, and `Between`. Not for a field of a record |
 
 The query is built on the traits of decision record 0009, with no second
 table of which index answers which operator:
@@ -1394,6 +1403,12 @@ table of which index answers which operator:
 - `index(..)` joins the answers of a declaration's indexes, with `Yes`
   and `No`. A second `Yes` for one operator does not compile, and the
   error names the operator.
+  - The order index of every declared type except text answers `op::Eq`.
+    So an order index and `equality()` in one declaration do not compile,
+    in either order: `ciphertext().index(equality()).index(ore::<u32>())`.
+    Only an order index of text takes `equality()` beside it. Its order
+    terms fold case and accents, so it does not answer `op::Eq`. Decision
+    record 0009 states the rule, in its amendment of 23 December 2026.
 - `query::<Op>()` returns the declaration of the query. The declaration
   is the index that answers `Op`, in its query form (`IndexQuery`). The
   query has the same paths and partitions, and no bind. The output of the
@@ -1520,7 +1535,8 @@ moves is not decided.
 ## What was checked
 
 Three experiments ran. The first two are on local branches. The third is
-draft PR #2043. None of them is for merging.
+draft PR #2043. None of them is for merging. PR #2043 was closed without
+merging.
 
 **One walk of a record.** Four tests, with no change to a trait in
 `vitaminc-aead`:
@@ -1679,9 +1695,9 @@ is requested. They are open, not decided:
 
 Replaced on 17 December 2026: both are decided. The compiler refuses a
 label whose value has no stored form, so no public call is refused with
-`label_kind` after the walk. That check is built, in the pull request of
-item 5 of the stack in [1.4 One walk: declarations](#14-one-walk-declarations),
-and not merged yet. The check of the key descriptor stays after the walk
+`label_kind` after the walk. That check is built in PR #2131, item 5 of
+the stack in [1.4 One walk: declarations](#14-one-walk-declarations). It
+was merged on 20 December 2026. The check of the key descriptor stays after the walk
 until #1566.
 
 ### A row that comes back in part
@@ -1809,7 +1825,7 @@ remove the resolver. Steps 1.1 to 1.5 do not wait for them.
 |---|---|
 | A JSON search type built in Go or TypeScript | The hard case. `packages/eql/crates/eql-bindings/src/v4/json_tree.rs` is 1,050 lines, about 880 of them outside tests. Today's tree has nothing to build the type from. See below |
 | The order types: `ob`, `op`, and `between` with its two terms | A second kind of term, and a query of two terms. The check needs only today's tree and the experiment's deserializer |
-| `TextSearch` | Its filter is the filter of `TextMatch`, with one difference: text that cuts no token. See below. The check needs only today's tree and the experiment's deserializer |
+| `TextSearch` | Its filter is the filter of `TextMatch`, with one difference: text that gives no token. See below. The check needs only today's tree and the experiment's deserializer |
 
 Each check is done when the host type builds the bytes Rust builds.
 
@@ -1861,10 +1877,10 @@ match options (`packages/eql/crates/eql-bindings/src/encryption.rs:472` and
 filters have one JSON schema
 (`packages/eql/crates/eql-bindings/src/v4/mod.rs:126`).
 
-The types differ only for text that cuts no token: empty text, one letter,
+The types differ only for text that gives no token: empty text, one letter,
 or separators alone.
 
-| Type | Text that cuts no token |
+| Type | Text that gives no token |
 |---|---|
 | `TextMatch` | Refused with `EmptyTermText` (`encryption.rs:434`) |
 | `TextSearch` and `TextSearchOre` | Stored with an empty filter (`encryption.rs:498`) |
@@ -1885,7 +1901,7 @@ already stores such text that way
 
 The rule changes no query. EQL finds a stored filter only when it contains
 the query's filter. A query that Stack Encrypt builds never has an empty
-filter: the query refuses text that cuts no token (`v4/mod.rs:113`). So no
+filter: the query refuses text that gives no token (`v4/mod.rs:113`). So no
 such query finds a stored empty filter.
 
 A query operand built by hand needs a second change. Before G8, an
@@ -1901,10 +1917,11 @@ terms.
 
 ## Crate layout
 
-`stack-encrypt` and `vitaminc-aead` are hard to follow today. The numbers
-are from branch `spike/one-sink`.
+`stack-encrypt` and `recipher-aead` are hard to follow today. The numbers
+are from branch `spike/one-sink`, where `recipher-aead` was still named
+`vitaminc-aead`.
 
-| | `stack-encrypt` | `vitaminc-aead` |
+| | `stack-encrypt` | `recipher-aead` |
 |---|---:|---:|
 | Source files | 68 | 35 |
 | Lines of code and docs | 45,700 | 9,400 |
@@ -1932,8 +1949,9 @@ Each rule is a test that can be applied to any file.
 3. **The declaration design is laid out as `core::iter` is:** a `traits/`
    folder, an `operations/` folder, and an `adapters/` folder with one file
    for each adapter.
-4. **One index is in one place:** its operation, its term, and the
-   operators it answers.
+4. **One index is in one place:** its entry point, its term, and the
+   operators it answers. The `.index(..)` adapter and the traits that an
+   index implements are in `encrypt`. `encrypt` names no concrete index.
 5. **A module uses only the modules below it.**
 6. **A test block longer than about 300 lines moves to a sibling
    `tests.rs`.**
@@ -1950,7 +1968,7 @@ encrypt/        a plaintext becomes encrypted
 decrypt/        an encrypted value becomes a plaintext
 query/          a typed query becomes an encrypted query term
 
-index/          each index: its operation, its term, what it answers
+index/          each index: its entry point, its term, what it answers
 operator/       the operators a query can ask (Eq, Lt, Matches, ..)
 cipher/         the client, its keysets, the key requests of one call, and
                 the AES-256-GCM functions that seal and open a leaf
@@ -2002,10 +2020,12 @@ query/
 index/
   mod.rs        Index, Indexes, IndexSpec, Encrypted<Terms>, indexed()
   supports.rs   which operators an index answers
-  equality.rs   Equality, equality(), EqualityTerm
-  matching/     Match, matching(), MatchTerms; tokenize.rs
-  order.rs      Ore, Ope, OreBlock, their operations and terms
-  json/         the JSON tree: JsonTree, json_tree(), its walk, its seal, its queries
+  equality/     equality(), Equality, EqualityTerm
+  matching/     matching(), MatchIndex and its token filters, MatchTerms;
+                tokenize.rs
+  order/        ore(), ope(), ore_block(): Ore, Ope, OreBlock, their terms
+  json/         the JSON tree: JsonTree, its walk, its seal, its queries.
+                Where json_tree() goes is an open question
   term_error.rs
 
 cipher/
@@ -2042,10 +2062,13 @@ Three points about `encrypt/`:
   `encrypt_into_with_context::<StackCipherText>`, so it is removed.
   `encrypt_tree` is used in 80 places, so removing it is a pull request of
   its own.
-- **An index's operation is with its index.** `equality()` and
-  `json_tree()` are in `index/`. So `encrypt` names no index, and a new
-  index adds no file to it. The standard library does the same: the
-  iterator over a string's characters is in `core::str`.
+- **An index's entry point is with its index.** `equality()`,
+  `matching()`, and `ore()` are each in a folder of `index/`, with all of
+  the code of that index. The `.index(..)` adapter and the traits that an
+  index implements stay in `encrypt`. So `encrypt` names no concrete
+  index, and a new index adds no file to it. The standard library does the
+  same: the iterator over a string's characters is in `core::str`. Where
+  `json_tree()` goes is an open question.
 - **The impls for the built-in targets are in `targets.rs`.** The
   standard library keeps `FromIterator for Vec` with `Vec`, because `Vec`
   is above `iter`. Here `Ciphertext` is below `encrypt`: the `ciphertext()`
@@ -2059,7 +2082,7 @@ The operators are a top-level module, renamed from `op`. They cannot be
 inside `query/`. Each index says which operators it answers, so `index` uses
 the operators, and `query` uses `index`.
 
-### `vitaminc-aead`
+### `recipher-aead`
 
 ```
 lib.rs          the verbs and the Cipher trait. About 26 names at the root.
@@ -2081,22 +2104,23 @@ aad.rs
 `typed.rs` (1,647 lines) is the decrypt side. It is split into `decrypt/`.
 
 The AES cipher and the stored layout of a leaf are not in this tree. They
-move to `stack-encrypt` in step 1.4.
+moved to `stack-encrypt` in step 1.4.
 
 ### The order of the modules
 
 A module uses only the modules to its left:
 
 ```
-context, value  <  sealed  <  cipher  <  operator  <  index  <  encrypt, decrypt  <  query  <  dynamic
+context, value  <  sealed  <  cipher  <  operator  <  encrypt, decrypt  <  index  <  query  <  dynamic
 ```
 
-`error` is the exception: every module may use it.
+An index implements the traits of `encrypt`, so `index` is to the right of
+`encrypt`. `error` is the exception: every module may use it.
 
 | | Today | After |
 |---|---:|---:|
 | `stack-encrypt`: pairs of modules that use each other | 14 | 1 |
-| `vitaminc-aead` | 5 | 2 |
+| `recipher-aead` | 5 | 2 |
 
 The pair that stays in `stack-encrypt` is `error` and `index`.
 
@@ -2135,7 +2159,7 @@ That is 29 names. The other 68 of today's 97 are reached through a module:
 | `decrypt::` | `DecryptField`, `Decryptable` |
 | `value::` | `BlobError`, `OpaqueEncode`, `OpaqueDecode` |
 | `dynamic::` | `PlanError`, and the re-exports `Buffer`, `ProtectedRef`, and `AsProtectedRef` |
-| No re-export | `EncryptRef`, `ScalarTarget`, `DecodeError`, `Unspecified`. A program takes them from `vitaminc-aead` |
+| No re-export | `EncryptRef`, `ScalarTarget`, `DecodeError`, `Unspecified`. A program takes them from `recipher-aead` |
 | Deleted with today's combinators | `Encryption`, `Decryption` |
 
 `Buffer`, `ProtectedRef`, and `AsProtectedRef` come from
@@ -2148,42 +2172,45 @@ second dependency.
 | Old | New | Reason |
 |---|---|---|
 | The `target` module | Removed | "Target" is a glossary word for a type. The module has 13 files on about six subjects |
-| `sem` | `index` | The glossary has "index" and "term". It has no "SEM" |
+| `sem` | `index` (done on `next`) | The glossary has "index" and "term". It has no "SEM" |
 | `op` | `operator` | The whole word |
 | `contexts` | `context::display` | It shows contexts |
 | `json/derive.rs` | Four files in `index/json/` | In this crate "derive" means the macro |
-| `typed`, `encrypt_sink`, `container`, and `walk`, in `vitaminc-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` | Each new name says what the file has |
+| `typed`, `encrypt_sink`, `container`, and `walk`, in `recipher-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` (done on `next`) | Each new name says what the file has |
 
 ### What the layout costs
 
-- **Public paths change.** `sem::*` becomes `index::*`. `json::*` becomes
-  `index::json::*`. `field_reference` becomes `query::field_reference`.
-  `eql-bindings` uses all three.
+- **Public paths change.** `sem::*` and `json::*` moved on `next`, to
+  `index::*` and `index::json::*`. `field_reference` becomes
+  `query::field_reference`. `eql-bindings` uses all three.
 - **The root loses 68 names.**
 - **Both designs exist for a time.** Today's combinators stay in
-  `target/operations.rs` until they are deleted. Only new code goes into
-  `encrypt/`.
+  `target/operations.rs` until they are deleted. New index code goes into
+  `index/`, never into `target/`. Step 1.4 did not follow this layout at
+  first. It put the operation of each index in `encrypt/operations/`, and
+  the index types in `target/index.rs`. #2161 moved the match index to
+  `index/matching/`. A layout pull request moves the rest, after the work
+  in flight is pushed.
 
 ## Groundwork
 
 These pull requests do not change how a record is encrypted. Only G8
 changes a result that a caller gets.
 
-They can start now. Each is labelled G, for groundwork, and a number. G1
-to G3 have merged into `next`. The others are based on it. Issue #2073
-tracks this plan, with an issue for each item.
+Each is labelled G, for groundwork, and a number. G1 to G9 have merged
+into `next`. Issue #2073 tracks this plan, with an issue for each item.
 
 | | What | Issue and pull request |
 |---|---|---|
 | G1 | The readability refactor of the dynamic record path | #2042, merged |
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
 | G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
-| G4 | Long test blocks move to `tests.rs` files | #2064, #2055 |
-| G5 | The layout of `vitaminc-aead` | #2065, #2061, stacked on #2055 |
-| G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, stacked on #2061 |
-| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057. `cargo vet` needs three crates covered |
-| G8 | `TextMatch` stores the empty filter for text that cuts no token | #2068, #2054 |
-| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader. The writer follows a release later |
+| G4 | Long test blocks move to `tests.rs` files | #2064, #2055, merged |
+| G5 | The layout of `vitaminc-aead` | #2065, #2061, merged |
+| G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, merged |
+| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057, merged. `cargo vet` needs three crates covered |
+| G8 | `TextMatch` stores the empty filter for text that gives no token | #2068, #2054, merged |
+| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader, merged. The writer follows a release later |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
@@ -2255,7 +2282,7 @@ crates.
 The move changes no library code. The changes to their sinks come with
 step 1.4.
 
-**G8, one rule for a match filter.** `TextMatch` stores text that cuts no
+**G8, one rule for a match filter.** `TextMatch` stores text that gives no
 token with the empty filter, as `TextSearch` and `TextSearchOre` do. The
 three types then have one filter type, `BloomFilter`. The type
 `SearchBloomFilter` is removed: it has not been in a release. A match query
@@ -2458,7 +2485,7 @@ step" below lists them.
    - The AES-256-GCM cipher moves into `stack-encrypt` as crate-private
      functions. One seals a leaf under a key and an AAD. The other opens
      one. The backend is still chosen by the target, so there is no trait.
-     `vitaminc-aead` loses its `aes` feature and its `aes` module.
+     `recipher-aead` loses its `aes` feature and its `aes` module.
    - The stored layout of a leaf moves with it. That is `LocalCipherText`,
      the writer, the reader, `WIRE_VERSION`, the AAD derivation `for_leaf`,
      and the nonce generator. The stored bytes do not change.
@@ -2499,19 +2526,21 @@ step" below lists them.
    tree. A typed `JsonPlaintext` is handed to the JSON tree directly, as on
    `next`. It is not written to text. A map from a language binding is not
    turned into a frame first. See open questions 26 and 28.
-   - The equality index is built, in the pull request of #2136:
+   - The equality index is built in PR #2137, merged on 21 December 2026:
      `index(..)`, `equality()`, and `query::<Op>()`, on the traits of
      decision record 0009. See [A declaration](#a-declaration). The
      public `zip` is removed. Order, match, and the JSON tree follow, each
      in a pull request of its own.
-   - The order indexes are built, in the pull request of #2138:
+   - The order indexes are built in PR #2158, merged on 23 December 2026:
      `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, each returning
      an `OrderIndex` of its scheme and the type `T`. Each term
      is the term of the older index of the same scheme, byte for byte. A
      test compares them for each `Orderable` type, and a declaration
      derives the frozen order terms of `stored_rows_v1.json`. A
-     declaration takes the equality index and one order index. Two order
-     indexes give one compile error.
+     declaration takes one order index. Two order indexes give one
+     compile error. A declaration takes the equality index beside an
+     order index of text only. For any other type, `op::Eq` is answered
+     by the order index: see the rule in "A declaration".
    - An order index names the type of its value, because the term
      depends on it. The compiler checks the value at the top of a call:
      it must be a `T` or a reference to one, so an `Option` does not
@@ -2528,30 +2557,30 @@ step" below lists them.
      of bounds of one type. It writes "the same map, with a sequence of
      two terms" (Phase 2.1). The two terms are the bounds of the older
      `RangeQuery`, in its order. See open question 48.
-   - The match index is built, in the pull request of #2160:
+   - The match index is built in PR #2161, merged on 24 December 2026:
      `matching()`, a `MatchIndex` of 3-grams with no token filter. Its
      methods set the options: `with_tokenizer`, `with_filter` (with
      `downcase()` or `short_words()`), `with_bloom_filter`, and
      `with_expected_tokens`. A query is made from its declaration, so a
      stored term and its query share their options. The terms are the
      terms of the older index, byte for byte. A declaration derives the
-     frozen match terms of `stored_rows_v1.json`. A declaration takes the
-     equality index, one order index, and the match index.
+     frozen match terms of `stored_rows_v1.json`. A declaration of text
+     takes the equality index, one order index, and the match index.
    - The match index takes text only. The sink tokenizes the text, so a
      refusal comes before any key is requested. A null has no
      match terms. A query of `op::Matches` sends the filter of the older
      query: its term is not the stored term. `with_result_verifier` gives
      the `MatchVerifier` that checks a decrypted row.
-   - The JSON tree is built, in the pull request of #2162: the operation
-     `json_tree()`, for encryption and decryption. Its declaration type is
+   - The JSON tree is built in PR #2163, merged on 24 December 2026: the
+     operation `json_tree()`, for encryption and decryption. Its declaration type is
      `index::json::JsonTree`, with the methods `ordered(paths)` and
      `unsealed_root()`. It is not an index beside a ciphertext, so it
      takes no index. The output of `json_tree()` is the whole stored JSON
      tree under `json`, then an entry for each label of its context. A
      test under a cipher with a fixed seed shows that
      it is the tree of the older code.
-   - The queries of the JSON tree are built, in a second pull request of
-     #2162. `query::<Op>()` on `json_tree()` gives a
+   - The queries of the JSON tree are built in PR #2166, merged
+     on 24 December 2026. `query::<Op>()` on `json_tree()` gives a
      `JsonTreeQuery<Op>`, for `op::Contains`, `op::ContainedBy`, and
      `op::AtPath` of `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, or
      `op::Between`. A path and `()` ask for a JSON `null`. Each query sends
@@ -2565,8 +2594,11 @@ step" below lists them.
      question 27). An absent value at the root stores no document, as the
      older code does. A document decrypts into a `serde_json::Value`, a
      `JsonPlaintext`, or its JSON text.
-6. **The targets.** The built-in targets and the 19 targets of
+6. **The targets.** The built-in targets and the targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
+   - Changed on 24 December 2026: the decision on the path of an EQL
+     value, in [The design](#the-design), changes this step. How the step
+     changes is not decided yet.
 7. **The derive** writes a struct's record: `record()`, with a named
    field for each field of the struct. The plaintext struct has
    `#[derive(Encrypt)]`. A derived newtype has the shape of its inner type:
@@ -2585,7 +2617,7 @@ step" below lists them.
    - The smaller clean-ups: the `CipherText` alias, the `E` parameter,
      `KnownLogical`, and `UnknownLogicalId`.
    - `decrypt_through` and `open_opaque`, merged if they are one function.
-   - The first decision record of `vitaminc-aead`, and the changelogs.
+   - The first decision record of `recipher-aead`, and the changelogs.
 
 **The sink traits.** The change in
 [The shape of a value](#a-declaration) comes after PR #2106, and before
@@ -2616,8 +2648,8 @@ before that step. It has four parts:
      ciphertext that refuses a list leaves a list with no declaration,
      until a sequence exists. This is PR #2116, merged, on top of
      PR #2115.
-4. **The clean-up.** What the split makes redundant is removed. Built, in
-   the pull request of item 4 of the stack below. Not merged yet.
+4. **The clean-up.** What the split makes redundant is removed. Built in
+   PR #2129, merged on 20 December 2026.
    - `ScalarOrNull` is sealed, through a private supertrait. A compile
      test has the message for an impl in another crate. `Scalar`,
      `EncryptMap`, and `EncryptSeq` stay open.
@@ -2659,15 +2691,15 @@ issue for each. Each issue is a sub-issue of #2085:
 
 | | What | Done |
 |---:|---|---|
-| 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Built, in PR #2124. Not merged yet |
-| 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Built, in the pull request of #2125. Not merged yet |
-| 3 | A derived newtype has the shape of its inner type (#2012) | Built, in PR #2127. Not merged yet |
-| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Built. Not merged yet |
-| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
-| 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
-| 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). The JSON tree encrypts and decrypts, and has its queries (#2162). Not merged yet |
-| 9 | The targets, and the derives: items 6 and 7 of the list above | No |
+| 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Merged on 19 December 2026, in PR #2124 |
+| 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Merged on 19 December 2026, in PR #2126 |
+| 3 | A derived newtype has the shape of its inner type (#2012) | Merged on 20 December 2026, in PR #2127 |
+| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Merged on 20 December 2026, in PR #2129 |
+| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Merged on 20 December 2026, in PR #2131 |
+| 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Merged on 21 December 2026, in PR #2133 |
+| 7 | A declaration as data takes an integer of every width (#2134) | Merged on 21 December 2026, in PR #2135 |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index merged on 21 December 2026, in PR #2137. The order indexes merged on 23 December 2026, in PR #2158. The match index merged on 24 December 2026, in PR #2161. The JSON tree merged on 24 December 2026: its encrypt and decrypt in PR #2163, and its queries in PR #2166 |
+| 9 | The targets, and the derives: items 6 and 7 of the list above | PR #2168 (issue #2164) built a path from the caller. PR #2172 (issue #2171) built a declaration for each built-in target on top of it. Both were closed on 24 December 2026, without merging. Their issues were closed as not planned. The decision of 24 December 2026 means that an EQL value does not take its path that way |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
 | 12 | The checks that no pull request has run yet: mutation tests on the changed lines, the Kani proofs, and Miri | No |
@@ -3180,9 +3212,12 @@ suites and the PostgreSQL tests pass unchanged.
 
 ## What does not change
 
-- **Stored bytes.** The sealed leaf, every EQL value, every term's bytes,
-  and the prefix on `c`. A change to stored bytes during this work is a
-  defect.
+- **Stored bytes of the EQL types.** The sealed leaf, every EQL value, every
+  term's bytes, and the prefix on `c`. A change to the stored bytes of an
+  EQL type is a defect. Only the EQL types constrain compatibility: one
+  customer uses this code, and only through EQL. #2085 lists the planned
+  exceptions: a scope or a bind, in a plan or a derived record, and a plan
+  field whose value is a list or a map.
 - **Where the security is.** Rust does the sealing, the term derivation,
   and the context binding. A host type formats bytes that Rust gave it.
 - **The number of key requests.** A call makes one, for any number of rows
@@ -3190,17 +3225,16 @@ suites and the PostgreSQL tests pass unchanged.
 - **What a stored value authenticates.** A map's membership and a
   sequence's order are still not bound. A passthrough field is still not
   authenticated.
-- **How a Rust target is written.** The derive still writes one expression
-  of combinators for a record, and the `eql-bindings` types stay. The
-  combinators are declarations after step 1.4, and their paths change with
-  the layout.
+- **How a Rust target is written.** The `eql-bindings` types stay. Their
+  paths change with the layout. The derive writes a declaration after step
+  1.4, item 7 (#2079).
 
 ## Checks that must move with the code
 
 | Check | Step | What happens |
 |---|---|---|
 | `conformance/stack-encrypt/v1/record-raw-frames-v1.cases.json` | 1.3 | Its cases are transport bytes, so they are regenerated |
-| The `ciphertext_malformed` section of `conformance/vitaminc-aead/value-conformance.json` | 1.3 | Has new cases for the new kind and the length |
+| The `ciphertext_malformed` section of `conformance/recipher-aead/value-conformance.json` | 1.3 | Has new cases for the new kind and the length |
 | Go's `FuzzUnmarshalCipherText` and its seeds, which #2003 adds | 1.3, 1.5 | Covers the new reader |
 | The record suites' expected files | 1.4 | Must not change |
 | The tests that count key requests | 1.4 | Must not change |
@@ -3216,9 +3250,9 @@ suites and the PostgreSQL tests pass unchanged.
 | The compiler-message snapshots in `packages/stack-encrypt/tests/ui` | 1.4 | Regenerated. A declaration gives other messages than an `Encryption` |
 | A compile-fail test for each rule the compiler checks | 1.4 | New: one context for each target, the plaintext's type, and the operator. The spike tried each by hand |
 | The heap tests of `stack-encrypt` and EQL | G2, 1.4 | Must pass on both AES backends, with no free excluded |
-| `supply-chain/vitaminc-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
+| `supply-chain/recipher-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
 | The supply-chain checks of `stack-encrypt` (#1842) | 1.4 | New, before the AES cipher moves there. They cover aws-lc-rs, aws-lc-sys, and aes-gcm |
-| The tests of the AES cipher, the wasm32 job, and the backend flag `vitaminc_aead_rust_crypto` | 1.4 | Move to `stack-encrypt` with the cipher. The flag is renamed |
+| The tests of the AES cipher, the wasm32 job, and the backend flag `vitaminc_aead_rust_crypto` | 1.4 | Moved to `stack-encrypt` with the cipher. The flag is now `stack_encrypt_rust_crypto` |
 
 Issue #2004 is the differential fuzzing of the Go codec against the Rust
 codec. After step 1.3, that fuzzing covers the new node.
@@ -3250,25 +3284,44 @@ codec. After step 1.3, that fuzzing covers the new node.
   `packages/eql/crates/eql-bindings/src/encryption.rs:420`) and the stored
   `i`. Both refusals are rules of the EQL types. Each language then has a
   copy, so the conformance suite has to cover both.
-- **Decision records.** This plan needs a record of its own. That record
-  changes what four records of `stack-encrypt` describe
+- **Decision records.** This plan needs a record of its own. Its number is
+  reserved: ADR 0015 of `stack-encrypt`. No other record takes that
+  number. That record
+  changes what six records of `stack-encrypt` describe
   (`packages/stack-encrypt/docs/adr`):
   - the target model (0003);
   - one context for each target, threaded through the declaration tree
     (0004). The rule stays. The context becomes an associated type of a
     declaration, where it is a type parameter of `Encryption` today;
   - how a binding enters (0007, with its amendment for the EQL guest);
-  - the query term (0009).
+  - the query term (0009);
+  - the owned records and their `split` (0012);
+  - the source modes of an operation (0014).
 
-  The first decision record of `vitaminc-aead` describes `AsyncCipher` and
-  the sink that has a context. Both go in step 1.4.
-- **The targets of `eql-bindings`, and the derive.** 19 types in
-  `eql-bindings` implement `EncryptTarget`, and the derive's output names 78
-  paths in `target::`. Step 1.4 changes both.
+  The first decision record of `recipher-aead` described `AsyncCipher` and
+  the sink that has a context. Both went in step 1.4. The record has an
+  amendment of 23 December 2026 that says so.
+- **The targets of `eql-bindings`, and the derive.** The `eql-bindings`
+  types that implement `EncryptTarget`, by hand or through the derive, and
+  the 78 paths in `target::` that the derive's output names. Step 1.4
+  changes both.
+- **The older plans.** This plan replaces in part the designs of the API
+  plan (`docs/plans/2026-10-24-stack-encrypt-api-plan.md`), the packaging
+  plan (`docs/plans/2026-10-25-stack-encrypt-packaging.md`), the
+  conformance plan (`docs/plans/2026-10-31-stack-encrypt-conformance.md`),
+  and the context examples
+  (`docs/plans/2026-10-24-stack-encrypt-context-examples.md`).
+- **The language integration guide**
+  (`packages/stack-encrypt/docs/language-integration.md`). It documents
+  `Planned`, `Planned::with_resolver`, `TargetResolver`, and the exports
+  of the Go guest. The record plan is being deleted, with `Planned`. Step
+  1.7 removes `TargetResolver` and the second form of every dynamic entry
+  point. So the guide changes with item 8 of step 1.4, and with step 1.7.
 - **Public paths.** The layout moves `sem`, `json`, and `field_reference`,
   and takes 68 names off the root. See [Crate layout](#crate-layout).
 - **Draft PR #2031.** That PR builds typed records that cross through
-  serde. This plan did not choose that form.
+  serde. This plan did not choose that form. The PR was closed without
+  merging.
 
 ## Not in this plan
 
@@ -3468,7 +3521,7 @@ codec. After step 1.3, that fuzzing covers the new node.
     Answered: it can move at the end of phase 2, as step 2.4, if the
     standard declarations of `stack-encrypt` can declare a JSON document.
     The JSON check finds that out.
-32. Text that cuts no token: which rule do `TextMatch` and `TextSearch`
+32. Text that gives no token: which rule do `TextMatch` and `TextSearch`
     share? Answered: both store the empty filter, as `TextSearch` does
     today. No query that Stack Encrypt builds finds that filter, and a
     query of such text is still refused. The other rule is that both refuse
@@ -3582,3 +3635,6 @@ codec. After step 1.3, that fuzzing covers the new node.
     refusal is now in `Encrypts::stage`. That method takes the value, and
     wipes a value that it refuses. So the call is
     `query::<op::Between>().encrypt((18u32, 65u32), &keyset)`.
+49. Where does `json_tree()` go in the layout? The rest of the JSON tree is
+    in `index/json/`. Its operation is in `encrypt/operations/` today. Not
+    decided.

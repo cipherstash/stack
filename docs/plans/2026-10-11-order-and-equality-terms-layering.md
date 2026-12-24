@@ -7,7 +7,15 @@
 > and the tests are the source of truth. Where the two disagree, the code wins
 > and this document is simply out of date.
 
-**Status:** planned. Decisions settled 2026-10-11, except the one listed
+**Status:** history. The design is built in `vitaminc-ore`
+(`OrderScheme`, `OrderPlaintext`, and `Orderable`). ADR-0002 is the
+reference.
+
+The crate names are those of October 2026. `vitaminc-aead-value`
+was renamed `vitaminc-aead-frame`, now `recipher-frame`. Its `canonical`
+module became `recipher-normalize`.
+
+Decisions settled 2026-10-11, except the one listed
 under "Open decision".
 **Date:** 2026-10-11
 **Amends:** ADR-0002 (`docs/adr/0002-one-value-model-three-encodings-and-eql-v4-by-producer.md`).

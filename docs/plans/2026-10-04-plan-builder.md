@@ -7,7 +7,10 @@
 > and rustdoc, and the tests are the source of truth. Where the two disagree,
 > the code wins and this document is simply out of date.
 
-**Status:** planned; decisions settled 2026-10-04. Supersedes the same-day
+**Status:** history. The builder and the chain were removed (#1662). The
+one-walk plan replaces the rest: the declarations in step 1.4, and the Go
+SDK in step 1.8.
+Decisions settled 2026-10-04. Supersedes the same-day
 draft of this file ("option B targets": `Target[O]`, `EncryptAs`,
 `EncryptAll`, `Prepare` / `Run`), which was dropped before any code was
 written. The reasons are in "Why the first draft was dropped". Amended

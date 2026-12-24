@@ -4,9 +4,19 @@ date: 2026-09-13
 revised: 2026-10-04
 extends: ADR-0003
 superseded-in-part-by: ADR-0009 (decision 5)
+amended: 2026-12-23, the removed traits and the combinators
 ---
 
 # One context per target, threaded through the declaration tree
+
+> **Amended 2026-12-23.** `EncryptFrom`, `DecryptInto`, `encrypt_as`, and
+> `decrypt_as` were removed (ADR-0012, decision 5). Read `EncryptTarget`,
+> `DecryptSource`, and the owned entry points in their place.
+>
+> This record describes the combinators in `target/`. The declarations of
+> the one-walk plan replace them
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`, step
+> 1.4).
 
 [ADR-0003](0003-declarative-targets-and-ciphertext-transcoding.md) gave targets
 an associated `Context` type and a declaration they compose from core
@@ -353,7 +363,7 @@ The routing of a context becomes structural rather than documented, and the
 empty-context rule strengthens rather than weakens: `()` at a leaf is a type
 error, and so is a target that discharges the context on one side of a `zip`
 and leaves the other still needing it. The UI fixtures pin both:
-`leaf_without_context.rs` and `nested_leaf_without_context.rs` the first,
+`leaf_without_context.rs` the first,
 `divergent_context_in_target.rs` the second. Two own contexts inside one target
 remain expressible, as decision 1 says, because they are two fields as far as
 the tree can tell.

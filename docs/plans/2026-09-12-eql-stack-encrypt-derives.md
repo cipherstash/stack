@@ -1,5 +1,8 @@
 # Target-directed encryption derives for EQL Rust types
 
+> **History.** `EncryptFrom` and `DecryptInto` were removed (#1661). The
+> Stack Encrypt traits are implemented on EQL v4 types only.
+>
 > **Status update, 2026-10-04.** Section 1's vertical slice (`TextEq` /
 > `TextEqQuery`) is #971, ported to the `stack-encrypt` that now lives in this
 > repository and depends on it by path and version. The broader draft this

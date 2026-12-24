@@ -1293,7 +1293,7 @@ change seems to need one reversed, say so and link the ADR.
   single value under the same context. The role of each element is a
   single value, by design, so the leaf's role is still bound. A sequence
   never binds positions. A wrapper type will bind them for a caller who
-  asks. That type does not exist yet. Same ADRs.
+  asks. That type does not exist yet. See ADR 0010, amended 2026-12-23.
 
 A finding that a *leaf* is not bound to its context, key, role, type or
 version is a real defect: report it.

@@ -7,9 +7,9 @@
 > rustdoc and the tests are the source of truth. Where the two disagree, the
 > code wins and this document is simply out of date.
 
-**Status:** in progress — Phases 0 through 3 are open as stacked draft PRs on #2156
+**Status:** history. The phases were built in `cipherstash/cipherstash-suite`, before the crates moved here. The Go module in `languages/golang` grew from them. The pull request numbers in this document are of `cipherstash/cipherstash-suite`.
 **Date:** 2026-08-27
-**Builds on:** #2099 (WASI/wazero beachhead), #2156 (`#[derive(EncryptFrom, DecryptInto)]`), vitaminc `bindings/go` (`vcvalue` + `vcencrypt`)
+**Builds on:** cipherstash/cipherstash-suite#2099 (WASI/wazero beachhead), cipherstash/cipherstash-suite#2156 (`#[derive(EncryptFrom, DecryptInto)]`), vitaminc `bindings/go` (`vcvalue` + `vcencrypt`)
 
 ## Goal
 

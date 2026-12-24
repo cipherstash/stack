@@ -12,7 +12,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Breaking:** the crate is renamed `recipher-aead`. Its old name was `vitaminc-aead`. crates.io's `vitaminc-aead` 0.10.0 is the last release under that name.
   Change the dependency to `recipher-aead`. Then rename the paths from `vitaminc_aead::` to `recipher_aead::`.
   The derive macros come from `recipher-derive`. Their generated code names `::recipher_aead`.
-  The cfg for the RustCrypto backend on a native build is renamed `recipher_aead_rust_crypto`.
   Leaves, frames and ciphertexts are the same bytes as in 0.10.0. No domain label changes.
 
 - **Breaking:** `Sink` is split, one trait for each shape, and a value has a trait for its shape.
@@ -126,17 +125,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`CipherText::Term`**, a search term: bytes an index derived from a value.
   A term is not encrypted and not authenticated.
   It is an entry of a map. The new type `Term` contains its bytes. Its `Debug` output shows no bytes.
-  - Sealing keeps a term where it is. `seal_all` and `seal_all_async` do not check the tree's shape.
+  - Sealing keeps a term where it is. `Node::seal` does not check the tree's shape.
   - Opening does not count a term as a sealed leaf.
-    So `open_all` and `open_all_async` refuse a container that contains only terms and passthroughs as malformed.
+    So `open_with` refuses a container that contains only terms and passthroughs as malformed.
   - `walk` leaves a term out: the sink is not given that entry, and a map's length counts only the other entries.
   - A term at the root or as an element of a sequence is refused as malformed.
   Code that matches every variant of `CipherText` needs an arm for `Term`.
 
-- `aes::Aes256Cipher` and `aes::Key`, behind the new `aes` feature: the AES-256-GCM cipher that seals and opens this crate's leaves.
-  They are the parts of `vitaminc-encrypt` 0.10 that the stack crates call: `Aes256Cipher::new`, its `Cipher` impl, and `Key::from([u8; 32])`.
-  The cipher uses aws-lc-rs on native targets, and RustCrypto's `aes-gcm` on wasm32.
-  It opens wire version 2 leaves only.
 - `ScalarTarget` (also `typed::ScalarTarget`): a trait for a decrypt target that is built from one scalar.
   `ScalarTarget` is the decrypt-side counterpart of `Scalar`.
   Code that decrypts exactly one leaf bounds its target on `ScalarTarget`, so a target that needs a sequence or a map does not compile.
@@ -181,10 +176,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 
 - The deprecated names `Aad` and `AadPiece`. Use `Context` and `ContextPiece`.
-- `CipherTextBuilder`, `Nonce`, `NonceGenerator`, `RandomNonceGenerator` and `LocalCipherText::into_reader` are private.
-  They were public so that a cipher in another crate could write and read a leaf.
-  The only such cipher is now `aes::Aes256Cipher`, in this crate.
-  `LocalCipherText` and `WIRE_VERSION` are still public.
+- The AES-256-GCM cipher and the leaf layout are no longer in this crate.
+  They moved to `stack-encrypt`, where they are private.
+  These items of 0.10.0 are removed: `LocalCipherText`, `CipherTextBuilder`, `WIRE_VERSION`, `Nonce`, `NonceGenerator`, and `RandomNonceGenerator`.
+  The crate no longer depends on `bytes` or `vitaminc-random`.
+  A leaf is the same bytes as before.
+- These items of 0.10.0 are removed too.
+  - `AsyncCipher`, `encrypt_async`, `decrypt_async`, and `decrypt_into_async`. A cipher seals and opens one leaf through `Cipher`.
+  - `seal::seal_all`, `seal::open_all`, `Pending`, `Opened`, `SealError`, `LeafCount`, and `decrypt_to_frame`. `Node::seal` and `seal::open_with` take a closure that seals or opens one leaf.
+  - `ContextTag`, `LeafTypeAad`, and the `hlist` module.
 
 ### Security
 
@@ -199,11 +199,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   That was so when the sink refused the map or an entry, and when the walk of a value failed. A sink refuses a map that nests too deep, for example.
   The owned `HashMap` and `BTreeMap` now walk as `visit_map` does. So a map fails in the same way as a sequence. A walk that ends well is the same as before.
   A key is not wiped, as before: a key is stored in the clear.
-- The AES seal on aws-lc-rs no longer frees a copy of the plaintext without wiping it.
-  aws-lc-rs makes the buffer longer for the tag before it encrypts, and a buffer with no spare room moves to a new block.
-  The old block still held the plaintext.
-  The backend now makes room for the tag first, and wipes the old block before it is freed.
-- A seal that fails wipes and clears its buffer, on both backends. Before, the buffer still held the plaintext when the caller dropped it.
 - `plaintext::SourceError` prints `SourceError(..)` in `Debug`, and none of the error it wraps.
   The wrapped error comes from the caller's code, and its text can include the value that failed.
   Before, `Debug` printed that text, so `{:?}`, a log line, or a panic from `unwrap` could print the value.

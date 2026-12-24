@@ -1,7 +1,9 @@
 ---
 status: accepted
 date: 2026-10-18
-amended: 2026-10-26
+amended:
+  - 2026-10-26
+  - 2026-12-23, a sequence in a declaration
 extends: packages/recipher-aead/docs/adr/0002-leaves-are-authenticated-container-membership-and-order-are-not.md
 ---
 
@@ -94,3 +96,30 @@ Three things stay outside it, by design, as they were before the cascade:
   by naming a type that carries that rule, the way `serde_bytes` selects a
   different encoding by type ([`vitaminc-aead`'s ADR 0002](../../../recipher-aead/docs/adr/0002-leaves-are-authenticated-container-membership-and-order-are-not.md)). It is not a default and
   not a flag, and it does not exist yet.
+
+## Amended 2026-12-23: a sequence in a declaration
+
+The decision above is about one value that is sealed as a tree. A
+sequence inside such a value is a container. recipher-aead's ADR 0002
+covers it. Each element is bound as a sequence element. The boundary
+between empty and not empty is authenticated.
+
+A sequence in a declaration, `sequence().each(..)`, is a different thing.
+This sequence is a batch: many rows, or many values, in one call. The
+declaration given to `each(..)` seals each element alone, as a single value,
+and opens it alone. The `sequence()` writes no output of its own
+(`src/encrypt/operations/sequence.rs`).
+
+So four things follow, by design:
+
+- An element has the role of a single value, not of a sequence element. The
+  leaf's role is still bound.
+- Nothing binds an element's position, the other elements, or the sequence.
+- An empty sequence has no sealed marker.
+- An element can be exchanged with a single value, or with an element of
+  another sequence, under the same context.
+
+A finding of any of these is not a defect. A caller who needs every element
+tied to one row adds a bind to the declaration given to `each(..)`. A
+wrapper type that binds positions will come later, for a caller who asks for
+it. That type does not exist yet.

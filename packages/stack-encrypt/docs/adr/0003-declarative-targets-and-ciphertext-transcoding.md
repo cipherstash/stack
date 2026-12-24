@@ -2,9 +2,19 @@
 status: accepted
 date: 2026-09-12
 supersedes: ADR-0001
+amended: 2026-12-23, the removed traits and the combinators
 ---
 
 # Declare target operations and transcode native encryption output into records
+
+> **Amended 2026-12-23.** `EncryptFrom`, `DecryptInto`, `encrypt_as`, and
+> `decrypt_as` were removed (ADR-0012, decision 5). Read `EncryptTarget`,
+> `DecryptSource`, and the owned entry points in their place.
+>
+> This record describes the combinators in `target/`. The declarations of
+> the one-walk plan replace them
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`, step
+> 1.4).
 
 The current target-directed extension gives each output implementation the
 plaintext and cipher, allowing it to replace the plaintext's Vitamin C encoding;

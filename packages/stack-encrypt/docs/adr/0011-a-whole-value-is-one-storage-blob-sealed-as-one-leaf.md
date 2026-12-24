@@ -54,7 +54,8 @@ sealed leaf's scalar tags and the transport frame's containers. It adds:
 - a frozen specification, pinned by a golden corpus of test vectors
 
 The Go SDK already uses this format for its opaque structs. It writes
-with `vcffi.MarshalStorage` and reads with `UnmarshalStorage`. So a Go-written
+with `frame.MarshalStorage` and reads with `frame.UnmarshalStorage`, in the
+package `encrypt/frame`. So a Go-written
 opaque column and a Rust `OpaqueBlob` are one stored format, when the field
 types correspond. This crate adds no second stored format.
 

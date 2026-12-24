@@ -920,6 +920,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names those crates directly must use the new names. No stored or wire
   byte changes.
 
+- The AES-256-GCM leaf cipher is part of this crate, in the private module
+  `cipher::aes`. Before, it came from `vitaminc-encrypt`. A leaf is the
+  same bytes as before. The cfg that makes a native build use the
+  RustCrypto backend is `stack_encrypt_rust_crypto`.
+
+### Security
+
+- The AES seal on aws-lc-rs no longer frees a copy of the plaintext
+  without wiping it. Before it encrypts, aws-lc-rs makes the buffer longer
+  for the tag. A buffer with no spare room moves to a new block. The old
+  block still held the plaintext. The seal now makes room for the tag
+  first, and wipes the old block before it is freed.
+- A seal that fails wipes and clears its buffer, on both backends. Before,
+  the buffer still held the plaintext when the caller dropped it.
+
 ### Added
 
 - **`SealedValue` implements `recipher_frame::EncodeLeaf`.** The transport

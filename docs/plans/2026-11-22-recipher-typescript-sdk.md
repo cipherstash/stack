@@ -7,9 +7,27 @@ again that day: a record's declaration holds Stack Encrypt's plan, and the
 language binding only reads it.
 
 Status: in progress. Steps 1 and 2 of the build order are built, in #1774
-and #1775. Step 3 and the UUID are in open pull requests: #1776 and #1996.
-The record pull request is being reworked to follow
-[A record](#a-record).
+and #1775. The UUID is in the open pull request #1996. The record pull
+request, #1776, was closed.
+
+Partly replaced on 1 December 2026 by the one-walk plan
+([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md),
+"What this changes elsewhere"). A record crosses as a tree. A
+deserializer reads it and calls a visitor (steps 1.5 and 1.6).
+
+The EQL types become TypeScript types with visitors. There is no extension
+inside the cipher, and a query value comes from the query type, not from
+`term.domain`. A match index takes the options that its type fixes. So the
+sections "A record", "Search terms", and "The EQL extension" are history
+until this plan is rewritten. The draft pull request #2099 rewrites these
+three sections to follow the one-walk plan.
+
+Phase 2 waited for ADR-0016, in the draft pull request #1772. That pull
+request was closed without merging on 23 December 2026. The context
+components of the one-walk plan replace ADR-0016: a path, a partition (a
+`TenantId`), and a bind (a `UniqueId`). See the section
+[A declaration](2026-12-01-one-walk-records-and-host-built-types.md#a-declaration)
+of that plan. Where this plan cites ADR-0016 below, read that section.
 
 This plan says how to build the TypeScript SDK on Stack Encrypt
 (`packages/stack-encrypt`). It is one new npm package and an addition to

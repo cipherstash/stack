@@ -624,10 +624,10 @@ Every check vitaminc ran on these crates runs here, or does not apply:
 | Storage corpus append-only | `storage-corpus.yml`, on a pull request that changes the corpus or the script. |
 | `kani-storage` (the storage reader's proofs) | `kani.yml`: on a pull request that changes the reader or its proofs, and nightly when anything it compiles from changed in the last day. About ten minutes. |
 | `kani` | Not here: it proves `vitaminc-protected`, which stays in vitaminc. |
-| `cargo deny` | `supply-chain-vitaminc-aead.yml`, per pull request and nightly, over the three crates' graph only (`supply-chain/vitaminc-aead/deny.toml`). |
-| `cargo vet` | The same workflow, per pull request, with a store started from vitaminc's (`supply-chain/vitaminc-aead/`), over the three crates' graph only. |
+| `cargo deny` | `supply-chain-recipher-aead.yml`, per pull request and nightly, over the moved crates' graph only (`supply-chain/recipher-aead/deny.toml`). |
+| `cargo vet` | The same workflow, per pull request, with a store started from vitaminc's (`supply-chain/recipher-aead/`), over the moved crates' graph only. |
 | Mutation testing | `mutants.yml`, `--in-diff`, as for `stack-encrypt`. |
-| Per-feature tests, and the release-only jiff tests | `test:vitaminc-aead:features`, in `tests-crates.yml`. |
+| Per-feature tests, and the release-only jiff tests | `test:recipher-aead:features`, in `tests-crates.yml`. |
 | Miri, sanitizers | Not needed. vitaminc ran them on `vitaminc-protected` only, and the three crates `#![deny(unsafe_code)]`. A change that adds `unsafe` adds both. |
 | Fuzzing | vitaminc's targets are Go, over `vcffi`, and move with it in stage 3. stack-encrypt's targets reach parts of the crates and replay when they change. |
 

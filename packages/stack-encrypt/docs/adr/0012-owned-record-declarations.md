@@ -2,11 +2,18 @@
 status: accepted
 date: 2026-11-03
 revised: 2026-11-11
-amended: 2026-11-28
+amended:
+  - 2026-11-28
+  - 2026-12-23, the combinators, and what is done
 extends: ADR-0003, ADR-0004
 ---
 
 # Records are owned targets, and the structural traits become a bridge
+
+> **Amended 2026-12-23.** This record describes the combinators in
+> `target/`. The declarations of the one-walk plan replace them
+> (`docs/plans/2026-12-01-one-walk-records-and-host-built-types.md`, step
+> 1.4).
 
 ## Summary
 
@@ -162,6 +169,9 @@ how it will:
 That work is tracked separately. If a record took a caller's row ID before
 then, the row ID would also change the search terms. The plan rejects that.
 
+> **Amended 2026-12-23.** A record now takes them. See "What is not done
+> yet".
+
 ### 4. A record decrypts into a `Protected`
 
 The plaintext type of a `struct` record cannot wipe itself when it is
@@ -287,6 +297,18 @@ These are deliberate. Each one is documented where the caller meets it.
   record divides its struct with `split` instead.
 
 ### What is not done yet
+
+> **Amended 2026-12-23.** These parts of the list are done:
+>
+> - A record declares the scope and the binding that its caller gives,
+>   with `scope(..)` and `bind(..)`.
+> - `Planned` checks a context passed on decrypt, through
+>   `ExpectedContext`.
+> - A JSON document with options can be a field of an owned record,
+>   through `#[stash(json(..))]`.
+> - `Option<T>` has the owned form.
+>
+> Tuple targets still have only the structural form.
 
 - A caller's scope or row binding, declared on the record. See decision 3.
 - The plan's `Planned` value does not yet check a context passed on
