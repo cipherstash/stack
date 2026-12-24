@@ -2438,10 +2438,12 @@ the compiler finds.
 `TextMatch`, the two types of the experiment. It is run with a program that
 uses sqlc, and compared with PR #1716.
 
-**Not designed yet.** See the open questions:
+**Not designed yet:**
 
-- where a stored struct declares its context, and each field's identity;
-- how a query names a column, with no generated value to call;
+- where a stored struct declares its context, and each field's identity
+  (open question 44);
+- how a query names a column, with no generated value to call (open
+  question 45);
 - nulls, a record whose context is one of its fields, a struct sealed as
   one value, and a JSON document with declared paths.
 
@@ -2460,7 +2462,7 @@ code, and the trial with sqlc passes.
 | 2.3 | `QueryTerm` and each SDK's second reader are removed |
 | 2.4 | The JSON scheme moves to EQL, if the JSON check allows it |
 
-Phase 2 needs steps 1.3, 1.5, and 1.7. After step 1.7 no resolver builds a
+Phase 2 needs steps 1.5 and 1.7. After step 1.7 no resolver builds a
 query, so the answer has one form to change. Phase 2 does not need step
 1.4. Step 1.4 changes how a query term is derived: from the field's own
 declaration. Phase 2 changes the form the answer crosses in.
@@ -2470,13 +2472,17 @@ declaration. Phase 2 changes the form the answer crosses in.
 `dynamic::query_term`
 (`packages/stack-encrypt/src/dynamic/query.rs:1093`) returns a tree of
 terms. A query has no sealed leaf, so its tree is term nodes, maps, and
-sequences.
+sequences. Today a selector or a token is base64 text that binds as SQL
+`text` or `text[]` (`packages/stack-encrypt/src/dynamic/query.rs:302`). In
+the tree, the host type writes the base64 and decides how the value binds.
 
 | Today's operand | As a tree |
 |---|---|
 | One term | A map with one entry: the index's key, and a term |
 | A range, `lo` and `hi` | The same map, with a sequence of two terms |
-| Text, and a list of text (the JSON operators) | Not settled. See the open questions |
+| A selector or a token (the JSON operators) | A term node with the raw bytes in it |
+| A list of tokens | A sequence of term nodes |
+| The element predicate and the path predicate | Not settled: see open question 7 |
 
 The operator, the fidelity, and the index leave the answer. All three describe
 the plan, not one query. An SDK already asks for them in a separate call,
@@ -2499,9 +2505,9 @@ choice for that index's design, not for this plan.
 
 A query type is a visitor, as a stored type is. In Rust a query type is
 already a target: `TextEqQuery` derives `EncryptTarget`
-(`packages/eql/crates/eql-bindings/src/v4/text.rs:457`). Step 1.6 generated
-each query type as a function of a term's bytes. `eql-codegen` now writes
-each one as a visitor. Two checks that use today's answer stay as calls:
+(`packages/eql/crates/eql-bindings/src/v4/text.rs:457`). Step 1.6 generates
+each query type as a function of a term's bytes. In this step `eql-codegen`
+writes each one as a visitor. Two checks that use today's answer stay as calls:
 `target_limit` and `verify`.
 
 ### 2.3 The fixed shapes are removed
@@ -2544,6 +2550,12 @@ This step is a possibility. It happens only if the standard declarations of
 `stack-encrypt` can declare a JSON document: each node as a term with a
 sealed leaf beside it. The JSON check finds that out
 ([The JSON check](#the-json-check)).
+
+The sink of `json_tree()` stages the whole document, and the tree's own
+walk runs in the finishing step. This step needs a sink that stages the
+path, the kind, and the canonical bytes of each node. Only the keyed work
+is then left to the finishing step. If the check finds that such a sink
+does not work, the document is built once as it is walked.
 
 Today the scheme is in `packages/stack-encrypt/src/json/`: the JSON tree,
 the stored document, and the query terms. Each entry of a stored document
@@ -2595,9 +2607,6 @@ suites and the PostgreSQL tests pass unchanged.
 
 | Check | Step | What happens |
 |---|---|---|
-| `conformance/stack-encrypt/v1/record-raw-frames-v1.cases.json` | 1.3 | Its cases are transport bytes, so they are regenerated |
-| The `ciphertext_malformed` section of `conformance/recipher-aead/value-conformance.json` | 1.3 | Has new cases for the new kind and the length |
-| Go's `FuzzUnmarshalCipherText` and its seeds, which #2003 adds | 1.3, 1.5 | Covers the new reader |
 | The record suites' expected files | 1.4 | Must not change |
 | The tests that count key requests | 1.4 | Must not change |
 | A shared corpus of trees and refused inputs | 1.5 | New. Run by Rust, Go, and TypeScript |
@@ -2611,13 +2620,11 @@ suites and the PostgreSQL tests pass unchanged.
 | The mutation gate on `stack-encrypt` | 1.4 | New sinks and adapters need tests that fail under each mutant |
 | The compiler-message snapshots in `packages/stack-encrypt/tests/ui` | 1.4 | Regenerated. A declaration gives other messages than an `Encryption` |
 | A compile-fail test for each rule the compiler checks | 1.4 | New: one context for each target, the plaintext's type, and the operator. The spike tried each by hand |
-| The heap tests of `stack-encrypt` and EQL | G2, 1.4 | Must pass on both AES backends, with no free excluded |
-| `supply-chain/recipher-aead` | G2 | The `cargo vet` store and `deny.toml` cover the AES backends |
-| The supply-chain checks of `stack-encrypt` (#1842) | 1.4 | New, before the AES cipher moves there. They cover aws-lc-rs, aws-lc-sys, and aes-gcm |
-| The tests of the AES cipher, the wasm32 job, and the backend flag `vitaminc_aead_rust_crypto` | 1.4 | Moved to `stack-encrypt` with the cipher. The flag is now `stack_encrypt_rust_crypto` |
+| The heap tests of `stack-encrypt` and EQL | 1.4 | Must pass on both AES backends, with no free excluded |
+| The supply-chain checks of `stack-encrypt` (#1842) | 1.4 | New. They cover aws-lc-rs, aws-lc-sys, and aes-gcm. The AES cipher of `stack-encrypt` uses all three |
 
 Issue #2004 is the differential fuzzing of the Go codec against the Rust
-codec. After step 1.3, that fuzzing covers the new node.
+codec. That fuzzing covers the term node and the label node.
 
 ## What this changes elsewhere
 
@@ -2633,7 +2640,10 @@ codec. After step 1.3, that fuzzing covers the new node.
 - **The `eql-bindings` crate.** Step 1.7 removes its public modules
   `encryption::query` and `encryption::targets`. `targets` is public on
   `main` too. The crate is published at one version with the other four EQL
-  artefacts. See the open questions.
+  artefacts. No release has the two modules: `eql-bindings` 3.0.6 has no
+  `encryption` module. The next EQL release waits until this plan is done,
+  so the modules are deleted before any release has them. So the removal
+  is not a major release.
 - **The SDK design principles** (`docs/sdk-design-principles.md`).
   Principle 1 says that nothing is rebuilt from parts, and that an SDK
   "holds no copy of the engine's rules". The same principle lets an SDK
@@ -2660,9 +2670,9 @@ codec. After step 1.3, that fuzzing covers the new node.
   - the owned records and their `split` (0012);
   - the source modes of an operation (0014).
 
-  The first decision record of `recipher-aead` described `AsyncCipher` and
-  the sink that has a context. Both went in step 1.4. The record has an
-  amendment of 23 December 2026 that says so.
+  The first decision record of `recipher-aead` has an amendment of 23
+  December 2026. It says that `AsyncCipher` and the sink that has a
+  context are removed.
 - **The targets of `eql-bindings`, and the derive.** The `eql-bindings`
   types that implement `EncryptTarget`, by hand or through the derive, and
   the 78 paths in `target::` that the derive's output names. Step 1.4
@@ -2681,9 +2691,8 @@ codec. After step 1.3, that fuzzing covers the new node.
   point. So the guide changes with item 8 of step 1.4, and with step 1.7.
 - **Public paths.** The layout moves `sem`, `json`, and `field_reference`,
   and takes 68 names off the root. See [Crate layout](#crate-layout).
-- **Draft PR #2031.** That PR builds typed records that cross through
-  serde. This plan did not choose that form. The PR was closed without
-  merging.
+- **Typed records through serde.** This plan does not build typed records
+  that cross through serde. A visitor builds a typed value.
 
 ## Not in this plan
 
@@ -2699,277 +2708,25 @@ codec. After step 1.3, that fuzzing covers the new node.
 
 ## Open questions
 
-1. Context rules: do a record's context rules belong in `stack-encrypt` or
-   in the cipher's data model? Answered: in `stack-encrypt`, in the
-   adapters of a declaration (`under`, `under_field`, and `context_from`).
-   The spike changed no sink trait. Since 8 December 2026, the adapters
-   are `path`, `partition`, and `bind`. `field(..)` reads a value from a
-   field.
-2. Passthrough: does a passthrough node get a length? Answered: yes, a
-   `u32` length before the frame, as step 1.3 describes.
-3. A term outside a record: what does opening a tree do with a term node
-   when no plan says to skip it? Answered: `walk` leaves it out. A term
-   opens nothing, as decided for decrypt. A term at the root of a tree, or
-   as an element of a sequence, is refused as malformed.
-4. The stored `i`: does the host type check it on decrypt, or is the check
-   dropped? Answered: the host type checks it against the plan's label, as
-   the Go SDK does today. See [The design](#the-design).
-5. `eql-codegen`: where does it read each type's outputs, its match
-   options, and the prefix on `c`? Answered: from the catalog,
-   `eql-domains`. The outputs are there already. The match options and the
-   prefix move there from two constants in `eql-bindings`
-   (`packages/eql/crates/eql-bindings/src/encryption.rs:398` and `:135`).
-   `eql-bindings` and the generated Go and TypeScript types all read them
-   from the catalog.
-6. The derive: does a static record move to one walk too, after phase 1?
-   Answered: yes, in step 1.4. The derive writes a declaration, as a plan
-   builds one.
-7. Text in a query: what is the tree form of a JSON operator's answer?
-   Answered, for a selector and a token: a term node with the raw bytes
-   in it. A list of tokens is a sequence of term nodes. Today the answer is
-   base64 text that binds as SQL `text` or `text[]`
-   (`packages/stack-encrypt/src/dynamic/query.rs:302`). The host type
-   writes the base64 and decides how the value binds. The element predicate
-   and the path predicate are whole EQL objects. Their form waits for the
-   JSON check and step 2.4.
-8. Go's visitor: is it in `encrypt/frame`, beside the codec, or in a
-   package of its own? Answered: in `encrypt/frame`. Does the interface
-   also make every type embed the default? Answered: yes. The interface
-   has one unexported method that only the default has. A new kind of node
-   then does not break a type that is written outside this repository.
-9. The crates of the term sinks: when do they move? Answered:
-   `vitaminc-normalize` moved in G3. `vitaminc-prf` and `vitaminc-ore`
-   move in G7.
-10. Draft PR #2031: does it close? Answered: yes, without merging. Issue
-    #2029 stays open until step 1.5 lands. The deserializer and the visitor
-    of that step solve the problem that the issue describes.
-11. The readability refactor of the dynamic record path: does it merge
-    before step 1.4? Answered: yes, as #2042, and step 1.4 stacks on it.
-12. The type catalog: where does an SDK read the list of EQL types once no
-    resolver answers? Answered: it does not read a list. The EQL package of
-    each language has every concrete type that EQL defines, each with its
-    visitor. That is the design of this plan.
-13. `eql-bindings`: is the removal of its public modules `encryption::query`
-    and `encryption::targets` a major release of the five EQL artefacts?
-    Answered: no. No release has the two modules: `eql-bindings` 3.0.6 has
-    no `encryption` module. The next EQL release waits until this plan is
-    done, so the modules are deleted before any release has them.
-14. PR #1776: does the TypeScript half of step 1.5 build on its record path
-    or replace it? Answered: it replaces it. #1776 closes without merging,
-    and step 1.5 builds TypeScript records on the tree from the start. The
-    issues that #1776 was to close, #1813 and #1803, stay open until then.
-15. `QueryTerm` in Go: does Go keep a deprecated `QueryTerm`, built from the
-    new tree, after step 2.3? Answered: no. A deprecated form was for
-    generated files. Step 1.8 has none. `QueryTerm` is removed in Go with
-    no deprecated form.
-16. `Cipher`'s methods that take a plan: do they change in step 1.4?
-    Answered: step 1.8 stops exporting them. Only generated code calls
-    them, and step 1.8 has none. Six
-    methods beside `QueryTerm` take a `*record.Plan` from `internal/record`:
-    `Verify`, `TargetLimit`, `Contexts`, `Seal`, `Open`, and `JSONOpen`
-    (`languages/golang/encrypt/query.go:305`,
-    `languages/golang/encrypt/records.go:48`). A program outside the module
-    cannot name that type, so only generated code calls them. Step 1.4
-    rewrites the path behind `Seal` and `Open`. The Go SDK's principle 7
-    says that no method that a user touches is called a plan or returns
-    one. This question came from #2003.
-17. `EncryptTarget`: does the record's plan still implement it? Answered:
-    the third decision stands. The plan builds a declaration from the
-    combinators, and the cipher runs it. Replaced on 8 December 2026: a
-    plan is the serialized form of a declaration.
-18. The main calls: how are the keyset's `encrypt` and `decrypt` overloaded
-    through traits, so that one method serves a scalar, a tree, and a
-    record? Answered: `EncryptTarget<S>` chooses the declaration for
-    encrypt, and `DecryptSource<P>` chooses it for decrypt. Each stored type
-    has an impl for each plaintext type it opens to.
-19. Decrypt's type check: what tells the compiler that a target opens to a
-    given plaintext type? Answered: `DecryptSource<P>`, as today
-    (`packages/stack-encrypt/src/target/conversion.rs:74`).
-    `P::decrypt_from(stored, &cipher)` compiles only when the stored type
-    is `DecryptSource<P>`. Today the trait returns a `Decryption`. In step
-    1.4 it returns the decrypt half of the type's declaration. The spike
-    has no such trait: its decrypt takes any plaintext type.
-20. A stored record with no term: does decrypt ignore the missing term?
-    Answered: yes. Decrypt needs only what opens. Step 1.4 changes `Open` so
-    that it never reads a term.
-21. The order of the checks: does the context have to be checked before the
-    plaintext is read? Answered: yes, for the caller's context. A context
-    read from a field of the record is checked after the walk, because the
-    walk reads it. See [The order of the checks](#the-order-of-the-checks).
-22. `contexts()`: how does a declaration report its contexts without a run,
-    as `Encryption::contexts` does? Answered: it stays, as a requirement of
-    step 1.4. Each adapter that sets a context reports it, as each
-    combinator does today
-    (`packages/stack-encrypt/src/target/operations.rs:148`). The spike does
-    not have it.
-23. The owned mode: how does a declaration wipe a plaintext it is given by
-    value? Answered: it stays, as a requirement of step 1.4. A plaintext
-    given by value is wiped once the walk has read it, and also when the
-    call is refused. Today `SourceMode` does this
-    (`packages/stack-encrypt/src/target/source.rs:52`). The spike has no
-    rule for it.
-24. Return types: is a long return type acceptable for a declaration written
-    by hand? Answered: yes, without the position marker. In the spike, a
-    function that returns a declaration states its query term's type as
-    `Answers<Eq, Right<Here>, Query: Declaration<Output = EqualityTerm>>`.
-    `Right<Here>` tells the compiler which side of a `zip` has the index
-    for `Eq`. Step 1.4 removes it. Each index says, in its type, whether it
-    has an index for each operator, and `zip` reads that from its two
-    sides. The return type is then `Answers<Eq, Query = ..>`, as a function
-    that returns `impl Iterator` states `Item`. A prototype compiled. Each
-    index has one line for each operator, written out, with no macro.
-    Since 8 December 2026, a term joins with `index(..)`, and not with
-    `zip`. The rule for an operator is not designed again yet.
-    Built on 18 December 2026 (#2136), with the traits of decision
-    record 0009. Each index states its answer to each operator once,
-    with `op::OperatorAnswer`, in the row that states its term's
-    answers. `index(..)` joins the answers. A function that returns a
-    declaration states its query as
-    `Queries<op::Eq, Query: EncryptionDeclaration>`, with no position
-    marker.
-25. `field(..)` and `entry(..)`: is it enough that a derive writes both
-    from one name? Answered: no. In the spike the compiler does not check
-    that the closure and the name mean the same field. A hand-written
-    declaration could get them wrong. A struct's record is built from
-    closures, with no names. Replaced on 8 December 2026: a record joins
-    its fields by name from one walk, and `field(name, declaration)` is
-    the one call. See [A declaration](#a-declaration).
-26. The JSON tree's walk: does it become a sink? Answered: a sink is the
-    aim, and the JSON check decides. In the spike the sink stages the whole
-    document, and the tree's own walk runs in the finishing step. A sink
-    could stage each node's path, kind, and canonical bytes, and leave only
-    the keyed work to the finishing step. Step 2.4 needs that shape. If the
-    check finds that a sink does not work, the document is built once as it
-    is walked. The question comes back at step 2.4.
-27. JSON from a walked value: what does the JSON tree do with a scalar
-    that JSON has no kind for? A date and bytes are two examples. Answered:
-    it refuses the value. The JSON tree takes JSON kinds only, and the
-    caller converts anything else first. A document read back is then the
-    same value that went in.
-28. JSON with no copies: how does the declaration read a document without
-    copying it first? Answered, in two parts.
+Answered questions are removed, and the design states each answer. The
+open questions keep their numbers.
 
-    A typed `JsonPlaintext` contains a parsed document. It is handed to the
-    JSON tree directly, as on `next`, and the tree reads it in place.
-
-    Its walk is not used for this. The walk gives the document's JSON text.
-    That text is the opaque form, as decision record 0013 in
-    `packages/stack-encrypt/docs/adr` says. The spike used the walk, so it
-    parsed that text again.
-
-    A Rust struct or a record from a language binding becomes a document
-    as question 26 says. The spike turned a binding's map into a frame
-    first.
-29. The stored layout of a leaf: is `sealed/` the right module for it in
-    `stack-encrypt`, or does it sit with the AES functions in `cipher/aes/`?
-    Answered: `sealed/`, with the other stored types. The nonce generator
-    is not part of the stored layout, and stays in `cipher/aes/`.
-30. The two tests outside `stack-encrypt` that build an `Aes256Cipher`:
-    what do they seal with once the cipher is crate-private? Answered:
-    Stack Encrypt. Neither test calls AES.
-
-    The EQL test for opaque JSON opens each leaf itself today, and rebuilds
-    the leaf's authenticated data by hand to do it
-    (`packages/eql/tests/encryption/tests/opaque_json_bytes.rs:136`). It
-    decrypts through Stack Encrypt in place of that. A check of the bytes
-    inside a leaf belongs in the tests of `stack-encrypt`.
-
-    The test crate of the recipher-js value bridge builds an AES cipher
-    with a fixed key. It uses Stack Encrypt's cipher with a test key
-    source. The `test-support` feature of `stack-encrypt` has
-    `FakeDataKeySource` (`packages/stack-encrypt/Cargo.toml:163`), and the
-    recipher-js language binding already turns it on for its tests.
-31. The JSON scheme: does it belong in EQL, not in `stack-encrypt`?
-    Answered: it can move at the end of phase 2, as step 2.4, if the
-    standard declarations of `stack-encrypt` can declare a JSON document.
-    The JSON check finds that out.
-32. Text that gives no token: which rule do `TextMatch` and `TextSearch`
-    share? Answered: both store the empty filter, as `TextSearch` does
-    today. No query that Stack Encrypt builds finds that filter, and a
-    query of such text is still refused. The other rule is that both refuse
-    such text. That rule would refuse an empty string in a `TextSearch`
-    field. Today `=` and `<` can find such a string. G8 changes the Rust
-    types.
-33. A hand-built match query with an empty filter: does
-    `eql_v4.query_text_match` raise on `"bf": []`, as the search query
-    domains do? Answered: yes. G8 adds the raise to the generated SQL of
-    EQL v4.
-34. `convert_from` and a term: can a term's empty part be left out of what
-    `convert_from` returns? Answered: yes. `zip` leaves out a side that
-    opens nothing, and a term that opens later has a part. A prototype
-    compiled, and its closure types were inferred. Step 1.4 has to apply
-    the same rule to `Option`, `Fields`, `under`, and the query lookup.
-    Since 8 December 2026, no adapter takes a function. Settled on 15
-    December 2026: `convert_from` is not built. A visitor builds a typed
-    value.
-35. A row that comes back in part: how does decrypt open some fields of a
-    record and not others? Answered: decrypt opens the fields that are
-    there, and the output type decides what a missing field means. See
-    [A row that comes back in part](#a-row-that-comes-back-in-part).
-36. A null column and a column that was not selected: how does a stored
-    record tell them apart? Answered: it does not. The SDK reads the row,
-    so the SDK knows.
-37. An entry that the declaration does not name: does decrypt ignore it?
-    Answered, in two parts. A term that the declaration has no index for is
-    always ignored. A field that the declaration does not name is ignored
-    by default. A declaration can ask for it to be refused. The name of
-    that adapter is not chosen.
-
-    Today's decrypt ignores both
-    (`packages/stack-encrypt/src/dynamic/record.rs:901`). A stored field
-    that the plan does not open is ignored. So is an output of a field that
-    the plan does not open, such as a term. The spike refuses a field that
-    the declaration does not name.
+7. The predicates of a JSON query: what is their tree form? The element
+   predicate and the path predicate are whole EQL objects. Their form
+   waits for the JSON check and step 2.4.
+26. The JSON tree's walk: does it become a sink that stages each node? A
+    sink is the aim, and the JSON check decides. Step 2.4 has the design.
+37. The adapter that refuses a field that the declaration does not name:
+    what is its name? A field that the declaration does not name is
+    ignored by default. A declaration can ask for it to be refused. A term
+    that the declaration has no index for is always ignored, so that old
+    rows can still be read after an index is removed.
 
     serde is the comparison. A derived `Deserialize` ignores a field that
     the type does not name, and `#[serde(deny_unknown_fields)]` on the type
-    refuses one. So serde is lenient unless the type asks. A declaration
-    cannot hand an entry that it does not open to the output type. So the
-    choice has to be made on the declaration, not on the output type.
-
-    A term that the declaration has no index for is a separate case. A
-    field keeps its old term after its index is removed. If decrypt refused
-    that term, the old rows could not be read.
-38. Encrypt and a field that is not there: does encrypt seal the fields
-    that a record has, as decrypt opens them? Answered: no. Encrypt keeps
-    today's rule. A record with no entry for a field is a null for an
-    `"omitted"` field, and an error for any other field.
-39. The name of the null form that stores nothing: what replaces `"sql"`?
-    Answered: `"omitted"`.
-40. The Go SDK's tag: does `null=sql` in a struct tag become
-    `null=omitted` too? Answered: yes, and `null=sql` stays for a time as a
-    deprecated spelling. The tag is in programs that use the SDK
-    (`languages/golang/stashgen/declaration.go:78`). A field takes the tag
-    whether or not it is stored as an EQL type.
-41. The new prefix on `c`: is it rolled out in one release or in two?
-    Answered: two. A reader that is already released does not open a value
-    with the new prefix. The first release accepts both prefixes and still
-    writes the old one. The second release writes the new prefix. A program
-    can then upgrade every reader before any writer changes.
-42. `stashgen`: does the Go SDK keep its code generator once the stored
-    types are built in Go? Answered: the SDK no longer needs one. See step
-    1.8. Parts of this plan were written for generated code, and change
-    with it: the layout version in step 2.3, and questions 15 and 16. Four
-    facts led to the answer:
-
-    - `stashgen` runs before the program compiles, so it cannot call a Go
-      type. It needs each type's name, plaintext, and outputs as data.
-      `eql-codegen` already writes a table of them
-      (`languages/golang/encrypt/eql/eql_gen.go:20`), and nothing reads it
-      today.
-    - `stashgen` asks the guest for the operators of each field, so it has
-      no copy of those rules
-      (`languages/golang/stashgen/engine.go:102`). Nobody has tried that
-      with a host-built type.
-    - A type that is written outside the EQL package has no path through
-      `stashgen`. The generator is a separate program, so it cannot import
-      the program's own package.
-    - `Checker.Targets` is a public method that returns the guest's list of
-      types (`languages/golang/encrypt/checker.go:73`). Step 1.7 leaves the
-      guest with no list.
-43. `stashgen` after step 1.8: is it removed, or kept as an optional tool
-    that writes the method of step 1.8? What does a program that uses
-    generated code today have to change?
+    refuses one. A declaration cannot hand an entry that it does not open
+    to the output type. So the choice is made on the declaration, not on
+    the output type.
 44. A stored struct's context in Go: where is it declared, and where is
     each field's identity? Today both are in struct tags that `stashgen`
     reads.
@@ -2981,22 +2738,6 @@ codec. After step 1.3, that fuzzing covers the new node.
     1.8? Principles 6, 7, 9, and 10 of the Go SDK each describe generated
     code (`docs/sdk-design-principles.md`). The file and its decision
     record change in a pull request of their own.
-47. A struct's record and the adapters for a whole record: how do
-    `context_from` and a batch work for a record that is built from
-    closures? Such a record is not itself a sink. The prototype did not
-    cover either.
-    Replaced on 8 December 2026: a record is not built from closures.
-    `field(..)` gives a context component from a field of the record.
-48. The call of a query of `op::Between`: what value does `encrypt` take?
-    `Supports<Between, (S, S)>` names a pair of bounds. But
-    `EncryptionDeclaration::encrypt` took `V: Encrypt`, and no pair is an
-    `Encrypt`.
-    Answered on 21 December 2026, in the pull request of #2138: `encrypt`
-    takes no `V: Encrypt`. `Self: Encrypts<V>` is its bound. A record used
-    the old bound to wipe a value that it refuses before the walk. That
-    refusal is now in `Encrypts::stage`. That method takes the value, and
-    wipes a value that it refuses. So the call is
-    `query::<op::Between>().encrypt((18u32, 65u32), &keyset)`.
 49. Where does `json_tree()` go in the layout? The rest of the JSON tree is
     in `index/json/`. Its operation is in `encrypt/operations/` today. Not
     decided.
