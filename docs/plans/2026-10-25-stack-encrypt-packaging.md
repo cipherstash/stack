@@ -5,6 +5,18 @@ November 2026. The last check was against `next` at commit `e4990e49b`.
 This recommendation for review accompanies the
 [implementation plan](2026-10-24-stack-encrypt-api-plan.md).
 
+> **Partly replaced** by the one-walk plan
+> ([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md)).
+> Read that plan for these three points:
+>
+> - Since 8 December 2026, a plan is the serialized form of a declaration.
+>   The record plan is being deleted, with `Planned`. So the rows `Plan`
+>   and "`Plan`, `Planned` on the wire" of the glossary are history.
+> - Only the stored forms of the EQL types must stay compatible. So the
+>   rule that "the stored format must not break" applies to them alone.
+> - `AsyncCipher` was deleted in step 1.4 of that plan, in PR #2090. The
+>   section "Retire AsyncCipher" records the proposal.
+
 ## Contents
 
 - [Status](#status)

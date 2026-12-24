@@ -2,6 +2,16 @@
 
 Date: 8 November 2026.
 
+> **Partly replaced** by the one-walk plan
+> ([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md)).
+> In that plan a context has three kinds of context component: a path, a
+> partition, and a bind. Since 8 December 2026, the word for a scope is
+> "partition". The derive attribute is `path`. So the statement below that
+> the attribute verbs `scope(..)` and `bind(..)` are confirmed is history.
+> Read that plan's section
+> [A declaration](2026-12-01-one-walk-records-and-host-built-types.md#a-declaration)
+> for the design.
+
 This document lists eight ways a record can get its context, each as a
 code example with its use case. Together they are the acceptance matrix
 for the work item [Context from fields and from the
