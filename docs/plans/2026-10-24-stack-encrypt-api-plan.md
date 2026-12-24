@@ -1,35 +1,9 @@
 # Stack Encrypt API plan
 
 Date: 8 November 2026. Checked against `next` at commit `e4990e49b`.
-Revised 9 November 2026: the derive emits the combinators, not the plan
-builder, and `Planned` is a target (ADR-0007, amended). Tracking lines
-refreshed on 15 November 2026, against `next` at `360530276` and the open
-stack of pull requests #1613, #1659, #1664 and #1666.
-
-> **Partly replaced on 1 December 2026** by the one-walk plan
-> ([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md)).
-> Read that plan for the declaration design, the record plan, the match
-> options, the Go SDK, and the crate layout. The record plan of this
-> document is being deleted: `dynamic::record`, `Planned`, and the
-> `IndexSpec` wire form.
->
-> So these sections are history:
->
-> - "A declaration as data", "A value under a plan: `Planned`", and "A
->   query plan";
-> - "Call it from Go";
-> - "Configurable match options in Go";
-> - "`Planned` and its serialised form";
-> - "Context from fields and from the caller", for its combinators;
-> - "Match configuration: one analyzer";
-> - step 4 of "The engine's rules, and the order of the work";
-> - the crate layout row of "Open questions and decisions to be made";
-> - every mention of Go's struct tags and of the generator `stashgen`.
->   Both are being deleted. Examples are in "The dynamic field handle",
->   "Other rules", and "Show the context".
->
-> The terms "Executor", "Plan", "Planned", "Serialised `Planned`", and
-> "Query plan" are history too.
+Tracking lines refreshed on 15 November 2026, against `next` at
+`360530276` and the open stack of pull requests #1613, #1659, #1664 and
+#1666.
 
 Stack Encrypt encrypts each value under its own data key from ZeroKMS,
 CipherStash's key service. It also makes the search terms that let
@@ -82,21 +56,19 @@ decision.
 | AAD (additional authenticated data) | Data that encryption checks for one ciphertext, but does not encrypt. Stack Encrypt builds it from the context. See [Context and AAD](#context-and-aad) |
 | ADR | An architecture decision record, in `packages/stack-encrypt/docs/adr/`. ADR-0007 says every binding runs the engine's one executor |
 | Access intelligence | The record of who retrieved which key, and for which value, built from ZeroKMS's log of key retrievals. Labels are what make the record useful |
-| Analyzer | The pipeline that turns match text into tokens: a source, such as `Words`, then stages. A match index is configured by one analyzer |
 | Binding | A part of the context that ties a ciphertext to its row, such as a row ID. It is in the stored context and not in the query context. Passed as `Bind::new(..)` |
 | Claim | A binding whose value the key provider resolves from the caller's verified token, such as `sub`. The client names it and never sees the value. See [Claims the key provider resolves](#claims-the-key-provider-resolves) |
-| Cipher | The Rust connection to ZeroKMS, with credentials and the key provider: `Cipher::new()`. `cipher.keyset(..)` resolves a `Keyset`, and `cipher.decrypt(..)` opens values from any keyset it holds. Today `StackCipher` |
+| StackCipher | The Rust connection to ZeroKMS, with credentials and the key provider. `cipher.keyset(..)` resolves a `KeysetCipher`, and `cipher.decrypt(..)` opens values from any keyset it holds. The name stays until `stack-encrypt` is renamed `recipher` |
 | Ciphertext | One encrypted value, as the Rust `Ciphertext` type. It is stored as bytes, or as Base64 text |
 | Conformance profile | A named, versioned set of test cases for one area, such as `record-contexts-v1`. Rust and Go run the same cases. The files are in `conformance/stack-encrypt/v1/` |
 | Context | Data that a ciphertext is tied to, such as a column name or a row ID. Decryption needs the same context. See [Context and AAD](#context-and-aad) |
 | Descriptor | The string a key request names its key under. ZeroKMS derives the data key from it. Today the whole context is rendered into it, such as `users/age`. Under envelope version 2 it is the name scopes only: the record name and the field name |
 | Dynamic interface | The engine's interface for languages other than Rust. It takes a declaration and values as data, not as Rust types |
 | EQL (Encrypt Query Language) | The PostgreSQL types and functions in `packages/eql` that store encrypted values and answer queries on them |
-| Executor | The combinators in `target/`: the one engine path that runs every declaration. The derive's generated code and `Planned` both compose them. The executor derives each field's context, requests the keys in one batch, and seals or opens every value |
 | Field reference | A constant the derive emits for each field of a record, such as `EncryptedMember::EMAIL`. It names the field, its plaintext type, its accessor, and its indexes. A typed query starts from it |
 | Guest | The Rust engine compiled to WebAssembly. The Go SDK runs it inside the Go process |
 | Key tag | The HMAC ZeroKMS returns with a data key. A reader must present it to get the key again. Stack Encrypt binds it into every leaf's AAD |
-| Keyset | A set of keys in ZeroKMS. Every data key belongs to one keyset. A tenant can have its own keyset. In Rust, `Keyset` is also the handle bound to one keyset, which encrypt and query calls take. Today `KeysetCipher` |
+| Keyset | A set of keys in ZeroKMS. Every data key belongs to one keyset. A tenant can have its own keyset. In Rust, `KeysetCipher` is the handle bound to one keyset. Encrypt and query calls take it |
 | Leaf | One sealed value inside a stored record or document: the unit the AEAD encrypts, with its own data key and AAD |
 | Label | A named, typed fact added to a stored value's key tag after encryption, such as `row_id` or `written_by`. ZeroKMS verifies it and logs it. It restricts no reader. See [Labels](#labels) |
 | Key header | The Base64 field `h` of an EQL payload: the header version, the keyset ID, the IV, and the key tag, as the v4 JSON document stores them today. `label_tag` rewrites it. A bare `Ciphertext` keeps the same facts inside its envelope |
@@ -106,16 +78,11 @@ decision.
 | Opaque blob | A whole value, such as a struct, encoded and sealed as one ciphertext. Nothing inside it can be searched |
 | PAE | Pre-authentication encoding: a length-prefixed encoding of several values, so that two values cannot run into each other. The leaf AAD and a label use it |
 | Passthrough field | A field stored unencrypted next to the encrypted fields. It is not authenticated |
-| Plan | The dynamic interface's declaration of a record, as data: each field, its context, and its indexes. A binding sends one, and the engine reads it at run time. No Rust program builds one by hand, and the derive does not emit one. See [A value under a plan: `Planned`](#a-value-under-a-plan-planned) |
-| Planned | A value paired with a plan that is data, `Planned::new(&plan, value)`, with the context parts a call supplies. It is a target, so the owned entry points encrypt, query, and decrypt it, with the keyset as the argument. Its serialisation is what a binding sends for an operation. See [A value under a plan: `Planned`](#a-value-under-a-plan-planned) |
 | Query artifact, context artifact | Two design documents Dan wrote as Claude artifacts, one on queries and one on context. This plan compared them with itself on 8 November 2026 and records every decision. Dan deletes the artifacts after this plan merges |
 | Query context | All the scopes of a context, declared and caller-supplied. Search terms derive under it. See [Query context and stored context](#query-context-and-stored-context) |
-| Query plan | A record plan narrowed to one field and one operator, `plan.query(field, op)`. A query value is encrypted under it. See [A query plan](#a-query-plan) |
 | QueryTerm | The result of a query on the dynamic path: the operand bytes and the EQL type they bind as, known at run time |
-| Serialised `Planned` | A `Planned` as a binding sends it: the plan, the caller's context parts, and the value. A transport form, never stored. For a check, a binding sends a serialised `Plan` alone. See [A value under a plan: `Planned`](#a-value-under-a-plan-planned) |
 | Scope | A part of the context that narrows the data and the queries over it. The declaration supplies the first scopes, such as `users` and `email`; the caller adds more, such as a tenant ID, with `Scope::new(..)` |
 | Search term | A value stored next to a ciphertext, so that a query can find it without decrypting it. Equality, order, and match each use their own term |
-| Stage | One step of an analyzer that maps, drops, or expands tokens, such as `Downcase`, `Stop`, `Stem`, or `Ngrams`. A serialised plan may name only the closed set of stages |
 | Stored context | Every part of a value's context. The data key and the AAD derive under it |
 | Stored format | Everything Stack Encrypt writes to the database. See [The stored format stays compatible with Go rc.3](#the-stored-format-stays-compatible-with-go-rc3) |
 | Target | The encrypted type that a value is stored as, such as `Ciphertext`, an EQL type like `TextEq`, or a record type |
@@ -139,17 +106,16 @@ that `npx stash auth login` writes. Every encryption uses one keyset. A
 program can use the client's default keyset, or select another by name or
 ID.
 
-The connection is a `Cipher`. A keyset resolved on it is a `Keyset`,
-and every encrypt and query call takes a `&Keyset`. Decrypt takes a
-`&Cipher` or a `&Keyset`, because a stored value names its own keyset.
+The connection is a `StackCipher`. A keyset resolved on it is a
+`KeysetCipher`, and every encrypt and query call takes a `&KeysetCipher`.
+Decrypt takes a `&StackCipher` or a `&KeysetCipher`, because a stored
+value names its own keyset.
 
 ```rust
-use stack_encrypt::{kms::IdentifiedBy, Cipher, Keyset};
+use stack_encrypt::{kms::IdentifiedBy, StackCipher};
 
-// Not on `next` yet: the names. Today `Cipher` is `StackCipher` and
-// `Keyset` is `KeysetCipher`.
-let cipher = Cipher::new().await?;
-let keyset: Keyset = cipher.default_keyset();
+let cipher = StackCipher::with_detected_credentials().await?;
+let keyset = cipher.default_keyset();
 // Not on `next` yet: the `IdentifiedBy::name` and `IdentifiedBy::uuid`
 // constructors. `name` checks the name, so it returns a `Result`.
 let tenant = cipher.keyset(IdentifiedBy::name("acme")?).await?;
@@ -403,10 +369,8 @@ A chained scope is allowed on a query because a query has one field and
 one value, so a scope cannot mean anything else. The rule that no chain state offers context, in [One context argument, and paired entry points](#one-context-argument-and-paired-entry-points), was about `.extend(..)` after `.fields()` on a record. There, a part added late looked per-field
 and was not.
 
-A typed query lowers from its field reference to the term combinator, under the
-field reference's context. A dynamic query lowers a [query plan](#a-query-plan)
-to the same combinator through `Planned`. The equivalence suite checks
-that the two agree (ADR-0007, amended 9 November 2026).
+A typed query lowers from its field reference to the term combinator,
+under the field reference's context.
 
 #### Encrypt a JSON document
 
@@ -449,8 +413,7 @@ any [borrowed value](#encrypt-borrowed-values).
 
 With the default options, no path has an ordering term. So a query cannot
 compare the order of the values at a path. To order some paths, a record
-field names them with `#[stash(json(..))]`, as Go's struct tag does
-(`encrypt_into=JsonSearch(ordered=$.age)`). Decided by Dan on 16 November
+field names them with `#[stash(json(..))]`. Decided by Dan on 16 November
 2026, in place of a named type with options in a `target(..)` attribute:
 
 ```rust
@@ -607,10 +570,6 @@ kinds that have no operator type, `field_reference::json::Selector`,
 `encrypt` returns. Recorded on 16 November 2026, in #1459's pull
 request.
 
-A document encrypted straight into `JsonTreeDocument`, with no record,
-has no field reference. It is queried through a [query plan](#a-query-plan), as any
-value under a plan that is data.
-
 #### Encrypt a whole value as one ciphertext
 
 `OpaqueBlob<T>` encodes any Serde value and seals it as one ciphertext. Go
@@ -735,141 +694,6 @@ The engine turns a declaration into the same plan that the Rust derive
 builds. So the dynamic interface writes the same bytes as the static API
 for the same declaration.
 
-#### A declaration as data
-
-A declaration names each field and its context. It also says how the field
-is stored: as a passthrough field, with the indexes it lists, or as an EQL
-type.
-
-```json
-{
-  "id":      { "context": ["users", "id"],    "outputs": ["passthrough"], "type": "int64" },
-  "email":   { "context": ["users", "email"], "target": "TextEq" },
-  "age":     { "context": ["users", "age"],   "outputs": ["c", "eq", "ore"], "type": "int32" },
-  "profile": { "context": ["users", "profile"],
-               "target": { "name": "JsonSearch",
-                           "options": { "sealed_root": true, "ordered": ["$.age"] } } }
-}
-```
-
-Each row crosses the boundary as one transport frame. A query names a
-field and an operator, such as `eq` or `contains`, and gives a value. In
-the target state that is a [query plan](#a-query-plan) and a
-[serialised `Planned`](#a-value-under-a-plan-planned). The engine returns the query value, with
-its EQL type.
-
-The output keys and the type names are part of the stored format, so they
-cannot change. The output keys are `c`, `eq`, `match`, `ore`, `ope`, and
-`passthrough`. The type names include `int64` and `string`.
-
-#### A value under a plan: `Planned`
-
-Anything encrypted under a plan that is data is a `Planned` value. That
-is a record under a record plan, or a query value under a [query
-plan](#a-query-plan).
-
-`Planned` is a plain struct, like `OpaqueBlob` and `Positioned`. It adds
-no method to any other type. Decided on 7 November 2026.
-
-`Planned` is a target in the owned API's sense. The stored row type
-implements `EncryptTarget<Planned<..>>`, and `Planned<StackCipherText>`
-implements `DecryptSource`. Both compose the combinators from the plan
-when they run. So `encrypt_into` and `decrypt_from` run it, with the
-keyset as the argument. Made a target after the combinator spike of
-9 November 2026 (ADR-0007, amended).
-
-```rust
-// On `next` since pull request #1595. The value under a data plan is
-// the dynamic interface's value, a `ValueFrame` of the record's fields,
-// and the stored row is a `StackCipherText`. A typed struct uses the
-// derive, not a plan.
-let row: StackCipherText = Planned::new(&plan, values).encrypt_into(&keyset).await?;
-let values = ValueFrame::decrypt_from(Planned::new(&plan, row), &keyset).await?;
-
-let row: StackCipherText = Planned::new(&plan, values)
-    .encrypt_into_with_context(&keyset, Scope::new(tenant).bind(row_id))
-    .await?;
-```
-
-A serialised `Planned` is what a binding sends for an operation. A
-serialised `Plan` alone is what it sends for a check, an operator list,
-or a query plan. There is no separate request type. A `Planned` has
-three parts:
-
-- the plan, by reference to one the engine holds, or inline;
-- the caller's context parts, in declared order, with their types;
-- the value.
-
-The keyset stays outside, as the receiver, so a `Planned` never names a
-key.
-
-```json
-{
-  "plan":    "e3b0c442…",
-  "context": { "scope": [42], "bind": ["7f3c2a9e-…"] },
-  "value":   { "email": "alice@example.com", "age": 35 }
-}
-```
-
-The engine answers with the stored row, the query term, or the plaintext.
-The same shape is a conformance case, with the engine's expected answer
-beside it. `contexts()` works on a `Plan` before any value exists, with
-a placeholder for each part the caller supplies. `context()` on a
-prepared call, a `Planned` with its context parts attached, shows the
-exact context that call will use. See [Show the
-context](#show-the-context).
-
-A serialised `Planned` is a transport form, never a storage form. The
-value in it is plaintext. So it lives only in a wiped buffer, as the
-engine already reads it (`ProtectedRef<[u8]>`), and is never logged or
-written to disk. A binding that keeps one, for a retry say, keeps it
-wiped.
-
-The serialised `Planned`'s shape is not part of the stored format. It can change
-with the dynamic grammar, and a change to it moves no stored byte.
-
-Beside `Planned`, `stack_encrypt::dynamic::record` has the functions that
-take a declaration as a frame: `plan_with`, `encrypt_with`, `query`, and
-`decrypt_with`. `encrypt_with` and `decrypt_with` build a `Planned` and run
-it. Each takes a `TargetResolver`. The resolver runs the EQL type that a
-field names.
-
-`eql-bindings` provides the resolver: `eql_bindings::encryption::EqlTargets`.
-See [A ready-made EQL resolver](#a-ready-made-eql-resolver).
-
-#### A query plan
-
-A query plan is derived from a record plan. It names one field and one
-operator, and so the index and the options the query runs under. It is refused where it is made if the field has no index for the
-operator.
-
-The record plan does not change. A field's indexes stay the only thing
-it declares about queries, so no declaration lists the queries a program
-might run.
-
-```rust
-// On `next` since pull request #1595. A query value is a `ValueFrame`.
-let by_email = plan.query("email", Op::Eq)?;   // refused here if no index answers Eq
-
-let q: QueryTerm = Planned::new(&by_email, ValueFrame::of("alice@example.com")?)
-    .encrypt_into_with_context(&keyset, Scope::new(tenant))
-    .await?;
-```
-
-A query plan can be serialised beside its record plan, as
-`{"field": "email", "op": "eq"}`. The bytes a query sends to the engine do
-not change: the engine already receives the plan, the field, the
-operator, and the value. They are grouped differently.
-
-The result on the dynamic path is a `QueryTerm`: the operand bytes, and
-the EQL type they bind as, known at run time. A typed query returns the
-EQL query type instead, because its field reference fixes it.
-
-A typed query from a field reference lowers to the term combinator
-directly, with no plan. The dynamic form lowers its query plan to the
-same combinator through `Planned`. [Query a record
-field](#query-a-record-field) shows the typed form.
-
 #### The dynamic field handle
 
 A program whose plan is data uses the same builder through a field
@@ -891,10 +715,7 @@ let q: QueryTerm = email
 ```
 
 Rust is the superset. The serialised plan is checked at run time, and a
-language generates its own type-checked builder over it where it can. Go
-has that today: `stashgen` generates one method per field for each
-operator the field's indexes answer, and asks the engine which operators
-those are.
+language generates its own type-checked builder over it where it can.
 
 A TypeScript binding could get a generated `.d.ts`, and a Python
 binding generated `.pyi` stubs. Then an editor and a type checker show
@@ -905,107 +726,6 @@ PyO3 exposes the dynamic path method for method:
 const q = await plan.field("email").eq("alice@example.com").scope(tenant).encrypt(keyset);
 q.sqlType;   // "eql_v4.query_text_eq", from the plan, at run time
 ```
-
-#### Call it from Go
-
-A Go program declares its records with struct tags. The `stashgen`
-generator reads the tags, and writes the encrypted type, its functions, and
-the declaration it sends to the engine. The examples show how a customer
-uses the Go SDK today, on Go `v0.1.0-rc.3`.
-
-The `scope=` tag gives the record's name, its first scope. The tag on each field says
-how the field is stored: as a passthrough field, as an EQL type, or with
-the indexes it names.
-
-```go
-//go:generate go tool stashgen -type User
-type User struct {
-	_     struct{} `stash:"scope=users"`
-	ID    int64    `stash:"id,passthrough"`
-	Email string   `stash:"email,encrypt_into=TextEq"`
-	Name  string   `stash:"name,encrypt_into=TextMatch"`
-	Age   int32    `stash:"age,encrypt_into=Integer"`
-}
-
-//go:generate go tool stashgen -type Customer
-type Customer struct {
-	_       struct{} `stash:"scope=customers"`
-	ID      int64    `stash:"id,passthrough"`
-	Profile Profile  `stash:"profile,encrypt_into=JsonSearch(ordered=$.age;$.visits[*].at)"`
-}
-
-//go:generate go tool stashgen -type Settings
-type Settings struct {
-	_     struct{} `stash:"scope=settings,opaque"` // sealed as one blob
-	Theme string   `json:"theme"`
-}
-```
-
-As in Rust, a `Cipher` is the connection. A `Keyset` is the cipher bound
-to one keyset. The naming review of 8 November 2026 chose one vocabulary
-for both languages; on rc.3 the two are `Client` and `Cipher`.
-
-`Scope` adds a scope to the context of every field, such as a
-tenant ID. `Bind` adds a binding, such
-as a row ID. The generated `Encrypt` and
-`Decrypt` functions take a slice. They send one ZeroKMS request for each
-500 values.
-
-```go
-cipher, err := encrypt.NewCipher(ctx)
-defer cipher.Close()
-// Not on rc.3 yet: `Scope`, `Bind`, and the names. On rc.3 the
-// connection is `Client` and the keyset-bound handle is `Cipher`.
-// Today `Scope` is `Extend`.
-keyset := cipher.DefaultKeyset().Scope("tenant-42")
-
-encrypted, err := Encrypt(ctx, keyset, people) // []EncryptedUser
-opened, err := Decrypt(ctx, keyset, encrypted) // []User
-
-term, err := Fields.Email.Eq(ctx, keyset, "bob@example.com")
-// SELECT id, email, name, age FROM users WHERE email = $1::eql_v4.query_text_eq
-
-needle, err := Fields.Profile.Contains(ctx, keyset, map[string]any{"name": "Ada"})
-older, err := Fields.Profile.At.Age.Gt(ctx, keyset, 30)
-visit, err := Fields.Profile.Elements.Visits.Match(ctx, keyset, encrypt.JSONReadOptions{},
-	encrypt.AtPath(Paths.Profile.Visits.Place).Eq("home"),
-	encrypt.AtPath(Paths.Profile.Visits.At).Gt(15),
-)
-```
-
-A field has a query method only for the operators it supports, so an
-unsupported query does not compile. The generator asks the engine which
-operators each field supports. It does not keep its own copy of the
-rules. These generated methods are Go's typed form over the dynamic plan. The
-engine checks the plan at run time, and the Go compiler checks the
-operators.
-
-Code that `stashgen` wrote for rc.3 compiles and runs against the next
-module without being generated again, with one exception. The generated file names the keyset-bound handle's type. So the handle
-rename from the naming review needs one regeneration. The program
-renames its own call sites with it.
-
-The generated file builds its
-declaration through `gensupport` calls, and the module builds the frames
-it sends to the engine. So a change to the serialised `Planned`'s shape is a change inside the
-module. A program generates again only to adopt a new
-declaration, such as a scope or binding on a field, or a new generated
-method. The generator keeps its output identical for unchanged input. So
-an upgrade alone does not change a committed `*_stash.go` file.
-
-A regeneration picks up two changes to the generated code. The handle
-rename is the one a program needs. The other is the new `Children`. The
-new `Children` returns `encrypt.JSONChildren`, and that type opens each
-child.
-
-A file generated before this change still compiles and runs. That file's
-`Children` returns the token alone.
-
-One part of the target state is not in Go yet:
-
-- A Go program cannot set match options.
-
-[Remaining work](#remaining-work) lists it.
 
 ### Rules in the target state
 
@@ -1024,10 +744,10 @@ that Stack Encrypt writes to the database:
 - the entries of JSON documents;
 - the declaration names that a stored row depends on.
 
-Narrowed on 23 December 2026: only the stored forms of the EQL types must
-stay readable and searchable. The one customer uses Stack Encrypt only
-through EQL. Other stored forms may change, such as a derive with
-`scope(..)` or `bind(..)`. #2085 lists the planned exceptions.
+Of that format, only the stored forms of the EQL types must stay readable
+and searchable. The one customer uses Stack Encrypt only through EQL.
+Other stored forms may change, such as a derive with `scope(..)` or
+`bind(..)`. #2085 lists the planned exceptions.
 
 The baseline is the tag `languages/golang/v0.1.0-rc.3`, at commit
 `114e08448`. It includes the `eql-v4-install.sql` bundle attached to that
@@ -1241,10 +961,6 @@ NEW.body := eql_v4.label_tag(NEW.body, 'row_id', NEW.id::text);
   case, because a query that omits an optional part matches nothing and
   gives no error. Stack Encrypt does not use a type's `Default`
   implementation to decide. Decided on 7 November 2026.
-- **The dynamic grammar can declare required parts too,** with their kind
-  and type, so the Go generator can require them when it generates the
-  code. Its default stays "any part or none", because Go rc.3 callers use
-  that, and the stored bytes are the same either way.
 - **`encrypt` or `encrypt_into`.** `encrypt_into` is for the case where
   the caller names the output type. `encrypt` is for the case where a
   field reference or a plan fixes it: a query from a field reference, or a `Planned` value.
@@ -1252,14 +968,10 @@ NEW.body := eql_v4.label_tag(NEW.body, 'row_id', NEW.id::text);
   on `next` today.
 - **Rust is the superset.** The plain serialised plan is checked at run
   time by the engine. A language generates its own type-checked builder
-  over it where it can, as `stashgen` does for Go. A capability lands in
-  Rust first, and the dynamic grammar adopts it by an explicit change.
+  over it where it can. A capability lands in Rust first, and the dynamic
+  grammar adopts it by an explicit change.
 - **Each element of a collection stands alone.** Each element has its own
   data key. Each element is authenticated on its own.
-- **Match text is analysed by one pipeline.** A typed configuration can
-  use any stage, including a customer's own. A serialised plan can name
-  only the closed dynamic subset, and every reader runs exactly the
-  stages it names.
 - **Ordering terms do not answer equality, in the older targets.** In the
   older targets and the record plan, an order-revealing encryption (ORE)
   term does not answer an equality query. There, a field that needs both
@@ -1346,17 +1058,6 @@ release leaves behind.
 - **Tracked in.** Issue #1677. Pull request #1353, the Go JSON plan document, lists it as remaining.
 - **Finished when** Go can open one child, and the `eql-json-v1`
   conformance profile covers it.
-
-#### Configurable match options in Go
-
-- **What to build.** Match options that a Go program can set. Step 1.1 of
-  the one-walk plan has the design: Go's plan writes the options of a
-  match index. #2070 built it.
-- **Why.** Today Go uses only the default match options.
-- **Done already.** Words of two letters can be searched (#1397).
-- **Tracked in.** Issue #1112 is open for the generator. Issue #1673 is open for the analyzer that defines the options. Issues #1398 and #1399 are open for match-index follow-ups. Issue #1299 is an open question on short substrings. Issue #1396 is closed. Pull request #1397 is merged.
-- **Finished when** a Go field can declare match options, and its queries
-  use the same options as its stored terms.
 
 #### Freeze the rc.3 stored format in test vectors
 
@@ -1776,62 +1477,9 @@ review.
   - tests show that a query cannot run without its plan or its required
     context (`tests/field_references.rs`, `tests/planned.rs`).
 
-#### `Planned` and its serialised form
-
-Decided on 7 November 2026, as area one of the query design review.
-
-- **What to build.**
-  - `Planned::new(&plan, value)`, a target. It implements `EncryptTarget`
-    and `DecryptSource` by composing the combinators from the plan, so
-    `encrypt_into`, `decrypt_from`, and their `_with_context` forms run
-    it. It serves a record under a record plan and a query value under a
-    query plan.
-  - Two wire shapes. A serialised `Plan` alone serves a check, an
-    operator list, or a query plan. A serialised `Planned` serves
-    encrypt, query, and decrypt. It contains the plan by reference or
-    inline, the context parts in declared order with their types, and
-    the value. The engine reads it from a wiped buffer. It answers with
-    the row, the query term, or the plaintext. The keyset is never in it.
-  - Query plans: `plan.query(field, op)`, refused where it is made if no
-    index answers the operator, and serialisable beside the record plan.
-  - The dynamic field handle, `plan.field(name)`, with every operator
-    method checked at run time.
-  - `QueryTerm` as the dynamic path's query result. It contains the operand
-    bytes and the EQL type they bind as.
-  - `contexts()` on a `Plan` and on a `Planned`, before either runs.
-- **Why.** One shape for every binding. A binding then has no logic of
-  its own, so it cannot drift. The same shape is a conformance case. A plan
-  that is data is checked at run time, and a language adds its own typed
-  builder over it where it can.
-- **Rules.** A serialised `Planned` is a transport form, never a storage
-  form, because its value is plaintext. It is never logged or written to disk. Its shape
-  is not part of the stored format.
-- **Done already.** `Planned`, the query plan, the field handle,
-  `QueryTerm` and `contexts()` on a `Plan` and a `Planned` (#1595,
-  merged: `src/dynamic/planned.rs`, `tests/planned.rs`). The chain and
-  the builder are removed (#1666). `Planned` runs the lowering under the
-  plan extended by the caller's parts, and calls `query_term` in
-  `dynamic::query`; `encrypt_with` and `decrypt_with` in
-  `dynamic::record` build a `Planned` and run it (#1669).
-  The guest still sends the engine a plan frame, then a value frame for
-  each call. The serialised `Planned` names and groups what those
-  functions already receive, and is not built yet.
-- **Tracked in.** Issue #1594 is open: the serialised `Planned`, the Go module sending it, and the corpus rewrite. Issue #1669 is open. Issue #1486 is closed. On the Go side, issue #1116 is open to hide or rename `record.Plan`. Issue #1307 is open for a Go plan-building API, for types `stashgen` cannot tag. It builds a data plan, so the Rust builder's removal does not affect it.
-- **Finished when** these are all true:
-  - every case in the conformance corpus is a serialised `Plan` or
-    `Planned` with the engine's expected answer beside it;
-  - a Go program generated for rc.3 runs against the module that sends
-    serialised `Planned` values, apart from the one regeneration the
-    handle rename needs. That regeneration also changes `Children` to
-    return `encrypt.JSONChildren`. That type still binds as the token;
-  - the chain in `plan/chain.rs` and the builder in `plan/build.rs`
-    are gone.
-
 #### Context from fields and from the caller
 
-- **What to build.** One set of combinators for where a field's context
-  comes from. The derive emits them. The dynamic grammar lowers to them
-  through `Planned`. A field's context comes from one of three sources:
+- **What to build.** A field's context comes from one of three sources:
   - the declaration: `scope = ".."` on a record, or the plan's context
     in the data grammar, with each field's name scope after it;
   - a row field stored unsealed in the record, so the reader takes it
@@ -1866,9 +1514,8 @@ Decided on 7 November 2026, as area one of the query design review.
   supply, with kind and type. The context artifact proposed that for its
   one kind of part; this extends it to bindings. An undeclared part is refused. Optional is
   the marked case. The dynamic grammar can declare required parts; its
-  default stays "any", and the Go generator requires a declared part at
-  compile time. `RequiredContext`, `OptionalContext`, and `NoCallerContext`
-  (#1404) are the three states this keeps.
+  default stays "any". `RequiredContext`, `OptionalContext`, and
+  `NoCallerContext` (#1404) are the three states this keeps.
 - **Tracked in.** Issue #1308 is open for Go identity independent of the column. Issues #1120, #1475 and #1487 are closed. Pull requests #1491 and #1504 are merged.
 - **Finished when** these are both true:
   - all eight scenarios run as tests in Rust and Go, on both paths: the
@@ -1906,8 +1553,7 @@ Decided on 7 November 2026, as area one of the query design review.
 
 Decided on 7 November 2026, as differences two and five of the context
 artifact review. The rules are in the target state. See [the context
-argument](#other-rules) and [`Planned`](#a-value-under-a-plan-planned). This item
-records only the work.
+argument](#other-rules). This item records only the work.
 
 - **What to build.** The `Scope` and `Bind` value types, with the order
   fixed by type. The paired entry points on the typed API. They run
@@ -1936,9 +1582,9 @@ records only the work.
   `CipherScope` in the owned API both reduce to a connection and an
   optional keyset ID. The naming review of 8 November 2026 replaced both
   with one borrowed value, `CipherRef<'c, K>`, built by `From<&Cipher>`
-  and `From<&Keyset>`. The entry points take `impl Into<CipherRef>`, and
-  the Go guest builds one from its keyset selector. A `Keyset` reference
-  refuses a foreign leaf with `ForeignKeyset`. A `Cipher` reference opens leaves from any keyset the client has.
+  and `From<&KeysetCipher>`. The entry points take `impl Into<CipherRef>`, and
+  the Go guest builds one from its keyset selector. A `KeysetCipher` reference
+  refuses a foreign leaf with `ForeignKeyset`. A `StackCipher` reference opens leaves from any keyset the client has.
   Done, in the second pull request for #1488.
 - **Tracked in.** Issue #1488 is open. Its sub-issue #1662 is the chain removal, done in pull request #1666. Issue #1120 is closed. Pull request #1504 is merged and added the record pairs.
 - **Finished when** these are all true:
@@ -1963,8 +1609,7 @@ Decided on 7 November 2026.
 
   Both render through the same code that derives the key descriptor and
   the AAD, so what a developer sees is what the engine uses. The dynamic
-  interface has the same two forms. So `stashgen` can print a Go record's
-  contexts. A Go call can show its context.
+  interface has the same two forms. A Go call can show its context.
 - **Assertions for tests.** A `testing` feature of `stack-encrypt`, with
   `assert_context!` over a field reference, a plan, or a prepared call. It
   compares the query context and the stored context, with types, against
@@ -2134,10 +1779,11 @@ table.
 
 - **What to build.** The renames. Each is a breaking change to the Rust
   API and none changes the stored format.
-  - `StackCipher` becomes `Cipher`, and `KeysetCipher` becomes `Keyset`.
+  - `StackCipher` and `KeysetCipher` keep their names until
+    `stack-encrypt` is renamed `recipher`. `StackCipher` gets its new name
+    with that rename. Decided on 24 December 2026.
   - In Go, `Client` becomes `Cipher`, with `NewCipher`, and the
-    keyset-bound `Cipher` becomes `Keyset`. Generated files are
-    regenerated, and the generator's output changes for every input.
+    keyset-bound `Cipher` becomes `Keyset`.
   - `CipherScope` and `dynamic::Scope` are replaced by one `CipherRef`. Done.
   - The old context path type `Label` is removed, with `IntoLabel` and
     Go's `ContextLabel()`. A plan's context is its declared `Scope`
@@ -2147,7 +1793,7 @@ table.
     `RetrieveKeyPayload`. There is no public request type. A binding
     sends a serialised `Plan` or `Planned`.
   - `OpSpec` becomes `Op`.
-  - `context = ".."` becomes `scope = ".."`, and Go's `context=` tag becomes `scope=`. The builder's
+  - `context = ".."` becomes `scope = ".."`. The builder's
     `Plan::context(..)` goes with the builder.
   - The marker trait `op::QueryTerm` becomes `Query`, and
     `LabelledTarget` becomes `Stored`. `dynamic::QueryTerm` stays.
@@ -2158,8 +1804,8 @@ table.
 - **Done already.** `OpSpec` is `Op`. `CipherScope` and `dynamic::Scope`
   are `CipherRef`. `scope = ".."` replaced `context = ".."` (#1504).
   `ContextExtension` is gone. The rest are still the old names:
-  `StackCipher`, `KeysetCipher`, the Go `Client` and `Cipher`, `Label`,
-  a public `Request`, `op::QueryTerm` and `LabelledTarget`.
+  the Go `Client` and `Cipher`, `Label`, a public `Request`,
+  `op::QueryTerm`, and `LabelledTarget`.
 - **Tracked in.** Issue #1489 is open for naming and packaging. Issue #1663 is open for `Label`, and on hold: the context naming work may give the declared path, which `Label` holds today, a new name and mode, so it is not renamed or removed until that settles. Issues #1116 and #1307 are open for the Go names. Pull request #1504 is merged.
 - **Finished when** no old name remains in the public API, the examples
   in [Target state](#target-state) compile under the new names, and the
@@ -2263,49 +1909,6 @@ Decided on 7 November 2026, as area two of the query design review.
   - `Matches` has no type parameter;
   - a test shows that each operator's three faces name the same operator.
 
-#### Match configuration: one analyzer
-
-Decided on 7 November 2026, as area five of the query design review. The
-design is the query artifact's; the adjustments below are the plan's.
-
-- **What to build.** Decided on 23 December 2026, in place of the list
-  that was here. The match index merged on 24 December 2026, in PR #2161.
-  - A match index's options are a value. `matching()` starts with no token
-    filter.
-  - `.with_tokenizer(..)`, `.with_filter(..)`, and `.with_bloom_filter(k,
-    m)` set the options. `downcase()` and `short_words()` are token
-    filters.
-  - `downcase` is a token filter, not an option. The EQL types add
-    `downcase` themselves.
-  - `Match::<O>::new()` and `MatchConfig` leave the declaration API.
-    `MatchOptions::default()` and `DefaultMatch` go with the older code.
-
-  The rest of this section is history.
-- **Short words.** The short-word channel (#1397) is a stage in the
-  analyzer, not a sibling index. A second filter is a second index only
-  if it answers a different operator. The privacy question about short
-  words stays open as it is.
-- **Go.** A struct tag's match options are the stages of the dynamic
-  subset. `stashgen` asks the engine which stages exist, and keeps no
-  list of its own. This is what [configurable match options in
-  Go](#configurable-match-options-in-go) builds.
-- **EQL.** EQL's match configuration has a tokeniser and token filters.
-  `EqlMatch` uses only stages that map onto them. Edge n-grams and
-  shingles stay Stack-only until EQL supports them.
-- **`expected_tokens` is dropped.** It is an optional prior for the
-  false-positive estimate in `op::Stats`, `None` by default, and a data
-  plan never declares one. `Stats::measured(rows, ..)` stays. Decided on
-  7 November 2026.
-- **Breaking.** Every hand-written `MatchConfig` changes shape. This lands
-  as a `!` commit with a changelog entry.
-- **Tracked in.** Issue #1673 is open for the analyzer. Issues #1319, #1112, #1398, #1399, and #1299 are open. Issue #1309 is closed. Pull request #1397 is merged.
-- **Finished when** these are all true:
-  - the conformance case for the rc.3 mapping passes in Rust and Go;
-  - a `tests/ui` case shows a stemmer after n-grams fails to compile;
-  - a serialised plan naming a typed-only stage is refused with
-    `NotPortable`;
-  - EQL, Go, and Rust produce the same terms for the same stage list.
-
 #### The engine's rules, and the order of the work
 
 Decided on 8 November 2026, as areas six and seven of the query design
@@ -2349,7 +1952,7 @@ review. The rules are the query artifact's.
   that. It becomes a thin call into the `index` functions, with no cipher.
   The typed path has no separate check step: a saving on the error path
   alone does not justify a trait method.
-- **The order of the work.** Four steps, each shippable on its own, each
+- **The order of the work.** Three steps, each shippable on its own, each
   removing one copy of something:
   1. One declaration per index and operator. `Op`, `OpSpec` today, is
      generated from the `op` types. Each index declares its operators and admitted
@@ -2372,19 +1975,14 @@ review. The rules are the query artifact's.
   3. Typed field references with their index lists, the per-operator query
      methods, `Planned`, and the removal of `DefaultIndex`, `.via`,
      `PlanError::IndexOptions`, and `PlanError::MatchCase`.
-  4. `FieldIndexes` on the dynamic plan. The dynamic path then shares
-     the typed derivation itself, through `Index<ValueFrame>`
-     implementations per index kind. Both paths run the one executor
-     that ADR-0007 asks for. Dan closed this question on 8 November
-     2026.
-- **Issues.** #1318 and #1279 are closed by steps 1 and 2. #1309, short
-  tokens, is a stage in the analyzer. The searchable-encryption investigation is
-  independent: a future SSE index is one more index declaration.
+- **Issues.** #1318 and #1279 are closed by steps 1 and 2. The
+  searchable-encryption investigation is independent: a future SSE index
+  is one more index declaration.
 - **ADRs.** ADR-0009 describes `Supports`, `Answers`, `DefaultIndex`, and
   `.via`. The `MatchConfig` documentation says a field and its query agree "by
   construction". That is true only for one-value plans today. Both
   are amended, not contradicted in silence.
-- **Tracked in.** Steps 1 and 2 are done: #1279, #1318, #1317 and #1233 are closed. They brought `prepare`, the `index::query` rules and `Op`, and dropped `Matches`'s case parameter. The analyzer of "Match configuration: one analyzer" is its own work (#1673). Step 3 is done apart from its clean-up: the field references and `Planned` (#1486, closed), and the removal of `DefaultIndex` and `.via` (#1666). #1671 removes `PlanError::IndexOptions` and the six other variants nothing raised, and amends ADR-0009 and the `MatchConfig` documentation. Step 4 is issue #1672, open.
+- **Tracked in.** Steps 1 and 2 are done: #1279, #1318, #1317 and #1233 are closed. They brought `prepare`, the `index::query` rules and `Op`, and dropped `Matches`'s case parameter. Step 3 is done apart from its clean-up: the field references and `Planned` (#1486, closed), and the removal of `DefaultIndex` and `.via` (#1666). #1671 removes `PlanError::IndexOptions` and the six other variants nothing raised, and amends ADR-0009 and the `MatchConfig` documentation.
 - **Finished when** these are all true:
   - every index's operators appear in one declaration, and a test shows
     the typed and dynamic lookups agree on every index;
@@ -2413,9 +2011,7 @@ to provide the other method, and that method only returns an error.
 
 Fix this in the packaging pass. One option splits the trait into a
 sealing capability and an opening capability. Another changes the
-internal adapter in some other way. Decide this separately from the
-[retirement of `AsyncCipher`](2026-10-25-stack-encrypt-packaging.md#retire-asynccipher)
-in the packaging document.
+internal adapter in some other way.
 
 - **Tracked in.** Issue #1489 is open, and asks how to split it. Draft pull request #1522, which reworked the stack-kms key source traits, was closed.
 
@@ -2509,7 +2105,6 @@ The lead who approves this plan decides each question.
 | Which change owns envelope version `0x02`: this plan's key request items, or #1524's key backend header? | One version 2 header that carries both, shared with the EQL key header `h`. Or separate bytes | Settled: #1524 was closed on 12 November 2026 and the key-vendor work keeps every leaf at version 1, so key request items (#1566) take `0x02` |
 | What privacy claim can be made for match terms of short words? | Accept what they reveal, and document it. Or change how short words are stored | No recommendation yet. Merging #1397 did not show that they reveal nothing new |
 | Which Vitamin C crate should own `Base64Text` and `Base85Text`? | A new Vitamin C types crate that also holds key types. Or a small encoding crate | Vitamin C owns them, decided by Dan on 8 November 2026. The crate is to be confirmed, probably the types crate |
-| What crate layout should the final API use? | The proposal in the packaging document | Review the layout proposal when the crate moves begin. The names are decided |
 
 ### Names decided in the naming review
 
@@ -2520,8 +2115,8 @@ renames.
 
 | Name | Decision |
 | --- | --- |
-| `Cipher`, `Keyset` | The connection, today `StackCipher`, and the handle bound to one keyset, today `KeysetCipher`. Decrypt through a `Cipher` opens values from any keyset it holds. The clash with Vitamin C's `Cipher` trait is accepted. Go renames to match: `encrypt.Client` becomes `Cipher`, with `NewCipher`, and the keyset-bound `encrypt.Cipher` becomes `Keyset`. A Go program regenerates once |
-| `CipherRef<'c, K>` | One borrowed value for both paths, a connection and an optional keyset ID, built by `From<&Cipher>` and `From<&Keyset>`. Replaces the `CipherScope` trait and the `dynamic::Scope` enum. A design decision, not only a name |
+| `StackCipher`, `KeysetCipher` | The connection, and the handle bound to one keyset. Both keep their names until `stack-encrypt` is renamed `recipher`. `StackCipher` gets its new name with that rename. Decided on 24 December 2026. Decrypt through a `StackCipher` opens values from any keyset it holds. In Go, `encrypt.Client` becomes `Cipher`, with `NewCipher`, and the keyset-bound `encrypt.Cipher` becomes `Keyset`. Step 1.8 of the one-walk plan settles the Go names |
+| `CipherRef<'c, K>` | One borrowed value for both paths, a connection and an optional keyset ID, built by `From<&StackCipher>` and `From<&KeysetCipher>`. Replaces the `CipherScope` trait and the `dynamic::Scope` enum. A design decision, not only a name |
 | `Plan` | A record's declaration as data. `TargetDefinition` is dropped |
 | `Plan::scope(..).fields(..)`, `encrypt_index`, `passthrough`, `query`, `pick!` | Removed. The hand-built plan builder, settled on 4 October 2026, goes with the structural API. The derive emits the combinators, and `Planned` lowers a data plan to them (ADR-0007, amended 9 November 2026). `EncryptionPlan::record(..).field(..)` is dropped |
 | `Label`, `label`, `labels`, `label_tag` | The key tag fact and its operations. The old context path type of that name, a field's declared scopes as `users/email`, is removed: those are `Scope` parts. Go's `ContextLabel()` goes with it |
@@ -2536,5 +2131,5 @@ renames.
 | `contexts()`, `context()`, `assert_context!`, the `testing` feature, `encrypttest` | Showing and asserting a context, in Rust and Go. Confirmed |
 | `scope(..)`, `bind(..)`, `bind(claim = ..)`, `keyset(name(field = ..))` | The declaration attributes. Confirmed |
 | `stack-kms` to `stack-zerokms` | Not decided. The crate rename is part of the crate layout question, which stays open |
-| `scope = ".."`, Go `scope=` | The record's name is its first scope, so the attribute and the Go tag both say `scope`. Today they say `context = ".."` and `context=`. The builder's `Plan::scope(..)` was part of this decision and goes with the builder. Decided by Dan on 8 November 2026 |
+| `scope = ".."` | The record's name is its first scope, so the attribute says `scope`. Today it says `context = ".."`. The builder's `Plan::scope(..)` was part of this decision and goes with the builder. Decided by Dan on 8 November 2026 |
 | `plan.query(field, op)`, `plan.field(name)`, `FieldIndexes` | The dynamic interface names. Confirmed. `IndexNotDeclared` was on this list and is removed (#1671): no query takes an index from the caller |

@@ -73,8 +73,7 @@
 //!
 //! This object is a cross-language contract: every binding builds it, so
 //! it is objects, strings, bytes and, inside `audit`, the plain values
-//! listed above, and this module is its one home. The Go bindings plan
-//! points here.
+//! listed above, and this module is its one home.
 
 use stack_encrypt::CipherRef;
 use stack_encrypt::{AuditMetadata, KeysetCipher, Label, StackCipher};

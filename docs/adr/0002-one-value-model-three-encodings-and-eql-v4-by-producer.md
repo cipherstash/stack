@@ -8,7 +8,8 @@ relates-to: ADR-0001; stack-encrypt ADR-0003, ADR-0007
 # One value model, three encodings in vitaminc, and EQL v4 separated by producer
 
 > **Revised 2026-10-12.** This ADR now carries the decisions from
-> [`docs/plans/2026-10-11-order-and-equality-terms-layering.md`](../plans/2026-10-11-order-and-equality-terms-layering.md):
+> the plan `docs/plans/2026-10-11-order-and-equality-terms-layering.md`
+> (now removed; git has it):
 > vitaminc sits at the bottom of the stack, equality and order terms take
 > per-domain transforms over a shared semantic baseline, `vitaminc-prf` no
 > longer depends on order encodings, and `orderable-bytes` is frozen. The plan

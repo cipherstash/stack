@@ -2,16 +2,6 @@
 
 Date: 8 November 2026.
 
-> **Partly replaced** by the one-walk plan
-> ([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md)).
-> In that plan a context has three kinds of context component: a path, a
-> partition, and a bind. Since 8 December 2026, the word for a scope is
-> "partition". The derive attribute is `path`. So the statement below that
-> the attribute verbs `scope(..)` and `bind(..)` are confirmed is history.
-> Read that plan's section
-> [A declaration](2026-12-01-one-walk-records-and-host-built-types.md#a-declaration)
-> for the design.
-
 This document lists eight ways a record can get its context, each as a
 code example with its use case. Together they are the acceptance matrix
 for the work item [Context from fields and from the
@@ -26,8 +16,10 @@ the bindings. Search terms derive under the query context, and the data
 key and the AAD derive under the stored context.
 
 The code below is proposed. None of it compiles on `next` today. The
-rules are decided. The attribute verbs `scope(..)` and `bind(..)` are
-confirmed. The form inside them, such as `tenant: u64`, is illustrative.
+rules are decided. The attribute syntax, such as `scope(tenant: u64)`, is
+illustrative. The
+[one-walk plan](2026-12-01-one-walk-records-and-host-built-types.md) has
+the design of the derive's attributes.
 
 ## Contents
 
