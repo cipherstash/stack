@@ -1,6 +1,5 @@
 # stack-encrypt WASI guest: `StackCipher` over host-provided HTTP under
-# WASI/wazero, embedded by the Go module one directory up (Phase 3/4 of
-# docs/plans/stack-encrypt-go-bindings.md).
+# WASI/wazero, embedded by the Go module one directory up.
 #
 # Deliberately a standalone workspace (same pattern as the fuzz crates and
 # vitaminc's guest): this crate targets wasm32-wasip1 and is consumed as a

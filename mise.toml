@@ -79,9 +79,9 @@ depends = ["doc:*"]
 description = "Full mutation-testing sweep of every crate that defines a mutants:<crate> task (slow)"
 depends = ["mutants:*"]
 
-# WASI gate for the Go/wazero target (docs/plans/stack-encrypt-go-bindings.md,
-# docs/wasm-analysis.md Layer 6). Each listed crate must compile for
-# `wasm32-wasip1` AND keep two dependency families out of its graph:
+# WASI gate for the Go/wazero target (docs/wasm-analysis.md Layer 6).
+# Each listed crate must compile for `wasm32-wasip1` AND keep two
+# dependency families out of its graph:
 #
 # - JS-host backends (`wasm-bindgen`/`web-sys`/`js-sys`): imports of JS host
 #   functions that a non-JS runtime like wazero cannot satisfy — the module

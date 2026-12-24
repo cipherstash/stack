@@ -35,8 +35,7 @@
 //! hosts. Built for `wasm32-wasip1` and embedded by the Go package
 //! `auth` in the parent directory (wazero host, `CGO_ENABLED=0`).
 //! ADR-0005 in `packages/stack-encrypt/docs/adr` is the decision this
-//! module implements; `docs/plans/stack-encrypt-go-bindings.md` sequences
-//! it.
+//! module implements.
 //!
 //! # What the host gives it, and what it does not
 //!

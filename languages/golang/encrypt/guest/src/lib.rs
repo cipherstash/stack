@@ -34,7 +34,6 @@
 //! ZeroKMS-backed AEAD over structured values, SEM index terms, batched
 //! records — to non-Rust hosts. Built for `wasm32-wasip1` and embedded by
 //! the Go module in the parent directory (wazero host, `CGO_ENABLED=0`).
-//! Phase 3 of `docs/plans/stack-encrypt-go-bindings.md`.
 //!
 //! Control stays in Rust: request assembly, key derivation, batching, and
 //! AAD/PRF context binding run unmodified inside the guest. The host
