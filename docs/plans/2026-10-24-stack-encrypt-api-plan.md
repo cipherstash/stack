@@ -1260,9 +1260,15 @@ NEW.body := eql_v4.label_tag(NEW.body, 'row_id', NEW.id::text);
   use any stage, including a customer's own. A serialised plan can name
   only the closed dynamic subset, and every reader runs exactly the
   stages it names.
-- **Ordering terms do not answer equality.** An order-revealing encryption
-  (ORE) term does not answer an equality query. A field that needs both
-  declares both indexes.
+- **Ordering terms do not answer equality, in the older targets.** In the
+  older targets and the record plan, an order-revealing encryption (ORE)
+  term does not answer an equality query. There, a field that needs both
+  declares both indexes. A declaration of the one-walk plan has another
+  rule. The order index of every declared type except text answers
+  `op::Eq`, so `ciphertext().index(equality()).index(ore::<u32>())` does
+  not compile. Only an order index of text takes `equality()` beside it.
+  Decision record 0009 states the rule, in its amendment of 23 December
+  2026.
 
 ## Remaining work
 
@@ -2310,7 +2316,10 @@ review. The rules are the query artifact's.
      configuration. There is no default index and no `.via`. A query starts from the
      field's reference, so the rule is true by construction.
   2. A field declares at most one index per operator. `(Equality, Ore)`
-     is allowed, because they answer different operators. `(Ore, Ope)`,
+     is allowed in the older targets and the record plan, because there
+     they answer different operators. A declaration with an order index
+     beside `equality()` does not compile, unless the order index is over
+     text. `(Ore, Ope)`,
      `(Ore, OreBlock)`, and two match indexes are refused when the plan is
      built. So the lookup returns zero or one index, on both paths.
   3. An index declares its operators once. The typed lookup, the dynamic

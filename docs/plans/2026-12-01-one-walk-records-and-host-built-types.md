@@ -1403,6 +1403,12 @@ table of which index answers which operator:
 - `index(..)` joins the answers of a declaration's indexes, with `Yes`
   and `No`. A second `Yes` for one operator does not compile, and the
   error names the operator.
+  - The order index of every declared type except text answers `op::Eq`.
+    So an order index and `equality()` in one declaration do not compile,
+    in either order: `ciphertext().index(equality()).index(ore::<u32>())`.
+    Only an order index of text takes `equality()` beside it. Its order
+    terms fold case and accents, so it does not answer `op::Eq`. Decision
+    record 0009 states the rule, in its amendment of 23 December 2026.
 - `query::<Op>()` returns the declaration of the query. The declaration
   is the index that answers `Op`, in its query form (`IndexQuery`). The
   query has the same paths and partitions, and no bind. The output of the
@@ -2531,8 +2537,10 @@ step" below lists them.
      is the term of the older index of the same scheme, byte for byte. A
      test compares them for each `Orderable` type, and a declaration
      derives the frozen order terms of `stored_rows_v1.json`. A
-     declaration takes the equality index and one order index. Two order
-     indexes give one compile error.
+     declaration takes one order index. Two order indexes give one
+     compile error. A declaration takes the equality index beside an
+     order index of text only. For any other type, `op::Eq` is answered
+     by the order index: see the rule in "A declaration".
    - An order index names the type of its value, because the term
      depends on it. The compiler checks the value at the top of a call:
      it must be a `T` or a reference to one, so an `Option` does not
@@ -2556,8 +2564,8 @@ step" below lists them.
      `with_expected_tokens`. A query is made from its declaration, so a
      stored term and its query share their options. The terms are the
      terms of the older index, byte for byte. A declaration derives the
-     frozen match terms of `stored_rows_v1.json`. A declaration takes the
-     equality index, one order index, and the match index.
+     frozen match terms of `stored_rows_v1.json`. A declaration of text
+     takes the equality index, one order index, and the match index.
    - The match index takes text only. The sink tokenizes the text, so a
      refusal comes before any key is requested. A null has no
      match terms. A query of `op::Matches` sends the filter of the older
