@@ -549,10 +549,27 @@ more structure than those four shapes has no form to use.
 |---|---|---|
 | The walk | Rust, `stack-encrypt` | Visits the record once. The record's declaration gives each field the sinks its plan asks for |
 | Sealing | Rust | One key request for the whole call, then one sealed tree |
-| The tree | `vitaminc-aead` | `Single`, `Sequence`, `Map`, the two empty markers, `Passthrough`, and a new term node |
+| The tree | `recipher-aead` | `Single`, `Sequence`, `Map`, the two empty markers, `Passthrough`, a term node, and a label node |
 | The crossing | `recipher-frame`, with its Go and TypeScript halves | The transport codec. The codec has no stability guarantee, so it can change |
 | The deserializer | Go and TypeScript | Reads the transport bytes and calls a visitor for each node |
 | The stored type | Go and TypeScript | A visitor that builds the stored value, and a function that returns the sealed leaf to decrypt |
+
+**The term node and the label node.** In the transport codec, a term is
+the kind `0x08`, then a `u32` length and the bytes. A label is the kind
+`0x09`, then a `u32` length and the frame of its value. A passthrough node
+has a `u32` length before its frame too, so a reader in any language can
+skip it.
+
+The node of a term does not say what kind of term it is. The map key above
+it, such as `eq`, says that. Neither a term nor a label is a sealed leaf,
+so neither counts as the sealed content of its container. A walk of the
+tree leaves both out. A term or a label at the root, or as an element of a
+sequence, is refused as malformed.
+
+A new kind of term needs no change to the codec in any language. Nothing in
+the tree refuses a type that reads the wrong entry. The stored types are
+generated from one catalog and compared with Rust's bytes, and that
+comparison catches a wrong read.
 
 A stored type is three things in the host language:
 
@@ -576,42 +593,37 @@ refuses it today (`packages/stack-encrypt/src/target/context.rs:999`). The
 host type makes that check.
 
 The path and the name of a database column are independent. The path
-comes from the declaration, such as a Go struct tag. So a column can be
-renamed in the database, and old rows still open: neither the path nor
-`i` changes.
+comes from the declaration. So a column can be renamed in the database,
+and old rows still open: neither the path nor `i` changes.
 
-In the design of 8 December 2026, an EQL identifier is a label of a path:
-the path is also written to the stack ciphertext. How the `i` of an EQL
-value becomes that label is not decided.
+An EQL identifier is a label of a path: the path is also written to the
+stack ciphertext. A table and a column map to a path of two segments, and
+that path is a label. An identifier whose table or column breaks the rule
+for a path segment has no path. The key descriptor escapes a segment that
+its own rule does not allow, such as `2fa_secret`, as it does today.
 
-Replaced on 17 December 2026: it is decided in principle. A table and a
-column map to a path of two segments, and that path is a label. A segment
-is any text that is not empty, so every EQL identifier has a path. Since
-20 December 2026, a segment has no control character and no whitespace at
-its start or end. An identifier whose table or column breaks that rule
-has no path. The key descriptor escapes a segment that its own rule does not allow, such
-as `2fa_secret`, as it does today. The code for it comes with the
-targets.
-
-Decided on 24 December 2026: an EQL value takes its path from its
-declaration, as every other value does. The path must also be a label.
-A visitor builds the EQL identifier from that label. The caller does not
-give the path.
+An EQL value takes its path from its declaration, as every other value
+does. The path must also be a label. A visitor builds the EQL identifier
+from that label. The caller does not give the path. Decided on 24 December
+2026.
 
 A changed name in the declaration is a different act. It changes the path,
 so old rows stop opening. The Go SDK's guide says not to do it
 (`languages/golang/cmd/stashgen/README.md:95`).
 
 A match term is the same only when the plan field asks for the options that
-the type fixes. That is why step 1.1 comes first. The experiments checked
-equality and match only. The order types, `TextSearch`, and the JSON types
-are in the checks to make first.
+the type fixes. The match options decide the filter, and the tree does not
+record them. EQL fixes its own: 3-grams, downcase, short words, `k` = 6,
+and `m` = 2048 (`packages/eql/crates/eql-bindings/src/encryption.rs:398`).
+A bare `"match"` in a plan means `k` = 3 and `m` = 256. For the text "Ada
+Lovelace" that is 59 positions against 27. So the type that reads a filter
+must be the type that asks for it, and Go's plan writes the options of a
+match index.
+
+The experiments checked equality and match only. The order types,
+`TextSearch`, and the JSON types are in the checks to make first.
 
 ### A declaration
-
-The design review of 8 December 2026 changed this section. Later answers,
-up to 17 December 2026, changed it again. It states the design as it
-stands. Each table says what is built.
 
 A declaration is a value that says how a plaintext becomes a target. To
 encrypt, it has two steps:
@@ -635,40 +647,35 @@ decryption is the trait `DecryptFold`.
 A declaration is built as an iterator is built. An operation starts one.
 Each adapter returns a small struct that is a declaration too.
 
-The operations are `ciphertext()`, `passthrough()`, `sequence()`, and
-`record()`. An adapter takes a declaration and returns another one.
-Decided on 17 December 2026. "It writes one output" describes
-`ciphertext()` and `passthrough()` only. It no longer defines the word
-"operation".
+The operations are `ciphertext()`, `passthrough()`, `sequence()`,
+`record()`, and `json_tree()`. An adapter takes a declaration and returns
+another one.
 
 A declaration has only data in it. No adapter takes a function. So a plan
 from a language adapter is the serialized form of a declaration. The two
 are the same thing.
 
-| Kind | Name | What it declares | Built |
-|---|---|---|---|
-| Operation | `ciphertext()` | Seal the value | Yes |
-| Operation | `passthrough()` | Keep the value in the clear | Yes |
-| Operation | `json_tree()` | Seal a document as a JSON tree | Yes. Encryption and decryption in PR #2163, and its queries in PR #2166. Both were merged on 24 December 2026 |
-| Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | Yes. The equality index in PR #2137, merged on 21 December 2026. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in PR #2158, merged on 23 December 2026. The match index, `matching()`, in PR #2161, merged on 24 December 2026. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
-| Adapter | `a.path(segment)` | The next path of the context | Yes |
-| Adapter | `a.partition(value)` | The partition of the context | Yes |
-| Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
-| Operation | `record().path(..).field("email", a).passthrough("id")` | A record. Each field has a name and a declaration | Yes |
-| Adapter | `a.under(segment)` | A path before the context of `a`, for a record that is a field of a record | No |
+| Kind | Name | What it declares |
+|---|---|---|
+| Operation | `ciphertext()` | Seal the value |
+| Operation | `passthrough()` | Keep the value in the clear |
+| Operation | `json_tree()` | Seal a document as a JSON tree |
+| Operation | `sequence().each(a)` | Many values in one call, each one as `a` says |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext. The other indexes are the order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, and the match index, `matching()`. The JSON tree is the operation `json_tree()`, and takes no index |
+| Adapter | `a.path(segment)` | The next path of the context |
+| Adapter | `a.partition(value)` | The partition of the context |
+| Adapter | `a.bind(value)` | The bind of the context of the ciphertext |
+| Operation | `record().path(..).field("email", a).passthrough("id")` | A record. Each field has a name and a declaration |
+| Adapter | `a.under(segment)` | A path before the context of `a`, for a record that is a field of a record |
 
 Decided on 18 December 2026: the name of the equality index is
 `equality()`. The code has that word for it already: the index type
 `Equality`, and Go's tag word `equality`. `op::Eq` stays the name of the
 operator.
 
-The code had `a.zip(b)`: both declarations, from one walk, under one
-context. A term joins a ciphertext with `index(..)`, and not with `zip`.
-A record joins its fields with `field(..)`. So the public `zip` goes when
-`index(..)` is built. Built in the pull request of #2136: `zip`, `Zip`,
-and `ZipDeclaration` are removed. `Indexed` folds its two sides as `zip`
-did.
+A term joins a ciphertext with `index(..)`. A record joins its fields with
+`field(..)`. `Indexed` folds its two sides from one walk, under one
+context.
 
 **The context of a declaration.** A context has three kinds of context
 component:
@@ -692,15 +699,13 @@ The rules:
 - **A partition or a bind is a pair in the context:** its name and its
   value, such as `(tenant_id, 42)`. A path is text. So text is always a
   path, and a value from the caller is never read as a path.
-- **A segment is any text that is not empty.** Decided on 17 December
-  2026. The check of a segment does not apply the rule of the key
-  descriptor, `Label::check_segment`. Built, in the pull request of item 6
-  of the stack.
-- **A segment has no control character, and no whitespace at its start
-  or end.** Decided on 20 December 2026. It narrows the decision above. A
-  space inside a segment is allowed. `segment!` and the data form apply
-  the rule. EQL's `Identifier::for_column` also refuses a name longer than
-  63 bytes, PostgreSQL's limit.
+- **A segment is text that is not empty, with no control character, and
+  no whitespace at its start or end.** A space inside a segment is
+  allowed. `segment!` and the data form apply the rule. The check of a
+  segment does not apply the rule of the key descriptor,
+  `Label::check_segment`. EQL's `Identifier::for_column` also refuses a
+  name longer than 63 bytes, PostgreSQL's limit. [Decisions](#decisions)
+  gives the reasons.
 - **The key descriptor keeps its rule for how it prints a segment.**
   `Descriptor::is_plain` keeps calling `Label::check_segment`. A segment
   that passes the rule is printed as it is. Other text is escaped with
@@ -723,12 +728,12 @@ For `.path(users).path(email).partition(TenantId(t)).bind(UniqueId(u))`:
 
 **Who gives a value.** The argument of the adapter says it:
 
-| Argument | Who gives the value | Allowed in | Built |
-|---|---|---|---|
-| A value, such as `segment!("users")` or `TenantId(42u64)` | The declaration, statically | `path`, `partition`, `bind` | Yes |
-| `field(..)` | The declaration, by naming a field of the input | `path`, `partition`, `bind` | No. Parked on 15 December 2026 |
-| `given::<T>()` | The caller, on each call | `partition`, `bind` | Yes |
-| `identity("sub")` | A claim of the token that the key request is made with | `bind` only, for now | No |
+| Argument | Who gives the value | Allowed in |
+|---|---|---|
+| A value, such as `segment!("users")` or `TenantId(42u64)` | The declaration, statically | `path`, `partition`, `bind` |
+| `field(..)` | The declaration, by naming a field of the input. Parked | `path`, `partition`, `bind` |
+| `given::<T>()` | The caller, on each call | `partition`, `bind` |
+| `identity("sub")` | A claim of the token that the key request is made with | `bind` only, for now |
 
 A path is never given by the caller.
 
@@ -754,25 +759,18 @@ bind that is also written to the stack ciphertext.
 The function `label(..)` marks one: `.bind(label(UniqueId(9u128)))`. There
 is no method form. A sealed trait lists what `label(..)` takes.
 
-Decided on 17 December 2026: the compiler refuses a label whose value has
-no stored form. A labelled `TenantId` or `UniqueId` takes an integer, or
-text or bytes that are not empty. A type of the caller's own cannot be the
+The compiler refuses a label whose value has no stored form. The trait for
+this is `context::LabelValue`. A labelled `TenantId` or `UniqueId` takes an
+integer, text in a `NonEmpty`, bytes in a `NonEmpty`, an integer in a
+`NonEmpty`, or a `DynamicValue`. A type of the caller's own cannot be the
 value of a label. A partition or a bind that is not a label still takes
 one.
 
-The trait for this is `context::LabelValue`. Dan confirms the name in the
-pull request of item 5 of the stack. The check is built in that pull
-request, PR #2131, merged on 20 December 2026. A labelled `TenantId` or `UniqueId` takes an
-integer, text in a `NonEmpty`, bytes in a `NonEmpty`, an integer in a
-`NonEmpty`, or a `DynamicValue`. So no public call is refused with
-`label_kind` after the walk. `frame_of` keeps the refusal, for an outer
-context that the crate builds itself.
-
 The compiler goes by the type, not by the context of the value. So a type
 of the caller's own does not compile, even when its context is text,
-bytes, or an integer. Before, such a label was written, and the value
-opened. So did a pair, an `Option`, and a `ContextPiece` in a `NonEmpty`.
-Only a label whose context had no form was refused, with `label_kind`.
+bytes, or an integer. So no public call is refused with `label_kind` after
+the walk. `frame_of` keeps the refusal, for an outer context that the
+crate builds itself.
 
 | | A component that is a label | A component that is not a label |
 |---|---|---|
@@ -801,10 +799,8 @@ Only a label whose context had no form was refused, with `label_kind`.
   field's own is not compared. A record with one ciphertext field has
   nothing to compare. A field moved into it opens, unless the caller
   calls `expect(..)` or the label has its value in the declaration.
-- That check was decided on 17 December 2026. The check is built in
-  PR #2131, item 5 of the stack, merged on 20 December 2026. A changed label
-  alone already fails with `Error::Aead`, because the AAD differs. The
-  check finds a whole field moved from the record of another tenant, when
+- A changed label alone already fails with `Error::Aead`, because the
+  AAD differs. The check finds a whole field moved from the record of another tenant, when
   the caller gives no value and calls no `expect(..)`. The record must
   have another copy of the label for that: in another ciphertext field,
   or in another element of a sequence field.
@@ -816,9 +812,8 @@ Only a label whose context had no form was refused, with `label_kind`.
   alone.
 
 An EQL identifier is a label of a path. The identifier is in the context of
-the query terms. It is also in the output. A table and a column map to a
-path of two segments. Decided on 17 December 2026. See also the
-decision of 24 December 2026 in [The design](#the-design).
+the query terms. It is also in the output. [The design](#the-design) says
+how a visitor builds it.
 
 **A field.** A value with a ciphertext and an equality term is one
 declaration:
@@ -830,14 +825,12 @@ let email = ciphertext().index(equality()).path(segment!("email"));
 The result takes a bind, because the ciphertext does. The term is never
 derived under the bind.
 
-Built in PR #2137 (issue #2136), merged on 21 December 2026, for the
-equality index:
+The rules of an index:
 
-- `index(..)` takes an index that `IndexDeclaration` lists. In that pull
-  request it was `equality()`: the index type `Equality` as an operation.
-  Today the list also has the order indexes, `ore::<T>()`, `ope::<T>()`,
-  and `ore_block::<T>()`, and the match index, `matching()`. An index goes
-  on `ciphertext()`, or on a ciphertext with an index, before any path.
+- `index(..)` takes an index that `IndexDeclaration` lists: `equality()`,
+  the order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`,
+  and the match index, `matching()`. An index goes on `ciphertext()`, or
+  on a ciphertext with an index, before any path.
   The compiler refuses an index after a path, with the message of
   `TakesAnIndex`.
 - The term is derived from the same walk as the ciphertext, under the
@@ -852,6 +845,66 @@ equality index:
   partitions of the record too. Fields are separated by their record, so
   the same field in two records has two terms. Decided on 18 December
   2026: this is the design, and not a hazard.
+
+**The order indexes.** `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`
+each return an `OrderIndex` of its scheme and the type `T`. Each term is
+the term of the older index of the same scheme, byte for byte. A
+declaration takes one order index. Two order indexes give one compile
+error. A declaration takes the equality index beside an order index of
+text only. "One declaration serves three calls" below gives the rule.
+
+An order index names the type of its value, because the term depends on
+it. The compiler checks the value at the top of a call: it must be a `T`
+or a reference to one, so an `Option` does not compile. An integer literal
+takes the type `T`.
+
+The compiler does not check a field of a record or an element of a
+sequence. There, the scalar is converted to `T`, as a record
+plan converts a value to the type of its field. A scalar that does not
+convert is refused with `Reason::FieldType`. A null has no order term, so
+the index writes none. The ciphertext still seals the null.
+
+**The match index.** `matching()` is a `MatchIndex` of 3-grams with no
+token filter. Its methods set the options: `with_tokenizer`, `with_filter`
+(with `downcase()` or `short_words()`), `with_bloom_filter`, and
+`with_expected_tokens`. A query is made from its declaration, so a stored
+term and its query share their options. The terms are the terms of the
+older index, byte for byte. A declaration of text takes the equality
+index, one order index, and the match index.
+
+The match index takes text only. The sink tokenizes the text, so a
+refusal comes before any key is requested. A null has no match terms. A
+query of `op::Matches` sends the filter of the older query: its term is
+not the stored term. `with_result_verifier` gives the `MatchVerifier` that
+checks a decrypted row.
+
+**The JSON tree.** `json_tree()` is an operation, for encryption and
+decryption. Its declaration type is `index::json::JsonTree`, with the
+methods `ordered(paths)` and `unsealed_root()`. It is not an index beside a
+ciphertext, so it takes no index. The output of `json_tree()` is the whole
+stored JSON tree under `json`, then an entry for each label of its
+context. A test under a cipher with a fixed seed shows that it is the tree
+of the older code.
+
+- A `serde_json::Value` or a `JsonPlaintext` given to the call is read in
+  place. A typed `JsonPlaintext` contains a parsed document, so it is not
+  written to text first. A struct or a map at the top of a call is in
+  `AsJson`. A `JsonPlaintext` in a field of a record reaches the sink as
+  its JSON text. The sink parses the text once, and the text is wiped.
+- A struct and a map from a language binding are walked into the
+  document, with no frame first. The sink refuses a scalar that JSON has
+  no kind for, such as a date or bytes. The caller converts such a value
+  first, so a document read back is the same value that went in.
+- An absent value at the root stores no document, as the older code does.
+  A document decrypts into a `serde_json::Value`, a `JsonPlaintext`, or its
+  JSON text. A stored value with no `json` entry is absent when every
+  entry of it is a label. A stored value with no `json` entry and any
+  other entry is refused.
+- `query::<Op>()` on `json_tree()` gives an `encrypt::JsonTreeQuery<Op>`,
+  for `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq`,
+  `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, or `op::Between`. A path and
+  `()` ask for a JSON `null`. Each query sends the bytes of the older query
+  of a document field.
 
 **A record.** A record has its own path. A field does not name the record,
 so the same field can go into another record:
@@ -885,11 +938,9 @@ pub trait RecordDeclaration: Declaration {
 }
 ```
 
-Decided on 17 December 2026: `field` and `passthrough(name)` stay methods
-of `RecordDeclaration`, because only a record has them. `path`,
-`partition`, `bind`, and `zip` stay methods of `Declaration`. Replaced on
-18 December 2026: `zip` is removed. `index` and `query` are methods of
-`Declaration` (#2136).
+`field` and `passthrough(name)` are methods of `RecordDeclaration`, because
+only a record has them. `path`, `partition`, `bind`, `index`, and `query`
+are methods of `Declaration`.
 
 | Rule | How the types give it |
 |---|---|
@@ -935,11 +986,9 @@ the plaintext struct must implement `Encrypt`. The derive attribute is
 - On a field, the derive sets the path from the name of the field.
   `path = ".."` overrides it.
 
-A newtype that derives `Encrypt` has the shape of its inner type. Decided
-on 17 December 2026, and built in PR #2127, item 3 of the order
-below. The form was decided on 18 December 2026. The derive writes an
-impl of `recipher_aead::Transparent`, for the newtype and for a borrow of
-it. That impl names the inner type once, as `Inner`. `recipher-aead` has
+A newtype that derives `Encrypt` has the shape of its inner type. The
+derive writes an impl of `recipher_aead::Transparent`, for the newtype and
+for a borrow of it. That impl names the inner type once, as `Inner`. `recipher-aead` has
 a blanket impl of `Scalar`, `EncryptSeq`, and `EncryptMap` over
 `Transparent`. Each blanket impl applies only when `Inner` has that
 shape. The method of `Transparent` is hidden, so only the derive
@@ -952,63 +1001,34 @@ attribute. A developer who wrote `impl Scalar for Email` by hand for a
 derived newtype deletes that impl: a second impl does not compile.
 
 **The shape of a value.** A declaration says the shape of the value that it
-takes. The sink traits were decided on 15 December 2026, and the traits of
-a value on 16 December 2026.
-
-The change is built, and merged into `next` in three pull requests:
-PR #2114, PR #2115, and PR #2116, on top of PR #2106.
-[The order of work](#14-one-walk-declarations) says what each has. The
-clean-up of the sink traits is built in PR #2129, item 4 of the stack. It
-was merged on 20 December 2026.
-
-A spike tested it, as a module of `recipher-aead` on the local branch
-`spike/sink-traits-by-shape`. The spike is not merged. It has one file for
-the sink traits, and one file for each of three designs of the traits of a
-value. Each design has the same few values, and a compile test for each
-rule.
-
-The rules for the change:
-
-- The traits stay in `recipher-aead`. The other sections of this document
-  name that crate `vitaminc-aead`. That was its name before it moved.
-- A trait that exists is changed before a new trait is added.
-- `MapSink` and `SeqSink` keep their names, and what they mean.
-- `recipher-aead` and `stack-encrypt` are changed as one codebase.
-- One word names one thing, in the name of a trait, a method, or a type:
-  "scalar", not "leaf", and "passthrough", not "clear".
-
-Before the change, `Sink` was one trait with every shape in it. So a
-declaration could not say that it takes only a scalar, or only a map. A
-value of the wrong shape was refused when the code ran. Each sink had
-methods that only refused.
-
-`Sink` is split, one trait for each shape. A value gets a trait for its
+takes. `Sink` is split, one trait for each shape, so a declaration can say
+that it takes only a scalar, or only a map. A value gets a trait for its
 shape:
 
-| Trait or type | Before the change | After the change |
-|---|---|---|
-| `Sink` | Has every shape | The base: `Ok`, `Error`, `Checked`, and `checked()` |
-| `TakesScalar` | A marker with no method, for a sink that builds its value from one scalar | Has `scalar` |
-| `TakesNull` | Does not exist | Has `null` and `typed_null` |
-| `TakesMap` | Does not exist | Has `map`, which returns a `MapSink` |
-| `TakesSeq` | Does not exist | Has `seq`, which returns a `SeqSink` |
-| `TakesPassthrough` | Does not exist | Has `passthrough`, for a passthrough subtree |
-| `AnySink` | Does not exist | All five. This is what `Sink` is today |
-| `MapSink`, `SeqSink` | The sink of the entries of a map, and the sink of the elements of a sequence | The same. The sink of an entry or of an element is an `AnySink` |
-| `Checked<S, Shape>` | Does not exist | One public type. It checks a shape when the code runs |
-| `plaintext::Error` | Has `source` | Also has `wrong_shape`, for the refusal that `Checked<S, Shape>` gives. It names the two shapes with the enum `Shape`, whose variant for a scalar is `ScalarValue`: a variant named `Scalar` makes the compiler print the full path of the trait `Scalar` in each error |
-| `Encrypt`, `EncryptRef` | The method takes any `Sink`. `DEPTH` and `FIXED` are on them | The method takes an `AnySink`. `FIXED` is `NULL_TYPE` |
-| `Scalar` | A marker with no method, for a value that is one scalar | Has `visit_scalar`, which takes a `TakesScalar` |
-| `ScalarOrNull` | Does not exist | Has `visit_scalar_or_null`. A `Scalar`, or an `Option` of one |
-| `EncryptMap` | Does not exist | Has `visit_map`, which takes a `TakesMap` |
-| `EncryptSeq` | Does not exist | Has `visit_seq`, which takes a `TakesSeq` |
+| Trait or type | What it is |
+|---|---|
+| `Sink` | The base: `Ok`, `Error`, `Checked`, and `checked()` |
+| `TakesScalar` | Has `scalar` |
+| `TakesNull` | Has `null` and `typed_null` |
+| `TakesMap` | Has `map`, which returns a `MapSink` |
+| `TakesSeq` | Has `seq`, which returns a `SeqSink` |
+| `TakesPassthrough` | Has `passthrough`, for a passthrough subtree |
+| `AnySink` | All five |
+| `MapSink`, `SeqSink` | The sink of the entries of a map, and the sink of the elements of a sequence. The sink of an entry or of an element is an `AnySink` |
+| `Checked<S, Shape>` | One public type. It checks a shape when the code runs |
+| `plaintext::Error` | Has `wrong_shape`, for the refusal that `Checked<S, Shape>` gives. It names the two shapes with the enum `Shape`, whose variant for a scalar is `ScalarValue`: a variant named `Scalar` makes the compiler print the full path of the trait `Scalar` in each error |
+| `Encrypt`, `EncryptRef` | The method takes an `AnySink`. `DEPTH` is on `Encrypt` |
+| `EncryptNull` | Has `SEALED_NULL`. A supertrait of `Encrypt` and of `EncryptRef` |
+| `Scalar` | Has `visit_scalar`, which takes a `TakesScalar` |
+| `ScalarOrNull` | Has `visit_scalar_or_null`. A `Scalar`, or an `Option` of one |
+| `EncryptMap` | Has `visit_map`, which takes a `TakesMap` |
+| `EncryptSeq` | Has `visit_seq`, which takes a `TakesSeq` |
 
-The names `ScalarOrNull`, `EncryptMap`, and `EncryptSeq` are placeholders.
-Replaced on 17 December 2026: those names stay, and so does
-`ScalarOrNullOnly`. They are decided. The names `Encrypts<V>` and
-`Decrypts<T>` are decided. Those two traits are in `stack-encrypt`.
+The names `ScalarOrNull`, `ScalarOrNullOnly`, `EncryptMap`, `EncryptSeq`,
+`Encrypts<V>`, and `Decrypts<T>` are decided. `Encrypts<V>` and
+`Decrypts<T>` are in `stack-encrypt`.
 
-This is a sketch. The spike has the signatures:
+This is a sketch of the signatures:
 
 ```rust
 pub trait Sink: Sized {
@@ -1025,10 +1045,10 @@ pub trait TakesSeq: Sink { type Seq: SeqSink<Ok = Self::Ok>; fn seq(self, ..) ->
 /// A passthrough subtree. The source walks the subtree into `Passthrough`.
 pub trait TakesPassthrough: Sink { type Passthrough: AnySink<Ok = Self::Ok>; fn passthrough(self) -> Result<Self::Passthrough, ..>; }
 
-/// Any shape, at every depth. This is what `Sink` is today.
+/// Any shape, at every depth.
 pub trait AnySink: TakesScalar + TakesNull + TakesMap + TakesSeq + TakesPassthrough {}
 
-/// A value that can be walked into a sink of any shape. As today.
+/// A value that can be walked into a sink of any shape.
 pub trait Encrypt { fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, ..>; }
 
 /// A value that is one scalar, and is present.
@@ -1058,8 +1078,9 @@ whose `visit` calls `visit_map`.
 
 The compiler checks the body of `visit_scalar` against a sink that has
 `scalar` and nothing else. So an impl of `Scalar` cannot open a map, and
-cannot call `null` or `typed_null`. Today `Scalar` is a promise, and an
-assertion on `DEPTH` checks it.
+cannot call `null` or `typed_null`. The checks of `DEPTH` on each `Scalar`
+type stay. The compiler does not check that the `DEPTH` of a hand-written
+impl agrees with its shape.
 
 One spelling of a null is not checked by the compiler. A stored null is
 read back as the value `Physical::Null`, and a source can give that value
@@ -1097,9 +1118,22 @@ The trait must be in the crate that has `Scalar`.
 compiler refuses them, because `recipher-aead` could make an `Option` a
 `Scalar` later.
 
-`ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
-Decided on 17 December 2026. The seal is built, with the clean-up of the
-sink traits. `Scalar` is not sealed.
+`ScalarOrNull` is sealed through a private supertrait: no crate outside
+`recipher-aead` implements it. A compile test has the message for an impl
+in another crate. `Scalar`, `EncryptMap`, and `EncryptSeq` are not sealed.
+
+Three sinks implement the trait of a shape only to refuse that shape. Each
+takes a set of shapes that no marker of `Checked<S, Shape>` names, so each
+keeps its methods. A marker for them is not added: it would be a new public
+name in `recipher-aead`, with no user but these three sinks. Decided on 18
+December 2026. The three sinks:
+
+- `Slot` reads the value of a label in `stack-encrypt`. `Slot` takes a
+  scalar and a sequence. The scalar is text, bytes, or an integer. `Slot`
+  refuses a null, a map, and a passthrough. So a label has no null value.
+  `Slot::null` hands the null to `scalar`, and `scalar` refuses it.
+- `ValueSink` in `stack-guest-abi` and `JsonText` in the value bridge of
+  `recipher-js` take every shape except a passthrough.
 
 The sink of a declaration implements only the traits of the shapes that
 the declaration takes. The declaration takes a value that has the trait of
@@ -1130,7 +1164,7 @@ That form comes with the null rule of the plan as data. Until then, a
 
 `sequence()` takes the items of an iterator when the iterator is wrapped in
 `Seq`, a type of `recipher-aead` that `stack-encrypt` exports. A bare
-iterator is not a sequence. `Seq` is built in PR #2124.
+iterator is not a sequence.
 
 **`Checked<S, Shape>`.** The compiler does not know the shape of the value
 of each field of a record, because the fields are joined by name, as text.
@@ -1152,50 +1186,30 @@ that is written by hand.
 | One type refuses a shape | It is `Checked<S, Shape>`. No sink of a declaration has a method that only refuses. No sink of a decrypt target has one |
 | The data form uses the same declarations | It walks a value into `checked()` of the sink. So it refuses a wrong shape when the code runs, with the same refusals. A value in the data form has no type for the compiler. That is the reason for this one difference from the static side |
 | A declaration says which target types it decrypts into | A declaration implements `Decrypts<T>`, a trait with no method. Each impl has a bound on the sink of the target, such as `T::Sink: TakesScalar` for `ciphertext()`. The decrypt fold returns the opened tree, and the call walks that tree into `checked()` of the sink |
-| A declaration is `'static` | It has no borrowed value in it. A sequence, `zip`, and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration. The walk of a value does not need it |
-| The depth of a type stays on `Encrypt`. The null of a type is on `EncryptNull`, a supertrait | They are `DEPTH` and `SEALED_NULL`. `SEALED_NULL` was `NULL_TYPE` until 19 December 2026, and was on `Encrypt` until 20 December 2026. The impl of `EncryptNull` for `&T` takes the answer of `T`, so a borrow cannot have a null of its own. The derive reads `DEPTH` to refuse a type that nests too deep. A recursive type has no fixed depth, and the walk checks it |
+| A declaration is `'static` | It has no borrowed value in it. A sequence and the data form need this. A value that changes with each call is given with `given::<T>()`. A borrowed value is refused where it is given to the declaration. The walk of a value does not need it |
+| The depth of a type stays on `Encrypt`. The null of a type is on `EncryptNull`, a supertrait | They are `DEPTH` and `SEALED_NULL`. The impl of `EncryptNull` for `&T` takes the answer of `T`, so a borrow cannot have a null of its own. The derive reads `DEPTH` to refuse a type that nests too deep. A recursive type has no fixed depth, and the walk checks it |
 | A container with a type parameter names no sink | `Vec<T>` has the bound `T: Encrypt`. It walks each element into the sink of the element, which is an `AnySink`. The derive writes the same bound for a struct with a type parameter |
 | A null is a capability of its own | `TakesNull` has `null` and `typed_null`. An `Option<T>` is a `ScalarOrNull` only when `T` is a `Scalar`. So `Option<User>` at the top of a record call is a compile error, and `ciphertext()` does not decrypt into an `Option<User>`. A `None` in a field with a ciphertext is sealed as the null that `SEALED_NULL` of its type says. A `None` in a field with a record, or with a sequence, is refused when the code runs |
-| A sink keeps its own refusal | `Checked::refusing(sink, ..)` takes the error that the sink gave before the change, such as "expected a sequence". So no error value changes |
+| A sink keeps its own refusal | `Checked::refusing(sink, ..)` takes the error of the sink, such as "expected a sequence" |
 | A value by reference has the same form | `EncryptRef` is as it is today. The derive writes the trait of the shape for `&User` as well as for `User` |
 | A passthrough subtree is a fourth shape | `TakesPassthrough` has one method. The method takes no value, and returns the sink that the source walks the subtree into. A sink with no use for a passthrough subtree does not implement the trait. The decrypt target of a passthrough field implements `TakesPassthrough` only |
 
-**What `Encrypt<S>` cost.** The decision of 15 December 2026 put the sink
-on the trait: `Encrypt<S>`. A value then needed no trait for its shape,
-and the compiler checked every walk against its sink. That design was built
-for ten crates, on the local branch
+**What `Encrypt<S>` cost.** `Encrypt<S>` puts the sink on the trait. A
+value then needs no trait for its shape, and the compiler checks every walk
+against its sink. That design was built for ten crates, on the local branch
 `backup/sink-traits-by-shape-encrypt-s`. It stopped at `stack-encrypt`:
 
-- About 49 bounds of the public API of `stack-encrypt` say `S: Encrypt`
-  today. Each would name every sink that its path walks into, and some
-  would name it for every lifetime.
-- A declaration had to be `'static` for the compiler to accept a call.
+- About 49 bounds of the public API of `stack-encrypt` say `S: Encrypt`.
+  Each would name every sink that its path walks into, and some would name
+  it for every lifetime.
 - Four generic functions walk a value into a sink that holds a closure. No
   bound can name that sink.
+- In `recipher-aead` it needed `TakesEntry<V>` and `TakesElement<V>` for
+  a container with a type parameter. It also needed two walks under a
+  `Tee`, and no derive for a recursive type.
 
-In `recipher-aead` it also needed `TakesEntry<V>` and `TakesElement<V>`
-for a container with a type parameter, a trait with no sink for `DEPTH`, a
-wrapper for a passthrough field, a public sink to wipe a value that was
-refused, two walks under a `Tee`, and no derive for a recursive type. The
-design of 16 December 2026 needs none of these.
-
-The spike did not cover these:
-
-- `Tee`. It has one walk today, and no trait of this design changes that;
-- the decrypt side. It is the same in each design of the spike;
-- the code that the derive writes. The spike has impls that are written by
-  hand;
-- `zip` of two records;
-- what happens to `ScalarTarget`. With `Scalar`, it is the compile-time
-  check of one shape that `recipher-aead` has today.
-
-The traits are public, so the change is a breaking change. About 115 impls
-of a sink trait change. About 191 impls of `Encrypt` or `EncryptRef` change
-the bound of their method from `Sink` to `AnySink`, and each one with a
-shape gains an impl of the trait of that shape.
-
-**Field names as types.** This is a step after the sink traits. It is not
-built. A model outside the tree has it. The names are placeholders.
+**Field names as types.** This is a step after the sink traits. A model
+outside the tree has it. The names are placeholders.
 
 With the sink traits split, a wrong shape in a field is refused when the
 code runs. A field name that is in the record only, or in the value only,
@@ -1234,9 +1248,9 @@ Not decided:
 the frame is free, as long as the frame can represent every declaration.
 The language adapters build the frame, so they change with it.
 
-Two declarations are built as data today: a ciphertext with its context,
-and a passthrough. The variants of `DynamicDeclaration` for them keep the
-names `Ciphertext` and `Passthrough`. Decided on 17 December 2026.
+Two declarations have a form as data: a ciphertext with its context, and a
+passthrough. The variants of `DynamicDeclaration` for them are `Ciphertext`
+and `Passthrough`.
 
 ```json
 {
@@ -1251,37 +1265,25 @@ names `Ciphertext` and `Passthrough`. Decided on 17 December 2026.
 The data calls the same adapters as a declaration in Rust. So the two give
 the same context, the same outputs, and the same errors.
 
-Not built, and not decided:
+Not decided:
 
 - a record as data;
 - `given` as data. The values of the caller are not in the frame. The
   caller gives them with the call, and the data checks their number and
-  their types before any key is requested;
-- which integers a frame can have in a partition or a bind. A declaration
-  takes every width from `u8` to `u128`. A frame read fewer.
-  - Replaced on 17 December 2026: decided. A declaration as data takes 8,
-    16, 32, 64, and 128 bits, as Rust does. A JSON number is still read as
-    64 bits, because JSON has no width for an integer. Built in PR #2135,
-    merged on 21 December 2026.
+  their types before any key is requested.
 
-The older plan, in `dynamic/record/`, is not moved to this form yet.
-Today it stores a field whose value is a list or a map as one tree under
-one `c`. No declaration writes that form. Decided on 17 December 2026, for
-when the plan moves:
-
-- a plan field with no type takes a scalar or a null only;
-- a list in a field is `sequence().each(..)`;
-- a map or a struct in a field is a record in a record. A plan with such a
-  field is refused when the plan is read, until a record in a record is
-  built.
+A declaration as data takes an integer of every width, as Rust does. The
+older plan, in `dynamic/record/`, stores a field whose value is a list or a
+map as one tree under one `c`. No declaration writes that form: see the
+decision on such a field in [Decisions](#decisions).
 
 **One declaration serves three calls.**
 
-| Call | Trait | What the declaration gives | Built |
-|---|---|---|---|
-| Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
-| Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
-| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in PR #2137, merged on 21 December 2026. The orderings, in PR #2158, merged on 23 December 2026: `Lt`, `Lte`, `Gt`, `Gte`, and `Between`. Not for a field of a record |
+| Call | Trait | What the declaration gives |
+|---|---|---|
+| Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile |
+| Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names |
+| Query | `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition |
 
 The query is built on the traits of decision record 0009, with no second
 table of which index answers which operator:
@@ -1305,7 +1307,7 @@ table of which index answers which operator:
   query has the same paths and partitions, and no bind. The output of the
   query is a map. The term is under the index's key.
   - Each label node of the stored value comes first, in its order: the
-    `path` node, then the node of each labelled partition. Decided on 18 and 19 December 2026: see below.
+    `path` node, then the node of each labelled partition.
 - The query calls the index's `Supports<Op, In>::prepare` when the value
   is given. Every refusal comes before any key is requested. The query
   then derives the term under the paths and the partitions of the
@@ -1334,7 +1336,21 @@ table of which index answers which operator:
 
 So the trait of the query is `Queries<Op>`, in `encrypt/`. The name is
 for Dan to confirm. Other names considered: `AnswersQuery<Op>`,
-`QueryOf<Op>`, and `HasQuery<Op>`.
+`QueryOf<Op>`, and `HasQuery<Op>`. A function that returns a declaration
+states its query as `Queries<op::Eq, Query: EncryptionDeclaration>`, with
+no marker of a position.
+
+`IndexQuery` takes every operator of an exact index, with the index's
+`Supports` impl as its bound. The query calls `prepare`, and builds no
+`Label`. `query::<op::Lt>()`, `Lte`, `Gt`, and `Gte` take one value. A
+query of `op::Between` takes a pair of bounds of one type:
+`query::<op::Between>().encrypt((18u32, 65u32), &keyset)`. It writes the
+same map, with a sequence of two terms (step 2.1). The two terms are the
+bounds of the older `RangeQuery`, in its order.
+
+`encrypt` has the bound `Self: Encrypts<V>`, and not `V: Encrypt`, because
+no pair is an `Encrypt`. `Encrypts::stage` takes the value, and wipes a
+value that it refuses before the walk.
 
 A query is derived under the paths and the partitions of the
 declaration, and takes every path that the declaration takes. A segment
@@ -1390,12 +1406,7 @@ its output key. A `ciphertext()` writes `c`. A `passthrough()` writes
 
 **Typed targets.** A typed value in Rust is built from the tree by a
 visitor, as in every other language. The visitor decides if the value keeps
-a label. Decided on 15 December 2026.
-
-The decision of 5 December 2026 had two adapters that take a function:
-`convert_into` for what encrypt returns, and `convert_from` for what
-decrypt takes. Neither is built, and neither will be. No adapter takes a
-function.
+a label. Decided on 15 December 2026. No adapter takes a function.
 
 **What the compiler checks.**
 
@@ -1408,8 +1419,7 @@ function.
   `given` component, of the declared type.
 - **The operator.** A declaration with no index that answers `Eq` has no
   `query::<Eq>()`. Two indexes that both answer one operator do not
-  compile either. Built in the pull request of #2136, with a compile test
-  for each.
+  compile either. Each has a compile test.
 
 A declaration that is read from data has no Rust type. Each compile error
 above is, for the data, an error before any key is requested.
@@ -1420,8 +1430,8 @@ the older binding had a bare value. A partition or a bind is a pair with
 its name.
 
 So a value that was encrypted under a scope or a binding does not open
-under the new context. The older code still opens it. How the older data
-moves is not decided.
+under the new context. The older code still opens it. Only the EQL types
+constrain compatibility, so this data has no migration.
 
 ## What was checked
 
