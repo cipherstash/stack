@@ -942,8 +942,10 @@ derived under the bind.
 Built in PR #2137 (issue #2136), merged on 21 December 2026, for the
 equality index:
 
-- `index(..)` takes an index that `IndexDeclaration` lists. Today that is
-  `equality()`: the index type `Equality` as an operation. An index goes
+- `index(..)` takes an index that `IndexDeclaration` lists. In that pull
+  request it was `equality()`: the index type `Equality` as an operation.
+  Today the list also has the order indexes, `ore::<T>()`, `ope::<T>()`,
+  and `ore_block::<T>()`, and the match index, `matching()`. An index goes
   on `ciphertext()`, or on a ciphertext with an index, before any path.
   The compiler refuses an index after a path, with the message of
   `TakesAnIndex`.
