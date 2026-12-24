@@ -3,7 +3,7 @@ status: accepted
 date: 2026-10-04
 extends: ADR-0003, ADR-0004
 amended:
-  - 2026-10-16, proposed with ADR-0009 and in effect when ADR-0009 is accepted
+  - 2026-10-16, in effect, since ADR-0009 is accepted
   - 2026-11-09, the derive emits the combinators and a data plan lowers to them through `Planned`
   - 2026-12-23, the record plan is being deleted
 ---
@@ -34,9 +34,8 @@ amended:
 > Rust-only are the typed verb `encrypt_into`, the picker and the one-value
 > start.
 >
-> **Amended 2026-10-16**, by #1188, **proposed**. This amendment depends on
-> ADR-0009, which is proposed, and takes effect when ADR-0009 is accepted;
-> until then it is proposed with it, and changes with it. The decision is
+> **Amended 2026-10-16**, by #1188. This amendment depends on ADR-0009.
+> ADR-0009 is accepted, so the amendment is in effect. The decision is
 > unchanged. Added, under its last bullet: the operator and its input in the
 > data grammar, the query term and its query domain back, `verify` and
 > `target_limit` as engine exports, and the operators each EQL type answers,
@@ -220,13 +219,11 @@ guest size and an EQL-free guest for programs that never store into EQL. Two
 guest builds answer the second, and the first is measured before the SDK ships
 one build or two (G7).
 
-## Amended 2026-10-16 (#1188), proposed with ADR-0009
+## Amended 2026-10-16 (#1188), with ADR-0009
 
-**Status: proposed.** ADR-0009 is proposed, and this amendment rests on it:
-it takes effect when ADR-0009 is accepted, and is revised or withdrawn with
-it. The code it describes lands first, as ADR-0009's Rust side has
-(#1182 to #1186), because Stack Encrypt has no stored data and no released
-binding a change could break.
+**Status: accepted.** This amendment depends on ADR-0009. ADR-0009 is
+accepted, so the amendment is in effect. The code that it describes landed
+first, as the Rust side of ADR-0009 did (#1182 to #1186).
 
 ADR-0009 makes the operator, not the index, what a query names, and gives a
 probabilistic term `verify` and `target_limit`. The data grammar a binding
