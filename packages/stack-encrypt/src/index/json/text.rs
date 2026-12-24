@@ -33,6 +33,7 @@
 //! Every error names a class and, for a syntax error, a line and column,
 //! and never a byte of the text.
 
+use super::plain::push_wiping;
 use serde_json::{Map, Number, Value};
 use stack_encrypt_jsonpath::json_string::{self, raw_len};
 use zeroize::{Zeroize, Zeroizing};
@@ -165,7 +166,7 @@ pub(super) const MAX_DEPTH: usize = 127;
 /// way the parser counts them: a scalar is no level, `[1]` is one. The walk
 /// goes no deeper than `limit`, so it is safe on a document of any depth,
 /// where writing or parsing one recurses once per level.
-pub(super) fn nests_within(value: &Value, limit: usize) -> bool {
+pub(crate) fn nests_within(value: &Value, limit: usize) -> bool {
     match value {
         Value::Array(items) => limit > 0 && items.iter().all(|item| nests_within(item, limit - 1)),
         Value::Object(members) => {
@@ -455,22 +456,6 @@ impl<'t> Parser<'t> {
         self.digits();
         Ok(())
     }
-}
-
-/// Push onto `items`, wiping the old buffer when it is replaced by a larger
-/// one: the values it held were moved, but their bytes (a number, the
-/// pointer and length of a string) stay in the freed block otherwise.
-fn push_wiping(items: &mut Vec<Value>, value: Value) {
-    // Full when there is no spare capacity; asked of the buffer rather
-    // than compared, so a mutation of the test cannot make every push grow
-    // it (and wipe ever larger buffers) instead of failing.
-    if items.spare_capacity_mut().is_empty() {
-        let mut grown = Vec::with_capacity(items.capacity().saturating_mul(2).max(4));
-        grown.append(items);
-        items.spare_capacity_mut().zeroize();
-        *items = grown;
-    }
-    items.push(value);
 }
 
 #[cfg(test)]

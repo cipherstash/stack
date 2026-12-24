@@ -3,12 +3,10 @@
 use std::future::IntoFuture;
 use std::marker::PhantomData;
 
-use zeroize::Zeroize;
-
-use crate::cipher::{walk_opened, CipherRef};
+use crate::cipher::CipherRef;
 use crate::context::{GivenValues, OuterContext};
-use crate::decrypt::{DecryptFold, Expectation};
-use crate::{Decrypt, Pending, StackCipherText};
+use crate::decrypt::{DecryptFold, Decrypts, Expectation, OpenedInto};
+use crate::{Pending, StackCipherText};
 
 /// One call of
 /// [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt), before it
@@ -378,8 +376,8 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
 
 impl<'a, D, T, K> DecryptCall<'a, D, T, K, (), ()>
 where
-    D: DecryptFold,
-    T: Decrypt + Zeroize + 'a,
+    D: Decrypts<T>,
+    T: 'a,
     K: 'a,
 {
     /// This call as a [`Pending`], to merge with other calls.
@@ -398,16 +396,16 @@ where
     pub fn pending(self) -> Pending<'a, T, K> {
         self.declaration
             .fold_decrypt(self.encrypted, self.cipher, self.outer)
-            .try_map(walk_opened)
-            .wiping()
+            .try_map(<D::Opened as OpenedInto<T>>::read)
+            .wiping_with(<D::Opened as OpenedInto<T>>::wipe)
     }
 }
 
 /// A call that has every value can be awaited.
 impl<'a, D, T, K> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
 where
-    D: DecryptFold,
-    T: Decrypt + Zeroize + 'a,
+    D: Decrypts<T>,
+    T: 'a,
     K: 'a,
     Pending<'a, T, K>: IntoFuture,
 {

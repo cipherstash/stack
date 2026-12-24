@@ -192,6 +192,10 @@ impl<S: TakesScalar> TakesScalar for Checked<S, ScalarOnly> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, S::Error> {
         self.sink.scalar(ty, value)
     }
+
+    fn json_text(self, text: &str) -> Result<S::Ok, S::Error> {
+        self.sink.json_text(text)
+    }
 }
 
 impl<S: TakesScalar> TakesNull for Checked<S, ScalarOnly> {
@@ -210,6 +214,10 @@ refuses!(seq, map, passthrough: ScalarOnly, [TakesScalar]);
 impl<S: TakesScalar + TakesNull> TakesScalar for Checked<S, ScalarOrNullOnly> {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, S::Error> {
         self.sink.scalar(ty, value)
+    }
+
+    fn json_text(self, text: &str) -> Result<S::Ok, S::Error> {
+        self.sink.json_text(text)
     }
 }
 

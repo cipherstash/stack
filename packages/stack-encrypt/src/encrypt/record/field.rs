@@ -5,6 +5,7 @@ use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::plaintext::{AnySink, IntoSlot, Path as PlacePath, Sink, Slot, Step, TakesMap};
 use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable};
+use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -12,7 +13,9 @@ use crate::context::{
     AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
     TenantId, UniqueId,
 };
-use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
+use crate::decrypt::{
+    DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition, WalkOpened,
+};
 use crate::encrypt::child_sink::ChildSink;
 use crate::encrypt::outputs::{StoredFields, StoredRecord};
 use crate::encrypt::record::sink::RecordSink;
@@ -24,6 +27,7 @@ use crate::encrypt::{
     Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
 };
+use crate::index::json::JsonTree;
 use crate::{CipherText, ContextPiece, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
@@ -77,7 +81,7 @@ where
 /// | Declaration | A field |
 /// |---|---|
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes |
-/// | [`ciphertext()`](crate::encrypt::ciphertext) with no path | No. Two such fields of one record would have one context |
+/// | [`ciphertext()`](crate::encrypt::ciphertext) or [`json_tree()`](crate::encrypt::json_tree) with no path | No. Two such fields of one record would have one context |
 /// | With a path | When its path is a label and the path of the record is one, or when neither is |
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
@@ -115,7 +119,7 @@ where
     message = "`{Self}` cannot be a field of this record",
     note = "a path is a label as a whole, or not at all",
     note = "label the path of the field when the path of the record is a label, and only then",
-    note = "a ciphertext field needs a path of its own: `ciphertext().path(segment!(\"email\"))`",
+    note = "a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!(\"email\"))`",
     note = "a record is not a field of a record"
 )]
 pub trait FieldDeclaration<PathLabel>: Declaration + FieldContext {}
@@ -124,15 +128,16 @@ pub trait FieldDeclaration<PathLabel>: Declaration + FieldContext {}
 impl<PathLabel> FieldDeclaration<PathLabel> for Passthrough {}
 
 /// What the path of a field is over: a
-/// [`ciphertext()`](crate::encrypt::ciphertext), or an earlier path of
-/// the same kind. Only this crate implements it.
+/// [`ciphertext()`](crate::encrypt::ciphertext), a
+/// [`json_tree()`](crate::encrypt::json_tree), or an earlier path
+/// of the same kind. Only this crate implements it.
 ///
 /// The text of the trait is what the compiler says for a path over
 /// another declaration, such as a record or a query.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` with a path cannot be a field of a record",
-    label = "a field with a path is a ciphertext, with or without an index",
+    label = "a field with a path is a JSON document, or a ciphertext with or without an index",
     note = "a record, a term alone, and a query are not fields of a record"
 )]
 pub trait UnderAFieldPath<PathLabel>: Declaration + FieldContext {}
@@ -160,6 +165,14 @@ impl FieldContext for Passthrough {
 }
 
 impl FieldContext for Ciphertext {
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
+        outer.ciphertext()
+    }
+}
+
+/// The entries of a JSON tree are sealed under the context of a
+/// ciphertext.
+impl FieldContext for JsonTree {
     fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
         outer.ciphertext()
     }
@@ -199,6 +212,8 @@ where
 }
 
 impl<PathLabel> UnderAFieldPath<PathLabel> for Ciphertext {}
+
+impl<PathLabel> UnderAFieldPath<PathLabel> for JsonTree {}
 
 impl<A> UnderAFieldPath<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
 
@@ -844,9 +859,10 @@ impl<A, D> DecryptionDeclaration for WithField<A, D> where Self: DecryptFold {}
 impl<A, D, T> Decrypts<T> for WithField<A, D>
 where
     Self: RecordDecryptFold + RecordFields,
-    T: Decrypt,
+    T: Decrypt + Zeroize,
     T::Sink: TakesMap,
 {
+    type Opened = WalkOpened;
 }
 
 /// A record with a labelled partition of the type `V`. The caller can say

@@ -14,10 +14,10 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             WithField<A, D>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
 note: required by a bound in `stack_encrypt::encrypt::Sequence::each`
@@ -50,10 +50,10 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             WithField<A, D>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `ElementDeclaration`
    = note: 1 redundant requirement hidden
@@ -76,32 +76,18 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` with 
   --> tests/ui/index_query_in_another_declaration.rs:23:24
    |
 23 |         .field("tags", tag().query::<op::Eq>());
-   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^ a field with a path is a ciphertext, with or without an index
+   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^ a field with a path is a JSON document, or a ciphertext with or without an index
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
    = note: a record, a term alone, and a query are not fields of a record
-help: the following other types implement trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-  --> src/encrypt/adapters/index.rs
-   |
-   | / impl<A, I, PathLabel> UnderAFieldPath<PathLabel> for Indexed<A, I>
-   | | where
-   | |     A: UnderAFieldPath<PathLabel>,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-   |
-  ::: src/encrypt/record/field.rs
-   |
-   |   impl<PathLabel> UnderAFieldPath<PathLabel> for Ciphertext {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-   |
-   |   impl<A> UnderAFieldPath<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>`
-   |
-   | / impl<A> UnderAFieldPath<IsALabel> for Path<A, Labelled<PathSegment>> where
-   | |     A: UnderAFieldPath<IsALabel>
-   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<IsALabel>`
+   = help: the following other types implement trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`:
+             `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+             `JsonTree` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+             `stack_encrypt::encrypt::Ciphertext` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<IsALabel>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>`
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `FieldDeclaration<NotALabel>`
 note: required by a bound in `field`
   --> src/encrypt/record/mod.rs
@@ -158,11 +144,11 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
   --> tests/ui/index_query_in_another_declaration.rs:29:37
    |
 29 |     let _ = tag().query::<op::Eq>().index(equality());
-   |                                     ^^^^^ an index goes on `ciphertext()`, before `.path(..)`
+   |                                     ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
    |
    = help: the trait `TakesAnIndex` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
-   = note: the index comes first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
-   = note: a value in the clear, a record, a sequence, a term alone, and a query take no index
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |

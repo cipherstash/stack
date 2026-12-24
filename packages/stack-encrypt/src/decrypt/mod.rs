@@ -78,4 +78,7 @@ mod traits;
 pub use call::DecryptCall;
 pub use expect::{Expectation, ExpectsBind, ExpectsPartition};
 
+#[doc(hidden)]
+pub use traits::OpenedInto;
+pub(crate) use traits::WalkOpened;
 pub use traits::{DecryptFold, DecryptionDeclaration, Decrypts};

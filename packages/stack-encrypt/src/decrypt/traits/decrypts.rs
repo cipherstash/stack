@@ -1,6 +1,11 @@
 //! The [`Decrypts`] trait.
 
+use recipher_aead::Plaintext;
+use zeroize::Zeroize;
+
+use crate::cipher::walk_opened;
 use crate::decrypt::DecryptFold;
+use crate::{Decrypt, Error, Node};
 
 /// A declaration that decrypts into the type `T`: the type is built from
 /// the shape that the declaration holds.
@@ -18,6 +23,7 @@ use crate::decrypt::DecryptFold;
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | A type that is built from a sequence, such as a `Vec` | [`TakesSeq`](recipher_aead::plaintext::TakesSeq) |
 /// | `a` with a path, a partition or a bind | What `a` decrypts into | |
 /// | [`a.index(i)`](crate::encrypt::Declaration::index) | What `a` decrypts into. The term is not read | |
+/// | [`json_tree()`](crate::encrypt::json_tree()) | A `serde_json::Value`, a [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a `String`, or an `Option` of one | None. The declaration gives the JSON text of the document |
 /// | A declaration that is data | Any type. The data says the operation only when the code runs | None |
 ///
 /// A struct is not built from one scalar, so a ciphertext does not decrypt
@@ -92,4 +98,43 @@ use crate::decrypt::DecryptFold;
     note = "a sequence decrypts into a type that is built from a sequence, such as a `Vec`",
     note = "`passthrough()` decrypts into any type"
 )]
-pub trait Decrypts<T>: DecryptFold {}
+pub trait Decrypts<T>: DecryptFold {
+    /// How the value that the declaration opens becomes a `T`.
+    ///
+    /// It is [`WalkOpened`] for each declaration and type but one. A JSON
+    /// tree that decrypts into a `serde_json::Value` parses the text that
+    /// it opens instead.
+    #[doc(hidden)]
+    type Opened: OpenedInto<T> + 'static;
+}
+
+/// How a `T` is made from the value that a declaration opens, and how a
+/// `T` is wiped.
+///
+/// It is hidden: the bound of [`Decrypts::Opened`] names it. Only the
+/// declarations of this crate use it.
+pub trait OpenedInto<T> {
+    /// The `T` of `opened`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OpenedType`] when `opened` is not a `T`.
+    fn read(opened: Node<Plaintext>) -> Result<T, Error>;
+
+    /// Wipe `value`, when a later operation in the same batch fails.
+    fn wipe(value: &mut T);
+}
+
+/// The opened value, walked into the sink of `T`. A `T` that implements
+/// `Zeroize` is wiped with it.
+pub struct WalkOpened;
+
+impl<T: Decrypt + Zeroize> OpenedInto<T> for WalkOpened {
+    fn read(opened: Node<Plaintext>) -> Result<T, Error> {
+        walk_opened(opened)
+    }
+
+    fn wipe(value: &mut T) {
+        value.zeroize();
+    }
+}

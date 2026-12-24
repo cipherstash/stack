@@ -39,6 +39,13 @@ impl<L: TakesScalar, R: TakesScalar<Error = L::Error>> TakesScalar for Either<L,
             Either::Right(r) => r.scalar(ty, v).map(Either::Right),
         }
     }
+
+    fn json_text(self, text: &str) -> Result<Self::Ok, Self::Error> {
+        match self {
+            Either::Left(l) => l.json_text(text).map(Either::Left),
+            Either::Right(r) => r.json_text(text).map(Either::Right),
+        }
+    }
 }
 
 impl<L: TakesNull, R: TakesNull<Error = L::Error>> TakesNull for Either<L, R> {

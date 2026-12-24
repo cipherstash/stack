@@ -14,10 +14,10 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<User>`
    = note: 1 redundant requirement hidden
@@ -47,10 +47,10 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u64>>`
    = note: 1 redundant requirement hidden
@@ -80,10 +80,10 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShap
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<OfAnyShape>`
    = note: 1 redundant requirement hidden
@@ -113,10 +113,10 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -143,10 +143,10 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -173,10 +173,10 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `recipher_
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<recipher_aead::Seq<std::array::IntoIter<&str, 1>>>`
    = note: 1 redundant requirement hidden
@@ -206,10 +206,10 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             JsonTree
              MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
-             stack_encrypt::encrypt::Bind<A, B>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs

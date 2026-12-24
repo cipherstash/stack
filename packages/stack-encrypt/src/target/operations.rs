@@ -1329,10 +1329,12 @@ pub fn json_terms<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
 /// its terms, request one data key under the context's descriptor and seal
 /// every node under it, into a [`JsonDocument`]. The stored form of a JSON
 /// field; what [`JsonDocument`]'s own [`EncryptTarget<JsonPlaintext>`] runs. The
-/// document is read in place. In [`Owned`] mode it is wiped once it is
-/// sealed, and when the context is refused. In [`Borrowed`] mode it is
-/// copied only when the keyset is not loaded yet: the sealing then keeps
-/// its own copy until the keyset arrives, and wipes it.
+/// document is read in place, and walked before any key is requested. So a
+/// document that the walk refuses is refused before any key. In [`Owned`]
+/// mode it is wiped once it is walked, and when the context is refused. In
+/// [`Borrowed`] mode it is never copied. When the keyset is not loaded yet,
+/// the sealing keeps the walked nodes until the keyset arrives, and wipes
+/// them.
 pub fn json_document<'s, K: 'static, M: SourceMode<'s, serde_json::Value>>(
     options: JsonOptions,
 ) -> Encryption<'s, serde_json::Value, JsonDocument, K, CallerContext, M> {

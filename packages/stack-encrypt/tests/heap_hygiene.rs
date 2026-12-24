@@ -14,6 +14,9 @@
 //! watches its own thread, scans every block freed on that thread for a
 //! marker the test's plaintext carries. A block freed with the marker still
 //! in it is plaintext a later allocation can read back, and fails the test.
+//! A number cannot have the marker in it. So the spy also looks for the
+//! bytes of one number ([`NUMBER`]). A document under test can have that
+//! number.
 //! It is the guard for heap residue: the Go SDK's residency test reads the
 //! guest's linear memory after the fact, where allocator metadata and reuse
 //! have already overwritten most freed chunks, so it cannot see one.
@@ -58,6 +61,15 @@ use stack_encrypt::nonempty;
 
 /// What every plaintext under test carries.
 const MARK: &[u8] = b"zq-heap-marker-7f3a9c";
+
+/// The bytes of [`NUMBER`] in memory. A JSON value stores a number as these
+/// eight bytes, so a freed block that held the number has them in it. The
+/// spy looks for them as it looks for [`MARK`].
+const NUMBER_MARK: &[u8; 8] = b"zq-n7f3a";
+
+/// The number in a document under test. A number cannot have text such as
+/// [`MARK`] in it.
+const NUMBER: u64 = u64::from_ne_bytes(*NUMBER_MARK);
 
 thread_local! {
     static WATCHING: Cell<bool> = const { Cell::new(false) };
@@ -204,7 +216,10 @@ unsafe impl GlobalAlloc for Spy {
         if watching {
             // SAFETY: `ptr` is a live block of `layout.size()` bytes until
             // the `System.dealloc` below.
-            if holds_mark(ptr, layout.size()) || holds_key(ptr, layout.size()) {
+            if holds_mark(ptr, layout.size())
+                || holds_key(ptr, layout.size())
+                || find(ptr, layout.size(), NUMBER_MARK)
+            {
                 BUSY.with(|busy| busy.set(true));
                 let trace = std::backtrace::Backtrace::force_capture().to_string();
                 FOUND
@@ -1104,6 +1119,172 @@ fn match_index_leaves_no_plaintext_on_the_heap(
     );
 }
 
+/// A JSON tree moves a `serde_json::Value` or a parsed document in, or
+/// builds the document from the walk of a value in `AsJson`. It seals it.
+/// A parsed document in a field of a record, or in a member of a struct,
+/// reaches the walk as its JSON text. The sink parses the text into the
+/// document, and the source wipes the text. Decryption writes the opened
+/// document as its JSON text, and wipes it. A `serde_json::Value` is then
+/// parsed from the text, and moved out with no copy.
+#[test]
+fn a_declaration_of_a_json_tree_leaves_no_plaintext_on_the_heap() {
+    use serde_json::json;
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{
+        json_tree, record, Declaration as _, EncryptionDeclaration as _, RecordDeclaration as _,
+    };
+    use stack_encrypt::index::json::{JsonPath, JsonPlaintext};
+    use stack_encrypt::{segment, AsJson};
+
+    #[derive(stack_encrypt::Encrypt)]
+    struct Profile {
+        name: String,
+        tags: Vec<String>,
+    }
+    #[derive(stack_encrypt::Encrypt)]
+    struct User {
+        profile: JsonPlaintext,
+    }
+    #[derive(stack_encrypt::Encrypt)]
+    struct Customer {
+        name: String,
+        meta: JsonPlaintext,
+    }
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let age = || JsonPath::parse("$.age").expect("`$.age` is a path");
+    let profile = json_tree()
+        .ordered([age()])
+        .path(segment!("users"))
+        .path(segment!("profile"));
+    let users = record().path(segment!("users")).field(
+        "profile",
+        json_tree().ordered([age()]).path(segment!("profile")),
+    );
+    let document = || {
+        json!({
+            "name": marked("json name"),
+            "age": 37,
+            "tags": [marked("json tag")],
+        })
+    };
+
+    let declared = profile.clone();
+    let given = document();
+    let stored = watched("JSON tree (encrypt a serde_json::Value)", || {
+        rt.block_on(async { declared.encrypt(given, &keyset).await.unwrap() })
+    });
+    let declared = profile.clone();
+    let given = JsonPlaintext::from(document());
+    let parsed = watched("JSON tree (encrypt a JsonPlaintext)", || {
+        rt.block_on(async { declared.encrypt(given, &keyset).await.unwrap() })
+    });
+    let walked = Profile {
+        name: marked("json struct"),
+        tags: vec![marked("json struct tag")],
+    };
+    let declared = profile.clone();
+    let _ = watched("JSON tree (a struct in AsJson)", || {
+        rt.block_on(async { declared.encrypt(AsJson(walked), &keyset).await.unwrap() })
+    });
+    let customer = Customer {
+        name: marked("json member name"),
+        meta: JsonPlaintext::from(json!({"note": marked("json member")})),
+    };
+    let declared = profile.clone();
+    let _ = watched("JSON tree (a parsed member)", || {
+        rt.block_on(async { declared.encrypt(AsJson(customer), &keyset).await.unwrap() })
+    });
+    let user = User {
+        profile: JsonPlaintext::from(document()),
+    };
+    let _ = watched("record with a JSON tree (encrypt)", || {
+        rt.block_on(async { users.encrypt(user, &keyset).await.unwrap() })
+    });
+
+    let declared = profile.clone();
+    let opened: JsonPlaintext = watched("JSON tree (decrypt into a JsonPlaintext)", || {
+        rt.block_on(async { declared.decrypt(parsed, &cipher).await.unwrap() })
+    });
+    assert_eq!(
+        opened.value()["name"],
+        json!(marked("json name")),
+        "the watched declaration should open the document that it sealed"
+    );
+    let opened: serde_json::Value = watched("JSON tree (decrypt into a serde_json::Value)", || {
+        rt.block_on(async { profile.decrypt(stored, &cipher).await.unwrap() })
+    });
+    assert_eq!(
+        opened["name"],
+        json!(marked("json name")),
+        "the watched declaration should open the document into a serde_json::Value"
+    );
+}
+
+/// A walked array of more elements than its sink reserves room for grows.
+/// The old buffer of the array is freed when it grows. The old buffer must
+/// be wiped first: it has every number that was moved out of it.
+///
+/// The test writes the walk by hand, so no source array is freed in the
+/// watch.
+#[test]
+fn a_walked_array_that_grows_leaves_no_plaintext_on_the_heap() {
+    use recipher_aead::plaintext::{AnySink, MapSink as _, SeqSink as _, TakesMap};
+    use recipher_aead::EncryptMap;
+    use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+    use stack_encrypt::{segment, AsJson, Encrypt, EncryptNull};
+
+    /// An array of `.0` numbers, each [`NUMBER`]. The walk gives its true
+    /// length.
+    struct Numbers(usize);
+
+    impl Encrypt for Numbers {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            let mut items = sink.seq(Some(self.0))?;
+            for _ in 0..self.0 {
+                NUMBER.visit(items.element()?)?;
+            }
+            items.end()
+        }
+    }
+
+    impl EncryptNull for Numbers {}
+
+    /// An object with one member, `readings`: the array of [`Numbers`].
+    struct Meter(usize);
+
+    impl Encrypt for Meter {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            self.visit_map(sink)
+        }
+    }
+
+    impl EncryptNull for Meter {}
+
+    impl EncryptMap for Meter {
+        fn visit_map<S: TakesMap>(self, sink: S) -> Result<S::Ok, S::Error> {
+            let mut map = sink.map(Some(1))?;
+            Numbers(self.0).visit(map.entry("readings")?)?;
+            map.end()
+        }
+    }
+
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let declaration = json_tree().path(segment!("meters"));
+    // The sink reserves room for at most 1,024 elements.
+    let _ = watched("JSON tree (a walked array that grows)", || {
+        rt.block_on(async {
+            declaration
+                .encrypt(AsJson(Meter(1025)), &keyset)
+                .await
+                .unwrap()
+        })
+    });
+}
+
 /// A call built through a default keyset that the cipher has not loaded
 /// yet keeps what it needs of its plaintext until the pending has loaded
 /// the keyset: a normalized scalar, a copy of a match text, an order
@@ -1261,6 +1442,45 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
                         .index(long_tokens())
                         .path(stack_encrypt::segment!("users"))
                         .encrypt(text, &keyset)
+                        .pending()
+                        .with_credential(credential())
+                        .await
+                })
+                .unwrap();
+        },
+    );
+
+    let cipher = not_loaded();
+    let keyset = cipher.default_keyset();
+    let document = stack_encrypt::index::json::JsonPlaintext::from(serde_json::json!({
+        "name": marked("declared json"),
+    }));
+    watched("JSON tree (keyset not loaded)", || {
+        use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+        let _ = rt
+            .block_on(async {
+                json_tree()
+                    .path(stack_encrypt::segment!("users"))
+                    .encrypt(document, &keyset)
+                    .pending()
+                    .with_credential(credential())
+                    .await
+            })
+            .unwrap();
+    });
+
+    let cipher = not_loaded();
+    let keyset = cipher.default_keyset();
+    let document = serde_json::json!({"name": marked("declared json value")});
+    watched(
+        "JSON tree of a serde_json::Value (keyset not loaded)",
+        || {
+            use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+            let _ = rt
+                .block_on(async {
+                    json_tree()
+                        .path(stack_encrypt::segment!("users"))
+                        .encrypt(document, &keyset)
                         .pending()
                         .with_credential(credential())
                         .await
@@ -2007,6 +2227,15 @@ fn joined(parts: &[&str]) -> String {
 fn the_spy_sees_an_unwiped_free() {
     let text = marked("control");
     watched("control", || drop(text));
+}
+
+/// The spy sees [`NUMBER`] too: a `Vec` that has it, freed while watched,
+/// fails the watch.
+#[test]
+#[should_panic(expected = "freed with plaintext in them")]
+fn the_spy_sees_an_unwiped_number() {
+    let numbers = vec![NUMBER];
+    watched("control (number)", || drop(numbers));
 }
 
 /// The leak half's negative control: a marked block allocated during the

@@ -147,6 +147,7 @@ mod query;
 mod shuffle;
 mod target;
 mod text;
+mod tree;
 
 pub use derive::JsonTerms;
 pub(crate) use path::IndexPath;
@@ -163,6 +164,7 @@ pub use query::{
 pub use target::{seal_field, seal_field_owned, FieldOptions};
 pub use target::{JsonQueries, JsonTarget};
 pub use text::{parse_text, to_text, JsonTextError};
+pub use tree::JsonTree;
 
 /// Wipe a JSON value's plaintext in place: every string (object keys too)
 /// is overwritten, every number set to zero and every boolean to `false`,
@@ -178,9 +180,10 @@ pub fn wipe_value(value: &mut serde_json::Value) {
 /// The deepest a document nests: the data plan refuses a path with more
 /// steps, which names no node.
 pub(crate) use derive::MAX_DEPTH;
-pub(crate) use derive::{seal_pending, terms_pending};
-pub(crate) use plain::PlainJson;
+pub(crate) use derive::{open_document_under, seal_pending, terms_pending};
+pub(crate) use plain::{insert_member, push_element, PlainJson};
 pub(crate) use shuffle::Randomness;
+pub(crate) use text::{nests_within, to_wiped_text};
 
 /// A sixteen-byte tag: a selector or a token.
 pub type Tag = [u8; 16];

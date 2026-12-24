@@ -105,10 +105,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `Unencryptable` has two more reasons. A sink that takes only a sequence gives `NotASequence` for a value of another shape. A sink that takes only one scalar or a null gives `NotAScalar` for a value of another shape. No sink in this crate gives either reason.
 - `Unencryptable::WrongType` is a new reason. A sink that takes values of some types only gives it for a value of another type. A sink of order terms over integers is one: it takes no text. No sink in this crate gives the reason.
 - `SourceError::downcast` gives the error that a `SourceError` wraps, owned, as the caller's own error type. When the wrapped error is of another type, it gives the `SourceError` back unchanged.
+- `Unencryptable::Undefined` is a new reason. A sink that takes no undefined value gives it for a scalar of the logical type `Undefined`. A sink for a JSON document is one: JSON has no undefined value. No sink in this crate gives the reason.
 - `Path::under`, `Refusal::under`, and `EncryptError::under` put one step in front of a path (#2157). A sink in another crate that hands out the sinks of a container's children uses them. It puts the step of each child in front of each refusal from that child.
   `EncryptError::under` changes a `Shape` refusal and a `Source` error. It returns a `Cipher` error as it is.
 - `Refusal::into_path` moves the path out of a refusal, and `Vec::<Step>::from(path)` moves the steps out of a path. A sink in another crate uses them to take a refusal's path without a copy.
 - `SourceError` has a place: `SourceError::path` returns it, and `SourceError::under` puts a step in front of it. A sink teed beside another, such as an index that refuses a value, returns its error in a `SourceError`. So a record or a sequence can now say where that sink refused the value. A new `SourceError` is at the root. `SourceError::downcast` gives the path with the error.
+- `TakesScalar::json_text` is new. It gives a sink a JSON document, as its JSON text. A sink that builds a JSON document reads the document, and not a string. The default calls `scalar` with no logical type, and writes the same bytes as before.
+  `Either`, `IntoSlot`, `Tee`, and `Checked` pass the call on to the sink inside them.
 
 ### Wire format
 
@@ -190,6 +193,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Before, `visit_seq` stopped at the first error, and the items that were left dropped with no walk. So an owned `String` among them was freed without a wipe.
   The walk now draws every item up to the first `None`, also when it fails. An iterator with side effects, such as one that reads rows, runs to its end.
   A walk that ends well is the same as before. `Vec<T>`, `&Vec<T>`, `&[T]`, and `Seq` all walk with `visit_seq`, so each of them fails in the same way.
+- A failed walk of `plaintext::visit_map`, `HashMap`, or `BTreeMap` wipes each owned value that is left.
+  When the walk fails, the walk gives every value that is left to a sink that discards it. The value that was drawn for a refused entry goes there too.
+  Before, the walk stopped at the first error, and the values that were left dropped with no walk. So an owned `String` among them was freed without a wipe.
+  That was so when the sink refused the map or an entry, and when the walk of a value failed. A sink refuses a map that nests too deep, for example.
+  The owned `HashMap` and `BTreeMap` now walk as `visit_map` does. So a map fails in the same way as a sequence. A walk that ends well is the same as before.
+  A key is not wiped, as before: a key is stored in the clear.
 - The AES seal on aws-lc-rs no longer frees a copy of the plaintext without wiping it.
   aws-lc-rs makes the buffer longer for the tag before it encrypts, and a buffer with no spare room moves to a new block.
   The old block still held the plaintext.

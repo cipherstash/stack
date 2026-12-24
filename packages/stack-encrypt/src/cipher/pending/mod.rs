@@ -863,6 +863,19 @@ impl<'a, T: 'a, K> Pending<'a, T, K> {
         self
     }
 
+    /// [`wiping`](Self::wiping), with `wipe` in place of `Zeroize`: for a
+    /// type that does not implement it, such as a `serde_json::Value`.
+    pub(crate) fn wiping_with(mut self, wipe: fn(&mut T)) -> Self {
+        if let Some(build) = self.build.take() {
+            return self.rebuilt(build, move |pending| pending.wiping_with(wipe));
+        }
+        if self.failed.is_none() {
+            let wipe: WipeHook<'a, T> = Arc::new(wipe);
+            self.wipe = Some(wipe);
+        }
+        self
+    }
+
     /// The contexts this call will use, with the caller's values filled in.
     ///
     /// Each distinct context appears once, in the order the call's leaves

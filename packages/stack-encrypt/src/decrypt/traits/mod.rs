@@ -6,4 +6,6 @@ mod fold;
 
 pub use decryption::DecryptionDeclaration;
 pub use decrypts::Decrypts;
+pub use decrypts::OpenedInto;
+pub(crate) use decrypts::WalkOpened;
 pub use fold::DecryptFold;

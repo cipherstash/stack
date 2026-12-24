@@ -166,6 +166,44 @@ pub(crate) fn split_ciphertext(
         .map_err(refused)
 }
 
+/// The bytes of the term under `key` of `encrypted`, and the other
+/// outputs: the copies of the labels. The bytes are `None` when no node is
+/// under `key`. A JSON tree writes the stored tree as a term under `json`,
+/// and writes none for an absent value.
+///
+/// A JSON tree writes only labels for an absent value. So another node
+/// there is from another declaration, such as `ciphertext()`.
+///
+/// # Errors
+///
+/// - `outputs_not_map` when `encrypted` is not a map;
+/// - `repeated_key` when more than one node is under `key`;
+/// - `not_json_document` when the node under `key` is not a term;
+/// - `not_json_document` when no node is under `key`, if a node that is not
+///   a label is there.
+pub(crate) fn split_term(
+    encrypted: StackCipherText,
+    key: &str,
+) -> Result<(Option<Vec<u8>>, StoredLabels), Error> {
+    let CipherText::Map(entries) = encrypted else {
+        return Err(refused(Reason::OutputsNotMap));
+    };
+    match split_entry(entries, key).map_err(refused)? {
+        (None, others)
+            if others
+                .iter()
+                .all(|(_, node)| matches!(node, CipherText::Label(_))) =>
+        {
+            Ok((None, StoredLabels(others)))
+        }
+        (None, _) => Err(refused(Reason::NotJsonDocument)),
+        (Some(CipherText::Term(term)), others) => {
+            Ok((Some(term.into_bytes()), StoredLabels(others)))
+        }
+        (Some(_), _) => Err(refused(Reason::NotJsonDocument)),
+    }
+}
+
 /// The value in the clear of `encrypted`: the frame of the one node under
 /// `passthrough`. The other outputs are dropped.
 ///

@@ -107,6 +107,11 @@ where
         let IntoSlot { sink, place } = self;
         sink.scalar(ty, value).map(|ok| place.put(ok))
     }
+
+    fn json_text(self, text: &str) -> Result<P::Ok, S::Error> {
+        let IntoSlot { sink, place } = self;
+        sink.json_text(text).map(|ok| place.put(ok))
+    }
 }
 
 impl<S, P> TakesNull for IntoSlot<S, P>

@@ -76,6 +76,14 @@ struct Tree {
 This example checks recursive encoding. Decoding this `Tree` with
 `Frame::visit(Tree::sink().checked())` currently hits a compiler recursion limit.
 
+The walk of a recursive type calls itself once for each level of the value,
+and so does the drop. When the encrypting sink refuses a value that is too
+deep, the rest of it is wiped through its own walk. That wipe also makes one
+call for each level.
+
+So a value deep enough uses up the stack, even though the sink refuses it.
+Limit the depth of such a value before you encrypt it.
+
 The derive looks for the type's bare name. A field that names the type
 through a path, such as `crate::models::Tree`, is read as another type with the
 same name (`db::User` inside a `User` is common), so it is not detected.

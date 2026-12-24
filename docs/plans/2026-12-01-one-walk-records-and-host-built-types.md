@@ -753,9 +753,9 @@ are the same thing.
 |---|---|---|---|
 | Operation | `ciphertext()` | Seal the value | Yes |
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
-| Operation | `json_document(options)` | Seal a document as a JSON tree | No |
+| Operation | `json_tree()` | Seal a document as a JSON tree | Encryption and decryption, in the pull request of #2162. Its queries follow |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. The match index, `matching()`, in the pull request of #2160. The JSON tree follows |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. The match index, `matching()`, in the pull request of #2160. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
@@ -2005,7 +2005,7 @@ index/
   equality.rs   Equality, equality(), EqualityTerm
   matching/     Match, matching(), MatchTerms; tokenize.rs
   order.rs      Ore, Ope, OreBlock, their operations and terms
-  json/         the JSON tree: json_document(), its walk, its seal, its queries
+  json/         the JSON tree: JsonTree, json_tree(), its walk, its seal, its queries
   term_error.rs
 
 cipher/
@@ -2043,7 +2043,7 @@ Three points about `encrypt/`:
   `encrypt_tree` is used in 80 places, so removing it is a pull request of
   its own.
 - **An index's operation is with its index.** `equality()` and
-  `json_document()` are in `index/`. So `encrypt` names no index, and a new
+  `json_tree()` are in `index/`. So `encrypt` names no index, and a new
   index adds no file to it. The standard library does the same: the
   iterator over a string's characters is in `core::str`.
 - **The impls for the built-in targets are in `targets.rs`.** The
@@ -2542,6 +2542,24 @@ step" below lists them.
      match terms. A query of `op::Matches` sends the filter of the older
      query: its term is not the stored term. `with_result_verifier` gives
      the `MatchVerifier` that checks a decrypted row.
+   - The JSON tree is built, in the pull request of #2162: the operation
+     `json_tree()`, for encryption and decryption. Its declaration type is
+     `index::json::JsonTree`, with the methods `ordered(paths)` and
+     `unsealed_root()`. It is not an index beside a ciphertext, so it
+     takes no index. The output of `json_tree()` is the whole stored JSON
+     tree under `json`, then an entry for each label of its context. A
+     test under a cipher with a fixed seed shows that
+     it is the tree of the older code. Its queries follow, in a pull
+     request of their own.
+   - A `serde_json::Value` or a `JsonPlaintext` given to the call is read
+     in place. A struct or a map at the top of a call is in `AsJson`. A
+     `JsonPlaintext` in a field of a record reaches the sink as its JSON
+     text. The sink parses the text once, and the text is wiped.
+   - A struct and a map from a language binding are walked into the
+     document. The sink refuses a scalar that JSON has no kind for (open
+     question 27). An absent value at the root stores no document, as the
+     older code does. A document decrypts into a `serde_json::Value`, a
+     `JsonPlaintext`, or its JSON text.
 6. **The targets.** The built-in targets and the 19 targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
 7. **The derive** writes a struct's record: `record()`, with a named
@@ -2643,7 +2661,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Built. Not merged yet |
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Built. Not merged yet |
 | 7 | A declaration as data takes an integer of every width (#2134) | Built. Not merged yet |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). Not merged yet. The JSON tree follows |
+| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index is built (#2136), the order indexes (#2138), and the match index (#2160). The JSON tree encrypts and decrypts (#2162). Not merged yet. The queries of the JSON tree follow |
 | 9 | The targets, and the derives: items 6 and 7 of the list above | No |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
@@ -2669,7 +2687,7 @@ Two parts stay as they are and join the record's one key request:
 
 - **The JSON tree's own walk.** It derives selectors and tokens under the
   index key (`packages/stack-encrypt/src/json/derive.rs:848`), so it needs
-  the keyset. It runs in the finishing step of `json_document()`, over the
+  the keyset. It runs in the finishing step of `json_tree()`, over the
   document that the sink staged.
 - **A field that names a stored type**, until step 1.7 removes the
   resolver.

@@ -18,11 +18,14 @@ use recipher_aead::plaintext::{
     Checked, IntoSlot, Path as PlacePath, SeqOnly, SeqSink, Sink, Step, TakesSeq,
 };
 use recipher_aead::{Decrypt, EncryptError, EncryptSeq, Node, Plaintext, Refusal, Unencryptable};
+use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
-use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
+use crate::decrypt::{
+    DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition, WalkOpened,
+};
 use crate::encrypt::child_sink::ChildSink;
 use crate::encrypt::operations::OrderIndex;
 use crate::encrypt::record::{FieldContext, Has, TakesTheBind, TakesThePartition};
@@ -32,6 +35,7 @@ use crate::encrypt::{
     FieldDeclaration, IndexDeclaration, Indexed, Partition, Passthrough, Path, PathLabelling,
     Record, WalkError, WithField,
 };
+use crate::index::json::JsonTree;
 use crate::target::Equality;
 use crate::{CipherText, ContextPiece, KeysetCipher, Pending, Protected, StackCipherText};
 
@@ -301,6 +305,8 @@ impl ElementDeclaration for Ciphertext {}
 impl ElementDeclaration for Passthrough {}
 
 impl ElementDeclaration for Equality {}
+
+impl ElementDeclaration for JsonTree {}
 
 impl<S, T> ElementDeclaration for OrderIndex<S, T> where Self: Declaration {}
 
@@ -656,9 +662,10 @@ impl<D> DecryptionDeclaration for Each<D> where D: DecryptionDeclaration + Clone
 impl<D, T> Decrypts<T> for Each<D>
 where
     D: DecryptFold + Clone,
-    T: Decrypt,
+    T: Decrypt + Zeroize,
     T::Sink: TakesSeq,
 {
+    type Opened = WalkOpened;
 }
 
 /// A `sequence()` can be a field of a record when the declaration given

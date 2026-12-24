@@ -103,6 +103,7 @@ where
     P::Given<A::GivenPartitions>: AtMostFour,
     P::GivenAtDecryption<A::DecryptPartitions>: AtMostFour,
 {
+    type Opened = A::Opened;
 }
 
 impl<A, P> DecryptFold for Partition<A, P>

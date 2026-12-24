@@ -48,6 +48,12 @@ impl<A: TakesScalar, B: TakesScalar<Error = A::Error>> TakesScalar for Tee<A, B>
         a.scalar(ty, value)
             .and_then(|a| b.scalar(ty, value).map(|b| (a, b)))
     }
+
+    fn json_text(self, text: &str) -> Result<Self::Ok, A::Error> {
+        let (a, b) = (self.0, self.1);
+        a.json_text(text)
+            .and_then(|a| b.json_text(text).map(|b| (a, b)))
+    }
 }
 
 impl<A: TakesNull, B: TakesNull<Error = A::Error>> TakesNull for Tee<A, B> {

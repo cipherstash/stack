@@ -387,9 +387,11 @@ impl ZeroizeOnDrop for JsonChildPlaintext {}
 /// The refusal of a document nested deeper than the parser reads.
 const TOO_DEEP: &str = "a JSON document nested deeper than 127 levels";
 
-/// A document describes itself to Vitamin C as one text scalar: its JSON
-/// text. The text is written into a buffer of its final size, read by the
-/// sink in place, and wiped when the sink returns.
+/// A document describes itself to Vitamin C as its JSON text, with
+/// [`json_text`](TakesScalar::json_text). A sink that builds a JSON
+/// document reads the text as the document. Every other sink takes it as
+/// one text scalar. The text is written into a buffer of its final size,
+/// read by the sink in place, and wiped when the sink returns.
 ///
 /// The document's depth is checked, and then its text is parsed once
 /// before the sink sees it, by the rules decrypting uses. So a document
@@ -423,7 +425,7 @@ impl Scalar for &JsonPlaintext {
         // conversion.
         let text = std::str::from_utf8(&text)
             .map_err(|_| S::Error::source(SourceError::msg("JSON text that is not UTF-8")))?;
-        sink.scalar(None, Physical::Text(text))
+        sink.json_text(text)
     }
 }
 

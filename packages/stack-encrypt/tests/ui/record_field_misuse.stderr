@@ -9,7 +9,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, 
    = help: the trait `FieldDeclaration<NotALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, Labelled<stack_encrypt::context::PathSegment>>`
    = note: a path is a label as a whole, or not at all
    = note: label the path of the field when the path of the record is a label, and only then
-   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
 help: the following other types implement trait `FieldDeclaration<PathLabel>`
   --> src/encrypt/record/field.rs
@@ -40,7 +40,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, 
    = help: the trait `FieldDeclaration<IsALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
    = note: a path is a label as a whole, or not at all
    = note: label the path of the field when the path of the record is a label, and only then
-   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
 help: the following other types implement trait `FieldDeclaration<PathLabel>`
   --> src/encrypt/record/field.rs
@@ -71,7 +71,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, 
    = help: the trait `FieldDeclaration<IsALabel>` is not implemented for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>`
    = note: a path is a label as a whole, or not at all
    = note: label the path of the field when the path of the record is a label, and only then
-   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
 help: the following other types implement trait `FieldDeclaration<PathLabel>`
   --> src/encrypt/record/field.rs
@@ -168,6 +168,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
@@ -203,6 +204,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
@@ -238,6 +240,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the following other types implement trait `BindDeclaration`:
              Partition<A, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -266,7 +269,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this rec
    |
    = note: a path is a label as a whole, or not at all
    = note: label the path of the field when the path of the record is a label, and only then
-   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
    = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
              `Each<D>` implements `FieldDeclaration<PathLabel>`
@@ -295,7 +298,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the trait `FieldDeclaration<NotALabel>` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
    = note: a path is a label as a whole, or not at all
    = note: label the path of the field when the path of the record is a label, and only then
-   = note: a ciphertext field needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
    = help: the following other types implement trait `FieldDeclaration<PathLabel>`:
              `Each<D>` implements `FieldDeclaration<PathLabel>`

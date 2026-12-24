@@ -3,23 +3,27 @@
 //! - [`ciphertext()`], [`passthrough()`], and [`sequence()`];
 //! - the equality index, [`equality()`];
 //! - the order indexes, [`ore()`], [`ope()`], and [`ore_block()`];
-//! - the match index, [`matching()`].
+//! - the match index, [`matching()`];
+//! - a JSON document, sealed as the JSON tree, [`json_tree()`].
 //!
 //! The query of an index, [`IndexQuery`], is an operation too: a
 //! declaration's [`query`](crate::encrypt::Declaration::query) returns it.
 //!
 //! An operation starts a declaration. A `ciphertext()`, a
-//! `passthrough()`, and an index each write one output. A null has no
-//! order term and no match terms. So an order index and the match index
-//! write none for a null. A
-//! `sequence()` writes no output of its own. A `sequence()` gives each
+//! `passthrough()`, an index, and a JSON tree each write one output.
+//! A `sequence()` writes no output of its own. A `sequence()` gives each
 //! element to the declaration that it is given.
+//!
+//! A null has no order term and no match terms. So an order index and the
+//! match index write none for a null. A JSON tree writes no document for an
+//! absent value at its root.
 //!
 //! [`record()`](crate::encrypt::record()) is an operation too. A record
 //! has a module of its own, [`record`](mod@crate::encrypt::record).
 
 mod ciphertext;
 mod equality;
+mod json;
 mod order;
 mod passthrough;
 mod query;
@@ -31,6 +35,9 @@ pub use crate::index::matching::{downcase, matching, short_words, MatchIndex, To
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
+pub use json::json_tree;
+#[doc(hidden)]
+pub use json::{DocumentText, DocumentValue};
 pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 #[doc(hidden)]
 pub use order::{OrderValueOf, QueryValueOf};
