@@ -567,6 +567,11 @@ so neither counts as the sealed content of its container. A walk of the
 tree leaves both out. A term or a label at the root, or as an element of a
 sequence, is refused as malformed.
 
+Only a passthrough node can contain plaintext. A term is a node of its own
+kind, so a reader can tell a term from a passthrough. The Rust visitor has
+the method `term` for the bytes of a term, and `label` for the frame of a
+label. The default of each refuses.
+
 A new kind of term needs no change to the codec in any language. Nothing in
 the tree refuses a type that reads the wrong entry. The stored types are
 generated from one catalog and compared with Rust's bytes, and that
@@ -1987,172 +1992,33 @@ second dependency.
 
 ## Phase 1: the record path
 
+Issue #2085 tracks what has merged. The steps below give what is still to
+be built. Step numbers that have no section here are built.
+
 | Step | What | Depends on |
 |---:|---|---|
-| 1.1 | Go's plan carries match options (#2070, #2058) | Nothing |
-| 1.2 | The tree codec takes any leaf (#2071, #2060) | Nothing |
-| 1.3 | A term node, and a length on a passthrough node | #2003, 1.2 |
-| 1.4 | One walk: declarations | The groundwork. A plan's declaration writes term nodes once 1.3 is in |
-| 1.5 | A deserializer and a visitor in Go and TypeScript | #2003, 1.3 |
-| 1.6 | The stored types in each language | 1.1, 1.5, and each type's check above |
+| 1.4 | One walk: declarations | Nothing |
+| 1.5 | A deserializer and a visitor in TypeScript | Nothing |
+| 1.6 | The stored types in each language | 1.5, and each type's check above |
 | 1.7 | The resolver removed | 1.6 done for every EQL v4 type |
 | 1.8 | The Go SDK without a generator | 1.6 |
 
-PR #2003 moves vitaminc's two Go packages into this repository. Both are
-public:
+Two public Go packages have the codec and its values:
 
 - `languages/golang/encrypt/frame` is the codec. It has
-  `MarshalCipherText`, `UnmarshalCipherText`, and the storage profile.
+  `EncodeCipherText`, `DecodeCipherText` with its visitor, and the storage
+  profile.
 - `languages/golang/encrypt/value` is the value types.
 
-Every Go step here is written against `encrypt/frame`. Step 1.5 adds the
-reader and the visitor to it. vitaminc's `vcencrypt` is to be deleted.
-After that, nothing outside this repository reads the tree.
+Every Go step here is written against `encrypt/frame`. Nothing outside this
+repository reads the tree.
 
 ### 1.1 Go's plan carries match options
 
-The match options decide the filter, and the tree does not record them. EQL
-fixes its own: 3-grams, downcase, short words, `k` = 6, and `m` = 2048
-(`packages/eql/crates/eql-bindings/src/encryption.rs:398`). A bare `"match"`
-in a plan means `k` = 3 and `m` = 256. For the text "Ada Lovelace" that is
-59 positions against 27. So the type that reads a filter must be the type
-that asks for it.
-
-Rust's plan accepts the options in an object form
-(`packages/stack-encrypt/src/dynamic/record/plan.rs:1055`). Go's plan
-cannot send them, for two reasons:
-
-- Go has no option to give. `MatchOption` is an interface with no
-  implementation, and `encrypt.Match` ignores its arguments
-  (`languages/golang/encrypt/term.go:53` and `:63`).
-- `Plan.Wire()` writes each output as a string
-  (`languages/golang/internal/record/record.go:544`).
-
-The step makes three changes:
-
-- Go's public API defines the match options.
-- Go's plan model keeps the options and writes the object form.
-- The comment on `MatchOption` is corrected. The comment says the guest
-  derives a query under the defaults only. The experiment showed that the
-  query call uses the plan's options.
-
-Issue #1673 proposes one analyzer pipeline in place of the fixed option
-struct. This step sends whatever form the plan has when the step is built.
-
-Done when a Go plan with EQL's options gives the filter Rust gives, under
-one test seed, with no test-only call.
-
-### 1.2 The tree codec takes any leaf
-
-`encode_ciphertext` asks for `Leaf: AsRef<[u8]>`
-(`packages/recipher-frame/src/transport.rs:200`). A `SealedValue` is a
-struct of four fields. So the Go guest first copies the whole tree into one
-whose leaves are byte strings (`map_leaves`,
-`languages/golang/encrypt/guest/src/ops.rs:702`). The guest also works out
-the encoded length a second time (`:743`).
-
-| Part | Today | After |
-|---|---|---|
-| Leaf bound | `AsRef<[u8]>` | A trait with two methods: the leaf's length, and writing the leaf. Every `AsRef<[u8]>` type has the trait, so callers compile unchanged |
-| `SealedValue` | Copied to bytes in a second tree | Writes its four fields into the output |
-| Encoded length | Worked out again in the guest | Exported by the codec |
-| Decode | Leaves as byte strings, then converted in a second step | The caller gives a function that reads each leaf |
-
-A prototype exists. The codec's tests and the cipher module's tests pass
-with the prototype, and the bytes are unchanged.
-
-One part needs design. In the prototype, a leaf that the caller's function
-refuses comes back as the codec's single error. The guest reports the leaf's
-own error today (the `leaf` class in
-`conformance/stack-encrypt/raw-frames-contract.md`). The real version needs
-an error with two cases.
-
-Done when the Go guest has no `map_leaves` and no length function of its
-own, and the raw-frame conformance cases pass unchanged.
-
-### 1.3 A term node, and a passthrough length
-
-**The term node.** `CipherText<Leaf, P>`
-(`packages/vitaminc-aead/src/container.rs:32`) has a new variant for a
-term's bytes. In the transport codec a term is a new kind, `0x08`. That is
-the next free kind. A `u32` length and the bytes follow the kind.
-
-The node does not record what kind of term it is. The map key above the
-node, such as `eq`, says that. This is the rule today (`IndexSpec::output_key`,
-`packages/stack-encrypt/src/target/index.rs:127`).
-
-What the node gives every reader:
-
-- A term stops looking like plaintext. Today a term and a passthrough field
-  are the same kind of node. Only a passthrough can contain plaintext.
-- A reader can tell a term by its kind. Record decrypt does not change in
-  this plan. It takes the `c` and `passthrough` outputs by the plan's keys
-  today (`packages/stack-encrypt/src/dynamic/record.rs:381`).
-- A reader takes a length and then the bytes.
-
-A new kind of term needs no change to the codec in any language. The limit
-is that nothing in the tree refuses a type that reads the wrong entry. The
-stored types are generated from one catalog and compared with Rust's bytes.
-That comparison is the check that catches a wrong read.
-
-**The passthrough length.** A passthrough node is
-the frame of its value, written as it is, with no length
-(`packages/recipher-frame/src/transport.rs:16`). The frame format has 26
-tags. A reader has to walk that format to find the end of the node.
-
-Go can use its own value decoder for that once the codec is in
-`encrypt/frame`. TypeScript has no frame decoder in the host language,
-because values cross through Rust. A `u32` length before the frame lets any
-language skip a passthrough node.
-
-Changes:
-
-- `vitaminc-aead`: the variant, and what each sink and reader does with it.
-  Two parts need care:
-  - A term is not a sealed leaf. Two rules count every node that is not a
-    passthrough as sealed: `check_shape`
-    (`packages/vitaminc-aead/src/seal.rs:293`) and `sealed_any`
-    (`packages/vitaminc-aead/src/walk.rs:146`). Both have to leave out a
-    term too. Otherwise a container of terms alone passes the rule that
-    refuses a container with no sealed leaf.
-  - `walk` (`packages/vitaminc-aead/src/walk.rs:162`) leaves a term node
-    out. A term is an entry of a map. The sink is not given that entry.
-    `walk` tells the sink a map's length first, so it counts the entries
-    that are not terms. A term at the root, or as an element of a sequence,
-    is refused as malformed.
-- `recipher-frame`: the new kind and the length, in both directions. The
-  encoder still refuses what the decoder would refuse.
-- `stack-encrypt`: `shape_record` writes a term node in place of
-  `bytes_node`. The Rust `Visitor` has a new method for a term's bytes,
-  described below.
-- `languages/golang/encrypt/frame/ciphertext.go`: the same two changes. The
-  SDK's hand-written mapping reads the new node until step 1.5 replaces
-  that mapping.
-- `languages/typescript/packages/recipher-js/value-napi/src/ciphertext.rs`:
-  `node_to_js` matches every variant of `CipherText` (`:193` to `:225`), so
-  it has to handle the new one. The package's CI runs when `vitaminc-aead`
-  changes.
-
-**The Rust `Visitor`.** The visitor already has five methods that each take
-a typed term: `equality`, `matching`, `ore`, `ope`, and `ore_block`
-(`packages/stack-encrypt/src/target/transcode.rs:96`). The typed term
-readers call those methods (`:194` to `:215`). Nothing in the tree calls
-them, and they stay as they are.
-
-The new method takes a term's bytes. Only the tree's reader calls it
-(`:182`). The new method's default refuses, as the default of every other
-method does.
-
-This plan adds no conversion from a tree's bytes to a typed term. The types
-that read a term from a tree are in Go and TypeScript. A Rust type that has
-to read one needs that conversion first.
-
-No stored data changes. The transport codec's own documentation says "This
-encoding has no stability guarantee". The storage profile encodes values,
-not trees.
-
-Done when Rust and Go agree on the new bytes in the shared corpora, and
-every existing record test passes with terms as term nodes.
+Go's public API defines the match options. Go's plan writes them in the
+object form, so a Go plan with EQL's options gives the filter that Rust
+gives. [The design](#the-design) says why the type that reads a filter asks
+for its options.
 
 ### 1.4 One walk: declarations
 
@@ -2162,143 +2028,24 @@ derive writes one. Encrypting a record is three steps: one walk of the
 source into the declaration's sink, one key request, and one pass. The pass
 seals the leaves and keys the terms.
 
-**The pull requests.** Each one stacks on the one before it. Items 1 to
-4 are built and merged into `next`. On 17 December 2026, the rest of the
-step became a stack of twelve pull requests. "The order of the rest of the
-step" below lists them.
+The items that are not built are numbered as they were, so that other
+documents can refer to them. Each is a pull request, or a few, on top of
+`next`, with an issue that is a sub-issue of #2085.
 
-1. **One walk for a value.** Built in PR #2090, merged.
-   - The encrypt sink has no context.
-   - A staged value is a `Node<Plaintext>`.
-   - A tree is sealed and opened by closure.
-   - `AsyncCipher` and the other APIs that the spike removed go here.
-   - The AES-256-GCM cipher moves into `stack-encrypt` as crate-private
-     functions. One seals a leaf under a key and an AAD. The other opens
-     one. The backend is still chosen by the target, so there is no trait.
-     `recipher-aead` loses its `aes` feature and its `aes` module.
-   - The stored layout of a leaf moves with it. That is `LocalCipherText`,
-     the writer, the reader, `WIRE_VERSION`, the AAD derivation `for_leaf`,
-     and the nonce generator. The stored bytes do not change.
-   - The nonce generator is seeded once for each call, not once for each
-     leaf.
-   - The JSON tree code (`packages/stack-encrypt/src/json/derive.rs`) moves to
-     the new functions. Two tests outside `stack-encrypt` build an
-     `Aes256Cipher` too: the EQL test `opaque_json_bytes.rs`, and the test
-     crate of the recipher-js value bridge. Neither calls AES after this
-     pull request. Both seal and open through Stack Encrypt, with the test
-     key source of the `test-support` feature. A check of the bytes inside
-     a leaf moves into the tests of `stack-encrypt`.
-   - Before this pull request, `cargo deny` and `cargo vet` cover
-     `stack-encrypt` (#1842). Otherwise aws-lc-rs, aws-lc-sys, and
-     aes-gcm leave the only graph the two tools check, and the audits
-     recorded in G2 apply to nothing.
-   - The pull request changes the public API of `stack-encrypt`.
-     `eql-bindings` names a `stack-encrypt` version, so that version reaches
-     crates.io before `eql-bindings` is published with it.
-2. **The trait and its adapters.** `Declaration`, `ciphertext()`,
-   `passthrough()`, and the adapters, in `encrypt/`. The adapters are
-   `path`, `partition`, and `bind`, with `given` and `label`. Today's
-   combinators stay where they are. The caller's context is checked before
-   the walk ([The order of the checks](#the-order-of-the-checks)). PR #2106,
-   merged, has this step and the next one.
-3. **Decrypt.** `DecryptFold` and `DecryptionDeclaration`, in `decrypt/`.
-   The declaration that encrypted a value decrypts it. Each operation
-   takes its own output, so an encrypted value with no term decrypts. The
-   same pull request has one declaration as data: a ciphertext with its
-   context. A typed value is built by a visitor, with no conversion
-   adapter. See [A declaration](#a-declaration).
-4. **The record.** `record()`, `field(name, declaration)`, and
-   `passthrough(name)`. PR #2106, merged, has these three. Not built: a
-   record in a record, and a record as data. `field(..)` as the giver of a
-   context component is parked.
-5. **Each index as a declaration:** its operation, and the operators it
-   answers (`Answers`). A term joins a ciphertext with `index(..)`. The order is equality, order, match, and the JSON
-   tree. A typed `JsonPlaintext` is handed to the JSON tree directly, as on
-   `next`. It is not written to text. A map from a language binding is not
-   turned into a frame first. See open questions 26 and 28.
-   - The equality index is built in PR #2137, merged on 21 December 2026:
-     `index(..)`, `equality()`, and `query::<Op>()`, on the traits of
-     decision record 0009. See [A declaration](#a-declaration). The
-     public `zip` is removed. Order, match, and the JSON tree follow, each
-     in a pull request of its own.
-   - The order indexes are built in PR #2158, merged on 23 December 2026:
-     `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, each returning
-     an `OrderIndex` of its scheme and the type `T`. Each term
-     is the term of the older index of the same scheme, byte for byte. A
-     test compares them for each `Orderable` type, and a declaration
-     derives the frozen order terms of `stored_rows_v1.json`. A
-     declaration takes one order index. Two order indexes give one
-     compile error. A declaration takes the equality index beside an
-     order index of text only. For any other type, `op::Eq` is answered
-     by the order index: see the rule in "A declaration".
-   - An order index names the type of its value, because the term
-     depends on it. The compiler checks the value at the top of a call:
-     it must be a `T` or a reference to one, so an `Option` does not
-     compile. An integer literal takes the type `T`. The compiler does
-     not check a field of a record or an element of a sequence. There,
-     the scalar is converted to `T`, as a record plan converts a value to
-     the type of its field. A scalar that does not convert is refused
-     with `Reason::FieldType`. A null has no order term, so the index
-     writes none. The ciphertext still seals the null.
-   - `IndexQuery` takes every operator of an exact index, with the
-     index's `Supports` impl as its bound. The query calls `prepare`, and
-     builds no `Label`, as for `op::Eq`. `query::<op::Lt>()`, `Lte`,
-     `Gt`, and `Gte` take one value. A query of `op::Between` takes a pair
-     of bounds of one type. It writes "the same map, with a sequence of
-     two terms" (Phase 2.1). The two terms are the bounds of the older
-     `RangeQuery`, in its order. See open question 48.
-   - The match index is built in PR #2161, merged on 24 December 2026:
-     `matching()`, a `MatchIndex` of 3-grams with no token filter. Its
-     methods set the options: `with_tokenizer`, `with_filter` (with
-     `downcase()` or `short_words()`), `with_bloom_filter`, and
-     `with_expected_tokens`. A query is made from its declaration, so a
-     stored term and its query share their options. The terms are the
-     terms of the older index, byte for byte. A declaration derives the
-     frozen match terms of `stored_rows_v1.json`. A declaration of text
-     takes the equality index, one order index, and the match index.
-   - The match index takes text only. The sink tokenizes the text, so a
-     refusal comes before any key is requested. A null has no
-     match terms. A query of `op::Matches` sends the filter of the older
-     query: its term is not the stored term. `with_result_verifier` gives
-     the `MatchVerifier` that checks a decrypted row.
-   - The JSON tree is built in PR #2163, merged on 24 December 2026: the
-     operation `json_tree()`, for encryption and decryption. Its declaration type is
-     `index::json::JsonTree`, with the methods `ordered(paths)` and
-     `unsealed_root()`. It is not an index beside a ciphertext, so it
-     takes no index. The output of `json_tree()` is the whole stored JSON
-     tree under `json`, then an entry for each label of its context. A
-     test under a cipher with a fixed seed shows that
-     it is the tree of the older code.
-   - The queries of the JSON tree are built in PR #2166, merged
-     on 24 December 2026. `query::<Op>()` on `json_tree()` gives a
-     `JsonTreeQuery<Op>`, for `op::Contains`, `op::ContainedBy`, and
-     `op::AtPath` of `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, or
-     `op::Between`. A path and `()` ask for a JSON `null`. Each query sends
-     the bytes of the older query of a document field.
-   - A `serde_json::Value` or a `JsonPlaintext` given to the call is read
-     in place. A struct or a map at the top of a call is in `AsJson`. A
-     `JsonPlaintext` in a field of a record reaches the sink as its JSON
-     text. The sink parses the text once, and the text is wiped.
-   - A struct and a map from a language binding are walked into the
-     document. The sink refuses a scalar that JSON has no kind for (open
-     question 27). An absent value at the root stores no document, as the
-     older code does. A document decrypts into a `serde_json::Value`, a
-     `JsonPlaintext`, or its JSON text.
 6. **The targets.** The built-in targets and the targets of
-   `eql-bindings` return a declaration from `EncryptTarget<S>`.
-   - Changed on 24 December 2026: the decision on the path of an EQL
-     value, in [The design](#the-design), changes this step. How the step
-     changes is not decided yet.
+   `eql-bindings` return a declaration from `EncryptTarget<S>`. An EQL
+   value takes its path from its declaration: see
+   [The design](#the-design). How that decision changes this step is not
+   decided.
 7. **The derive** writes a struct's record: `record()`, with a named
    field for each field of the struct. The plaintext struct has
-   `#[derive(Encrypt)]`. A derived newtype has the shape of its inner type:
-   built in PR #2127, before this one.
+   `#[derive(Encrypt)]`.
 8. **The plan** is the serialized form of a declaration. The dynamic
    record path encrypts, decrypts, and queries through it. This step may
    take two or three pull requests.
-   - Decided on 17 December 2026: a plan field with no type takes a scalar
-     or a null only. The null rule of the plan applies to any declaration
-     in a field.
+   - A plan field with no type takes a scalar or a null only. The null
+     rule of the plan applies to any declaration in a field. Decided on
+     17 December 2026.
 9. **Removals and clean-ups.**
    - Today's combinators are deleted.
    - `encrypt_tree` and `decrypt_tree` are removed, and `run_decryption`
@@ -2309,106 +2056,36 @@ step" below lists them.
    - `decrypt_through` and `open_opaque`, merged if they are one function.
    - The first decision record of `recipher-aead`, and the changelogs.
 
-**The sink traits.** The change in
-[The shape of a value](#a-declaration) comes after PR #2106, and before
-step 5. It changes `recipher-aead` and every crate that has a sink or a
-value type. Each index of step 5 adds a sink, so the change is smaller
-before that step. It has four parts:
+Two more pieces of work follow item 9:
 
-1. **A spike in the tree.** Done on 15 December 2026, as a model beside
-   the real traits. [The shape of a value](#a-declaration) has what it
-   found.
-2. **The change with no change of behaviour.** The traits and every impl
-   change, in the root workspace and in the detached workspaces. Every
-   sink takes what it took before, through `Checked<S, Shape>`. No stored
-   byte changes, and no conformance corpus changes. This part is PR #2114,
-   merged, on top of PR #2106. It changed about 190 impls of `Encrypt` or
-   `EncryptRef` that are written by hand, and about 115 of a sink trait.
-   A type with `#[derive(Encrypt)]` changed with the derive.
-3. **The guarantees.** This part is two pull requests:
-   - **The value at the top of a call.** `Encrypts<V>` and `Decrypts<T>`
-     are added, with a compile test and a message for each rule. The sink
-     of a record takes a map only. This is PR #2115, merged, on top of
-     PR #2114. It changes no stored byte. The sink of `ciphertext()` is
-     not changed in it. So a ciphertext that is a field of a record, or
-     that is in the data form, still seals a struct or a list as a tree.
-   - **The sink of `ciphertext()`, and a sequence.** The sink of
-     `ciphertext()` takes a scalar or a null only, and
-     `sequence().each(declaration)` is added. The two go together. A
-     ciphertext that refuses a list leaves a list with no declaration,
-     until a sequence exists. This is PR #2116, merged, on top of
-     PR #2115.
-4. **The clean-up.** What the split makes redundant is removed. Built in
-   PR #2129, merged on 20 December 2026.
-   - `ScalarOrNull` is sealed, through a private supertrait. A compile
-     test has the message for an impl in another crate. `Scalar`,
-     `EncryptMap`, and `EncryptSeq` stay open.
-   - The first decision record of `recipher-aead` has an amendment of
-     18 December 2026. It shows the traits of each shape. The old text
-     stays.
-   - No sink lost a method. Three sinks implement the trait of a shape
-     only to refuse that shape. Each takes a set of shapes that no marker
-     of `Checked<S, Shape>` names, so each keeps its methods. Dan decided
-     on 18 December 2026 to add no marker for them. A marker would be a
-     new public name in `recipher-aead`, with no user but these three
-     sinks. The three sinks:
-     - `Slot` reads the value of a label in `stack-encrypt`. `Slot` takes
-       a scalar and a sequence. The scalar is text, bytes, or an integer.
-       `Slot` refuses a null, a map, and a passthrough. So a label has no
-       null value. `Slot::null` hands the null to `scalar`, and `scalar`
-       refuses it.
-     - `ValueSink` in `stack-guest-abi` and `JsonText` in the value bridge
-       of `recipher-js` take every shape except a passthrough.
-   - The checks of `DEPTH` on each `Scalar` type stay. The compiler does
-     not check that the `DEPTH` of a hand-written impl agrees with its
-     shape.
-   - The docs of `Sink` say that a sink of one shape implements the trait
-     of that shape only. The changelog entry of the split says the same.
+- the move of the older code and of the Go module to the declaration;
+- the checks that no pull request has run yet: mutation tests on the
+  changed lines, the Kani proofs, and Miri.
 
-Each part writes its own entries under `[Unreleased]` in the changelogs
-of the crates that it changes. Part 2 wrote entries for `recipher-aead`,
-`recipher-derive`, `recipher-frame`, `recipher-normalize`, and
-`stack-encrypt`. Part 2 wrote no entry for `vitaminc-ore`, because its
-changelog has no `[Unreleased]` section. `stack-guest-abi` has no
-changelog.
+These parts of a declaration are not built:
 
-Part 2 is large and changes no behaviour. Part 3 is small and changes
-behaviour.
+- `under(..)`, and a record in a record;
+- `identity("sub")`;
+- a query of a field of a record;
+- a record as data.
 
-**The order of the rest of the step.** Decided on 17 December 2026. The
-rest of step 1.4 is a stack of pull requests on top of `next`, with one
-issue for each. Each issue is a sub-issue of #2085:
+`field(..)` as the giver of a context component is parked.
 
-| | What | Done |
-|---:|---|---|
-| 1 | `Seq`, a wrapper type that makes an iterator a sequence (#2123) | Merged on 19 December 2026, in PR #2124 |
-| 2 | Docs: this document gets the decisions of 17 December 2026 (#2125) | Merged on 19 December 2026, in PR #2126 |
-| 3 | A derived newtype has the shape of its inner type (#2012) | Merged on 20 December 2026, in PR #2127 |
-| 4 | The clean-up of the sink traits, with the seal of `ScalarOrNull` (#2128) | Merged on 20 December 2026, in PR #2129 |
-| 5 | Labels: the compiler refuses a label whose value has no stored form, and a record refuses copies of one label that differ (#2130) | Merged on 20 December 2026, in PR #2131 |
-| 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Merged on 21 December 2026, in PR #2133 |
-| 7 | A declaration as data takes an integer of every width (#2134) | Merged on 21 December 2026, in PR #2135 |
-| 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index merged on 21 December 2026, in PR #2137. The order indexes merged on 23 December 2026, in PR #2158. The match index merged on 24 December 2026, in PR #2161. The JSON tree merged on 24 December 2026: its encrypt and decrypt in PR #2163, and its queries in PR #2166 |
-| 9 | The targets, and the derives: items 6 and 7 of the list above | PR #2168 (issue #2164) built a path from the caller. PR #2172 (issue #2171) built a declaration for each built-in target on top of it. Both were closed on 24 December 2026, without merging. Their issues were closed as not planned. The decision of 24 December 2026 means that an EQL value does not take its path that way |
-| 10 | The plan as data: item 8 of the list above | No |
-| 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
-| 12 | The checks that no pull request has run yet: mutation tests on the changed lines, the Kani proofs, and Miri | No |
-
-**What a plan's declaration needs beyond the spike:**
+**What a plan's declaration needs:**
 
 | Piece | Today | In a declaration |
 |---|---|---|
-| Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Built (#2136): its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
-| Order terms | `order_terms(target, value)` alone (`sem/mod.rs:1935`) | An operation with the sink `Terms::by(Order::new(target))`. Built (#2138): `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`. The sink takes the target of the declared type `T`, converts the scalar to it, and keeps the order encoding. The fold derives the term through the scheme of the index |
-| Match terms | No sink. `MatchTerms` takes text | `matching()`. Built (#2160): its sink tokenizes the text and stores the tokens in a wrapper that wipes them. The fold derives the terms from the tokens |
-| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` and the orderings the query sends the stored term, and calls no `Supports::query` (#2136, #2138). `between` sends the stored terms of its two bounds (#2138). The match query sends the filter of the tokens of its query, and `with_result_verifier` gives its `MatchVerifier` (#2160) |
+| Equality terms | `normalized(value)` alone, for one scalar (`packages/stack-encrypt/src/index/mod.rs`) | `equality()`. Its sink keeps the normalized scalar, and its fold derives the term through the same PRF |
+| Order terms | The older order index of each scheme | `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`. The sink takes the target of the declared type `T`, converts the scalar to it, and keeps the order encoding. The fold derives the term through the scheme of the index |
+| Match terms | No sink. `MatchTerms` takes text | `matching()`. Its sink tokenizes the text and stores the tokens in a wrapper that wipes them. The fold derives the terms from the tokens |
+| A query term that is not the stored term | The index's `query_operation` | The `Query` type of `Supports<Op, In>`. The bound of `query::<Op>()` names that type. For `Eq` and the orderings the query sends the stored term, and calls no `Supports::query`. `between` sends the stored terms of its two bounds. The match query sends the filter of the tokens of its query, and `with_result_verifier` gives its `MatchVerifier` |
 | The declared type | `check_field` reads the whole value and converts it before sealing | A sink in front of the others |
 | Key descriptors | One descriptor for every key in a tree (`packages/stack-encrypt/src/target/core.rs:105`, and `:161` on open) | A descriptor for each field. The spike has it. The ZeroKMS protocol already takes one for each key (`packages/stack-kms/src/payload.rs:7`) |
-| Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null. Decided on 17 December 2026 |
-| A field whose value is a list or a map | Stored as one tree under one `c` | A list is `sequence().each(..)`. A map or a struct is a record in a record, and is refused until that is built. A plan field with no type takes a scalar or a null only. Decided on 17 December 2026 |
+| Nulls, and a field with no entry | Handled for each field | A rule of the field's declaration. A null list is an omitted field: a field with no stored value. `sequence()` takes no null |
+| A field whose value is a list or a map | Stored as one tree under one `c` | A list is `sequence().each(..)`. A map or a struct is a record in a record, and is refused until that is built. A plan field with no type takes a scalar or a null only |
 | A batch | A sequence of records | A declaration for a sequence, with each row its own root |
-| A plan's scopes and bindings | In the context of each field | Partitions and binds of the declaration. The caller gives each `given` value with the call. A scope or a binding was a bare value, and a partition or a bind is a pair with its name. So a record sealed under a scope or a binding does not open under the declaration. How that data moves is not decided: see "Older encrypted data" in [A declaration](#a-declaration) |
-| The kinds of error | A refusal names its field and its reason | The walk's errors have to keep both. The spike has one error |
+| A plan's scopes and bindings | In the context of each field | Partitions and binds of the declaration. The caller gives each `given` value with the call. A scope or a binding was a bare value, and a partition or a bind is a pair with its name. So a record sealed under a scope or a binding does not open under the declaration. That data has no migration: see "Older encrypted data" in [A declaration](#a-declaration) |
+| The kinds of error | A refusal names its field and its reason | A refusal names the field, the element, and the row |
 
 Two parts stay as they are and join the record's one key request:
 
@@ -2432,8 +2109,7 @@ Every one of these pull requests:
     its plan becomes a declaration.
   - A plan field whose value is a list or a map. The cases `tags` and
     `prefs` of `packages/stack-encrypt/tests/fixtures/stored_rows_v1.json`
-    change when the plan becomes a declaration. Decided on 17 December
-    2026;
+    change when the plan becomes a declaration;
 - runs the full check list, not only the tests. The list is `cargo fmt`,
   clippy, doc examples, and rustdoc. The list also has the Go guests with
   `go test`, the EQL crates, the fuzz builds, and mutation testing on the
@@ -2444,9 +2120,9 @@ Done when:
 
 - the record conformance suites pass with their expected files unchanged;
 - a record sealed before the change opens after it, and the reverse. A
-  record whose plan has a scope or a binding does not, until the move of
-  older data is decided. Nor does a record with a plan field whose value
-  is a list or a map;
+  record whose plan has a scope or a binding does not, because that data
+  has no migration. Nor does a record with a plan field whose value is a
+  list or a map;
 - the tests that count key requests still count one for a batch;
 - no field's value is copied into a frame of its own;
 - a value with an index is walked once. A child of a container with a type
@@ -2460,13 +2136,10 @@ Done when:
 - a plaintext given by value is wiped, also when the call is refused;
 - a context that is refused is refused before the plaintext is walked,
   unless the context is read from a field of the record. An empty value
-  from the caller does not compile. Two refusals of a value from the
-  caller still come after the walk, and are open: a context that is too
-  long for a key descriptor, and a label with no form in a frame. See
-  [The order of the checks](#the-order-of-the-checks).
-  - Replaced on 17 December 2026: a label with no stored form does not
-    compile. Only a context that is too long for a key descriptor is
-    refused after the walk, until #1566;
+  from the caller does not compile. A label with no stored form does not
+  compile. Only a context that is too long for a key descriptor is refused
+  after the walk, until #1566. See
+  [The order of the checks](#the-order-of-the-checks);
 - every target has one declaration, and nothing uses `Encryption` or
   `Decryption`;
 - in a record of several fields, a leaf moved to another field's position
@@ -2480,11 +2153,12 @@ wrong field's context passes every other item on the list.
 ### 1.5 A deserializer and a visitor in Go and TypeScript
 
 Each language gets one reader of the tree's transport bytes. The reader
-calls a visitor and builds no tree of its own.
+calls a visitor and builds no tree of its own. Go's reader and visitor are
+in `encrypt/frame`. The work that remains is the TypeScript half.
 
-The visitor has one method for each of the seven kinds of node. The kinds
+The visitor has one method for each of the eight kinds of node. The kinds
 are a sealed leaf, a sequence, a map, the two empty markers, a passthrough,
-and a term. A type embeds a default that refuses every kind, and writes only
+a term, and a label. A type embeds a default that refuses every kind, and writes only
 the methods for the shapes it stores.
 
 A visitor reads a map's entries in order. The reader skips an entry that the
@@ -2495,32 +2169,24 @@ visitor does not read. The reader refuses a repeated key.
 | Where | `languages/golang/encrypt/frame`, the public package of the codec | `languages/typescript/packages/recipher-js/src`, in TypeScript |
 | Who can use it | Any Go module: the SDK, `encrypt/eql`, and a type that is written outside this repository | The package and the EQL extension |
 | Failures | Two errors: malformed bytes, and a shape the type does not store | The same two, as a result value. Nothing throws |
-| The way back | #2003 has the function. See the names below | A small encoder, for the tree a decrypt sends |
+| The way back | `EncodeCipherText` | A small encoder, for the tree a decrypt sends |
 
 **Names.** Each part has one name in every language. Each language writes
-the name in its own style. Rust has every part today but the method for a
-term node, so Rust's words are used
-(`packages/stack-encrypt/src/target/transcode.rs:36` to `:156`, and
-`packages/recipher-frame/src/transport.rs:198` and `:261`). The Go names,
-the TypeScript names, and the name `term` are proposed.
+the name in its own style. The names are Rust's
+(`packages/stack-encrypt/src/sealed/value/visitor.rs`, and
+`packages/recipher-frame/src/transport.rs`). The TypeScript names are
+proposed.
 
 | Part | Rust | Go | TypeScript |
 |---|---|---|---|
 | The interface that a type implements | `Visitor` | `Visitor` | `Visitor` |
-| The methods for the six kinds of node that exist today | `sealed`, `sequence`, `map`, `empty_sequence`, `empty_map`, `passthrough` | `Sealed`, `Sequence`, `Map`, `EmptySequence`, `EmptyMap`, `Passthrough` | `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` |
-| The method for a term node (new in step 1.3) | `term` | `Term` | `term` |
+| The methods for the first six kinds of node | `sealed`, `sequence`, `map`, `empty_sequence`, `empty_map`, `passthrough` | `Sealed`, `Sequence`, `Map`, `EmptySequence`, `EmptyMap`, `Passthrough` | `sealed`, `sequence`, `map`, `emptySequence`, `emptyMap`, `passthrough` |
+| The method for a term node | `term` | `Term` | `term` |
+| The method for a label node | `label` | `Label` | `label` |
 | The elements of a sequence | `SequenceReader` | `SequenceReader` | `SequenceReader` |
 | The entries of a map | `MapReader` | `MapReader` | `MapReader` |
 | From bytes to a visitor | `decode_ciphertext` | `DecodeCipherText` | `decodeCipherText` |
 | From a tree to bytes (the way back) | `encode_ciphertext` | `EncodeCipherText` | `encodeCipherText` |
-
-The names in the experiment and in #2003 differ from these in three places:
-
-- The experiment named the two readers `SeqAccess` and `MapAccess`, in Go
-  and in TypeScript.
-- #2003 names Go's two functions `MarshalCipherText` and
-  `UnmarshalCipherText`.
-- The experiment named the TypeScript functions `decode` and `encode`.
 
 The names of the two errors are not in the table. The naming of errors is
 a separate piece of work.
@@ -2532,8 +2198,7 @@ likely to use it later.
 
 - **Why `encrypt/frame`.** The codec for the tree is in that public
   package. With the reader beside the codec, one package reads the tree.
-  The experiment had a package of its own, `encrypt/transcode`. A second
-  package is not needed.
+  A second package is not needed.
 - **Why not an `internal` package.** Go lets only code inside
   `languages/golang` import a package under `languages/golang/internal`.
   `encrypt/eql` is inside. A type in another module is not.
@@ -2559,17 +2224,14 @@ So the TypeScript half of this step starts with two native calls:
 - one that returns a record's tree as transport bytes;
 - one that takes a tree back, for decrypt.
 
-PR #1776 adds records to the package in another form, through
-`dynamic::Planned`, with each result built in Rust. That PR closes without
-merging. TypeScript records are built on the tree from the start.
+TypeScript records are built on the tree, not on `dynamic::Planned` with
+each result built in Rust.
 
 Rules for both:
 
 - **One parser for each language.** Outside tests, Go decodes the tree in
-  one place (`languages/golang/encrypt/records.go:94`, through a wrapper).
-  After #2003, the function that call reaches is `UnmarshalCipherText` in
-  `encrypt/frame`. That function becomes a visitor on the new reader, or it
-  is removed when the caller moves.
+  one place (`languages/golang/encrypt/records.go:94`), with
+  `DecodeCipherText` and a visitor.
 - **Hostile input.** The bytes come from the guest. Both directions are
   still treated as input an attacker can reach, as the Rust codec treats
   them. The reader refuses every truncation, a repeated key, a tree deeper
@@ -2585,9 +2247,13 @@ inputs, and the Go and TypeScript readers are fuzzed.
 
 ### 1.6 Stored types in each language
 
-`eql-codegen` already writes Go's EQL types from the catalog
-(`languages/golang/encrypt/eql/eql_gen.go`). For each language and each
-type, `eql-codegen` now also writes:
+`eql-codegen` writes Go's EQL types from the catalog
+(`languages/golang/encrypt/eql/eql_gen.go`). It reads the outputs, the
+match options, and the prefix of each type from the catalog, `eql-domains`.
+The outputs are there already. The match options and the prefix move there
+from two constants in `eql-bindings`
+(`packages/eql/crates/eql-bindings/src/encryption.rs:398` and `:135`).
+For each language and each type, `eql-codegen` also writes:
 
 - the outputs the type asks for, with their options;
 - the visitor that builds the stored value;
@@ -2599,20 +2265,20 @@ type, `eql-codegen` now also writes:
 A small hand-written part in each language has what every type shares:
 
 - the base64 of `c`, and its prefix. The prefix comes from the EQL catalog
-  that `eql-codegen` reads. A reader accepts both prefixes (G9);
+  that `eql-codegen` reads. A reader accepts both prefixes: see the
+  decision on the prefix in [Decisions](#decisions);
 - the hex of an equality term;
 - the list of positions in a match filter. A match term is its positions as
-  little-endian `u16` values
-  (`packages/stack-encrypt/src/sem/mod.rs:933`).
+  little-endian `u16` values.
 
 One rule moves to the host type, because the guest no longer has the type:
 
 - **The stored `i`.** On decrypt, the host type checks the stored `i`
-  against the plan's label, and refuses a value whose `i` differs. See
-  [The design](#the-design).
+  against the label of the declaration's path, and refuses a value whose
+  `i` differs. See [The design](#the-design).
 
-Empty match text needs no rule in the host type. After G8, every match type
-stores it with an empty filter. A plain plan returns the same.
+Empty match text needs no rule in the host type. Every match type stores
+it with an empty filter. A plain plan returns the same.
 
 Rust's own types in `eql-bindings` stay. Rust programs use them, and they
 are the reference. A conformance suite compares each language's value with
@@ -2666,9 +2332,9 @@ Two mentions of EQL stay in `stack-encrypt`. This plan does not change them,
 and #2033 says to leave both:
 
 - The JSON query operands. They serialize to EQL's `eql_v4.query_json_*`
-  forms (`packages/stack-encrypt/src/json/query.rs:403` and `:434`). Open
-  question 31 asks whether the JSON scheme moves to EQL. That move would
-  remove this mention too.
+  forms (`packages/stack-encrypt/src/json/query.rs:403` and `:434`). The
+  JSON scheme can move to EQL at the end of phase 2, as step 2.4. That
+  move would remove this mention too.
 - The module `eql_simulator` (`packages/stack-encrypt/src/lib.rs:739`), a
   test copy of EQL's read functions.
 
@@ -2727,8 +2393,12 @@ reflection. `encoding/json` works the same way.
 
 A value that changes with the caller, such as a tenant, is given with
 `cipher.Scope(..)` or `cipher.Bind(..)`, as today
-(`languages/golang/encrypt/cipher.go:70`). Since 8 December 2026, the
-word for a scope is "partition". The Go names are not decided.
+(`languages/golang/encrypt/cipher.go:70`). In a declaration, a scope is a
+partition. The Go names are not decided.
+
+This step stops exporting the six methods of `Cipher` that take a
+`*record.Plan`: `Verify`, `TargetLimit`, `Contexts`, `Seal`, `Open`, and
+`JSONOpen`. Only generated code calls them, and this step has none.
 
 **The stage of each check.** Go cannot compare the fields of two structs
 when it compiles. So these mistakes are found when the code runs:
@@ -2773,8 +2443,10 @@ uses sqlc, and compared with PR #1716.
 - where a stored struct declares its context, and each field's identity;
 - how a query names a column, with no generated value to call;
 - nulls, a record whose context is one of its fields, a struct sealed as
-  one value, and a JSON document with declared paths;
-- what happens to `stashgen` and to programs that use it today.
+  one value, and a JSON document with declared paths.
+
+`stashgen`, and the struct tags that it reads, are deleted. A program that
+uses generated code has no migration.
 
 Done when a Go program encrypts, decrypts, and queries with no generated
 code, and the trial with sqlc passes.
