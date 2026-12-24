@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sealed::label_value` reads the value of a label node.** A
+  `sealed::Visitor` is given the frame of a label in its `label` method.
+  `label_value(&frame)` returns the value in that frame as a
+  `ContextPiece`. The label of a path is a list of its segments, as text.
+  A labelled `TenantId` or `UniqueId` is its value alone. The function
+  returns `None` for bytes that are not the frame of such a value.
+  Before, only this crate could read the frame. A crate that builds a
+  stored type from the outputs of a declaration needs the value. An
+  example is the table and the column of an EQL type.
+
 - **`sealed::Reader::transcode` builds an output into a type that names
   its visitor.** `output.transcode::<T>()` is `output.read(T::visitor())`,
   for a `T` that implements `sealed::Transcode`. The caller names the
