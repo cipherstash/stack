@@ -20,17 +20,6 @@ open pull requests:
 - #2096 adds records. It is being reworked to follow
   [A record](#a-record).
 
-Some parts of the plan still describe EQL as a second build of the
-language adapter. They are not revised yet.
-[The EQL extension](#the-eql-extension) says what replaces that build.
-The parts are:
-
-- [Packages and build targets](#packages-and-build-targets);
-- [Room for EQL v3 and v2](#room-for-eql-v3-and-v2);
-- [Tests](#tests);
-- [Packaging and release](#packaging-and-release);
-- steps 7 to 10 of the [Order of work](#order-of-work).
-
 A context follows the context components of the one-walk plan: a path,
 a partition (a `TenantId`), and a bind (a `UniqueId`). See the section
 [A declaration](2026-12-01-one-walk-records-and-host-built-types.md#a-declaration)
@@ -264,20 +253,19 @@ converts values with.
 | `languages/typescript/packages/recipher-js/value-napi` | crate `recipher-value-napi` | Rust, napi-rs 3. The value bridge: reads a JavaScript value into vitaminc's plaintext model, and builds one from it. Not published. |
 | `languages/typescript/packages/recipher-js` | npm `@cipherstash/recipher` | The core SDK, its types and the loaders. Its builds hold no EQL type (`NoTargets`). |
 | `languages/typescript/packages/recipher-js/platforms/*` | npm `@cipherstash/recipher-<platform>` | One package per Node platform, holding its `.node` file. |
-| `packages/eql/packages/eql` | npm `@cipherstash/eql`, entry `./recipher` | The EQL extension: the EQL v4 types, as field types written in TypeScript. The package exists; the entry is new. |
+| `packages/eql/packages/eql` | npm `@cipherstash/eql`, entry `./recipher` | The EQL extension: the type definition of each EQL v4 type and its visitors, in TypeScript. The package exists; the entry is new. |
 
-**The EQL types are field types, written in TypeScript.** A record with
-an EQL type goes to the same build of the language adapter as any record.
-There is no EQL build, and `Cipher.create` takes no `extensions`. See
-[The EQL extension](#the-eql-extension).
+**The EQL types are field types, written in TypeScript.** Their type
+definitions and visitors are in `@cipherstash/eql`. There is one build of
+the language adapter, in `@cipherstash/recipher`. A record with an EQL type
+goes to that build as any record does, and `Cipher.create` takes no
+`extensions`. See [The EQL extension](#the-eql-extension).
 
-**Versions.** The core and EQL are released apart. Several versions of
-`@cipherstash/eql` work with one version of `@cipherstash/recipher`. What
-they share is the adapter interface: the functions the core's TypeScript
-calls on a build. The interface has a version number. Each build reports
-the number it implements, and `Cipher.create` refuses a build with another
-number. A change to EQL's SQL changes `eql-bindings` with it, so those two
-are released together, as they are today.
+**Versions.** The core and EQL are released apart. The `./recipher` entry
+of `@cipherstash/eql` has `@cipherstash/recipher` as a peer dependency.
+Its range says which versions of the core an EQL release works with. A
+change to EQL's SQL changes `eql-bindings` with it, so those two are
+released together, as they are today.
 
 **No crate is split off before it is needed.** The value bridge is a
 crate of its own because it came from vitaminc as one. The wasm build of
@@ -324,20 +312,24 @@ a fake language adapter, with no Rust build.
 holds a secret derives vitaminc's `OpaqueDebug`. The vitaminc skill
 (`.claude/skills/vitaminc/`, added by #1777) lists the type for each task.
 
-**What `@cipherstash/eql` keeps.** Its root, `./schema` and `./sql` entries
-load no native build and do not import the core. The CLI and
-`stash eql install` use those entries, and they stay as light as they are.
-Only `./recipher` loads a build. `@cipherstash/recipher` is an optional
-peer dependency, for that entry alone.
+**What `@cipherstash/eql` has.** EQL's wire types, its JSON schemas, and
+its SQL bundle are in the root, `./schema`, and `./sql` entries. They load
+no native build and do not import the core. The CLI and
+`stash eql install` use those entries, and they stay as light as they
+are.
 
-The core package and the `./recipher` entry each pick their build by export
-condition, as `@cipherstash/auth` does:
+The `./recipher` entry has the type definition of each EQL type and its
+visitors, in TypeScript. Only `./recipher` imports the core.
+`@cipherstash/recipher` is an optional peer dependency, for that entry
+alone.
+
+The core package picks its build by export condition, as
+`@cipherstash/auth` does:
 
 - `node` loads the napi binding for the platform.
 - `default` loads the wasm build, as a separate `.wasm` file.
-- `./wasm-inline` (`./recipher/wasm-inline` in `@cipherstash/eql`) loads
-  the wasm build inlined into the JavaScript, for bundlers and edge
-  runtimes that cannot load a second file.
+- `./wasm-inline` loads the wasm build inlined into the JavaScript, for
+  bundlers and edge runtimes that cannot load a second file.
 
 The six platforms are the ones `@cipherstash/auth` ships: `darwin-arm64`,
 `darwin-x64`, `linux-arm64-gnu`, `linux-x64-gnu`, `linux-x64-musl` and
@@ -1486,25 +1478,19 @@ they cannot read.
 ## Room for EQL v3 and v2
 
 `recipher-compat` is planned to read and write EQL v3 and v2 on Stack
-Encrypt too. In TypeScript it arrives as another extension, beside
-`@cipherstash/eql/recipher`, with no new call shape. So this plan holds to
-three rules:
+Encrypt too. This SDK is EQL v4 only (see [Scope](#scope)). How EQL v3
+and v2 reach TypeScript is open. This plan holds to three rules, so that
+they can come with no new call shape:
 
 - **The EQL version is in the field's type, never in a call.** A
   declaration names an EQL v4 type from the catalog. A v3 type would be
   another type in the same record, through the same `encrypt`, `query` and
   `decrypt`.
-- **The core never names an EQL type.** The crate takes its
-  `TargetResolver` from a cargo feature, and an extension's build turns on
-  its own.
-  A resolver that knows the v3 and v2 types is another extension's.
-- **Nothing outside an extension's generated catalog knows a type's
+- **The core never names an EQL type.** The EQL types and their visitors
+  are in `@cipherstash/eql`.
+- **Nothing outside the generated catalog of EQL types knows a type's
   version.** Query terms carry their SQL domain, and adapters write casts
   from it, so an adapter does not branch on the version.
-
-A cipher runs in one build, so two extensions in one cipher need one build
-that holds both. That is decided when `recipher-compat` is designed, and
-these rules are checked then.
 
 ## Tests
 
@@ -1538,10 +1524,9 @@ these rules are checked then.
   key service and an aborted signal. Each must resolve to an `Err`. A
   method called without its object is the exception: it throws a
   `TypeError`, and a test says so.
-- **Extension versions.** A build with another adapter interface number is
-  refused by `Cipher.create`, and two EQL builds with the same number both
-  load.
-- **Edge runtime.** Each package's wasm build runs one encrypt, query and
+- **EQL field types.** `@cipherstash/eql` tests its field types and their
+  visitors, over the one build of the core, on Node and on wasm.
+- **Edge runtime.** The core's wasm build runs one encrypt, query and
   decrypt under an edge runtime in CI (Miniflare or `workerd`).
 - **Live.** One credentialed round trip of the core against ZeroKMS, and
   one of the EQL extension against ZeroKMS and PostgreSQL with EQL v4
@@ -1552,22 +1537,21 @@ these rules are checked then.
 
 The packages follow `@cipherstash/auth`:
 
-- `release.yml` builds the six platform bindings and the wasm build of each
-  package, and publishes the platform packages before the wrapper, as
-  `publish-auth` does. npm trusted publishing is set up for each package,
-  bound to `release.yml`.
+- `release.yml` builds the six platform bindings and the wasm build of
+  `@cipherstash/recipher`. It publishes the platform packages before the
+  wrapper, as `publish-auth` does. npm trusted publishing is set up for
+  each package, bound to `release.yml`.
 - `@cipherstash/eql` keeps EQL's version, which its SQL bundle, its docs,
-  its image and the `eql-bindings` crate share. Its release gains the six
-  platform bindings and the wasm build of the extension. A change to EQL's
-  SQL and the bindings for it ship together, in one EQL release.
-- `@cipherstash/recipher` has its own version. An EQL release is built
-  against one version of Stack Encrypt, and works with every core version that has the same
-  adapter interface number. The peer dependency of `@cipherstash/eql` names
-  that range. A new EQL release is needed for the core only when the
-  interface number changes.
+  its image and the `eql-bindings` crate share. It publishes the EQL field
+  types and their visitors, in the `./recipher` entry. It has no build of
+  the language adapter. A change to EQL's SQL and the field types for it
+  ship together, in one EQL release.
+- `@cipherstash/recipher` has its own version. The peer dependency of
+  `@cipherstash/eql` names the versions of the core that an EQL release
+  works with.
 - Each package gets a changeset like any other workspace package.
-- The crates depend on `stack-encrypt` and `eql-bindings` by path, so one
-  release carries Stack Encrypt of its own commit. Each package names that
+- The crates depend on `stack-encrypt` by path, so one release carries
+  Stack Encrypt of its own commit. `@cipherstash/recipher` names that
   commit in an `engineCommit` export, for a bug report.
 
 ## Documentation and skills
@@ -1816,6 +1800,13 @@ Decided on 2026-12-24:
   does. The path is a label of two segments: the table, then the
   column. The visitor of the EQL field type builds `i` from that label.
 
+Decided on 2026-12-25:
+
+- `@cipherstash/eql` has the type definition of each EQL type and its
+  visitors, in TypeScript.
+- There is one build of the language adapter, in `@cipherstash/recipher`.
+  The core has no EQL in it.
+
 ## What was checked
 
 Run on 2026-11-22, on `next` at `38db57856`:
@@ -1923,9 +1914,7 @@ Not checked:
 - The largest value one call can seal, which bounds the size of a file.
 - That napi-rs 3 packages and publishes as `@cipherstash/auth`'s napi-rs 2
   build does.
-- The size of each wasm build, with and without the EQL types.
-- How `@cipherstash/eql` declares its platform packages so that an
-  install for the SQL entries alone downloads no native build.
+- The size of the wasm build.
 - How a prerelease of `@cipherstash/eql` carries the extension while the
   package is at an EQL v3 version.
 - napi-rs bindings under Bun and Deno.
