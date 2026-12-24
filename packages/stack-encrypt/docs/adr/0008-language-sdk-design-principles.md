@@ -1,6 +1,7 @@
 ---
 status: accepted
 date: 2026-10-05
+amended: 2026-12-23, the Go SDK is to drop its code generator
 ---
 
 # Language SDKs follow one set of design principles
@@ -54,3 +55,16 @@ When two principles disagree, the document gives the order to apply them in.
 - Three questions are open, and the principles document lists them.
 
 ADR-0007 is the ground for the first principle: an SDK enters the engine through a declaration, and never through a second executor.
+
+## Amended 2026-12-23
+
+On 5 December 2026, [the one-walk plan](../../../../docs/plans/2026-12-01-one-walk-records-and-host-built-types.md) dropped the Go principle "Generate code with a Go tool".
+After the plan's step 1.8, the Go SDK will have no code generator.
+The SDK will read the fields of a stored struct while the program runs, as `encoding/json` does.
+The second consequence above will then no longer be true.
+
+Until step 1.8 lands, the second consequence is still true.
+The Go SDK generates code with `stashgen`.
+A Go developer writes struct tags and calls generated functions.
+Principle 4 of the principles document says what to do until then.
+The plan's open question 46 asks which other Go principles change.

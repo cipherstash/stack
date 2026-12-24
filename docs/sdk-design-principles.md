@@ -136,11 +136,24 @@ No function in the SDK or in generated code panics for a declaration.
 No function has a name that starts with `Must`.
 A mistake is a build failure, a `go generate` failure, or a returned error.
 
-### 4. Generate code with a Go tool
+### 4. Generate code with a Go tool, until step 1.8
 
-A generator writes what Go's type system cannot express, before the program is built.
-The generator is a Go command that `go generate` runs.
-The SDK and its generated code do not use reflection.
+On 5 December 2026, [the one-walk plan](plans/2026-12-01-one-walk-records-and-host-built-types.md) dropped this principle.
+After the plan's step 1.8, "The Go SDK without a generator", the Go SDK will have no code generator.
+The SDK will read the fields of a struct while the program runs, as `encoding/json` does.
+A stored struct can also have a method that says how it is sealed.
+With that method, the compiler checks each field.
+
+Until step 1.8 lands, the Go SDK still generates code with `stashgen`.
+A program runs it through `go generate`.
+The generated `*_stash.go` files are committed.
+CI fails when `go generate ./...` changes one of them.
+The Go module's entry in `AGENTS.md` describes these files.
+
+In the meantime, design no new work on the generator.
+Do not remove the generator either, except as part of step 1.8.
+The plan's open question 43 asks what happens to `stashgen` and to the programs that use it.
+Principles 6, 7, 9, and 10 also describe generated code and are under review with step 1.8, in the plan's open question 46.
 
 ### 5. Check a type the SDK does not own at the same stage
 
