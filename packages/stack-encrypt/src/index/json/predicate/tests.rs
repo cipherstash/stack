@@ -30,8 +30,11 @@ fn written(node: &Node) -> String {
         Node::And(children) => format!("and({})", list(children)),
         Node::Or(children) => format!("or({})", list(children)),
         Node::Not(child) => format!("not({})", written(child)),
-        Node::Leaf(input @ (Input::EqAt(path, value) | Input::Ordering(_, path, value))) => {
-            format!("{}({path}, {})", input.name(), value.0)
+        Node::Leaf(input @ Input::EqAt(at)) => {
+            format!("{}({}, {})", input.name(), at.path(), at.value())
+        }
+        Node::Leaf(input @ Input::Ordering(_, at)) => {
+            format!("{}({}, {})", input.name(), at.path(), at.value())
         }
         Node::Leaf(input @ Input::Selector(path)) => format!("{}({path})", input.name()),
         Node::Leaf(input @ Input::Elements(bound, predicates)) => {

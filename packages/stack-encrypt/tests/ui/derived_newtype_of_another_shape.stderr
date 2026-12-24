@@ -15,9 +15,9 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Tags`
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Tags>`
    = note: 1 redundant requirement hidden
@@ -48,9 +48,9 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<st
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -78,9 +78,9 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
+             JsonTreeQuery<Op>
              MatchIndex
              OrderIndex<S, T>
-             Partition<A, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs

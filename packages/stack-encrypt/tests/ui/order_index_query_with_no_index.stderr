@@ -6,7 +6,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciph
    |
    = help: the trait `Queries<stack_encrypt::op::Eq>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, std::string::String>>, stack_encrypt::context::PathSegment>`
    = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
-   = note: a value in the clear, a JSON document, and a record take no index
+   = note: a value in the clear, a JSON document, and a record take no index. A JSON tree, `json_tree()`, still has queries: it answers `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or of an ordering
 help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
   --> src/encrypt/traits/queries.rs
    |
@@ -25,7 +25,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciph
    |
    = help: the trait `Queries<stack_encrypt::op::Between>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>`
    = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
-   = note: a value in the clear, a JSON document, and a record take no index
+   = note: a value in the clear, a JSON document, and a record take no index. A JSON tree, `json_tree()`, still has queries: it answers `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or of an ordering
 help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
   --> src/encrypt/traits/queries.rs
    |

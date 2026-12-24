@@ -487,6 +487,12 @@ pub trait Declaration: Sized + PrivateTrait {
     /// normalize. Each index says what it refuses
     /// ([`Supports::prepare`](crate::op::Supports::prepare)).
     ///
+    /// A [JSON tree](crate::encrypt::json_tree()) has a query of
+    /// its own, a [`JsonTreeQuery`](crate::encrypt::JsonTreeQuery), for
+    /// `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or
+    /// of an ordering. See
+    /// [The queries of a JSON tree](crate::encrypt#the-queries-of-a-json-tree).
+    ///
     /// The term of a field of a record is derived under the paths and the
     /// partitions of the record too. So the same field in two records has
     /// two terms. The query of a field's declaration alone is a query of

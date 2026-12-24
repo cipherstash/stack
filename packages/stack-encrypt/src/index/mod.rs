@@ -421,7 +421,7 @@ pub enum TermError {
     #[error("a JSON query takes no NaN or infinity")]
     #[diagnostic(
         code(stack_encrypt::json_number_not_finite),
-        help("A JSON number is finite. Ask for a JSON `null` with a path's `is_null()`.")
+        help("A JSON number is finite. Ask for a JSON `null` with a path's `is_null()`, or with `()` as the value of a query of `op::AtPath<op::Eq>`: `(\"$.left_at\", ())`.")
     )]
     JsonNumberNotFinite,
 }

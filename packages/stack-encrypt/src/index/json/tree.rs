@@ -80,4 +80,9 @@ impl JsonTree {
     pub(crate) fn options(&self) -> &JsonOptions {
         &self.options
     }
+
+    /// The options of this declaration, for the query of its document.
+    pub(crate) fn into_options(self) -> JsonOptions {
+        self.options
+    }
 }

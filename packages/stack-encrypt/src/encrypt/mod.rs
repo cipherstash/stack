@@ -230,17 +230,20 @@
 //!   answer `op::Eq`: its terms fold case and accents.
 //! - A query runs on the one index that answers its operator. A
 //!   declaration with no such index has no `query::<Op>()`.
-//! - What a query refuses is the index's
+//! - What a query of an index refuses is the index's
 //!   [`Supports`](crate::op::Supports) impl for the operator. The query is
-//!   refused before any key is requested.
+//!   refused before any key is requested. A query of a JSON tree has
+//!   refusals of its own: see
+//!   [The queries of a JSON tree](#the-queries-of-a-json-tree).
 //! - A query sends the term that the index derives under the paths and
 //!   the partitions of the declaration. So a query takes every path that
 //!   the declaration takes.
 //! - An index goes before the path. A term alone and a query take no
 //!   bind.
 //! - A query takes one value, or for `op::Between` a pair of two bounds
-//!   of one type. A query is not the declaration of each element of a
-//!   sequence, a field of a record, or an index.
+//!   of one type. A query at a path of a JSON tree takes the path
+//!   too. A query is not the declaration of each element of a sequence, a
+//!   field of a record, or an index.
 //!
 //! A field of a record can have an index. The term of a field of a record
 //! is derived under the paths and the partitions of the record too. So the
@@ -339,7 +342,78 @@
 //! The declaration decrypts the whole document, into a
 //! `serde_json::Value`, a `JsonPlaintext`, or its JSON text. A
 //! `serde_json::Value` is not wiped when it is dropped. A `JsonPlaintext`
-//! is. A query of the document is not built yet.
+//! is.
+//!
+//! ## The queries of a JSON tree
+//!
+//! [`query::<Op>()`](Declaration::query) on a JSON tree gives a
+//! [`JsonTreeQuery`]. Encrypt the value to search for. The output is the
+//! query term, under the key `json`. The query term finds the documents
+//! that the same declaration stored.
+//!
+//! | Operator | Finds the stored documents | The value to encrypt |
+//! |---|---|---|
+//! | [`op::Contains`](crate::op::Contains) | That contain the given document | A document: a `JsonPlaintext` or a `serde_json::Value` |
+//! | [`op::ContainedBy`](crate::op::ContainedBy) | That the given document contains | A document, as for `op::Contains` |
+//! | `op::AtPath<op::Eq>` | With the scalar at the path | A path and a scalar: `("$.name", "Ada")`. Or a path and `()` for a JSON `null`: `("$.left_at", ())` |
+//! | `op::AtPath` of `op::Lt`, `op::Lte`, `op::Gt`, or `op::Gte` | Whose number or text at the path is less than, at most, greater than, or at least the value | A path and a number or text: `("$.age", 30)` |
+//! | `op::AtPath<op::Between>` | Whose number or text at the path is in the range of the two bounds | A path and two bounds of one type: `("$.age", (30, 40))` |
+//!
+//! A path is JSONPath text, such as `$.name` or `$.visits[*].at`. An
+//! ordering needs a path that the declaration orders, with
+//! [`ordered`](crate::index::json::JsonTree::ordered).
+//!
+//! ```
+//! use serde_json::json;
+//! use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::index::json::JsonPath;
+//! use stack_encrypt::{op, segment, StackCipher};
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+//! let keyset = cipher.default_keyset();
+//!
+//! let profile = json_tree()
+//!     .ordered([JsonPath::parse("$.age")?])
+//!     .path(segment!("users"))
+//!     .path(segment!("profile"));
+//!
+//! // The rows whose profile contains this document.
+//! let staff = profile
+//!     .query::<op::Contains>()
+//!     .encrypt(json!({"tags": ["staff"]}), &keyset)
+//!     .await?;
+//!
+//! // The rows whose profile has the name "Ada".
+//! let named = profile
+//!     .query::<op::AtPath<op::Eq>>()
+//!     .encrypt(("$.name", "Ada"), &keyset)
+//!     .await?;
+//!
+//! // The rows whose profile has an age from 30 to 40.
+//! let thirties = profile
+//!     .query::<op::AtPath<op::Between>>()
+//!     .encrypt(("$.age", (30, 40)), &keyset)
+//!     .await?;
+//! # let _ = (staff, named, thirties);
+//! # Ok::<(), stack_encrypt::Error>(())
+//! # }).unwrap();
+//! ```
+//!
+//! The query checks its value before any key is requested.
+//! The docs of [`JsonTreeQuery`] list what it refuses, with the error for
+//! each. The same docs say how a path is read, and what the term is.
+//!
+//! A JSON tree has no query of another operator. So `query::<op::Eq>()`,
+//! `query::<op::Matches>()`, and `query::<op::AtPath<op::Matches>>()` do
+//! not compile. The query of a field of a record is not built yet, as for
+//! an index.
 //!
 //! # A record
 //!
@@ -764,8 +838,8 @@ pub use adapters::{
 pub use call::EncryptCall;
 pub use operations::{
     ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
-    sequence, short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, MatchIndex,
-    OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
+    sequence, short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, JsonTreeQuery,
+    MatchIndex, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,

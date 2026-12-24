@@ -42,7 +42,7 @@ use stack_encrypt_jsonpath::predicate::{
 
 use super::inputs::{
     derive as derive_input, json_reason, leaf, member_of, ordered_path_of, Bounds, Compare,
-    Derived, Input, Parsed, Predicate, Under,
+    Derived, Input, LeafAt, Parsed, Predicate, ScalarAt, Under,
 };
 use super::{parse_text, IndexPath, JsonOptions, JsonPath, JsonPredicateQuery};
 use crate::error::refusal::{Error, Reason};
@@ -250,13 +250,20 @@ impl Compiler<'_> {
         let compare = match operator {
             // `==`: containment of the value at the path, exact; at a
             // wildcard, of any element.
-            Operator::Equal => return Ok(Node::Leaf(Input::EqAt(path.path, self.scalar(&value)?))),
+            Operator::Equal => {
+                return Ok(Node::Leaf(Input::EqAt(ScalarAt::at(
+                    path.path,
+                    self.scalar(&value)?,
+                )?)))
+            }
             // `!=` at one node: a node there that is not the value.
             Operator::NotEqual => {
                 let value = self.scalar(&value)?;
                 return Ok(Node::And(vec![
                     Node::Leaf(Input::Selector(path.path.clone())),
-                    Node::Not(Box::new(Node::Leaf(Input::EqAt(path.path, value)))),
+                    Node::Not(Box::new(Node::Leaf(Input::EqAt(ScalarAt::at(
+                        path.path, value,
+                    )?)))),
                 ]));
             }
             Operator::Less => Compare::Lt,
@@ -283,12 +290,15 @@ impl Compiler<'_> {
             let path = ordered_path_of(self.options, path.path)?;
             let mut leaves = vec![Node::Leaf(Input::Selector(path.clone()))];
             if negated {
-                leaves.push(Node::Not(Box::new(Node::Leaf(Input::EqAt(
+                leaves.push(Node::Not(Box::new(Node::Leaf(Input::EqAt(ScalarAt::at(
                     path.clone(),
-                    Parsed(Value::Null),
-                )))));
+                    Parsed::of(Value::Null),
+                )?)))));
             }
-            leaves.push(Node::Leaf(Input::Ordering(compare, path, value)));
+            leaves.push(Node::Leaf(Input::Ordering(
+                compare,
+                LeafAt::at(self.options, path, value)?,
+            )));
             Node::And(leaves)
         })
     }
@@ -323,10 +333,10 @@ impl Compiler<'_> {
                     at
                 },
             );
-            return Ok(Node::Leaf(Input::EqAt(
+            return Ok(Node::Leaf(Input::EqAt(ScalarAt::at(
                 JsonPath::of(full),
                 self.scalar(&only.value)?,
-            )));
+            )?)));
         }
         let mut predicates = Vec::with_capacity(conditions.len());
         for condition in conditions {

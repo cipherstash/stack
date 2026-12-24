@@ -516,7 +516,7 @@ impl Body {
 
 /// A value moved into a query, or a number JSON cannot hold, which the
 /// query refuses when it is encrypted.
-enum Held {
+pub(crate) enum Held {
     Value(Parsed),
     /// A NaN or an infinity: no JSON number, so no stored value is one.
     NotFinite,
@@ -525,7 +525,7 @@ enum Held {
 impl Held {
     /// The value, or the refusal of a number JSON cannot hold
     /// ([`TermError::JsonNumberNotFinite`]).
-    fn checked(self) -> Result<Parsed, crate::error::refusal::Error> {
+    pub(crate) fn checked(self) -> Result<Parsed, crate::error::refusal::Error> {
         match self {
             Held::Value(value) => Ok(value),
             Held::NotFinite => Err(crate::error::refusal::Error::Cipher(
@@ -576,7 +576,7 @@ pub trait JsonScalar: scalar_sealed::Sealed {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a value an ordering compares",
     label = "a `{Self}`",
-    note = "an ordering at a path takes an integer, an `f64` or a string; ask for a boolean or a null with equality at the path (`eq`, `is_null`)"
+    note = "an ordering at a path takes an integer, an `f64`, or a string. Ask for a boolean or a null with equality at the path. A path has `eq` and `is_null`. A query of `op::AtPath<op::Eq>` takes the value, or `()` for a null"
 )]
 pub trait JsonOrdered: JsonScalar {}
 
@@ -722,7 +722,7 @@ impl OrderedPathKind for OrderedPath {}
 
 /// A value moved into a query: wiped when the query is encrypted, refused
 /// or dropped.
-fn held(value: impl JsonScalar) -> Held {
+pub(crate) fn held(value: impl JsonScalar) -> Held {
     match value.into_json() {
         Some(value) => Held::Value(Parsed::of(value)),
         None => Held::NotFinite,

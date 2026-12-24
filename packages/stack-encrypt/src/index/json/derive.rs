@@ -780,6 +780,36 @@ impl JsonOptions {
         self.check_node(document, root.as_ref(), 0)
     }
 
+    /// Refuse the document that has `value` at `path`, as
+    /// [`check_document`](Self::check_document) refuses it. A query of a
+    /// value at a path derives its terms from that document. The document
+    /// is not built: only `value` is read.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`TermInputs::walk`] over that document.
+    pub(crate) fn check_document_at(
+        &self,
+        path: &JsonPath,
+        value: &Value,
+    ) -> Result<(), TermError> {
+        self.check()?;
+        // Each node above `value` is a container with one child, at a depth
+        // less than the depth of `value`. A container is never an ordered
+        // leaf. So only `value` and the nodes under it can be refused.
+        // The walk names an element by its position, and the element here
+        // is the first.
+        let positional = (!self.ordered.is_empty()).then(|| {
+            path.segments()
+                .iter()
+                .fold(JsonPath::root(), |at, segment| match segment {
+                    Segment::Key(_) => at.then(segment.clone()),
+                    Segment::Index(_) | Segment::Wildcard => at.then(Segment::Index(0)),
+                })
+        });
+        self.check_node(value, positional.as_ref(), path.segments().len())
+    }
+
     /// Refuse the node `value` at `positional`, and each node under it, as
     /// [`check_document`](Self::check_document) says.
     fn check_node(

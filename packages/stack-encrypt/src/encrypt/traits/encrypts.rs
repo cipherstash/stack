@@ -22,6 +22,7 @@ use crate::{Error, Unspecified};
 /// | [`passthrough()`](crate::encrypt::passthrough) | A value of any shape | [`Encrypt`](crate::Encrypt) |
 /// | A [`record()`](crate::encrypt::record()) with a field | A struct with named fields, or a map | [`EncryptMap`](recipher_aead::EncryptMap) |
 /// | [`sequence().each(a)`](crate::encrypt::sequence()) | A sequence, such as a `Vec` | [`EncryptSeq`](recipher_aead::EncryptSeq) |
+/// | [`json_tree()`](crate::encrypt::json_tree()) | A `serde_json::Value`, a [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a struct or a map inside [`AsJson`](crate::AsJson). Each can be in an `Option` | `DocumentValue` |
 /// | `a` with a path, a partition or a bind | What `a` encrypts | |
 /// | [`a.index(i)`](crate::encrypt::Declaration::index) | What both `a` and the index `i` take | |
 /// | [`equality()`](crate::encrypt::equality()), a term alone | One scalar, or an `Option` of one | [`ScalarOrNull`](recipher_aead::ScalarOrNull) |
@@ -29,6 +30,8 @@ use crate::{Error, Unspecified};
 /// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of the equality index | What a field reference's query takes, of a type that the index answers `Op` for | [`QueryInput`](crate::field_reference::QueryInput) |
 /// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of an order index of `T` | A `T`. A reference to a `T` that can be copied, or a `&str` for `String` | |
 /// | [`a.query::<op::Between>()`](crate::encrypt::Declaration::query) | A pair of two bounds, each as for a query of one value | [`QueryInput`](crate::field_reference::QueryInput), for each bound |
+/// | [`a.query::<op::Matches>()`](crate::encrypt::Declaration::query) of the match index | Text: a `String`, a `&str`, or a `&String` | `MatchText` |
+/// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of a JSON tree, a [`JsonTreeQuery`](crate::encrypt::JsonTreeQuery) | A document for containment. A path and a value for a query at a path, such as `("$.age", 30)` | `JsonTreeQueryValue`, for `Op` |
 /// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:

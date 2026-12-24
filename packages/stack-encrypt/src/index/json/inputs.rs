@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 use super::predicate::Node;
 use super::{
     wipe_value, IndexPath, JsonElementsMember, JsonElementsQuery, JsonLeafQuery, JsonOptions,
-    JsonPath, JsonPredicateQuery, JsonQuery, JsonSelector, JsonSubtreeKey,
+    JsonPath, JsonPredicateQuery, JsonQuery, JsonSelector, JsonSubtreeKey, JsonTerms,
 };
 use crate::context::{AeadContext, CallerContext, DeclaredContext};
 use crate::error::refusal::{Error, Found, Reason};
@@ -97,12 +97,12 @@ pub(crate) enum Input {
     /// `contains`, `contained_by`: a document.
     Document(Parsed),
     /// `eq_at`: a scalar at a path read through a selector.
-    EqAt(JsonPath, Parsed),
+    EqAt(ScalarAt),
     /// An ordering, `lt_at` to `gte_at`: a leaf at an ordered path, and how
     /// it compares. Never [`Compare::Eq`].
-    Ordering(Compare, JsonPath, Parsed),
+    Ordering(Compare, LeafAt),
     /// `between_at`: two leaves at an ordered path, low then high.
-    Between(JsonPath, Parsed, Parsed),
+    Between(LeafRange),
     /// `selector`: a path read through a selector.
     Selector(JsonPath),
     /// `children`, `child_count`: a path that names one node.
@@ -158,9 +158,7 @@ impl Input {
 
     /// `eq_at`'s input: a scalar at a path read through a selector.
     pub(crate) fn eq_at(path: &str, value: Parsed) -> Result<Self, Error> {
-        let path = selector_path(path)?;
-        scalar(&value.0)?;
-        Ok(Self::EqAt(path, value))
+        ScalarAt::new(path, value).map(Self::EqAt)
     }
 
     /// An ordering's input: a leaf the index orders at an ordered path.
@@ -171,9 +169,7 @@ impl Input {
         path: &str,
         value: Parsed,
     ) -> Result<Self, Error> {
-        let path = ordered_path(options, path)?;
-        leaf(&value.0)?;
-        Ok(Self::Ordering(compare, path, value))
+        LeafAt::new(options, path, value).map(|leaf| Self::Ordering(compare, leaf))
     }
 
     /// `between_at`'s input: two leaves the index orders at an ordered path.
@@ -183,10 +179,7 @@ impl Input {
         low: Parsed,
         high: Parsed,
     ) -> Result<Self, Error> {
-        let path = ordered_path(options, path)?;
-        leaf(&low.0)?;
-        leaf(&high.0)?;
-        Ok(Self::Between(path, low, high))
+        LeafRange::new(options, path, low, high).map(Self::Between)
     }
 
     /// `element_match`'s input: the bound, and one or more predicates on
@@ -294,8 +287,13 @@ pub(crate) fn member_predicate(
 /// as the path, whose recursive drop could overflow the stack: it is
 /// refused as too deep before anything is built, for every operator.
 pub(crate) fn path(text: &str) -> Result<JsonPath, Error> {
-    let path =
-        JsonPath::parse(text).map_err(|error| Error::Cipher(TermError::JsonPath(error).into()))?;
+    shallow(
+        JsonPath::parse(text).map_err(|error| Error::Cipher(TermError::JsonPath(error).into()))?,
+    )
+}
+
+/// A path with no more steps than a document has levels: see [`path`].
+fn shallow(path: JsonPath) -> Result<JsonPath, Error> {
     if path.segments().len() > crate::index::json::MAX_DEPTH {
         return Err(term(TermError::JsonTooDeep));
     }
@@ -305,7 +303,12 @@ pub(crate) fn path(text: &str) -> Result<JsonPath, Error> {
 /// A path whose operand is a selector, which reads a position as the
 /// wildcard.
 pub(crate) fn selector_path(text: &str) -> Result<JsonPath, Error> {
-    let path = path(text)?;
+    selector_path_of(path(text)?)
+}
+
+/// [`selector_path`] of a path already parsed.
+fn selector_path_of(path: JsonPath) -> Result<JsonPath, Error> {
+    let path = shallow(path)?;
     if path.names_a_position() {
         return Err(Error::bad_source(Reason::JsonPathPosition));
     }
@@ -392,7 +395,9 @@ pub(crate) fn member_of(
 /// binding and a Rust caller see one error for one mistake. `eq_at` and
 /// `selector` have no such refusal in the index (a typed equality reads a
 /// position as the wildcard), so the data plan's own,
-/// [`Reason::JsonPathPosition`], is what refuses one there.
+/// [`Reason::JsonPathPosition`], is what refuses one there. Read by the
+/// dynamic interface alone.
+#[cfg_attr(not(feature = "dynamic"), allow(dead_code))]
 pub(crate) fn ordered_path(options: &JsonOptions, text: &str) -> Result<JsonPath, Error> {
     ordered_path_of(options, path(text)?)
 }
@@ -421,6 +426,351 @@ pub(crate) fn leaf(value: &Value) -> Result<(), Error> {
     match value {
         Value::Number(_) | Value::String(_) => Ok(()),
         _ => Err(term(TermError::JsonLeafNotOrdered)),
+    }
+}
+
+/// The input of `contains` and `contained_by`: the document that a row's
+/// document contains, or is contained by.
+///
+/// The query of a JSON document stages it. Hidden from the docs: code
+/// outside this crate cannot build one or read it. The document is wiped
+/// when it drops.
+#[doc(hidden)]
+pub struct Containment(Parsed);
+
+impl Containment {
+    /// This input, checked under `options`. The document is refused for
+    /// each reason that its terms would refuse it for
+    /// ([`JsonOptions::check_document`]). No key is needed. So a
+    /// declaration's query refuses it in its stage, before the call goes
+    /// on. A refused input is wiped.
+    ///
+    /// # Errors
+    ///
+    /// The index's refusal of the document.
+    pub(crate) fn checked(self, options: &JsonOptions) -> Result<Self, Error> {
+        options.check_document(&self.0 .0).map_err(term)?;
+        Ok(self)
+    }
+
+    /// The input that asks about `document`. Every document is one: depth
+    /// is checked when its `JsonQuery` is derived, as the walk checks it.
+    pub(crate) fn new(document: Parsed) -> Self {
+        Self(document)
+    }
+
+    /// The `JsonQuery` of the document, the query term of containment,
+    /// derived under `context`.
+    ///
+    /// # Errors
+    ///
+    /// [`TermError::JsonTooDeep`] for a document nested deeper than the
+    /// index reads, as the walk refuses it. It is refused before the
+    /// document is handed on, so no key is requested.
+    pub(crate) fn json_query<'a, K: 'static>(
+        self,
+        keyset: &'a KeysetCipher<'_, K>,
+        context: &impl JsonQueryContext,
+        options: &JsonOptions,
+    ) -> Result<Pending<'a, JsonQuery, K>, Error> {
+        if !super::text::nests_within(&self.0 .0, super::MAX_DEPTH) {
+            return Err(term(TermError::JsonTooDeep));
+        }
+        // The document moves into its terms, and is wiped there.
+        Ok(context
+            .terms(keyset, options, self.0.take())
+            .map(JsonQuery::of_terms))
+    }
+}
+
+/// The input of `eq_at`, checked: a scalar at a path that a selector
+/// reads.
+///
+/// The query of a JSON document stages it. Hidden from the docs: code
+/// outside this crate cannot build one or read it. The path and the value
+/// are wiped when they drop.
+#[doc(hidden)]
+#[derive(PartialEq)]
+pub struct ScalarAt {
+    path: JsonPath,
+    value: Parsed,
+}
+
+impl ScalarAt {
+    /// This input, checked under `options`. The document that has the
+    /// value at the path is refused as [`Containment::checked`] refuses a
+    /// document. A refused input is wiped.
+    ///
+    /// # Errors
+    ///
+    /// The index's refusal of that document.
+    pub(crate) fn checked(self, options: &JsonOptions) -> Result<Self, Error> {
+        options
+            .check_document_at(&self.path, &self.value.0)
+            .map_err(term)?;
+        Ok(self)
+    }
+
+    /// `value` at the path that the text `path` names.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a path that does not parse. The refusals of
+    /// [`at`](Self::at).
+    pub(crate) fn new(path: &str, value: Parsed) -> Result<Self, Error> {
+        Self::at(self::path(path)?, value)
+    }
+
+    /// `value` at `path`, a path already parsed.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a path that is too deep, or that names a position.
+    /// The refusal of a value that is an object or an array.
+    pub(crate) fn at(path: JsonPath, value: Parsed) -> Result<Self, Error> {
+        let path = selector_path_of(path)?;
+        scalar(&value.0)?;
+        Ok(Self { path, value })
+    }
+
+    /// The path. Read by the tests of the predicate compiler.
+    #[cfg(test)]
+    pub(crate) fn path(&self) -> &JsonPath {
+        &self.path
+    }
+
+    /// The value. Read by the tests of the predicate compiler.
+    #[cfg(test)]
+    pub(crate) fn value(&self) -> &Value {
+        &self.value.0
+    }
+
+    /// The `JsonQuery` of a document with the value at the path, derived
+    /// under `context`.
+    pub(crate) fn json_query<'a, K: 'static>(
+        self,
+        keyset: &'a KeysetCipher<'_, K>,
+        context: &impl JsonQueryContext,
+        options: &JsonOptions,
+    ) -> Pending<'a, JsonQuery, K> {
+        let Self { path, value } = self;
+        context
+            .terms(keyset, options, path.holding(value.take()))
+            .map(JsonQuery::at_path)
+    }
+}
+
+/// The input of an ordering, checked: a leaf that the index orders, at a
+/// path that the options order.
+///
+/// The query of a JSON document stages it. Hidden from the docs: code
+/// outside this crate cannot build one or read it. The path and the value
+/// are wiped when they drop.
+#[doc(hidden)]
+#[derive(PartialEq)]
+pub struct LeafAt {
+    path: JsonPath,
+    value: Parsed,
+}
+
+impl LeafAt {
+    /// This input, checked under `options`. The document that has the
+    /// value at the path is refused as [`Containment::checked`] refuses a
+    /// document. A refused input is wiped.
+    ///
+    /// # Errors
+    ///
+    /// The index's refusal of that document.
+    pub(crate) fn checked(self, options: &JsonOptions) -> Result<Self, Error> {
+        options
+            .check_document_at(&self.path, &self.value.0)
+            .map_err(term)?;
+        Ok(self)
+    }
+
+    /// `value` at the path that the text `path` names, under `options`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a path that does not parse. The refusals of
+    /// [`at`](Self::at).
+    pub(crate) fn new(options: &JsonOptions, path: &str, value: Parsed) -> Result<Self, Error> {
+        Self::at(options, self::path(path)?, value)
+    }
+
+    /// `value` at `path`, a path already parsed, under `options`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a path that is too deep, that names a position, or
+    /// that the options do not order. The refusal of a value that is not a
+    /// number or a string.
+    pub(crate) fn at(options: &JsonOptions, path: JsonPath, value: Parsed) -> Result<Self, Error> {
+        let path = ordered_path_of(options, shallow(path)?)?;
+        leaf(&value.0)?;
+        Ok(Self { path, value })
+    }
+
+    /// The path. Read by the tests of the predicate compiler.
+    #[cfg(test)]
+    pub(crate) fn path(&self) -> &JsonPath {
+        &self.path
+    }
+
+    /// The value. Read by the tests of the predicate compiler.
+    #[cfg(test)]
+    pub(crate) fn value(&self) -> &Value {
+        &self.value.0
+    }
+
+    /// The ordering operand: the selector of the path and the ordering
+    /// term of the value, under `context`.
+    pub(crate) fn operand<'a, K: 'static>(
+        self,
+        keyset: &'a KeysetCipher<'_, K>,
+        context: &impl JsonQueryContext,
+        options: &JsonOptions,
+    ) -> Pending<'a, JsonLeafQuery, K> {
+        let Self { path, value } = self;
+        context
+            .terms(keyset, options, path.holding(value.take()))
+            .map(|terms| JsonLeafQuery::of_leaf(&terms))
+    }
+}
+
+/// The input of `between_at`, checked: two leaves that the index orders,
+/// low then high, at a path that the options order.
+///
+/// The query of a JSON document stages it. Hidden from the docs: code
+/// outside this crate cannot build one or read it. The path and the bounds
+/// are wiped when they drop.
+#[doc(hidden)]
+#[derive(PartialEq)]
+pub struct LeafRange {
+    path: JsonPath,
+    low: Parsed,
+    high: Parsed,
+}
+
+impl LeafRange {
+    /// This input, checked under `options`. The document that has each
+    /// bound at the path is refused as [`Containment::checked`] refuses a
+    /// document. The low bound is checked first. A refused input is wiped.
+    ///
+    /// # Errors
+    ///
+    /// The index's refusal of either document.
+    pub(crate) fn checked(self, options: &JsonOptions) -> Result<Self, Error> {
+        options
+            .check_document_at(&self.path, &self.low.0)
+            .and_then(|()| options.check_document_at(&self.path, &self.high.0))
+            .map_err(term)?;
+        Ok(self)
+    }
+
+    /// `low` and `high` at the path that the text `path` names, under
+    /// `options`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a path that does not parse. The refusals of
+    /// [`at`](Self::at).
+    pub(crate) fn new(
+        options: &JsonOptions,
+        path: &str,
+        low: Parsed,
+        high: Parsed,
+    ) -> Result<Self, Error> {
+        Self::at(options, self::path(path)?, low, high)
+    }
+
+    /// `low` and `high` at `path`, a path already parsed, under `options`.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`LeafAt::at`], for the path and for each bound.
+    pub(crate) fn at(
+        options: &JsonOptions,
+        path: JsonPath,
+        low: Parsed,
+        high: Parsed,
+    ) -> Result<Self, Error> {
+        let path = ordered_path_of(options, shallow(path)?)?;
+        leaf(&low.0)?;
+        leaf(&high.0)?;
+        Ok(Self { path, low, high })
+    }
+
+    /// The ordering operands of the two bounds, low then high, under
+    /// `context`.
+    pub(crate) fn operands<'a, K: 'static>(
+        self,
+        keyset: &'a KeysetCipher<'_, K>,
+        context: &impl JsonQueryContext,
+        options: &JsonOptions,
+    ) -> Pending<'a, (JsonLeafQuery, JsonLeafQuery), K> {
+        let Self { path, low, high } = self;
+        context
+            .terms(keyset, options, path.holding(low.take()))
+            .zip(context.terms(keyset, options, path.holding(high.take())))
+            .map(|(low, high)| (JsonLeafQuery::of_leaf(&low), JsonLeafQuery::of_leaf(&high)))
+    }
+}
+
+/// The context that the terms of a JSON query are derived under. The terms
+/// of a stored document were derived under the same context.
+///
+/// The trait exists because the inputs above have two kinds of caller.
+/// Each caller gives the context in its own form:
+///
+/// - The query of a declared JSON tree gives a [`TermContext`]: the paths
+///   and the partitions of the declaration.
+/// - A document field's field reference, and the JSON queries of the
+///   dynamic interface, give an [`Under`]. That is the label of the field,
+///   with the scopes and the bindings of its plan.
+///
+/// The trait can be removed when the second kind of caller goes, or gives
+/// a `TermContext` too.
+pub(crate) trait JsonQueryContext {
+    /// The JSON index's terms of `value` under the query context. The
+    /// value is wiped once the terms are derived.
+    fn terms<'a, K: 'static>(
+        &self,
+        keyset: &'a KeysetCipher<'_, K>,
+        options: &JsonOptions,
+        value: Value,
+    ) -> Pending<'a, JsonTerms, K>;
+}
+
+/// The query context of a declaration: its paths, and then its partitions.
+/// A bind is never in it.
+pub(crate) struct TermContext(NonEmpty<ContextPiece<'static>>);
+
+impl TermContext {
+    /// The context `term`: what [`OuterContext::term`] gives.
+    ///
+    /// [`OuterContext::term`]: crate::context::OuterContext::term
+    pub(crate) fn new(term: NonEmpty<ContextPiece<'static>>) -> Self {
+        Self(term)
+    }
+}
+
+/// The terms of a declaration's query, as a declaration's document derives
+/// them when it is sealed. A query has no bind, so the context of its key
+/// is the context of its terms.
+impl JsonQueryContext for TermContext {
+    fn terms<'a, K: 'static>(
+        &self,
+        keyset: &'a KeysetCipher<'_, K>,
+        options: &JsonOptions,
+        value: Value,
+    ) -> Pending<'a, JsonTerms, K> {
+        use vitaminc_protected::Controlled as _;
+        // Guarded from here, so the value is wiped on every return.
+        let value = super::PlainJson::protect(value);
+        let piece = self.0.get().clone();
+        super::terms_pending(value.risky_ref().value(), options, keyset, self.0.clone())
+            .under_context(piece.clone(), piece)
     }
 }
 
@@ -479,30 +829,33 @@ impl<'p> Under<'p> {
     }
 }
 
-/// The JSON index's terms of `value` under the field's query context, as
-/// the stored document's were derived.
-fn terms<'a, K: 'static>(
-    keyset: &'a KeysetCipher<'_, K>,
-    options: &JsonOptions,
-    under: &Under<'_>,
-    value: Value,
-) -> Pending<'a, crate::index::json::JsonTerms, K> {
-    keyset.run(
-        // A refused context wipes the document through its own guard.
-        crate::target::json_terms::<K, Owned>(options.clone())
-            .under_refusing(under.column(), |source| {
-                source.release(|value| drop(crate::index::json::PlainJson::protect(value)))
-            }),
-        value,
-        under.parts.clone(),
-    )
+/// The terms of a field's query, under the field's label and the parts of
+/// its plan, as the stored document's were derived.
+impl JsonQueryContext for Under<'_> {
+    fn terms<'a, K: 'static>(
+        &self,
+        keyset: &'a KeysetCipher<'_, K>,
+        options: &JsonOptions,
+        value: Value,
+    ) -> Pending<'a, JsonTerms, K> {
+        keyset.run(
+            // A refused context wipes the document through its own guard.
+            crate::target::json_terms::<K, Owned>(options.clone())
+                .under_refusing(self.column(), |source| {
+                    source.release(|value| drop(super::PlainJson::protect(value)))
+                }),
+            value,
+            self.parts.clone(),
+        )
+    }
 }
 
 /// An operand, as [`derive`](fn@derive) gives it: what the dynamic
 /// interface writes as the operand a binding binds, and what a field
 /// reference hands to the field's own query type.
 pub(crate) enum Derived {
-    /// `contains`, `contained_by`, `eq_at`: a containment needle.
+    /// `contains`, `contained_by`, `eq_at`: a `JsonQuery`, the query term
+    /// of containment.
     Query(JsonQuery),
     /// An ordering: the path's selector and the leaf's ordering term.
     Leaf(JsonLeafQuery),
@@ -531,28 +884,14 @@ pub(crate) fn derive<'a, K: 'static>(
     input: Input,
 ) -> Result<Pending<'a, Derived, K>, Error> {
     Ok(match input {
-        Input::Document(document) => {
-            // A document a caller built deeper than the index reads is
-            // refused as the walk would refuse it, before it is handed on.
-            if !super::text::nests_within(&document.0, super::MAX_DEPTH) {
-                return Err(term(TermError::JsonTooDeep));
-            }
-            // Each operand below is moved into its terms, not copied, and
-            // wiped there.
-            terms(keyset, options, under, document.take())
-                .map(|terms| Derived::Query(JsonQuery::of_terms(terms)))
-        }
-        Input::EqAt(path, value) => terms(keyset, options, under, path.holding(value.take()))
-            .map(|terms| Derived::Query(JsonQuery::at_path(terms))),
-        Input::Ordering(_, path, value) => {
-            terms(keyset, options, under, path.holding(value.take()))
-                .map(|terms| Derived::Leaf(JsonLeafQuery::of_leaf(&terms)))
-        }
-        Input::Between(path, low, high) => terms(keyset, options, under, path.holding(low.take()))
-            .zip(terms(keyset, options, under, path.holding(high.take())))
-            .map(|(lo, hi)| {
-                Derived::Range(JsonLeafQuery::of_leaf(&lo), JsonLeafQuery::of_leaf(&hi))
-            }),
+        Input::Document(document) => Containment::new(document)
+            .json_query(keyset, under, options)?
+            .map(Derived::Query),
+        Input::EqAt(at) => at.json_query(keyset, under, options).map(Derived::Query),
+        Input::Ordering(_, at) => at.operand(keyset, under, options).map(Derived::Leaf),
+        Input::Between(range) => range
+            .operands(keyset, under, options)
+            .map(|(low, high)| Derived::Range(low, high)),
         // The three below derive under the keyset's index key. With the
         // keyset loaded they derive now, so a refusal is this call's own
         // error. With a keyset that is not loaded yet, the pending
@@ -634,13 +973,9 @@ pub(crate) fn elements_operand<'a, K: 'static>(
             None => None,
         };
         let leaf = |value: &Parsed| {
-            terms(
-                keyset,
-                options,
-                under,
-                predicate.path.holding(value.0.clone()),
-            )
-            .map(|terms| JsonLeafQuery::of_leaf(&terms))
+            under
+                .terms(keyset, options, predicate.path.holding(value.0.clone()))
+                .map(|terms| JsonLeafQuery::of_leaf(&terms))
         };
         let (compare, leaves) = match &predicate.bounds {
             Bounds::One(compare, value) => (Some(*compare), vec![leaf(value)]),
@@ -715,27 +1050,73 @@ mod tests {
         Parsed::of(Value::from(1))
     }
 
+    /// Options that order the path `$.a`.
+    fn ordered() -> JsonOptions {
+        JsonOptions::new().ordering(["$.a"]).expect("options")
+    }
+
+    fn scalar_at() -> ScalarAt {
+        ScalarAt::at(at(), one()).expect("a scalar at a path")
+    }
+
+    fn leaf_at() -> LeafAt {
+        LeafAt::at(&ordered(), at(), one()).expect("a leaf at an ordered path")
+    }
+
+    /// A parsed path is checked as the text of a path is: no constructor
+    /// builds an input past the checks.
+    #[test]
+    fn a_parsed_path_is_checked() {
+        let position = JsonPath::parse("$.a[2]").expect("a path");
+        let deep = JsonPath::parse(&format!(
+            "${}",
+            ".a".repeat(crate::index::json::MAX_DEPTH + 1)
+        ))
+        .expect("a path");
+
+        assert!(
+            ScalarAt::at(position.clone(), one()).is_err(),
+            "equality should refuse a position"
+        );
+        assert!(
+            ScalarAt::at(deep.clone(), one()).is_err(),
+            "equality should refuse a path that is too deep"
+        );
+        assert!(
+            ScalarAt::at(at(), Parsed::of(serde_json::json!([1]))).is_err(),
+            "equality should refuse an array"
+        );
+        assert!(
+            LeafAt::at(&JsonOptions::default(), at(), one()).is_err(),
+            "an ordering should refuse a path that is not ordered"
+        );
+        assert!(
+            LeafAt::at(&ordered(), deep, one()).is_err(),
+            "an ordering should refuse a path that is too deep"
+        );
+        assert!(
+            LeafAt::at(&ordered(), at(), Parsed::of(Value::Bool(true))).is_err(),
+            "an ordering should refuse a boolean"
+        );
+        assert!(
+            LeafRange::at(&ordered(), at(), one(), Parsed::of(Value::Null)).is_err(),
+            "a range should refuse a null bound"
+        );
+    }
+
     /// Each input names its operator in both spellings: the variant a
     /// compiled predicate's `Debug` prints, and the wire name.
     #[test]
     fn every_input_names_its_operator() {
         let inputs = [
             (Input::Document(one()), "Contains", "contains"),
-            (Input::EqAt(at(), one()), "EqAt", "eq_at"),
-            (Input::Ordering(Compare::Lt, at(), one()), "LtAt", "lt_at"),
+            (Input::EqAt(scalar_at()), "EqAt", "eq_at"),
+            (Input::Ordering(Compare::Lt, leaf_at()), "LtAt", "lt_at"),
+            (Input::Ordering(Compare::Lte, leaf_at()), "LteAt", "lte_at"),
+            (Input::Ordering(Compare::Gt, leaf_at()), "GtAt", "gt_at"),
+            (Input::Ordering(Compare::Gte, leaf_at()), "GteAt", "gte_at"),
             (
-                Input::Ordering(Compare::Lte, at(), one()),
-                "LteAt",
-                "lte_at",
-            ),
-            (Input::Ordering(Compare::Gt, at(), one()), "GtAt", "gt_at"),
-            (
-                Input::Ordering(Compare::Gte, at(), one()),
-                "GteAt",
-                "gte_at",
-            ),
-            (
-                Input::Between(at(), one(), one()),
+                Input::Between(LeafRange::at(&ordered(), at(), one(), one()).expect("a range")),
                 "BetweenAt",
                 "between_at",
             ),

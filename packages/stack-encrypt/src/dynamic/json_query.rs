@@ -219,8 +219,9 @@ use super::query::{Op, Operand};
 use super::{Error, Reason};
 pub(super) use crate::index::json::inputs::Under;
 use crate::index::json::inputs::{
-    elements_base, json_reason, leaf, member_path, node_path, ordered_path, path, scalar,
-    selector_path, wildcard_bound, Bounds, Compare, Derived, Input, Parsed, Predicate,
+    elements_base, json_reason, leaf, member_path, node_path, ordered_path, path, selector_path,
+    wildcard_bound, Bounds, Compare, Derived, Input, LeafAt, LeafRange, Parsed, Predicate,
+    ScalarAt,
 };
 use crate::index::json::{
     parse_text, ChildLabel, JsonChildPlaintext, JsonNode, JsonOptions, JsonPath, JsonPlaintext,
@@ -513,8 +514,7 @@ fn read_eq_at(input: Frame<'_>) -> Result<Input, Error> {
     let at: AtInput = read_frame(input)?;
     let path = selector_path(&at.path)?;
     let value = at.json.parse()?;
-    scalar(&value.0)?;
-    Ok(Input::EqAt(path, value))
+    ScalarAt::at(path, value).map(Input::EqAt)
 }
 
 /// An ordering's input: a leaf the index orders at an ordered path.
@@ -526,8 +526,7 @@ fn read_ordering(
     let at: AtInput = read_frame(input)?;
     let path = ordered_path(options, &at.path)?;
     let value = at.json.parse()?;
-    leaf(&value.0)?;
-    Ok(Input::Ordering(compare, path, value))
+    LeafAt::at(options, path, value).map(|leaf| Input::Ordering(compare, leaf))
 }
 
 /// `between_at`'s input: two leaves the index orders at an ordered path.
@@ -535,9 +534,7 @@ fn read_between(options: &JsonOptions, input: Frame<'_>) -> Result<Input, Error>
     let between: BetweenInput = read_frame(input)?;
     let path = ordered_path(options, &between.path)?;
     let (low, high) = (between.low.parse()?, between.high.parse()?);
-    leaf(&low.0)?;
-    leaf(&high.0)?;
-    Ok(Input::Between(path, low, high))
+    LeafRange::at(options, path, low, high).map(Input::Between)
 }
 
 /// Check a JSON operator's input without a cipher: what [`derive`] refuses

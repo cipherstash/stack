@@ -410,8 +410,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     node, if one of its nodes is not a label.
   - It takes a path, a partition, and a bind. It can be a field of a
     record, and the declaration of each element of a sequence. It takes no
-    index, and has no query of `op::Eq` or `op::Matches`. A query of the
-    document is not built yet.
+    index, and has no query of `op::Eq` or `op::Matches`.
   - A declaration with a JSON tree has no form as data yet:
     `DynamicDeclaration::from_declaration` refuses it with
     `NotDynamic::Kind`.
@@ -420,6 +419,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     declaration decrypts into do not change.
   - The older API's `target::Json` and `target::json_document` do not
     change.
+
+- **A declared JSON tree has queries (#2162).** No query could be
+  derived from a declared document. To search the documents that a
+  declaration stores, a caller needed the older field reference. Now
+  `query::<Op>()` on a `json_tree()` gives the new
+  `encrypt::JsonTreeQuery<Op>`.
+  - `op::Contains` and `op::ContainedBy` take a document: a
+    `JsonPlaintext` or a `serde_json::Value`. The output under `json` is
+    the `JsonQuery` of the document.
+  - `op::AtPath<op::Eq>` takes a path and a scalar, such as
+    `("$.name", "Ada")`. The output is the `JsonQuery` of the scalar at the
+    path. A path and `()` ask for a JSON `null` there, as the older
+    `is_null()` does: `("$.left_at", ())`.
+  - `op::AtPath` of `op::Lt`, `op::Lte`, `op::Gt`, or `op::Gte` takes a
+    path and a number or text. The output is the `JsonLeafQuery` of the
+    value.
+  - `op::AtPath<op::Between>` takes a path and a pair of bounds. The output
+    is a sequence of two `JsonLeafQuery` terms: the low bound, then the
+    high bound.
+  - The path is JSONPath text, in the syntax that `at_text_path` reads.
+    A query takes the text as a `&str`, a `String`, or a `&String`. The
+    query puts the text in storage that is wiped. Equality at a path
+    takes `[*]`, not a position. An ordering needs a path that the
+    declaration orders.
+  - Each query sends the bytes of the older query of a document field, for
+    the same keyset, context, options, and value. A test compares them
+    with a cipher of a fixed seed. The term is derived under the paths and
+    the partitions. It is never derived under the bind.
+  - A query is refused before any key is requested whenever the older
+    query refuses it. Some examples are an ordering at a path that is not
+    ordered, and an ordering at a position. Others are a path that is too
+    deep, a document that is too deep, and a NaN at a path. A document
+    is not checked for a NaN: serde_json writes one as `null`.
+  - A query refuses its value when it takes it, before the call goes on.
+    Most errors are `Error::Term`, as for the older query. Equality at a
+    position is `Error::Input`, with `Reason::JsonPathPosition`.
+  - A query of another operator does not compile. Examples are `op::Eq`,
+    `op::Matches`, `op::AtPath<op::Matches>`, and
+    `op::AtPath<op::Contains>`. The error of the `Queries` trait now lists
+    the operators of the queries of a JSON document.
+  - The internal inputs of the older JSON query are now typed values, one
+    for each kind of query. Each is checked when it is built. The older
+    query and the new one share their checks and their derivation. No
+    byte that a query sends changes.
+  - Two hints now name the new form for a JSON `null` too. They are the
+    compiler's note for a boolean given to an ordering at a path, and the
+    help of `TermError::JsonNumberNotFinite`.
 
 - **The ciphertext tree has a label node.** A label is a part of a context
   that is safe to show, such as a field path or a row ID. It is kept
