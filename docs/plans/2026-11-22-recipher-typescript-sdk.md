@@ -31,12 +31,10 @@ The parts are:
 - [Packaging and release](#packaging-and-release);
 - steps 7 to 10 of the [Order of work](#order-of-work).
 
-Phase 2 waited for ADR-0016, in the draft pull request #1772. That pull
-request was closed without merging on 23 December 2026. The context
-components of the one-walk plan replace ADR-0016: a path, a partition (a
-`TenantId`), and a bind (a `UniqueId`). See the section
+A context follows the context components of the one-walk plan: a path,
+a partition (a `TenantId`), and a bind (a `UniqueId`). See the section
 [A declaration](2026-12-01-one-walk-records-and-host-built-types.md#a-declaration)
-of that plan. Where this plan cites ADR-0016 below, read that section.
+of that plan.
 
 This plan says how to build the TypeScript SDK on Stack Encrypt
 (`packages/stack-encrypt`). It is one new npm package and an addition to
@@ -175,16 +173,13 @@ Not in scope:
 
 ## Phases
 
-Stack Encrypt issues this plan first waited for are still open. The design of
-a context is decided, in ADR-0016
-(`packages/stack-encrypt/docs/adr/0016-a-context-is-a-field-path-and-named-parts.md`,
-PR #1772), but Stack Encrypt does not have it yet. So the work is in three
-phases, and the first starts now.
+Stack Encrypt issues this plan first waited for are still open. So the work
+is in three phases, and the first starts now.
 
 | Phase | Starts | What it builds |
 |---|---|---|
 | 1 | Now | Everything that needs no context from the caller. The core first: values, records, query terms, credentials and the wasm build. Then the EQL extension, and a pre-release of both on npm. |
-| 2 | When Stack Encrypt has ADR-0016's named parts | Labels and partitions, a value with a context, and the policies Stack Encrypt has. |
+| 2 | Not decided | Labels and partitions, a value with a context, and the policies Stack Encrypt has. |
 | 3 | When the issues that change stored bytes are closed | Refinements, the first stable release and, when `recipher-compat` exists, the adapters. |
 
 [Order of work](#order-of-work) lists the steps of each phase.
@@ -196,8 +191,8 @@ record field's context is its field path: the record's name and the
 field's name. So phase 1 has no `.withContext`, no `with(..)`, no part
 declared in a record and no `.partition`.
 
-These are the two forms that ADR-0016 says keep their stored bytes: a
-value with no context, and a value whose whole context is a field path.
+Two forms may keep their stored bytes in a later build: a value with no
+context, and a value whose whole context is a path. That is open.
 
 Two rules keep phase 1 clear of the open design:
 
@@ -211,13 +206,10 @@ Two rules keep phase 1 clear of the open design:
 Phase 1 does not wait for these. Each one changes a small, known part of
 phase 1 when it lands.
 
-| Issue | State on 2026-11-23 | What it changes here |
+| Issue | State on 24 December 2026 | What it changes here |
 |---|---|---|
-| #1669 (`encrypt_with` and `decrypt_with` become `Planned`) | Closed | Nothing. The crate calls `Planned` from the first record step. |
-| #1489 (the naming review) | Open | Stack Encrypt names in the crate (`StackCipher` becomes `Cipher`, `stack-kms` becomes `stack-zerokms`, and the rest). The TypeScript names already follow the review: `Cipher` and `Keyset`. |
-| #1594 (a binding sends a serialised `Planned`) | Open | The conformance runners' reader of the corpus. The crate calls `Planned` directly. |
-| #1672 (the closed `FieldIndexes` shape) | Open | `record()`, which writes the plan in TypeScript. |
-| #1673 (match options as one analyzer pipeline) | Open | The options of a `match` index. Phase 1 offers the default options only. |
+| #1489 (the naming review) | Open | Stack Encrypt names in the crate. `StackCipher` and `KeysetCipher` keep their names until `stack-encrypt` is renamed `recipher`. The TypeScript names are `Cipher` and `Keyset`. |
+| #1673 (match options as one analyzer pipeline) | Open | The options of a `match` index. Phase 1 does not offer them yet. |
 | #1678 (JSON Schemas and a protocol version) | Open | Nothing in phase 1. Phase 3 checks the plan that `record()` writes against the schema. |
 
 The record step found two gaps in Stack Encrypt. Each is fixed in Stack
@@ -232,12 +224,9 @@ Encrypt. The language adapter works around neither:
   `decode_tree`. With serde on the tree, the language adapter writes it to a frame,
   and the value bridge builds the JavaScript value from the frame.
 
-Phase 2 waits for Stack Encrypt to have ADR-0016:
+What phase 2 waits for is open. These open issues change a context:
 
-- **#1663**: the `Label` struct becomes `FieldPath`, and `IntoLabel` goes.
-- **Named parts in Stack Encrypt.** The traits `Policy`, `Label` and
-  `Partition`, the built-in parts, and `.partition(..)` on a query. The
-  untyped `Scope` and `Bind` are removed. No issue tracks this yet.
+- **#1663**: the `Label` struct and `IntoLabel` go.
 - **#1566**: a value's parts go to ZeroKMS as named key request items.
 
 A policy also needs ZeroKMS to check it. Phase 2 offers each policy when
@@ -246,8 +235,7 @@ Stack Encrypt and ZeroKMS have it. #1683 is to be rewritten for that.
 Phase 3 waits for these, because they change stored bytes or the
 compatibility promise:
 
-- **#1567**, which ADR-0016 turns into refinements: a label or a policy
-  added to a value that is already stored.
+- **#1567** (labels in EQL payloads).
 - **#1399** (a character filter in the match index), which changes match
   terms. #1398, its pair, is closed.
 - **#1490** (stable gates and conformance versions) and **#1314**
@@ -258,7 +246,7 @@ compatibility promise:
 The rest of the milestone *Stable Stack Encrypt Rust release* does not
 block this plan. The Go-only issues, the internal ones (#1458, #1676,
 #1670, #1671, #1063, #1684) and the typed Rust ones (#1668, #1569, #1570)
-do not change a language adapter. #1572 is to be rewritten or closed by ADR-0016. #1479 (the TypeScript conformance runner) is part of this plan.
+do not change a language adapter. #1479 (the TypeScript conformance runner) is part of this plan.
 #561 and #1565 are answered by this design.
 
 ## Packages and build targets
@@ -458,7 +446,8 @@ const sealed = await keyset.encrypt(opaque(card)).unwrap();
 ```
 
 `opaque` stores what Stack Encrypt's `OpaqueBlob` stores, in the same format
-as a Go opaque struct. Nothing inside it can be searched.
+as a Go opaque struct. Nothing inside it can be searched. Issue #2180
+renames `OpaqueBlob` to `AsBlob<T>`.
 
 An opaque value is a storage blob, vitaminc's storage profile, encrypted
 as bytes. Rust's `OpaqueBlob` writes the blob from a `Serialize`, and Go
@@ -955,8 +944,7 @@ const byEmail = await keyset.query(User.email, eq("ada@example.com")).unwrap();
 
 ## Context: policies, labels and partitions
 
-This section is phase 2. It is the TypeScript form of ADR-0016, which
-decides the words, the wire names and the rules for every SDK.
+This section is phase 2.
 
 A context is a field path and a list of named parts. A part is one of
 three kinds:
@@ -1562,8 +1550,8 @@ The core, with no EQL:
    Encrypt has a call for it (#2028). The pending result (#2026) follows the records,
    and changes every async call before search terms add more.
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
-   and `targetLimit` with the default match options, and the scalar and
-   query-refusal profiles.
+   and `targetLimit`, and the scalar and query-refusal profiles. The
+   options of a match index (#1673) are not offered yet.
 5. **Credentials, keysets, audit metadata and cancellation.** The
    per-call credential type, the testing cipher and the lifecycle profile.
 6. **The wasm build.** The `wasm-bindgen` crate, the common crate for
