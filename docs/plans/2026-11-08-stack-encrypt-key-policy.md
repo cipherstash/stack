@@ -4,13 +4,6 @@ Date: 8 November 2026. Written from a design discussion with Dan on that
 day. The ZeroKMS behaviour described here was read from the Vitur server
 code in `cipherstash-suite` at commit `f63c85d5f`.
 
-> **Go's struct tags and `stashgen` are history.** This plan says that Go
-> declares a claim in a struct tag, and that the generator `stashgen` puts
-> it in the declaration that Go sends. The struct tags and the generator
-> are being deleted. Step
-> [1.8 The Go SDK without a generator](2026-12-01-one-walk-records-and-host-built-types.md#18-the-go-sdk-without-a-generator)
-> of the one-walk plan replaces them.
-
 A stored value can be tied to facts about it in three ways. A **bind**
 ties the data key to a fact the client knows, such as a tenant or a row
 ID. A **claim** ties the data key to a fact the key provider resolves,
@@ -242,10 +235,8 @@ entry points accept it only for a keyset whose provider implements
 load on a provider that cannot resolve claims, before any key I/O.
 
 `contexts()` and `assert_context!` show a claim as a part whose value
-reads "resolved by the provider". Go declares a claim in the struct tag,
-and `stashgen` puts the part in the declaration it sends. The dynamic
-declaration gains a part kind `claim`. A declaration without one is the
-rc.3 form.
+reads "resolved by the provider". The dynamic declaration gains a part
+kind `claim`. A declaration without one is the rc.3 form.
 
 ### Which token
 
