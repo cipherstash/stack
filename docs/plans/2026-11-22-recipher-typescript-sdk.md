@@ -217,9 +217,11 @@ phase 1 when it lands.
 The record step found two gaps in Stack Encrypt. Each is fixed in Stack
 Encrypt. The language adapter works around neither:
 
-- **One field of a plan (#2028).** No call encrypts or decrypts one field of a
-  plan. A row that lacks a field is refused. A call with one field of a
-  record, such as `keyset.encrypt(User.email, ..)`, needs this call.
+- **One field of a record.** A record refuses a value that lacks a field,
+  so it cannot encrypt one field alone. The query of a field of a record
+  is not built yet. A call with one field of a record, such as
+  `keyset.encrypt(User.email, ..)`, needs both. Decrypt is not a gap: a
+  record opens the fields that a stored record has.
 - **Serde for the encrypted tree (#2029).** The tree that a record encrypts to
   (`StackCipherText`) cannot be serialised. Only its leaves can. So each
   language adapter writes its own conversion: the Go guest has `encode_tree` and
@@ -748,11 +750,11 @@ const some = await cipher.decrypt(recipher.partial(User), row).unwrap();
   every field. `pick` makes a record type of fewer fields, for encrypt
   too: it is a plan of those fields, as `User.email` is a plan of one.
 
-**What each needs from Stack Encrypt.** `pick` needs a plan of some of a
-plan's fields (#2028). `optional` and `partial` need decrypt to accept a
-record that lacks a field. Today Stack Encrypt refuses that record before
-TypeScript reads anything. The step "One walk: declarations" of the plan
-for one walk changes it.
+**What each needs from Stack Encrypt.** `pick` needs a record of some of
+a record's fields. A record of fewer fields gives each field the context
+that the whole record gives it. `optional` and `partial` need decrypt to
+accept a record that lacks a field. A record declaration opens the fields
+that the stored record has, and gives no entry for a missing field.
 
 **The leaf function and the decrypt visitor are not the same part.** They
 are at the two ends of a decrypt. The leaf function takes an encrypted
@@ -825,9 +827,12 @@ const sealed = await keyset.encrypt("a secret message").unwrap();
   for `keyset.encrypt(recipher.encrypted(), value)`: an encrypted field
   with no kind and no index. So it returns the field's map, `{ c }`, as
   every `encrypted(..)` field does. No call has a result type of its own.
-- **A field type with a context is a plan of one field.** Stack Encrypt
-  has no call that gives one field of a plan (#2028). #2096 makes that
-  plan in the language adapter. The code belongs in Stack Encrypt.
+- **A field type with a context is a declaration of one field.** Its
+  context is the record's paths, then the field's own path, then the
+  record's partition and bind. `DynamicDeclaration`, the form of a
+  declaration as data, has no record yet, so how one field of a record is
+  sent is open. #2096 makes a plan of one field in the language adapter.
+  That code belongs in Stack Encrypt.
 
 #### Three sets of names
 
@@ -1616,8 +1621,9 @@ The core, with no EQL:
      and the declaration, runtime, and read profiles.
 
    One field of a record, such as `User.email`, comes later, when Stack
-   Encrypt has a call for it (#2028). The pending result (#2026) follows the records,
-   and changes every async call before search terms add more.
+   Encrypt can encrypt and query one field of a record. The pending result
+   (#2026) follows the records, and changes every async call before search
+   terms add more.
 4. **Search terms.** The indexes, `query`, every operator, match `verify`
    and `targetLimit`, and the scalar and query-refusal profiles. The
    options of a match index (#1673) are not offered yet.
