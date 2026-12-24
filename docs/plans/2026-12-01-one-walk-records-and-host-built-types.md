@@ -98,9 +98,6 @@ Decisions by Dan Draper:
   `Sequence` of `Map`.
 - One walk of a record reproduces what is stored today. No stored format
   changes. The one exception is the prefix on an EQL value's `c`, below.
-- A record's plan implements `EncryptTarget`. The plan builds an interim
-  step with the combinators, and the cipher seals that step. Replaced on
-  8 December 2026: a plan is the serialized form of a declaration.
 - The tree crosses to a language binding in the transport codec.
 - Each language defines its stored types, and builds them from the tree with
   a deserializer and a visitor. The resolvers are removed.
@@ -108,28 +105,20 @@ Decisions by Dan Draper:
   map key above the node says what kind of term it is.
 - A query comes back as a `StackCipherText` too. That is the second phase.
 - The public API may change.
+- Only the EQL types constrain compatibility. The older record plan, the
+  older target API, and Go's struct tags with the generator `stashgen` are
+  deleted, with no migration.
 - Decrypt needs only what opens. A stored value that has no term still
   decrypts. Decided on 5 December 2026.
 - A match filter is built the same way in every EQL type. Text that gives
   no token is stored with the empty filter, in `TextMatch` as in
-  `TextSearch`. Decided on 5 December 2026.
-- `vitaminc-prf` and `vitaminc-ore` move into this repository. Decided on 5
-  December 2026.
-- A conversion is declared for one direction at a time: `convert_into` for
-  what encrypt returns, and `convert_from` for what decrypt takes. Decrypt
-  has an input type of its own. One declaration still gives the fields and
-  their contexts for both directions. Decided on 5 December 2026. Replaced
-  on 15 December 2026: neither adapter is built. A typed value in Rust is
-  built from the tree by a visitor, as in every other language.
+  `TextSearch`. Decided on 5 December 2026. A rule that depended on the
+  other terms of a type would tie the match operator to them. A match query
+  never has an empty filter: Stack Encrypt refuses such text in a query,
+  and EQL's `query_text_match` raises on an empty filter.
 - The JSON scheme can move from `stack-encrypt` to EQL at the end of phase
   2, if the standard declarations can declare a JSON document. Decided on 5
   December 2026.
-- `zip` leaves a side that opens nothing out of what decrypt takes. A
-  declaration says in its type whether it opens, so a term that opens can
-  be added later. Decided on 5 December 2026. Replaced on 8 December 2026:
-  a term joins a ciphertext with its own adapter,
-  `ciphertext().index(equality())`, and not with `zip`. Decided on 18
-  December 2026: the name is `equality()`.
 - A plan says which of two forms a null takes: a value that is missing
   from the stored record, or a null that is sealed. The two are different
   stored forms. The choice has nothing to do with a database, so the first
@@ -138,13 +127,6 @@ Decisions by Dan Draper:
 - On encrypt, a record with no entry for a field is a null for an
   `"omitted"` field, as it is today. For any other field it is an error.
   Decided on 5 December 2026.
-- The Go SDK's struct tag becomes `null=omitted`. `null=sql` stays for a
-  time as a deprecated spelling. Decided on 5 December 2026.
-- A record of a Rust struct is built from closures, with no field names.
-  The closure reads the field and gives its type. A plan's record still
-  reads fields by name. Decided on 6 December 2026. Replaced on 8 December
-  2026: every record joins its fields by name from one walk, and no
-  adapter takes a function.
 - The Go SDK needs no code generator. It reads the fields of a struct while
   the program runs, as `encoding/json` does. The call is
   `cipher.Encrypt(ctx, users, &rows)`. A stored struct can also have a
@@ -153,47 +135,75 @@ Decisions by Dan Draper:
 - An SDK mirrors the Rust API as closely as is idiomatic in its language.
   The Go principle "Generate code with a Go tool" is dropped. The rule that
   no call takes a context is dropped too. In Go the encryption context is
-  given with `Scope` and `Bind`. Decided on 5 December 2026. Since 8
-  December 2026, the word for a scope is "partition". The Go names for a
-  partition and a bind are not decided.
+  given with `Scope` and `Bind`, the names in today's code. Decided on 5
+  December 2026. The Go names for a partition and a bind are not decided.
 - The next EQL release waits until this plan is done. What the plan no
   longer needs is deleted, with no deprecation. Decided on 5 December 2026.
 - An EQL value's `c` is written with the prefix `rc:1:`, in place of
   `stack-encrypt:1:`. A reader accepts both, so every stored value still
   opens. Decided on 5 December 2026.
-- On decrypt, the stored `i` of an EQL value has to match the plan's label,
-  as in the Go SDK today. The label is independent of the name of the
-  database column, so a renamed column does not stop old rows from opening.
-  Decided on 5 December 2026. Here "label" means the path of the
-  declaration, as text.
+- On decrypt, the stored `i` of an EQL value has to match the path of the
+  declaration, as in the Go SDK today. The path is independent of the name
+  of the database column, so a renamed column does not stop old rows from
+  opening. Decided on 5 December 2026.
 - On decrypt, a term that the declaration has no index for is ignored. A
   field that the declaration does not name is ignored too, unless the
-  declaration asks for it to be refused. Decided on 5 December 2026.
+  declaration asks for it to be refused. Decided on 5 December 2026. A
+  field keeps its old term after its index is removed, so a refusal of that
+  term would make old rows unreadable. A declaration cannot hand an entry
+  that it does not open to the output type, so the declaration makes the
+  choice.
 - The form that crosses to a language binding is not frozen. Only the
   stored format is. Decided on 5 December 2026.
 - Decrypt opens the fields that a stored record has. The output type
   decides what a missing field means. The record path does not refuse a
   record for a field that is not there. Stack Encrypt does not model the
   database: EQL and an ORM adapter do. Decided on 5 December 2026.
-
-Decisions from the design review of 8 December 2026, and from the answers
-up to 15 December 2026. Each is of 8 December 2026 unless it says another
-date. [A declaration](#a-declaration) has the detail:
-
 - A context has three kinds of context component: a path, a partition,
   and a bind. A label is not a fourth kind. A label is a component that is
-  also written to the stack ciphertext.
-- A path is plain text. The declaration always gives it. The caller never
-  does.
-  - Since 17 December 2026, "plain text" means text, and not bytes, a
-    number, or a pair. The check of a segment does not apply the rule of
-    the key descriptor. A segment is any text that is not empty.
-  - Narrowed on 20 December 2026: a segment also has no control
-    character, and no whitespace at its start or end. See the decision of
-    20 December 2026 below.
-  - The key descriptor keeps its rule for how it prints a segment. So a
-    segment that the rule does not allow is escaped in the descriptor. See
-    the decision of 17 December 2026 below.
+  also written to the stack ciphertext. Decided on 8 December 2026.
+- A path is plain text: text, and not bytes, a number, or a pair. The
+  declaration always gives it. The caller never does. Decided on 8
+  December 2026.
+- **A path segment is text that is not empty, with no control character,
+  and no whitespace at its start or end.** Decided on 17 and 20 December
+  2026.
+  - A segment names data, such as a table or a column. It often ends up
+    as a PostgreSQL table or column name, or a DynamoDB attribute name.
+    PostgreSQL refuses a NUL byte in any name. And `"email "` looks like
+    `"email"`, but the two are different contexts. A value encrypted
+    under one does not decrypt under the other, and nothing says why.
+  - A control character is one that `char::is_control` gives, such as a
+    NUL byte, a tab, or a newline. Whitespace is what
+    `char::is_whitespace` gives. A space inside a segment is allowed:
+    `first name` is a segment.
+  - `segment!` refuses such text when the program compiles. The data form
+    refuses it when the data is read. The rule is
+    `PathSegment::check` in `context/path.rs`. The derive crate has a copy
+    for `segment!`. Both read the fixture
+    `packages/stack-encrypt/tests/fixtures/path_segments.json` in their
+    tests.
+  - The check of a path segment does not apply the rule of the key
+    descriptor, `Label::check_segment`. The rule refuses a segment that is
+    empty, or that begins with `b64:`, a digit, or `-`. The rule also
+    refuses a segment with a `/`, a `(`, a `)`, a control character, or an
+    invisible character. So the table `users` with the column
+    `2fa_secret` has a path.
+  - The key descriptor keeps that rule for how it prints text.
+    `Descriptor::is_plain` calls `Label::check_segment`. Text that passes
+    the rule is printed as it is. Other text is escaped with `b64:`. So
+    the segment `2fa_secret` is printed as `b64:MmZhX3NlY3JldA==`. The
+    segment `a/b` does not print as the two segments `a` and `b`. So no
+    descriptor changes for a context that is accepted today.
+  - The view of the contexts (`context/display.rs`) keeps the rule too, and
+    quotes text that does not pass it. The type `Label` keeps its rule. So
+    do the attributes of the older derive, and the shared fixture
+    `packages/stack-encrypt/tests/fixtures/label_segments.json`, with its
+    readers in the Rust tests, the derive, and Go.
+  - PostgreSQL cuts a name longer than 63 bytes to 63 bytes, with no
+    error. That limit is PostgreSQL's, so it is in EQL, not in Stack
+    Encrypt: `Identifier::for_column` refuses a table or a column name
+    longer than 63 bytes.
 - A partition is a `TenantId`. A bind is a `UniqueId`. In a context, each
   is the pair of its name and its value. More kinds will be added. An
   application cannot add its own yet. Decided on 11 December 2026.
@@ -210,16 +220,15 @@ date. [A declaration](#a-declaration) has the detail:
   on 13 December 2026.
 - A path is a label as a whole, or not at all. Decided on 11 December
   2026.
-- A term joins a ciphertext with `ciphertext().index(equality())`, and not
-  with `zip`. Decided on 18 December 2026: the name is `equality()`. Built
-  in the pull request of #2136: the public `zip` is removed.
-- Decided on 18 December 2026: the query of a declaration uses the paths
-  and the partitions of the declaration, and no `Label`. `Supports` loses
-  `check_label` and the `Label` of `QueryToken` too, and nothing replaces
-  them. An EQL type is built from the stack ciphertext by a visitor. The
-  table and the column are in that tree, as the label of the path. So no
-  index needs the context of a query. The two go when the EQL query
-  types are built by a visitor, with the older field query.
+- A term joins a ciphertext with `ciphertext().index(equality())`. The name
+  of the equality index is `equality()`: decided on 18 December 2026.
+- The query of a declaration uses the paths and the partitions of the
+  declaration, and no `Label`. `Supports` loses `check_label` and the
+  `Label` of `QueryToken` too, and nothing replaces them. An EQL type is
+  built from the stack ciphertext by a visitor. The table and the column
+  are in that tree, as the label of the path. So no index needs the
+  context of a query. The two go when the EQL query types are built by a
+  visitor, with the older field query. Decided on 18 December 2026.
 - A record is `record().path(..).field(name, declaration)`. Its fields are
   joined by name from one walk. No adapter takes a function.
 - A plan is the serialized form of a declaration. The layout of its frame
@@ -235,46 +244,38 @@ date. [A declaration](#a-declaration) has the detail:
 - A ciphertext field of a record has a path of its own. A passthrough
   field needs none.
 - A declaration says the shape of the value that it takes. `ciphertext()`
-  takes a scalar only. Decided on 13 December 2026, and confirmed on 14
-  December 2026.
-- `Sink` of `recipher-aead` is split, one trait for each shape. Agreed in
-  direction on 14 December 2026. Decided on 15 December 2026, with these
-  rules:
-  - The traits stay in `recipher-aead`. A trait that exists is changed
-    before a new trait is added.
+  takes a scalar only. Decided on 13 December 2026.
+- `Sink` of `recipher-aead` is split, one trait for each shape. Decided on
+  15 December 2026, with these rules:
+  - The traits stay in `recipher-aead`.
   - `MapSink` and `SeqSink` keep their names, and what they mean.
-  - `TakesScalar` exists as a marker, and gets the methods for a scalar.
-    `TakesNull`, `TakesMap`, `TakesSeq`, and `TakesPassthrough` are new.
-    `AnySink` is every capability.
+  - `TakesScalar` has the methods for a scalar. `TakesNull`, `TakesMap`,
+    `TakesSeq`, and `TakesPassthrough` are the other shapes. `AnySink` is
+    every capability.
   - One public type, `Checked<S, Shape>`, checks a shape when the code
     runs.
-  - `plaintext::Error` gets `wrong_shape`, for a typed refusal.
+  - `plaintext::Error` has `wrong_shape`, for a typed refusal.
   - A null is a capability of its own, `TakesNull`. The sink of an
     `Option<T>` target takes a null. If a null were a scalar, that sink
     would be a `TakesScalar`, and `ciphertext()` would decrypt into an
     `Option<User>` until the code ran.
-  - `FIXED` becomes `NULL_TYPE`, because it says which type a null stands
-    for.
-- A value has a trait for its shape. Decided on 16 December 2026. This
-  replaces the decision of 15 December 2026 that `Encrypt` has the sink as
-  a parameter:
+- A value has a trait for its shape. Decided on 16 December 2026:
   - `Encrypt` and `EncryptRef` keep their one method, for a sink of any
-    shape. `DEPTH` and `NULL_TYPE` stay on them.
-  - `Scalar` exists as a marker with no method. It gets a method that
-    takes a `TakesScalar`. An `Option<T>` is not a `Scalar`, as today.
-  - `ScalarOrNull`, `EncryptMap`, and `EncryptSeq` are new. Their names
-    are placeholders. Replaced on 17 December 2026: the names stay, and so
-    does `ScalarOrNullOnly`. They are not placeholders. `ScalarOrNull` is
-    sealed.
+    shape.
+  - `Scalar` has a method that takes a `TakesScalar`. An `Option<T>` is not
+    a `Scalar`.
+  - `ScalarOrNull`, `ScalarOrNullOnly`, `EncryptMap`, and `EncryptSeq` are
+    the other traits of a shape. The names of these traits are decided.
+    `ScalarOrNull` is sealed: no crate outside `recipher-aead` implements
+    it. `Scalar` is not sealed.
   - The compiler checks the body of each of those methods against a sink
-    of one shape. A marker for the shape on today's `Encrypt` is not
-    taken: it is a promise, and the compiler does not check it.
+    of one shape. A marker for the shape on `Encrypt` is not taken: it is a
+    promise, and the compiler does not check it.
   - `Encrypt<S>`, with the sink as a parameter, is not taken. It was built
     for ten crates and stopped at `stack-encrypt`. See
     [A declaration](#a-declaration) for what it cost.
-  - So `TakesEntry<V>`, `TakesElement<V>`, and `Dimensions` are not added.
-    `Tee` has one walk, as today. `#[derive(Encrypt)]` takes a recursive
-    type, as today.
+  - `Shape` gets no `#[non_exhaustive]`. `Checked` gets no `Debug`. The
+    impls of the scalar types get no macro.
 - One word names one thing. Decided on 16 December 2026. A subtree that is
   stored in the clear is a "passthrough" in every name: `TakesPassthrough`,
   not `TakesClear`. A value that is one scalar is a "scalar" in every name,
@@ -286,37 +287,26 @@ date. [A declaration](#a-declaration) has the detail:
   December 2026. A `given` partition or bind takes the bound that a value
   in the declaration has, `IntoNonEmpty`: an integer, or a `NonEmpty`
   value. So an empty value is a compile error, on encrypt, on decrypt and
-  in `expect`. Two refusals of a value from the caller still come after
-  the walk. They are open. See
+  in `expect`. A context that is too long for a key descriptor is still
+  refused after the walk, until #1566. See
   [The order of the checks](#the-order-of-the-checks).
-  - Replaced on 17 December 2026: the compiler refuses a label whose value
-    has no stored form, so `label_kind` goes. A context that is too long
-    for a key descriptor is still refused after the walk, until #1566.
-    The check of a label is built in PR #2131, item 5 of the stack in
-    [1.4 One walk: declarations](#14-one-walk-declarations). It was
-    merged on 20 December 2026.
-- The depth of a type, and the type that its null stands for, stay on
-  `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
-  December 2026 that they are in a trait with no sink.
-  - Changed for the null on 20 December 2026: a borrow has the null of
-    the type that it borrows. `SEALED_NULL` moves to `EncryptNull`, a
-    supertrait of `Encrypt` and of `EncryptRef`, and the impl for `&T`
-    takes the answer of `T`. Before, the impl for `&T` had an answer of
-    its own. So a hand-written type could give a borrowed `None` a
-    shorter null than an owned one. `DEPTH` stays on `Encrypt`.
-- One rule says how a null of a type is sealed. Decided on 19 December
-  2026, and changed on 20 December 2026. Every null is sealed:
-  - `NULL_TYPE` becomes `SEALED_NULL`, a `SealedNull`. A typed null, of
-    a fixed width, is sealed as long as a value. The null of any other
-    type is sealed as the null leaf, one byte. That is as long as a
-    sealed `bool`, an empty text, and empty bytes.
-    `ValueKind::sealed_null` gives the answer for each kind.
+- The depth of a type, `DEPTH`, stays on `Encrypt`. Decided on 16 December
+  2026. The null of a type, `SEALED_NULL`, is on `EncryptNull`, a
+  supertrait of `Encrypt` and of `EncryptRef`. The impl for `&T` takes the
+  answer of `T`, so a borrow has the null of the type that it borrows. So a
+  hand-written type cannot give a borrowed `None` a shorter null than an
+  owned one.
+- Every null is sealed, by one rule. Decided on 20 December 2026:
+  - `SEALED_NULL` is a `SealedNull`. A typed null, of a fixed width, is
+    sealed as long as a value. The null of any other type is sealed as the
+    null leaf, one byte. That is as long as a sealed `bool`, an empty text,
+    and empty bytes. `ValueKind::sealed_null` gives the answer for each
+    kind.
   - Each null requests a key, as a value does. So ZeroKMS cannot count
     the nulls of a column.
-  - On 19 December 2026 the rule stored nothing for a null of text,
-    bytes, a container, or a JSON document. That was reversed on 20
-    December 2026. A null that is not stored requests no key, so the
-    audit log of ZeroKMS would show which rows have a value.
+  - A rule that stores nothing for a null of text, bytes, a container, or a
+    JSON document is not taken. A null that is not stored requests no key,
+    so the audit log of ZeroKMS would show which rows have a value.
   - The amendment to ADR 0001 of `recipher-aead` records why, and what
     it costs.
 - A passthrough subtree is a fourth shape, with a sink trait of its own,
@@ -331,15 +321,10 @@ date. [A declaration](#a-declaration) has the detail:
   2026.
 - The name of a field becomes a type, as a step after the sink traits.
   Agreed on 14 December 2026.
-
-Decisions of 17 December 2026. Dan Draper answered every open design
-question of step 1.4. [A declaration](#a-declaration) and
-[1.4 One walk: declarations](#14-one-walk-declarations) have the detail:
-
-- **A plan field whose value is a list or a map is not handled.** The
-  older plan stores the whole value as one tree under one `c`, as in
-  `{tags: {c: [leaf, leaf]}}`. Since PR #2116, `ciphertext()` seals one
-  scalar, so no declaration writes that form. The only rows stored
+- **A plan field whose value is a list or a map is not handled.** Decided
+  on 17 December 2026. The older plan stores the whole value as one tree
+  under one `c`, as in `{tags: {c: [leaf, leaf]}}`. `ciphertext()` seals
+  one scalar, so no declaration writes that form. The only rows stored
   anywhere are EQL rows. No EQL type stores a list or a map under one `c`:
   an EQL `c` is one sealed leaf.
   - No operation seals a tree. A `ciphertext_tree()` was proposed, and not
@@ -354,43 +339,33 @@ question of step 1.4. [A declaration](#a-declaration) and
     `packages/stack-encrypt/tests/fixtures/stored_rows_v1.json` change when
     the plan becomes a declaration.
 - **A newtype that derives `Encrypt` has the shape of its inner type.**
-  - The derive writes one impl for each shape: `Scalar`, `EncryptSeq`, and
-    `EncryptMap`. Each impl has a bound on the inner type, written as
-    `for<'a> String: Scalar`. An impl applies only when the inner type has
-    that shape.
+  Decided on 17 December 2026, and its form on 18 December 2026.
+  - A derived newtype states the type that it wraps once, in
+    `Transparent`, and the shapes follow from blanket impls. The derive
+    writes `impl Transparent for Email { type Inner = String; .. }`. The
+    derive writes no impl of a shape trait. In `recipher-aead`, a shape
+    impl for `&T`, `Box<T>`, or `Pin<T>` goes through `Transparent` too.
   - So `struct Email(String)` goes to `ciphertext()`, and
     `struct Tags(Vec<String>)` goes to `sequence()`. The developer writes
     the derive and nothing else: no attribute.
-  - This answers issue #2012. PR #2014 is closed. A developer who wrote
-    `impl Scalar for Email` by hand for a derived newtype deletes that
-    impl.
-  - Replaced on 18 December 2026: a derived newtype states the type that
-    it wraps once, in `Transparent`, and the shapes follow from blanket
-    impls. The derive writes `impl Transparent for Email { type Inner =
-    String; .. }`. The derive writes no impl of a shape trait. In
-    `recipher-aead`, a shape impl for `&T`, `Box<T>`, or `Pin<T>` goes
-    through `Transparent` too.
-- **The names `ScalarOrNull`, `EncryptMap`, `EncryptSeq`, and
-  `ScalarOrNullOnly` stay.** They are no longer placeholders.
-  `ScalarOrNull` is sealed: no crate outside `recipher-aead` implements it.
+  - A developer who wrote `impl Scalar for Email` by hand for a derived
+    newtype deletes that impl.
 - **The variants `Ciphertext` and `Passthrough` of `DynamicDeclaration`
   keep their names.** A rename of them alone changes no compiler message.
-- **The compiler refuses a label whose value has no stored form.**
+- **The compiler refuses a label whose value has no stored form.** Decided
+  on 17 December 2026.
   - A labelled `TenantId` or `UniqueId` takes an integer, or text or bytes
     that are not empty. A type of the caller's own cannot be the value of
     a label. A partition or a bind that is not a label still takes one.
-  - The name of the trait for this is not chosen. The pull request calls
-    it `LabelValue`, and Dan confirms the name there.
+  - The trait for this is `context::LabelValue`.
   - The compiler goes by the type, not by the context of the value. So a
     type of the caller's own does not compile, even when its context is
-    text, bytes, or an integer. Before, such a label was written, and the
-    value opened. So did a pair, an `Option`, and a `ContextPiece` in a
-    `NonEmpty`. The changelog says what to do.
+    text, bytes, or an integer.
   - So no public call is refused with `label_kind` after the walk. The
     other refusal after the walk is a context that is too long for a key
     descriptor. That refusal goes with issue #1566.
-  - Built in PR #2131, merged on 20 December 2026.
 - **A record refuses a stored record whose copies of one label differ.**
+  Decided on 17 December 2026.
   - When a partition or a bind that is a label is on the record, each
     ciphertext field stores a copy of the label. A passthrough field has
     no context, so it stores no copy. To decrypt, the record compares the
@@ -400,105 +375,40 @@ question of step 1.4. [A declaration](#a-declaration) and
   - A record with one ciphertext field has one copy, so it has nothing to
     compare. A field moved into it opens, unless the caller calls
     `expect(..)` or the label has its value in the declaration. A field
-    that the stored record lacks has no copy. Since 18 December 2026, a
-    record opens the fields that are there.
+    that the stored record lacks has no copy. A record opens the fields
+    that are there.
   - A changed label alone already fails with `Error::Aead`, because the
     AAD differs. The check finds a whole field moved from the record of
     another tenant, when the caller gives no value and calls no
     `expect(..)`. The record must have another copy of the label for
     that: in another ciphertext field, or in another element of a
     sequence field.
-  - Built in PR #2131, merged on 20 December 2026.
-- **`path`, `partition`, `bind`, and `zip` stay methods of `Declaration`.
-  `field` and `passthrough(name)` stay methods of `RecordDeclaration`.**
-  `RecordDeclaration` is an intentional design: only a record has those
-  two methods. Nothing changes. Replaced on 18 December 2026: `zip` is
-  removed. `index` and `query` are methods of `Declaration` (#2136).
+- **`path`, `partition`, `bind`, `index`, and `query` are methods of
+  `Declaration`. `field` and `passthrough(name)` are methods of
+  `RecordDeclaration`.** `RecordDeclaration` is an intentional design: only
+  a record has those two methods.
 - **No code moves between modules.** The serde code stays in `context/`.
   `frame_of` and `value_in` stay in `context/label/frame.rs`. The module
   `encrypt/outputs.rs` is a workaround, because `StackCipherText` is a poor
   fit for the outputs of a declaration. This step does not address that.
 - **A declaration as data takes an integer of every width that Rust
   takes:** 8, 16, 32, 64, and 128 bits.
-  - The reader took 32 and 64 bits only, so `UniqueId(9u128)` had no form
-    as data. The function `has_a_form` in `dynamic/declaration/value.rs`
-    goes with the change.
+  - `DynamicValue` reads an integer of every width from a frame.
   - The JSON form stays. JSON has no width for an integer, so a JSON
     number is read as 64 bits. The `Serialize` impl still refuses to write
     to JSON a value that JSON would read back as another value.
-  - Built in PR #2135, merged on 21 December 2026.
-    `DynamicValue` reads an integer of every width from a frame. The
-    context of a dynamic call and the older plan keep their reader. That
-    reader takes 32 and 64 bits only. So no conformance file changes.
-    `NotDynamic::Value` is removed. A value whose context has a part with
-    no form as data is refused when the data is written. The unit context
-    `()` in a tuple is such a part.
-- **A path segment does not keep the rule of the key descriptor.**
-  - The decision of 8 December 2026 stands: a path is plain text, and the
-    declaration gives it. "Plain text" means text, and not bytes, a
-    number, or a pair.
-  - The code read "plain" as the narrower rule of the key descriptor,
-    `Label::check_segment`. The rule refuses a segment that is empty, or
-    that begins with `b64:`, a digit, or `-`. The rule also refuses a
-    segment with a `/`, a `(`, a `)`, a control character, or an invisible
-    character. The docs of `segment!` listed the same rule. That rule was
-    never part of the decision for a path. The check of a path segment
-    no longer applies it.
-  - A path segment is any text that is not empty. So the table `users`
-    with the column `2fa_secret` has a path. That pair is an EQL
-    identifier today.
-  - The key descriptor keeps the rule for how it prints text.
-    `Descriptor::is_plain` still calls `Label::check_segment`. Text that
-    passes the rule is printed as it is. Other text is escaped with
-    `b64:`. So the segment `2fa_secret` is printed as
-    `b64:MmZhX3NlY3JldA==`, as the text piece `2fa_secret` is today. The
-    segment `a/b` does not print as the two segments `a` and `b`.
-  - So no descriptor changes for a context that is accepted today. The
-    view of the contexts (`context/display.rs`) keeps the rule too, and
-    quotes text that does not pass it.
-  - The type `Label` keeps its rule. So does the shared fixture
-    `packages/stack-encrypt/tests/fixtures/label_segments.json`, with its
-    readers in the Rust tests, the derive, and Go.
-  - An EQL identifier is a table and a column. The identifier then maps to
-    a path of two segments that is a label.
-  - Built in PR #2133, merged on 21 December 2026.
-    `segment!` and the data form refuse a segment that breaks the rule of
-    20 December 2026 below. The attributes of the older derive keep the
-    rule of the key descriptor.
-- **A path segment has no control character, and no whitespace at its
-  start or end.** Decided on 20 December 2026. It narrows the decision of
-  17 December 2026 above.
-  - A segment names data, such as a table or a column. It often ends up
-    as a PostgreSQL table or column name, or a DynamoDB attribute name.
-    PostgreSQL refuses a NUL byte in any name. And `"email "` looks like
-    `"email"`, but the two are different contexts. A value encrypted
-    under one does not decrypt under the other, and nothing says why.
-  - So a segment is text that is not empty. It has no control character
-    (`char::is_control`), such as a NUL byte, a tab, or a newline. It does
-    not begin or end with whitespace (`char::is_whitespace`). A space
-    inside a segment is allowed: `first name` is a segment.
-  - `segment!` refuses such text when the program compiles. The data form
-    refuses it when the data is read. The rule is
-    `PathSegment::check` in `context/path.rs`. The derive crate has a copy
-    for `segment!`. Both read the fixture
-    `packages/stack-encrypt/tests/fixtures/path_segments.json` in their
-    tests.
-  - PostgreSQL cuts a name longer than 63 bytes to 63 bytes, with no
-    error. That limit is PostgreSQL's, so it is in EQL, not in Stack
-    Encrypt: `Identifier::for_column` refuses a table or a column name
-    longer than 63 bytes.
-- `Scalar` is not sealed. `Shape` gets no `#[non_exhaustive]`. `Checked`
-  gets no `Debug`. The impls of the scalar types get no macro.
+  - A value whose context has a part with no form as data is refused when
+    the data is written. The unit context `()` in a tuple is such a part.
+  - The context of a dynamic call and the older plan keep their reader.
+    That reader takes 32 and 64 bits only.
 - **`sequence()` takes no null.** A list that can be null is a field with
   no stored value. That is the `"omitted"` form of a null, as a plan has
   it for a record. That form is built with the null rule of the plan as
   data, for any declaration in a field. Until then, a `None` in a sequence
   field is refused.
 - **An operation is what starts a declaration:** `ciphertext()`,
-  `passthrough()`, `sequence()`, and `record()`. An adapter takes a
-  declaration and returns another one. "It writes one output" describes
-  `ciphertext()` and `passthrough()`. It no longer defines the word
-  "operation".
+  `passthrough()`, `sequence()`, `record()`, and `json_tree()`. An adapter
+  takes a declaration and returns another one.
 - **A build with the `http` feature off.** The doc examples keep
   `StackCipher::with_detected_credentials()`. The docs of that function
   say that it needs the `http` feature, on by default. With the feature
@@ -509,24 +419,23 @@ Not decided, and waiting for later work:
 
 - whether `IntoNonEmpty` is open or sealed, if it moves to vitaminc;
 - the Go names for a partition and a bind;
-- the name of the trait that refuses a label whose value has no stored
-  form;
-- the rule for an operator in `index(..)`;
-- how data that was encrypted under an older scope or binding moves.
+- whether `LabelValue` is the name of the trait that refuses a label whose
+  value has no stored form.
 
-Decisions from the spike, made between 2 December 2026 and 5 December 2026:
+Decisions from the spike, of 2 to 5 December 2026:
 
 - A target says how it is encrypted with a declaration: a sink for one walk
   of the value, and a finishing step. The combinators become adapters over
-  that one trait, as the standard library's iterator adapters are. A
-  declaration is the interim step that the third decision names.
+  that one trait, as the standard library's iterator adapters are.
 - One declaration of a field seals the field, opens it, and gives its query
   terms.
 - A record's plan builds a declaration at run time. The derive writes one
   at compile time. Both use the same adapters.
 - `plaintext.encrypt_into::<T>()` is to `EncryptTarget<S>` what `collect` is
   to `FromIterator`. The impl of `EncryptTarget<S>` says which plaintext
-  types a target takes.
+  types a target takes. `DecryptSource<P>` chooses the declaration for
+  decrypt in the same way. Each stored type has an impl for each plaintext
+  type that it opens to.
 - The JSON tree is one operation in a declaration.
 - Today's combinators are removed when every target has moved:
   `Encryption`, `Decryption`, and `KeysetCipher::run`.
@@ -535,22 +444,17 @@ Decisions from the spike, made between 2 December 2026 and 5 December 2026:
 - A value staged for encryption is a `Node<Plaintext>`. Only
   `target::Pending` is called `Pending`.
 - `Cipher` is the only cipher trait. A tree is sealed with a closure, as it
-  is opened. `AsyncCipher` is deleted.
-- The AES-256-GCM cipher moves into `vitaminc-aead`, and
-  `vitaminc-normalize` moves into this repository. Nothing here then depends
-  on `vitaminc-encrypt` 0.10.
-- The AES-256-GCM cipher then moves into `stack-encrypt`, as crate-private
-  functions, not a trait. The stored layout of a leaf moves with it.
-  `vitaminc-aead` then has no encryption primitive and no key. It has the
-  tree format, the walk, and the `Cipher` trait. The move into
-  `stack-encrypt` was decided on 5 December 2026, after #2044 had moved the
-  cipher into `vitaminc-aead`.
-- `cargo deny` and `cargo vet` cover `stack-encrypt` before the cipher moves
-  there, so that its AES dependencies stay checked.
+  is opened.
+- The AES-256-GCM cipher is in `stack-encrypt`, as crate-private
+  functions, not a trait. The stored layout of a leaf is with it.
+  `recipher-aead` has no encryption primitive and no key. It has the tree
+  format, the walk, and the `Cipher` trait. Nothing here depends on
+  `vitaminc-encrypt` 0.10.
+- `cargo deny` and `cargo vet` cover `stack-encrypt`, so that its AES
+  dependencies stay checked (#1842).
 - The two crates get the layout in [Crate layout](#crate-layout).
 - `encrypt_tree` and `decrypt_tree` are removed. `run_decryption` is
   private.
-- The readability refactor of the dynamic record path (#2042) merges first.
 
 **The prefix on `c`.** An EQL value's `c` is a prefix followed by base64 of
 the sealed leaf. Today the prefix is `stack-encrypt:1:`
