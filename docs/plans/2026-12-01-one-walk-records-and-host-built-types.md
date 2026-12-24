@@ -1,6 +1,6 @@
 # One walk for a record, and host-built stored types
 
-Status: draft, 1 December 2026, updated 23 December 2026. The decisions in
+Status: draft, 1 December 2026, updated 24 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
 A design review on 8 December 2026 changed the declaration design.
@@ -702,6 +702,11 @@ has no path. The key descriptor escapes a segment that its own rule does not all
 as `2fa_secret`, as it does today. The code for it comes with the
 targets.
 
+Decided on 24 December 2026: an EQL value takes its path from its
+declaration, as every other value does. The path must also be a label.
+A visitor builds the EQL identifier from that label. The caller does not
+give the path.
+
 A changed name in the declaration is a different act. It changes the path,
 so old rows stop opening. The Go SDK's guide says not to do it
 (`languages/golang/cmd/stashgen/README.md:95`).
@@ -921,7 +926,8 @@ Only a label whose context had no form was refused, with `label_kind`.
 
 An EQL identifier is a label of a path. The identifier is in the context of
 the query terms. It is also in the output. A table and a column map to a
-path of two segments. Decided on 17 December 2026.
+path of two segments. Decided on 17 December 2026. See also the
+decision of 24 December 2026 in [The design](#the-design).
 
 **A field.** A value with a ciphertext and an equality term is one
 declaration:
@@ -2579,6 +2585,9 @@ step" below lists them.
      `JsonPlaintext`, or its JSON text.
 6. **The targets.** The built-in targets and the targets of
    `eql-bindings` return a declaration from `EncryptTarget<S>`.
+   - Changed on 24 December 2026: the decision on the path of an EQL
+     value, in [The design](#the-design), changes this step. How the step
+     changes is not decided yet.
 7. **The derive** writes a struct's record: `record()`, with a named
    field for each field of the struct. The plaintext struct has
    `#[derive(Encrypt)]`. A derived newtype has the shape of its inner type:
@@ -2679,7 +2688,7 @@ issue for each. Each issue is a sub-issue of #2085:
 | 6 | A path segment is any text that is not empty (#2132), with no control character and no whitespace at its start or end (decided on 20 December 2026). The pull request separates the two uses of the rule of `Label::check_segment`: the check of a path segment, and how the key descriptor prints text. The check of a path segment stops applying the rule: in `context/path.rs`, in the data form (`dynamic/declaration/path.rs`), and in `segment!` (its copy of the rule is in the derive crate). Both apply the rule of 20 December 2026 instead. EQL's `Identifier::for_column` refuses a name longer than 63 bytes. `Descriptor::is_plain`, the view of the contexts, `Label`, `label_segments.json`, and the attributes of the older derive keep the rule. So no descriptor changes for a context that is accepted today | Merged on 21 December 2026, in PR #2133 |
 | 7 | A declaration as data takes an integer of every width (#2134) | Merged on 21 December 2026, in PR #2135 |
 | 8 | Each index as a declaration, joined with `index(..)`: item 5 of the list above (#2136, #2138, #2160, #2162) | The equality index merged on 21 December 2026, in PR #2137. The order indexes merged on 23 December 2026, in PR #2158. The match index merged on 24 December 2026, in PR #2161. The JSON tree merged on 24 December 2026: its encrypt and decrypt in PR #2163, and its queries in PR #2166 |
-| 9 | The targets, and the derives: items 6 and 7 of the list above | No |
+| 9 | The targets, and the derives: items 6 and 7 of the list above | PR #2168 (issue #2164) built a path from the caller. PR #2172 (issue #2171) built a declaration for each built-in target on top of it. Both were closed on 24 December 2026, without merging. Their issues were closed as not planned. The decision of 24 December 2026 means that an EQL value does not take its path that way |
 | 10 | The plan as data: item 8 of the list above | No |
 | 11 | The older code and the Go module move to the declaration, and the removals: item 9 of the list above | No |
 | 12 | The checks that no pull request has run yet: mutation tests on the changed lines, the Kani proofs, and Miri | No |
