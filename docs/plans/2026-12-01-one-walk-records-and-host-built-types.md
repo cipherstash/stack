@@ -13,7 +13,7 @@ Dan Draper answered every open design question of step 1.4 on 17 December
 change says so.
 
 A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
-PR is not for merging. The table in [Groundwork](#groundwork) says which
+PR was not for merging. It was closed without merging. The table in [Groundwork](#groundwork) says which
 groundwork pull requests exist. Part of step 1.4 is built and merged into
 `next`: see [1.4 One walk: declarations](#14-one-walk-declarations).
 
@@ -99,7 +99,7 @@ The format of a stored type is written once for each language.
 | AAD | Additional authenticated data: bytes that a leaf is sealed under and must be opened under. Here they come from the leaf's context and its place in the tree |
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
 | Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
-| Spike | Code written to test the design, in draft PR #2043. It is not for merging |
+| Spike | Code written to test the design, in draft PR #2043. It was not for merging. It was closed without merging |
 | G1 to G9 | The nine groundwork pull requests. See [Groundwork](#groundwork) |
 
 ## Decisions
@@ -1526,7 +1526,8 @@ moves is not decided.
 ## What was checked
 
 Three experiments ran. The first two are on local branches. The third is
-draft PR #2043. None of them is for merging.
+draft PR #2043. None of them is for merging. PR #2043 was closed without
+merging.
 
 **One walk of a record.** Four tests, with no change to a trait in
 `vitaminc-aead`:
@@ -3309,7 +3310,8 @@ codec. After step 1.3, that fuzzing covers the new node.
 - **Public paths.** The layout moves `sem`, `json`, and `field_reference`,
   and takes 68 names off the root. See [Crate layout](#crate-layout).
 - **Draft PR #2031.** That PR builds typed records that cross through
-  serde. This plan did not choose that form.
+  serde. This plan did not choose that form. The PR was closed without
+  merging.
 
 ## Not in this plan
 
