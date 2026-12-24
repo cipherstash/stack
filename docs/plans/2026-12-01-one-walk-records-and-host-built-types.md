@@ -305,9 +305,9 @@ date. [A declaration](#a-declaration) has the detail:
   - Replaced on 17 December 2026: the compiler refuses a label whose value
     has no stored form, so `label_kind` goes. A context that is too long
     for a key descriptor is still refused after the walk, until #1566.
-    The check of a label is built, in the pull request of item 5 of the
-    stack in [1.4 One walk: declarations](#14-one-walk-declarations). Not
-    merged yet.
+    The check of a label is built in PR #2131, item 5 of the stack in
+    [1.4 One walk: declarations](#14-one-walk-declarations). It was
+    merged on 20 December 2026.
 - The depth of a type, and the type that its null stands for, stay on
   `Encrypt`. Decided on 16 December 2026. This replaces the decision of 14
   December 2026 that they are in a trait with no sink.
@@ -758,9 +758,9 @@ are the same thing.
 |---|---|---|---|
 | Operation | `ciphertext()` | Seal the value | Yes |
 | Operation | `passthrough()` | Keep the value in the clear | Yes |
-| Operation | `json_tree()` | Seal a document as a JSON tree | Encryption and decryption, in the pull request of #2162. Its queries, in a second pull request of #2162 |
+| Operation | `json_tree()` | Seal a document as a JSON tree | Yes. Encryption and decryption in PR #2163, and its queries in PR #2166. Both were merged on 24 December 2026 |
 | Operation | `sequence().each(a)` | Many values in one call, each one as `a` says | Yes |
-| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | The equality index, in the pull request of #2136. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in the pull request of #2138. The match index, `matching()`, in the pull request of #2160. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
+| Adapter | `a.index(equality())`, and one for each other index | Derive the index's term, from the same walk as the ciphertext | Yes. The equality index in PR #2137, merged on 21 December 2026. The order indexes, `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, in PR #2158, merged on 23 December 2026. The match index, `matching()`, in PR #2161, merged on 24 December 2026. The JSON tree is the operation `json_tree()`, and takes no index (#2162) |
 | Adapter | `a.path(segment)` | The next path of the context | Yes |
 | Adapter | `a.partition(value)` | The partition of the context | Yes |
 | Adapter | `a.bind(value)` | The bind of the context of the ciphertext | Yes |
@@ -870,8 +870,8 @@ value of a label. A partition or a bind that is not a label still takes
 one.
 
 The trait for this is `context::LabelValue`. Dan confirms the name in the
-pull request of item 5 of the stack. The check is built, in that pull
-request, and not merged yet. A labelled `TenantId` or `UniqueId` takes an
+pull request of item 5 of the stack. The check is built in that pull
+request, PR #2131, merged on 20 December 2026. A labelled `TenantId` or `UniqueId` takes an
 integer, text in a `NonEmpty`, bytes in a `NonEmpty`, an integer in a
 `NonEmpty`, or a `DynamicValue`. So no public call is refused with
 `label_kind` after the walk. `frame_of` keeps the refusal, for an outer
@@ -910,8 +910,8 @@ Only a label whose context had no form was refused, with `label_kind`.
   field's own is not compared. A record with one ciphertext field has
   nothing to compare. A field moved into it opens, unless the caller
   calls `expect(..)` or the label has its value in the declaration.
-- That check was decided on 17 December 2026. The check is built, in the
-  pull request of item 5 of the stack, and not merged yet. A changed label
+- That check was decided on 17 December 2026. The check is built in
+  PR #2131, item 5 of the stack, merged on 20 December 2026. A changed label
   alone already fails with `Error::Aead`, because the AAD differs. The
   check finds a whole field moved from the record of another tenant, when
   the caller gives no value and calls no `expect(..)`. The record must
@@ -939,7 +939,8 @@ let email = ciphertext().index(equality()).path(segment!("email"));
 The result takes a bind, because the ciphertext does. The term is never
 derived under the bind.
 
-Built in the pull request of #2136, for the equality index:
+Built in PR #2137 (issue #2136), merged on 21 December 2026, for the
+equality index:
 
 - `index(..)` takes an index that `IndexDeclaration` lists. Today that is
   `equality()`: the index type `Equality` as an operation. An index goes
@@ -1064,8 +1065,8 @@ a value on 16 December 2026.
 The change is built, and merged into `next` in three pull requests:
 PR #2114, PR #2115, and PR #2116, on top of PR #2106.
 [The order of work](#14-one-walk-declarations) says what each has. The
-clean-up of the sink traits is built, in the pull request of item 4 of the
-stack. It is not merged yet.
+clean-up of the sink traits is built in PR #2129, item 4 of the stack. It
+was merged on 20 December 2026.
 
 A spike tested it, as a module of `recipher-aead` on the local branch
 `spike/sink-traits-by-shape`. The spike is not merged. It has one file for
@@ -1387,7 +1388,7 @@ when the plan moves:
 |---|---|---|---|
 | Encrypt | `EncryptionDeclaration` | `declaration.encrypt(value, &keyset)`. A declaration has the trait only when each ciphertext in it has a context. So `ciphertext().encrypt(..)` does not compile | Yes |
 | Decrypt | `DecryptionDeclaration` | `declaration.decrypt(encrypted, &cipher)`. Each adapter adds its component to the context, each operation takes its output, and one key request follows. The opened value is walked into the sink of the type that the caller names | Yes |
-| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in the pull request of #2136. The orderings, in the pull request of #2138: `Lt`, `Lte`, `Gt`, `Gte`, and `Between`. Not for a field of a record |
+| Query | `Answers<Op>`. Built as `encrypt::Queries<Op>`: see below | `field.query::<Eq>()` is the declaration of the term that a query sends for `Eq`, under the field's own context. Its output is the term under the index's key. The label nodes of the stored value come first: `path`, then each labelled partition. Decided on 18 December 2026 for the path, and on 19 December 2026 for a partition | The equality index, in PR #2137, merged on 21 December 2026. The orderings, in PR #2158, merged on 23 December 2026: `Lt`, `Lte`, `Gt`, `Gte`, and `Between`. Not for a field of a record |
 
 The query is built on the traits of decision record 0009, with no second
 table of which index answers which operator:
@@ -1686,9 +1687,9 @@ is requested. They are open, not decided:
 
 Replaced on 17 December 2026: both are decided. The compiler refuses a
 label whose value has no stored form, so no public call is refused with
-`label_kind` after the walk. That check is built, in the pull request of
-item 5 of the stack in [1.4 One walk: declarations](#14-one-walk-declarations),
-and not merged yet. The check of the key descriptor stays after the walk
+`label_kind` after the walk. That check is built in PR #2131, item 5 of
+the stack in [1.4 One walk: declarations](#14-one-walk-declarations). It
+was merged on 20 December 2026. The check of the key descriptor stays after the walk
 until #1566.
 
 ### A row that comes back in part
@@ -2188,21 +2189,20 @@ second dependency.
 These pull requests do not change how a record is encrypted. Only G8
 changes a result that a caller gets.
 
-They can start now. Each is labelled G, for groundwork, and a number. G1
-to G3 have merged into `next`. The others are based on it. Issue #2073
-tracks this plan, with an issue for each item.
+Each is labelled G, for groundwork, and a number. G1 to G9 have merged
+into `next`. Issue #2073 tracks this plan, with an issue for each item.
 
 | | What | Issue and pull request |
 |---|---|---|
 | G1 | The readability refactor of the dynamic record path | #2042, merged |
 | G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
 | G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
-| G4 | Long test blocks move to `tests.rs` files | #2064, #2055 |
-| G5 | The layout of `vitaminc-aead` | #2065, #2061, stacked on #2055 |
-| G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, stacked on #2061 |
-| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057. `cargo vet` needs three crates covered |
+| G4 | Long test blocks move to `tests.rs` files | #2064, #2055, merged |
+| G5 | The layout of `vitaminc-aead` | #2065, #2061, merged |
+| G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, merged |
+| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057, merged. `cargo vet` needs three crates covered |
 | G8 | `TextMatch` stores the empty filter for text that gives no token | #2068, #2054, merged |
-| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader. The writer follows a release later |
+| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader, merged. The writer follows a release later |
 
 **G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
 0.10 that this repository calls, behind an `aes` feature. The pull request
@@ -2518,12 +2518,12 @@ step" below lists them.
    tree. A typed `JsonPlaintext` is handed to the JSON tree directly, as on
    `next`. It is not written to text. A map from a language binding is not
    turned into a frame first. See open questions 26 and 28.
-   - The equality index is built, in the pull request of #2136:
+   - The equality index is built in PR #2137, merged on 21 December 2026:
      `index(..)`, `equality()`, and `query::<Op>()`, on the traits of
      decision record 0009. See [A declaration](#a-declaration). The
      public `zip` is removed. Order, match, and the JSON tree follow, each
      in a pull request of its own.
-   - The order indexes are built, in the pull request of #2138:
+   - The order indexes are built in PR #2158, merged on 23 December 2026:
      `ore::<T>()`, `ope::<T>()`, and `ore_block::<T>()`, each returning
      an `OrderIndex` of its scheme and the type `T`. Each term
      is the term of the older index of the same scheme, byte for byte. A
@@ -2547,7 +2547,7 @@ step" below lists them.
      of bounds of one type. It writes "the same map, with a sequence of
      two terms" (Phase 2.1). The two terms are the bounds of the older
      `RangeQuery`, in its order. See open question 48.
-   - The match index is built, in the pull request of #2160:
+   - The match index is built in PR #2161, merged on 24 December 2026:
      `matching()`, a `MatchIndex` of 3-grams with no token filter. Its
      methods set the options: `with_tokenizer`, `with_filter` (with
      `downcase()` or `short_words()`), `with_bloom_filter`, and
@@ -2561,16 +2561,16 @@ step" below lists them.
      match terms. A query of `op::Matches` sends the filter of the older
      query: its term is not the stored term. `with_result_verifier` gives
      the `MatchVerifier` that checks a decrypted row.
-   - The JSON tree is built, in the pull request of #2162: the operation
-     `json_tree()`, for encryption and decryption. Its declaration type is
+   - The JSON tree is built in PR #2163, merged on 24 December 2026: the
+     operation `json_tree()`, for encryption and decryption. Its declaration type is
      `index::json::JsonTree`, with the methods `ordered(paths)` and
      `unsealed_root()`. It is not an index beside a ciphertext, so it
      takes no index. The output of `json_tree()` is the whole stored JSON
      tree under `json`, then an entry for each label of its context. A
      test under a cipher with a fixed seed shows that
      it is the tree of the older code.
-   - The queries of the JSON tree are built, in a second pull request of
-     #2162. `query::<Op>()` on `json_tree()` gives a
+   - The queries of the JSON tree are built in PR #2166, merged
+     on 24 December 2026. `query::<Op>()` on `json_tree()` gives a
      `JsonTreeQuery<Op>`, for `op::Contains`, `op::ContainedBy`, and
      `op::AtPath` of `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, or
      `op::Between`. A path and `()` ask for a JSON `null`. Each query sends
