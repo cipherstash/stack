@@ -128,7 +128,7 @@ token from an identity provider's. No credentials take a raw token. The client
 key is consumed by `NewClient` and wiped, whatever the outcome.
 
 Tokens are verified against the CTS for the workspace's region. For a local mock
-CTS, pass `auth.WithSkipTokenVerification()` to `AutoCredentials` or
+CTS, pass `auth.WithSkipTokenVerification()` to `AutoCredentialsWith` or
 `OIDCFederation`.
 
 ## The cipher

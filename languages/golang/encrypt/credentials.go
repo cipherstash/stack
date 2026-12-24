@@ -194,10 +194,14 @@ var envZeroKMSHost = []string{"CS_ZEROKMS_HOST", "CS_VITUR_HOST"}
 // filesystem. The credential guest lives as long as the client, and
 // Client.Close releases it.
 //
-// opts configure the token strategy as they would auth.ProfileStore.Auto. A
-// mock CTS named by CS_CTS_HOST needs auth.WithSkipTokenVerification: tokens
-// are otherwise verified against the CTS for the workspace's region.
-func AutoCredentials(opts ...auth.StrategyOption) Credentials {
+// Tokens are verified against the CTS for the workspace's region, so those of a
+// mock CTS named by CS_CTS_HOST are refused. Use [AutoCredentialsWith] for one.
+func AutoCredentials() Credentials { return autoCredentials{} }
+
+// AutoCredentialsWith is [AutoCredentials] with options for the token strategy,
+// which it takes as auth.ProfileStore.Auto does. A mock CTS needs
+// auth.WithSkipTokenVerification.
+func AutoCredentialsWith(opts ...auth.StrategyOption) Credentials {
 	if len(opts) == 0 {
 		return autoCredentials{}
 	}

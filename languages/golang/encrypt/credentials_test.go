@@ -162,7 +162,7 @@ func newAuthServer(t *testing.T) *authServer {
 // the test.
 func resolve(t *testing.T) (*resolvedCredentials, error) {
 	t.Helper()
-	resolved, err := AutoCredentials(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	resolved, err := AutoCredentialsWith(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err == nil {
 		t.Cleanup(func() { _ = resolved.Close() })
 	}
@@ -412,7 +412,7 @@ func TestNewClientWithAutoCredentials(t *testing.T) {
 	t.Setenv("CS_ZEROKMS_HOST", stub.URL)
 	var released *resolvedCredentials
 	creds := credentialsFunc(func(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-		r, err := AutoCredentials(auth.WithSkipTokenVerification()).resolve(ctx, opts)
+		r, err := AutoCredentialsWith(auth.WithSkipTokenVerification()).resolve(ctx, opts)
 		released = r
 		return r, err
 	})
@@ -669,7 +669,7 @@ func TestZeroKMSEndpointOrder(t *testing.T) {
 func TestAutoCredentialsCloseReleasesTheGuest(t *testing.T) {
 	authGuestOrSkip(t)
 	cleanEnv(t, newProfile(t, loggedIn("profile-token")))
-	resolved, err := AutoCredentials(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	resolved, err := AutoCredentialsWith(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -778,7 +778,7 @@ func TestRequireLockedMemoryRefusesUnlockedCredentials(t *testing.T) {
 		},
 		"AutoCredentials": func(t *testing.T) Credentials {
 			cleanEnv(t, newProfile(t, loggedIn("profile-token")))
-			return AutoCredentials(auth.WithSkipTokenVerification())
+			return AutoCredentialsWith(auth.WithSkipTokenVerification())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

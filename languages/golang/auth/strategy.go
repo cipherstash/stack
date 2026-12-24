@@ -144,6 +144,9 @@ func (s *ProfileStore) OIDC(ctx context.Context, crn string, provider OIDCProvid
 // DeviceSession uses this workspace store's auth.json. Fresh tokens are read
 // without a lock. A refresh takes the same cross-process lock as the Rust
 // CLI, then the guest re-reads and saves before the lock is released.
+//
+// Unless given [WithSkipTokenVerification], it returns tokens for this store's
+// workspace only.
 func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption) (*Strategy, error) {
 	if s.dir == guestRoot {
 		return nil, ErrConfig
@@ -159,6 +162,8 @@ func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption
 
 // Auto follows stack-auth's detection order against the Go host's
 // environment: access key first, then the current workspace's device token.
+// CS_WORKSPACE_CRN selects the workspace only with an access key: a device
+// session is for the current workspace, whatever that variable names.
 func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strategy, error) {
 	crn, crnSet := os.LookupEnv("CS_WORKSPACE_CRN")
 	if crnSet {
@@ -203,6 +208,15 @@ func (s *ProfileStore) hasToken(ctx context.Context) (bool, error) {
 
 // Token gets the current CTS bearer credential. Device sessions read a fresh
 // token without a file lock; only a refresh call takes the cross-process lock.
+//
+// Unless the strategy was given [WithSkipTokenVerification], the token is
+// verified first. That fetches the region CTS's signing keys at most once an
+// hour, or once a minute while a token does not verify, so even a fresh saved
+// session can need the network and fail with [ErrTransport].
+//
+// A ctx that ends while a request is in progress closes the profile and
+// every strategy opened from it: later calls return [ErrState]. Give ctx enough
+// time for an HTTP request, and open the profile again after one is cut short.
 func (s *Strategy) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

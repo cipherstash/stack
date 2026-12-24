@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -36,10 +38,15 @@ func signingKey(t *testing.T) *rsa.PrivateKey {
 // signedJWT is a token as the trusted CTS issues it, signed by key.
 func signedJWT(t *testing.T, key *rsa.PrivateKey, sub, workspace string) string {
 	t.Helper()
-	payload, err := json.Marshal(map[string]any{
+	return signedClaims(t, key, map[string]any{
 		"iss": trustedCTS, "sub": sub, "workspace": workspace,
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 	})
+}
+
+func signedClaims(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,12 +232,146 @@ func TestSavedDeviceSessionIsVerifiedWithoutRefreshing(t *testing.T) {
 					t.Fatalf("Token error = %v", err)
 				}
 			}
-			if tc.signer == key && cts.keyFetches.Load() != 1 {
+			if cts.keyFetches.Load() != 1 {
 				t.Errorf("signing keys fetched %d times, want 1", cts.keyFetches.Load())
 			}
 			if cts.refreshes.Load() != 0 {
 				t.Errorf("refreshes = %d, want 0", cts.refreshes.Load())
 			}
 		})
+	}
+}
+
+// savedSession opens a device session on wsA's store, whose auth.json holds
+// token and says it is good until expires.
+func savedSession(t *testing.T, cts *fakeCTS, token string, expires time.Time) (s *Strategy, authJSON string) {
+	t.Helper()
+	ctx := context.Background()
+	dir, workspaceDir := expiredDeviceProfile(t)
+	authJSON = filepath.Join(workspaceDir, "auth.json")
+	write(t, authJSON, fmt.Sprintf(
+		`{"access_token":%q,"refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
+		token, expires.Unix()))
+	profile, err := Open(ctx, dir, WithRoundTripper(cts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = profile.Close() })
+	ws, err := profile.WorkspaceStore(ctx, wsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err = ws.DeviceSession(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, authJSON
+}
+
+// A genuine session for another workspace is refused, fresh or expired: the
+// strategy is held to the store's workspace, not to the one its file names.
+func TestDeviceSessionIsHeldToTheStoresWorkspace(t *testing.T) {
+	guestOrSkip(t)
+	key := signingKey(t)
+	for name, expires := range map[string]time.Time{
+		"fresh": time.Now().Add(time.Hour), "expired": time.Now().Add(-time.Hour),
+	} {
+		t.Run(name, func(t *testing.T) {
+			other := signedJWT(t, key, "CS|user", "ZVATKW3VHMFG27DY")
+			cts := &fakeCTS{t: t, key: key, token: other}
+			s, _ := savedSession(t, cts, other, expires)
+			got, err := s.Token(context.Background())
+			if !errors.Is(err, ErrConfig) || got != "" {
+				t.Fatalf("Token = %q, %v, want ErrConfig", got, err)
+			}
+			wantCode(t, err, "stack_auth::workspace_mismatch")
+			if n := cts.refreshes.Load(); n != 0 {
+				t.Errorf("refreshes = %d, want 0: it is not this workspace's credential to spend", n)
+			}
+		})
+	}
+}
+
+// A mock that answers a refresh does not replace the saved session, which
+// still works once requests go to the trusted CTS again.
+func TestRefusedRefreshLeavesTheSavedSession(t *testing.T) {
+	guestOrSkip(t)
+	key := signingKey(t)
+	claims := map[string]any{
+		"iss": "https://mock.example.com/", "sub": "CS|user", "workspace": wsA,
+		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+	}
+	cts := &fakeCTS{t: t, key: key, token: signedClaims(t, key, claims)}
+	s, authJSON := savedSession(t, cts, signedJWT(t, key, "CS|user", wsA), time.Now().Add(-time.Hour))
+	before, err := os.ReadFile(authJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Token(context.Background()); !errors.Is(err, ErrConfig) {
+		t.Fatalf("Token error = %v, want ErrConfig", err)
+	}
+	after, err := os.ReadFile(authJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("the refused refresh changed auth.json")
+	}
+	cts.token = signedJWT(t, key, "CS|user", wsA)
+	if got, err := s.Token(context.Background()); err != nil || got != cts.token {
+		t.Fatalf("Token = %q, %v, want the refreshed token", got, err)
+	}
+}
+
+// With this machine's clock ahead of CTS's, a token's own expiry passes before
+// the saved one does. The session is refreshed then, but not on every call.
+func TestSessionWhoseJWTHasExpiredIsRefreshed(t *testing.T) {
+	guestOrSkip(t)
+	key := signingKey(t)
+	lapsed := signedClaims(t, key, map[string]any{
+		"iss": trustedCTS, "sub": "CS|user", "workspace": wsA,
+		"iat": time.Now().Add(-time.Hour).Unix(), "exp": time.Now().Add(-10 * time.Minute).Unix(),
+	})
+	for _, tc := range []struct {
+		name, refreshed string
+		refused         bool
+	}{
+		{name: "refreshed", refreshed: signedJWT(t, key, "CS|user", wsA)},
+		{name: "refresh does not help", refreshed: lapsed, refused: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cts := &fakeCTS{t: t, key: key, token: tc.refreshed}
+			s, _ := savedSession(t, cts, lapsed, time.Now().Add(time.Hour))
+			for range 3 {
+				got, err := s.Token(context.Background())
+				if tc.refused {
+					if !errors.Is(err, ErrConfig) {
+						t.Fatalf("Token error = %v, want ErrConfig", err)
+					}
+				} else if err != nil || got != tc.refreshed {
+					t.Fatalf("Token = %q, %v, want the refreshed token", got, err)
+				}
+			}
+			if n := cts.refreshes.Load(); n != 1 {
+				t.Errorf("refreshes = %d, want 1", n)
+			}
+		})
+	}
+}
+
+// A call whose ctx is already done does not start, so it cannot take the
+// profile down with it.
+func TestFinishedContextLeavesTheProfileOpen(t *testing.T) {
+	guestOrSkip(t)
+	key := signingKey(t)
+	cts := &fakeCTS{t: t, key: key, token: signedJWT(t, key, "CS|user", wsA)}
+	s, _ := savedSession(t, cts, cts.token, time.Now().Add(time.Hour))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.Token(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Token error = %v, want context.Canceled", err)
+	}
+	if got, err := s.Token(context.Background()); err != nil || got != cts.token {
+		t.Fatalf("Token = %q, %v, want the profile still open", got, err)
 	}
 }

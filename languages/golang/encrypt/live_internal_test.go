@@ -25,7 +25,8 @@ import (
 //   - STACK_ENCRYPT_TEST_ZEROKMS_URL (optional): the ZeroKMS endpoint, else
 //     the token's services claim;
 //   - STACK_ENCRYPT_TEST_CTS_HOST (optional): the authentication endpoint
-//     the access key is exchanged at, else discovery from the workspace CRN;
+//     the access key is exchanged at, else discovery from the workspace CRN.
+//     Its tokens are not verified, as it need not be the region's own CTS;
 //   - STACK_ENCRYPT_TEST_OTHER_KEYSET (optional): a second keyset's name.
 //
 // The round trips through generated code are in live_test.go (package
@@ -52,7 +53,7 @@ func liveClient(t *testing.T) *Client {
 	t.Cleanup(func() { _ = store.Close() })
 	var strategyOpts []auth.StrategyOption
 	if cts := os.Getenv("STACK_ENCRYPT_TEST_CTS_HOST"); cts != "" {
-		strategyOpts = append(strategyOpts, auth.WithBaseURL(cts))
+		strategyOpts = append(strategyOpts, auth.WithBaseURL(cts), auth.WithSkipTokenVerification())
 	}
 	strategy, err := store.AccessKey(t.Context(), crn, accessKey, strategyOpts...)
 	if err != nil {
@@ -125,8 +126,10 @@ func TestLiveAutoCredentialsFromTheEnvironment(t *testing.T) {
 	// An empty profile directory, so only the environment can answer, and
 	// none of the developer's own CS_* variables.
 	cleanEnv(t, t.TempDir())
+	var opts []ClientOption
 	if cts := os.Getenv("STACK_ENCRYPT_TEST_CTS_HOST"); cts != "" {
 		t.Setenv("CS_CTS_HOST", cts)
+		opts = append(opts, WithCredentials(AutoCredentialsWith(auth.WithSkipTokenVerification())))
 	} else if err := os.Unsetenv("CS_CTS_HOST"); err != nil { // cleanEnv's placeholder
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestLiveAutoCredentialsFromTheEnvironment(t *testing.T) {
 	t.Setenv(envClientKey, clientKey)
 
 	ctx := t.Context()
-	c, err := NewClient(ctx)
+	c, err := NewClient(ctx, opts...)
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

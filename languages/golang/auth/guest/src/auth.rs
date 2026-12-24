@@ -2,10 +2,11 @@
 //! package constructs typed sources; this registry owns the Rust strategies
 //! and their cached CTS tokens until a source or the guest is closed.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use cts_common::Crn;
+use cts_common::{Crn, Region, WorkspaceId};
 // Sound on wasm32 only. There stack-auth runs a token refresh inline, so a
 // plain executor can drive `get_token` to completion. On a native target
 // stack-auth spawns the refresh onto the current Tokio runtime, and
@@ -67,6 +68,9 @@ enum Strategy {
     // a cached Token here would defeat the post-lock re-read on refresh.
     DeviceSession {
         workspace_dir: String,
+        /// The workspace `workspace_dir` belongs to, which its session must
+        /// be for.
+        workspace: WorkspaceId,
         base_url: Option<url::Url>,
         verification: Verification,
     },
@@ -75,11 +79,57 @@ enum Strategy {
 /// How a device session read from the profile is checked.
 enum Verification {
     Skipped,
-    /// The verifier, kept from the first session that verified so its keys
-    /// are not fetched on every read. One made for a session that did not
-    /// verify is dropped: it trusts the region and workspace that session
-    /// named, which a later login may correct.
-    On(OnceCell<Box<DeviceSessionVerifier>>),
+    On(SessionCheck),
+}
+
+/// How often a session whose JWT has expired, though the session itself has
+/// not, is refreshed. A clock further ahead than a token lasts would
+/// otherwise spend a refresh token on every call.
+const EARLY_REFRESH_SECS: u64 = 60;
+
+#[derive(Default)]
+struct SessionCheck {
+    /// Kept whether or not a session verified, because it limits how often
+    /// the signing keys are fetched. Replaced only when the saved session
+    /// names another region, as a later login may.
+    verifier: RefCell<Option<DeviceSessionVerifier>>,
+    /// When a session was last refreshed because of its JWT's expiry.
+    refreshed_early_at: Cell<Option<u64>>,
+}
+
+impl SessionCheck {
+    /// The verifier for sessions of `workspace` in the region `session` was
+    /// saved with.
+    fn verifier(
+        &self,
+        workspace: WorkspaceId,
+        session: &Token,
+    ) -> Result<DeviceSessionVerifier, AuthError> {
+        let region = session.region().ok_or(stack_auth::NotAuthenticated)?;
+        let crn = Crn::new(Region::new(region)?, workspace);
+        let mut kept = self.verifier.borrow_mut();
+        if let Some(verifier) = kept.as_ref().filter(|verifier| *verifier.crn() == crn) {
+            return Ok(verifier.clone());
+        }
+        let verifier = DeviceSessionVerifier::new(crn, WasiAuthTransport)?;
+        *kept = Some(verifier.clone());
+        Ok(verifier)
+    }
+
+    /// Whether a session may be refreshed early now, recording that it was.
+    fn refresh_early(&self) -> bool {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let held = self
+            .refreshed_early_at
+            .get()
+            .is_some_and(|at| now >= at && now - at < EARLY_REFRESH_SECS);
+        if !held {
+            self.refreshed_early_at.set(Some(now));
+        }
+        !held
+    }
 }
 
 thread_local! {
@@ -162,13 +212,21 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
             if workspace_dir.is_empty() {
                 return Err(malformed("the strategy config's workspace_dir is empty"));
             }
+            let workspace = workspace_dir
+                .rsplit('/')
+                .next()
+                .and_then(|id| WorkspaceId::try_from(id).ok())
+                .ok_or_else(|| {
+                    malformed("the strategy config's workspace_dir does not name a workspace")
+                })?;
             Strategy::DeviceSession {
                 workspace_dir,
+                workspace,
                 base_url: parse_base_url(base_url)?,
                 verification: if skip_token_verification {
                     Verification::Skipped
                 } else {
-                    Verification::On(OnceCell::new())
+                    Verification::On(SessionCheck::default())
                 },
             }
         }
@@ -204,9 +262,10 @@ pub fn token(handle: &[u8]) -> Result<Vec<u8>, u32> {
                 .map_err(|e| fail_auth(&e)),
             Strategy::DeviceSession {
                 workspace_dir,
+                workspace,
                 base_url,
                 verification,
-            } => cached_device_token(workspace_dir, base_url, verification),
+            } => cached_device_token(workspace_dir, *workspace, base_url, verification),
         }
     })
 }
@@ -218,6 +277,7 @@ pub fn token(handle: &[u8]) -> Result<Vec<u8>, u32> {
 /// token it refused, and only `refresh` runs under the profile lock.
 fn cached_device_token(
     workspace_dir: &str,
+    workspace: WorkspaceId,
     base_url: &Option<url::Url>,
     verification: &Verification,
 ) -> Result<Vec<u8>, u32> {
@@ -233,25 +293,16 @@ fn cached_device_token(
     if token.is_expired() {
         return Err(STATUS_AUTH_REFRESH_REQUIRED);
     }
-    if let Verification::On(kept) = verification {
-        verify_session(kept, &token).map_err(|e| fail_auth(&e))?;
+    if let Verification::On(check) = verification {
+        let verifier = check
+            .verifier(workspace, &token)
+            .map_err(|e| fail_auth(&e))?;
+        if verifier.is_expired(&token) && check.refresh_early() {
+            return Err(STATUS_AUTH_REFRESH_REQUIRED);
+        }
+        let _ = block_on(verifier.verify(&token)).map_err(|e| fail_auth(&e))?;
     }
     Ok(token.access_token().as_str().as_bytes().to_vec())
-}
-
-fn verify_session(
-    kept: &OnceCell<Box<DeviceSessionVerifier>>,
-    session: &Token,
-) -> Result<(), AuthError> {
-    if let Some(verifier) = kept.get() {
-        return block_on(verifier.verify(session)).map(drop);
-    }
-    let verifier = DeviceSessionVerifier::new(session, WasiAuthTransport)?;
-    let verified = block_on(verifier.verify(session)).map(drop);
-    if verified.is_ok() {
-        let _ = kept.set(Box::new(verifier));
-    }
-    verified
 }
 
 /// Called only after Go acquires the profile lock. Building from the store
@@ -262,6 +313,7 @@ pub fn refresh(handle: &[u8]) -> Result<Vec<u8>, u32> {
         let items = items.borrow();
         let Strategy::DeviceSession {
             workspace_dir,
+            workspace,
             base_url,
             verification,
         } = items.get(&id).ok_or_else(no_strategy)?
@@ -270,10 +322,17 @@ pub fn refresh(handle: &[u8]) -> Result<Vec<u8>, u32> {
         };
         let store = ProfileStore::new(workspace_dir);
         let mut builder =
-            DeviceSessionStrategy::with_workspace_store(store).transport(WasiAuthTransport);
-        if matches!(verification, Verification::Skipped) {
-            builder = builder.skip_token_verification();
-        }
+            DeviceSessionStrategy::with_workspace_store(store.clone()).transport(WasiAuthTransport);
+        builder = match verification {
+            Verification::Skipped => builder.skip_token_verification(),
+            Verification::On(check) => {
+                let session: Token = store.load_profile().map_err(|e| fail_profile(&e))?;
+                let verifier = check
+                    .verifier(*workspace, &session)
+                    .map_err(|e| fail_auth(&e))?;
+                builder.verifier(&verifier)
+            }
+        };
         if let Some(url) = base_url {
             builder = builder.base_url(url.clone());
         }

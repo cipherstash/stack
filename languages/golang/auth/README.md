@@ -94,8 +94,17 @@ how many users' CTS tokens an OIDC strategy keeps (1024 unless set), sized to
 the users it serves within a CTS token's lifetime.
 
 Every strategy verifies a token before returning it: signed by the CTS for the
-workspace's region, unexpired, and for the expected workspace. One that fails is
-`ErrConfig` with the diagnostic code `stack_auth::invalid_token`. `WithBaseURL`
+workspace's region, unexpired, and for the expected workspace. That is the CRN's
+workspace for an access key or OIDC, and the store's own for a device session.
+With no access key set, `Auto` uses the current workspace and ignores the one
+`CS_WORKSPACE_CRN` names.
+
+A token that fails is `ErrConfig`, with the diagnostic code
+`stack_auth::workspace_mismatch` for a genuine token of another workspace and
+`stack_auth::invalid_token` for the rest. Verifying fetches the signing keys from
+the region's CTS, even with `WithBaseURL` set or a fresh saved session. When they
+cannot be fetched the error is `ErrTransport`, which can be retried; `ErrConfig`
+means something needs correcting. `WithBaseURL`
 and `CS_CTS_HOST` change where tokens are requested, never which CTS is trusted,
 so a local mock's tokens are refused unless the strategy is given
 `WithSkipTokenVerification()`. That trusts whatever the auth URL returns: use it
