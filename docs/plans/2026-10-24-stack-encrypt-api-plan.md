@@ -58,7 +58,7 @@ decision.
 | Access intelligence | The record of who retrieved which key, and for which value, built from ZeroKMS's log of key retrievals. Labels are what make the record useful |
 | Binding | A part of the context that ties a ciphertext to its row, such as a row ID. It is in the stored context and not in the query context. Passed as `Bind::new(..)` |
 | Claim | A binding whose value the key provider resolves from the caller's verified token, such as `sub`. The client names it and never sees the value. See [Claims the key provider resolves](#claims-the-key-provider-resolves) |
-| Cipher | The Rust connection to ZeroKMS, with credentials and the key provider: `Cipher::new()`. `cipher.keyset(..)` resolves a `Keyset`, and `cipher.decrypt(..)` opens values from any keyset it holds. Today `StackCipher` |
+| StackCipher | The Rust connection to ZeroKMS, with credentials and the key provider. `cipher.keyset(..)` resolves a `KeysetCipher`, and `cipher.decrypt(..)` opens values from any keyset it holds. The name stays until `stack-encrypt` is renamed `recipher` |
 | Ciphertext | One encrypted value, as the Rust `Ciphertext` type. It is stored as bytes, or as Base64 text |
 | Conformance profile | A named, versioned set of test cases for one area, such as `record-contexts-v1`. Rust and Go run the same cases. The files are in `conformance/stack-encrypt/v1/` |
 | Context | Data that a ciphertext is tied to, such as a column name or a row ID. Decryption needs the same context. See [Context and AAD](#context-and-aad) |
@@ -68,7 +68,7 @@ decision.
 | Field reference | A constant the derive emits for each field of a record, such as `EncryptedMember::EMAIL`. It names the field, its plaintext type, its accessor, and its indexes. A typed query starts from it |
 | Guest | The Rust engine compiled to WebAssembly. The Go SDK runs it inside the Go process |
 | Key tag | The HMAC ZeroKMS returns with a data key. A reader must present it to get the key again. Stack Encrypt binds it into every leaf's AAD |
-| Keyset | A set of keys in ZeroKMS. Every data key belongs to one keyset. A tenant can have its own keyset. In Rust, `Keyset` is also the handle bound to one keyset, which encrypt and query calls take. Today `KeysetCipher` |
+| Keyset | A set of keys in ZeroKMS. Every data key belongs to one keyset. A tenant can have its own keyset. In Rust, `KeysetCipher` is the handle bound to one keyset. Encrypt and query calls take it |
 | Leaf | One sealed value inside a stored record or document: the unit the AEAD encrypts, with its own data key and AAD |
 | Label | A named, typed fact added to a stored value's key tag after encryption, such as `row_id` or `written_by`. ZeroKMS verifies it and logs it. It restricts no reader. See [Labels](#labels) |
 | Key header | The Base64 field `h` of an EQL payload: the header version, the keyset ID, the IV, and the key tag, as the v4 JSON document stores them today. `label_tag` rewrites it. A bare `Ciphertext` keeps the same facts inside its envelope |
@@ -106,17 +106,16 @@ that `npx stash auth login` writes. Every encryption uses one keyset. A
 program can use the client's default keyset, or select another by name or
 ID.
 
-The connection is a `Cipher`. A keyset resolved on it is a `Keyset`,
-and every encrypt and query call takes a `&Keyset`. Decrypt takes a
-`&Cipher` or a `&Keyset`, because a stored value names its own keyset.
+The connection is a `StackCipher`. A keyset resolved on it is a
+`KeysetCipher`, and every encrypt and query call takes a `&KeysetCipher`.
+Decrypt takes a `&StackCipher` or a `&KeysetCipher`, because a stored
+value names its own keyset.
 
 ```rust
-use stack_encrypt::{kms::IdentifiedBy, Cipher, Keyset};
+use stack_encrypt::{kms::IdentifiedBy, StackCipher};
 
-// Not on `next` yet: the names. Today `Cipher` is `StackCipher` and
-// `Keyset` is `KeysetCipher`.
-let cipher = Cipher::new().await?;
-let keyset: Keyset = cipher.default_keyset();
+let cipher = StackCipher::with_detected_credentials().await?;
+let keyset = cipher.default_keyset();
 // Not on `next` yet: the `IdentifiedBy::name` and `IdentifiedBy::uuid`
 // constructors. `name` checks the name, so it returns a `Result`.
 let tenant = cipher.keyset(IdentifiedBy::name("acme")?).await?;
@@ -1583,9 +1582,9 @@ argument](#other-rules). This item records only the work.
   `CipherScope` in the owned API both reduce to a connection and an
   optional keyset ID. The naming review of 8 November 2026 replaced both
   with one borrowed value, `CipherRef<'c, K>`, built by `From<&Cipher>`
-  and `From<&Keyset>`. The entry points take `impl Into<CipherRef>`, and
-  the Go guest builds one from its keyset selector. A `Keyset` reference
-  refuses a foreign leaf with `ForeignKeyset`. A `Cipher` reference opens leaves from any keyset the client has.
+  and `From<&KeysetCipher>`. The entry points take `impl Into<CipherRef>`, and
+  the Go guest builds one from its keyset selector. A `KeysetCipher` reference
+  refuses a foreign leaf with `ForeignKeyset`. A `StackCipher` reference opens leaves from any keyset the client has.
   Done, in the second pull request for #1488.
 - **Tracked in.** Issue #1488 is open. Its sub-issue #1662 is the chain removal, done in pull request #1666. Issue #1120 is closed. Pull request #1504 is merged and added the record pairs.
 - **Finished when** these are all true:
@@ -1780,7 +1779,9 @@ table.
 
 - **What to build.** The renames. Each is a breaking change to the Rust
   API and none changes the stored format.
-  - `StackCipher` becomes `Cipher`, and `KeysetCipher` becomes `Keyset`.
+  - `StackCipher` and `KeysetCipher` keep their names until
+    `stack-encrypt` is renamed `recipher`. `StackCipher` gets its new name
+    with that rename. Decided on 24 December 2026.
   - In Go, `Client` becomes `Cipher`, with `NewCipher`, and the
     keyset-bound `Cipher` becomes `Keyset`.
   - `CipherScope` and `dynamic::Scope` are replaced by one `CipherRef`. Done.
@@ -1803,8 +1804,8 @@ table.
 - **Done already.** `OpSpec` is `Op`. `CipherScope` and `dynamic::Scope`
   are `CipherRef`. `scope = ".."` replaced `context = ".."` (#1504).
   `ContextExtension` is gone. The rest are still the old names:
-  `StackCipher`, `KeysetCipher`, the Go `Client` and `Cipher`, `Label`,
-  a public `Request`, `op::QueryTerm` and `LabelledTarget`.
+  the Go `Client` and `Cipher`, `Label`, a public `Request`,
+  `op::QueryTerm`, and `LabelledTarget`.
 - **Tracked in.** Issue #1489 is open for naming and packaging. Issue #1663 is open for `Label`, and on hold: the context naming work may give the declared path, which `Label` holds today, a new name and mode, so it is not renamed or removed until that settles. Issues #1116 and #1307 are open for the Go names. Pull request #1504 is merged.
 - **Finished when** no old name remains in the public API, the examples
   in [Target state](#target-state) compile under the new names, and the
@@ -2114,8 +2115,8 @@ renames.
 
 | Name | Decision |
 | --- | --- |
-| `Cipher`, `Keyset` | The connection, today `StackCipher`, and the handle bound to one keyset, today `KeysetCipher`. Decrypt through a `Cipher` opens values from any keyset it holds. The clash with Vitamin C's `Cipher` trait is accepted. Go renames to match: `encrypt.Client` becomes `Cipher`, with `NewCipher`, and the keyset-bound `encrypt.Cipher` becomes `Keyset` |
-| `CipherRef<'c, K>` | One borrowed value for both paths, a connection and an optional keyset ID, built by `From<&Cipher>` and `From<&Keyset>`. Replaces the `CipherScope` trait and the `dynamic::Scope` enum. A design decision, not only a name |
+| `StackCipher`, `KeysetCipher` | The connection, and the handle bound to one keyset. Both keep their names until `stack-encrypt` is renamed `recipher`. `StackCipher` gets its new name with that rename. Decided on 24 December 2026. Decrypt through a `StackCipher` opens values from any keyset it holds. In Go, `encrypt.Client` becomes `Cipher`, with `NewCipher`, and the keyset-bound `encrypt.Cipher` becomes `Keyset`. Step 1.8 of the one-walk plan settles the Go names |
+| `CipherRef<'c, K>` | One borrowed value for both paths, a connection and an optional keyset ID, built by `From<&StackCipher>` and `From<&KeysetCipher>`. Replaces the `CipherScope` trait and the `dynamic::Scope` enum. A design decision, not only a name |
 | `Plan` | A record's declaration as data. `TargetDefinition` is dropped |
 | `Plan::scope(..).fields(..)`, `encrypt_index`, `passthrough`, `query`, `pick!` | Removed. The hand-built plan builder, settled on 4 October 2026, goes with the structural API. The derive emits the combinators, and `Planned` lowers a data plan to them (ADR-0007, amended 9 November 2026). `EncryptionPlan::record(..).field(..)` is dropped |
 | `Label`, `label`, `labels`, `label_tag` | The key tag fact and its operations. The old context path type of that name, a field's declared scopes as `users/email`, is removed: those are `Scope` parts. Go's `ContextLabel()` goes with it |
