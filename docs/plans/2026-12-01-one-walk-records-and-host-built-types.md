@@ -446,7 +446,8 @@ Decisions from the spike, of 2 to 5 December 2026:
 - `Cipher` is the only cipher trait. A tree is sealed with a closure, as it
   is opened.
 - The AES-256-GCM cipher is in `stack-encrypt`, as crate-private
-  functions, not a trait. The stored layout of a leaf is with it.
+  functions, not a trait. The stored layout of a leaf is with it. The
+  nonce generator is seeded once for each call, not once for each leaf.
   `recipher-aead` has no encryption primitive and no key. It has the tree
   format, the walk, and the `Cipher` trait. Nothing here depends on
   `vitaminc-encrypt` 0.10.
@@ -1658,13 +1659,13 @@ Neither of the first two experiments checked these:
 ## Checks to make first
 
 Three checks decide which types step 1.6 covers, and whether step 1.7 can
-remove the resolver. Steps 1.1 to 1.5 do not wait for them.
+remove the resolver. The steps before step 1.6 do not wait for them.
 
 | Check | What is known |
 |---|---|
 | A JSON search type built in Go or TypeScript | The hard case. `packages/eql/crates/eql-bindings/src/v4/json_tree.rs` is 1,050 lines, about 880 of them outside tests. Today's tree has nothing to build the type from. See below |
 | The order types: `ob`, `op`, and `between` with its two terms | A second kind of term, and a query of two terms. The check needs only today's tree and the experiment's deserializer |
-| `TextSearch` | Its filter is the filter of `TextMatch`, with one difference: text that gives no token. See below. The check needs only today's tree and the experiment's deserializer |
+| `TextSearch` | Its filter is the filter of `TextMatch`, and the check covers a value that is built from three terms. The check needs only today's tree and the experiment's deserializer |
 
 Each check is done when the host type builds the bytes Rust builds.
 
@@ -1707,52 +1708,6 @@ So the check has two parts, in this order:
 
 If the JSON check fails, step 1.6 still covers every other type. Step 1.7
 and phase 2 then wait, and this plan is revised with what the check found.
-
-### The `TextSearch` check
-
-`TextSearch` and `TextMatch` build a filter the same way. Both use EQL's
-match options (`packages/eql/crates/eql-bindings/src/encryption.rs:472` and
-`:517`), and both write the positions as the same list (`:443`). The two
-filters have one JSON schema
-(`packages/eql/crates/eql-bindings/src/v4/mod.rs:126`).
-
-The types differ only for text that gives no token: empty text, one letter,
-or separators alone.
-
-| Type | Text that gives no token |
-|---|---|
-| `TextMatch` | Refused with `EmptyTermText` (`encryption.rs:434`) |
-| `TextSearch` and `TextSearchOre` | Stored with an empty filter (`encryption.rs:498`) |
-
-The rustdoc gives a reason (`v4/mod.rs:104`). `=` and `<` still find a
-search value through `hm` and its order term. A `TextMatch` value with an
-empty filter is a row that no operator can find.
-
-That difference is wrong. A match filter is built the same way in every EQL
-type, whatever other terms the type has. A rule that depends on the other
-terms would tie the match operator to them. A query would then have to
-combine two terms, and that breaks the usual pattern of an EQL query.
-
-The one rule is that both types store the empty filter. Stack Encrypt
-already stores such text that way
-(`packages/stack-encrypt/src/sem/mod.rs:1357`). The refusal is in
-`eql-bindings` alone.
-
-The rule changes no query. EQL finds a stored filter only when it contains
-the query's filter. A query that Stack Encrypt builds never has an empty
-filter: the query refuses text that gives no token (`v4/mod.rs:113`). So no
-such query finds a stored empty filter.
-
-A query operand built by hand needs a second change. Before G8, an
-`eql_v4.query_text_match` operand with `"bf": []` was accepted, where the
-search query domains raise on such an operand. With stored empty filters,
-that operand would find the `TextMatch` values that store one. So G8 also
-makes `query_text_match` raise on an empty filter. A match query's filter
-is then never empty, in any type and from any producer.
-
-G8 of the groundwork changes the Rust types, so the host types have one
-rule to copy. The check then covers a value that is built from three
-terms.
 
 ## Crate layout
 
@@ -1943,7 +1898,7 @@ aad.rs
 `typed.rs` (1,647 lines) is the decrypt side. It is split into `decrypt/`.
 
 The AES cipher and the stored layout of a leaf are not in this tree. They
-moved to `stack-encrypt` in step 1.4.
+are in `stack-encrypt`.
 
 ### The order of the modules
 
@@ -2011,128 +1966,24 @@ second dependency.
 | Old | New | Reason |
 |---|---|---|
 | The `target` module | Removed | "Target" is a glossary word for a type. The module has 13 files on about six subjects |
-| `sem` | `index` (done on `next`) | The glossary has "index" and "term". It has no "SEM" |
+| `sem` | `index` | The glossary has "index" and "term". It has no "SEM" |
 | `op` | `operator` | The whole word |
 | `contexts` | `context::display` | It shows contexts |
 | `json/derive.rs` | Four files in `index/json/` | In this crate "derive" means the macro |
-| `typed`, `encrypt_sink`, `container`, and `walk`, in `recipher-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` (done on `next`) | Each new name says what the file has |
+| `typed`, `encrypt_sink`, `container`, and `walk`, in `recipher-aead` | `decrypt`, `encrypt::sink`, `seal::node`, and `decrypt::walk` | Each new name says what the file has |
 
 ### What the layout costs
 
-- **Public paths change.** `sem::*` and `json::*` moved on `next`, to
-  `index::*` and `index::json::*`. `field_reference` becomes
+- **Public paths change.** `sem::*` becomes `index::*`, `json::*` becomes
+  `index::json::*`, and `field_reference` becomes
   `query::field_reference`. `eql-bindings` uses all three.
 - **The root loses 68 names.**
 - **Both designs exist for a time.** Today's combinators stay in
   `target/operations.rs` until they are deleted. New index code goes into
-  `index/`, never into `target/`. Step 1.4 did not follow this layout at
-  first. It put the operation of each index in `encrypt/operations/`, and
-  the index types in `target/index.rs`. #2161 moved the match index to
-  `index/matching/`. A layout pull request moves the rest, after the work
-  in flight is pushed.
-
-## Groundwork
-
-These pull requests do not change how a record is encrypted. Only G8
-changes a result that a caller gets.
-
-Each is labelled G, for groundwork, and a number. G1 to G9 have merged
-into `next`. Issue #2073 tracks this plan, with an issue for each item.
-
-| | What | Issue and pull request |
-|---|---|---|
-| G1 | The readability refactor of the dynamic record path | #2042, merged |
-| G2 | The AES-256-GCM cipher moves into `vitaminc-aead` | #2044, merged |
-| G3 | `vitaminc-normalize` moves into this repository | #2052, merged |
-| G4 | Long test blocks move to `tests.rs` files | #2064, #2055, merged |
-| G5 | The layout of `vitaminc-aead` | #2065, #2061, merged |
-| G6 | The layout of the shared modules of `stack-encrypt` | #2066, #2062, merged |
-| G7 | `vitaminc-prf` and `vitaminc-ore` move into this repository | #2067, #2057, merged. `cargo vet` needs three crates covered |
-| G8 | `TextMatch` stores the empty filter for text that gives no token | #2068, #2054, merged |
-| G9 | The prefix on `c` becomes `rc:1:`, and a reader accepts both prefixes | #2069, #2056: the reader, merged. The writer follows a release later |
-
-**G2, the AES cipher.** `vitaminc-aead` gets the parts of `vitaminc-encrypt`
-0.10 that this repository calls, behind an `aes` feature. The pull request
-also makes these changes:
-
-- The leaf format types become private to `vitaminc-aead`. The deprecated
-  `Aad` and `AadPiece` names are removed.
-- The AES backend no longer frees a copy of the plaintext without wiping
-  it. A seal that fails wipes its buffer.
-- A compiler flag chooses the RustCrypto backend for tests on a native
-  target. A Cargo feature did this before. CI runs the workspace's tests
-  with every feature on, so a feature would have changed the backend for
-  every test.
-- CI runs the tests of `vitaminc-aead` on `wasm32-wasip1`. That is the
-  target of the Go guests.
-- `aws-lc-rs` gets an audit in the `cargo vet` store, and the publisher of
-  `aws-lc-sys` is trusted.
-
-The cipher does not stay in `vitaminc-aead`. Its only caller outside tests
-is `stack-encrypt`. For each leaf, `stack-encrypt` builds an `Aes256Cipher`
-from that leaf's data key (`leaf_cipher`,
-`packages/stack-encrypt/src/cipher.rs`). So `stack-encrypt` wraps a one-key
-cipher inside a cipher of its own. Its own cipher picks a key for each
-leaf.
-
-Each new `Aes256Cipher` also seeds a random number generator from system
-entropy, once for each leaf. Step 1.4 moves the cipher into `stack-encrypt`.
-
-**G3, `vitaminc-normalize`.** The crate comes with its git history, at the
-code of its 0.10.0 release, as `vitaminc-aead` did
-(`docs/plans/2026-11-14-move-vitaminc-aead-into-the-stack.md`). The move
-changes no library code. One test changes, because it read the Debug output
-of an error that `vitaminc-aead` prints differently here.
-
-The crate's own changes are not in this step. They follow from the
-`vitaminc-aead` changes in the first pull request of step 1.4, so they go
-there. Every user of the API that changes is in this repository.
-
-#2052 also added the crate to the `cargo vet` and `cargo deny` store.
-
-**G4 to G6, the layout.** Each is a move with no change in behaviour:
-
-1. The long test blocks.
-2. `vitaminc-aead`.
-3. `error`, `context`, `value`, and `sealed`.
-4. `cipher/`.
-5. `index/`, renamed from `sem`.
-6. `__private`, with the derive.
-
-The rest of the layout comes with step 1.4: `encrypt/`, `decrypt/`,
-`query/`, and `dynamic/plan/`.
-
-**G7, the two crates of terms.** Equality terms are derived with
-`vitaminc-prf`. The order term sink is in `vitaminc-ore`.
-
-Both crates come with their git history, at the code of their 0.10.0
-release, as G3 did. This repository uses both at 0.10.0 from crates.io
-today (`Cargo.toml:172`). Both depend on `vitaminc-aead` and
-`vitaminc-normalize`. Those two crates are already here.
-
-The order schemes `clww-ore` and `ore-rs` come from `cipherstash/ore.rs`
-and depend on both crates. So the `[patch.crates-io]` table of each
-workspace that resolves them adds both, as it does for `vitaminc-normalize`.
-The EQL timing generator pins `vitaminc-ore` at `=0.10.0`
-(`packages/eql/tests/timing/ore_block_v2/ctgen/Cargo.toml:20`), so its
-table changes too. The `cargo vet` and `cargo deny` store covers both
-crates.
-
-The move changes no library code. The changes to their sinks come with
-step 1.4.
-
-**G8, one rule for a match filter.** `TextMatch` stores text that gives no
-token with the empty filter, as `TextSearch` and `TextSearchOre` do. The
-three types then have one filter type, `BloomFilter`. The type
-`SearchBloomFilter` is removed: it has not been in a release. A match query
-of such text is still refused.
-
-In EQL v4's SQL, `query_text_match` raises on an empty filter, as the
-search query domains do.
-
-G8 is the one groundwork item that changes a result. A Go program gets
-`ErrTerm` today when it stores such text in a `TextMatch` field. After G8,
-the value is stored.
+  `index/`, never into `target/`. The operations of the equality index and
+  the order indexes are in `encrypt/operations/`. Their index types are in
+  `target/index.rs`. A layout pull request moves them to `index/`. Where
+  `json_tree()` goes is open question 49.
 
 ## Phase 1: the record path
 
