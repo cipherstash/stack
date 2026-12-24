@@ -5,18 +5,6 @@ November 2026. The last check was against `next` at commit `e4990e49b`.
 This recommendation for review accompanies the
 [implementation plan](2026-10-24-stack-encrypt-api-plan.md).
 
-> **Partly replaced** by the one-walk plan
-> ([`2026-12-01-one-walk-records-and-host-built-types.md`](2026-12-01-one-walk-records-and-host-built-types.md)).
-> Read that plan for these three points:
->
-> - Since 8 December 2026, a plan is the serialized form of a declaration.
->   The record plan is being deleted, with `Planned`. So the rows `Plan`
->   and "`Plan`, `Planned` on the wire" of the glossary are history.
-> - Only the stored forms of the EQL types must stay compatible. So the
->   rule that "the stored format must not break" applies to them alone.
-> - `AsyncCipher` was deleted in step 1.4 of that plan, in PR #2090. The
->   section "Retire AsyncCipher" records the proposal.
-
 ## Contents
 
 - [Status](#status)
@@ -34,7 +22,6 @@ This recommendation for review accompanies the
   - [Frames and codecs](#frames-and-codecs)
   - [Normalisation and index adapters](#normalisation-and-index-adapters)
   - [Context encoding](#context-encoding)
-- [Retire AsyncCipher](#retire-asynccipher)
 - [Recommended public glossary](#recommended-public-glossary)
   - [Spellings already agreed](#spellings-already-agreed)
   - [Definition, layout, seal, and open](#definition-layout-seal-and-open)
@@ -59,7 +46,6 @@ operation contract is live, in use as the release candidate Go
   Vitamin C keeps the reusable cryptographic primitives.
 - Add one new crate, `stack-encrypt-format`, and rename `stack-kms` to
   `stack-zerokms`. Use modules, not crates, for the other boundaries.
-- Retire Vitamin C's `AsyncCipher` trait.
 - Adopt the public glossary for Rust. Keep the merged Go and SQL names for
   JSON.
 
@@ -88,8 +74,8 @@ are open for review. No crate has moved. No rename below is implemented.
   `release-plz.yml`), the Go guest, the EQL encryption test crate, and the
   `stack_encrypt::kms` re-export in `lib.rs`. The naming review of 8 November 2026 did not decide it. It belongs to the crate layout question. The plan keeps that question
   open.
-- From 7 November 2026, the stored format must not break. Moving codecs
-  and adapters between crates must keep the bytes that Go rc.3 writes.
+- From 7 November 2026, the stored forms of the EQL types must not break.
+  Moving codecs and adapters between crates must keep those bytes.
 
 ## Ownership rule
 
@@ -104,8 +90,8 @@ Moving code should remove duplicate abstractions. Moving code should not
 keep both public surfaces under new names.
 
 Dan's rule of 7 November 2026 applies. Code and APIs may change in ways
-that break callers, because this is a prototype. The stored format may
-not. Before deleting
+that break callers, because this is a prototype. The stored forms of the
+EQL types may not. Before deleting
 dependencies upstream, review the other consumers of Vitamin C that use
 them.
 
@@ -264,45 +250,6 @@ the query context, the stored context, and the required parts. Stack reuses that
 instead of inventing a second encoding that is not compatible. Provider
 policy stays a separate role.
 
-## Retire AsyncCipher
-
-Recommendation: remove Vitamin C's `AsyncCipher` trait and its helpers for
-executing application encryption, as the Stack executor takes over that
-work. `AsyncCipher` is the Vitamin C trait that seals and opens leaves
-asynchronously. Do not add a replacement public async cipher trait in
-Stack that covers every case.
-
-Stack already plans and groups the remote key operations, and then runs
-the cryptography locally and synchronously. Stack's current `MintedKeys`
-and `BoundKeys` implementations use synchronous operations of the leaf
-cipher. `AsyncCipher` models a different place to put the asynchronous
-work. The asynchronous boundary that matters is the provider and the
-public pending operation, with Stack controlling the batching.
-
-Stack does not use `AsyncCipher`. Vitamin C does use it, in these places
-in Vitamin C 0.8.0:
-
-- `aead/src/seal.rs`, `context.rs`, `typed.rs`, `walk.rs`, and
-  `normalize/src/terms.rs` expose or use async helpers;
-- `aead/src/lib.rs` re-exports the trait publicly;
-- `aead/src/encrypt_sink.rs` has an `AsyncCipher` bound and imports
-  `seal_all_async`;
-- the tests in `normalize/tests/known_answers.rs`, and the tests of the
-  modules above, implement the trait.
-
-This inventory was taken against 0.8.0. `next` has used 0.9 since #1501,
-so the inventory must be checked again before the work starts. To retire
-the trait:
-
-1. Move the tests that cover batching, ordering, failures, and
-   reconstruction with the code they test.
-2. Delete the retired trait and its helpers.
-3. Audit external consumers before the upstream release.
-
-Where useful, separate the internal capabilities for sealing leaves and
-opening leaves. Do not keep implementations that reject half of a
-combined trait.
-
 ## Recommended public glossary
 
 | Name or path | Meaning |
@@ -315,11 +262,9 @@ combined trait.
 | `EncryptInto`, `DecryptFrom` | Convenience traits for encryption directed by the target and decryption directed by the destination, with variants that take context |
 | `OpaqueEncode`, `OpaqueDecode` | Traits that represent a value as a single ciphertext |
 | `target::{EncryptTarget, DecryptSource}` | Declaration traits. The matching derives are re-exported at the crate root |
-| `Plan` | A record's declaration as data, built once, shared by the static and dynamic paths. Built by `Plan::scope(..).fields(..)`. Decided on 8 November 2026; `TargetDefinition` is dropped |
 | `Scope`, `Bind` | The context argument's two kinds of part, as the plan has them. Neither selects a keyset. The chain they build is the context input; there is no separate type |
 | `Query`, `Stored` | The two marker traits on term types: a value a query sends, and a stored index term. Today `op::QueryTerm` and `LabelledTarget` |
 | `Op` | The public dynamic operator enum, today `OpSpec` |
-| `Plan`, `Planned` on the wire | The two shapes a binding sends: a serialised `Plan` alone for checks, operator lists, and query plans, and a serialised `Planned` for encrypt, query, and decrypt. There is no `Request` type |
 | `encoding::{Base64Text, Base85Text}` | Validated encodings of arbitrary bytes. An EQL payload's key header `h` is Base64 and its ciphertext `c` is Base85; a bare ciphertext as text is Base64. Vitamin C owns them, decided on 8 November 2026, re-exported by Stack Encrypt and EQL. Which Vitamin C crate is still to be confirmed, probably a types crate that also holds key types |
 | `encoding::Base64Ciphertext` | The validated, encoded representation of an opaque ciphertext, and a supported field target. Valid encoding alone is not enough |
 | `provider` | Neutral provider contracts and capability bounds |
@@ -331,7 +276,6 @@ combined trait.
 Keep these agreed spellings:
 
 - `encryption_plan()`
-- `Planned::new(&plan, value)`, for a value under a plan that is data
 - `encrypt` and `encrypt_with_context`, where the field reference or the plan fixes
   the output type
 - `encrypt_into` and `encrypt_into_with_context`, where the caller names
@@ -418,8 +362,7 @@ same name. The internal engine types keep their names too.
    depend on it into Stack. Keep the frozen encodings and an acyclic
    graph. Move tests with their code.
 4. Complete the neutral provider extraction and the renaming of the
-   protocol package. Then retire Vitamin C's surface for asynchronous
-   application execution. The policy and routing contracts that Go needs
+   protocol package. The policy and routing contracts that Go needs
    must be handled before the final Go v0.1.0 release.
 5. Complete the public Rust trait and derive names, imports, and
    executable examples. The naming review renames four things in the released Go API. `Client`
