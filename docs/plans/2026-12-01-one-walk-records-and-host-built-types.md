@@ -1436,8 +1436,7 @@ constrain compatibility, so this data has no migration.
 ## What was checked
 
 Three experiments ran. The first two are on local branches. The third is
-draft PR #2043. None of them is for merging. PR #2043 was closed without
-merging.
+draft PR #2043. None of them is for merging.
 
 **One walk of a record.** Four tests, with no change to a trait in
 `vitaminc-aead`:
@@ -1454,7 +1453,7 @@ merging.
 
 | Check | Result |
 |---|---|
-| Go's and TypeScript's stored values against Rust's | The same bytes, once `c` is set aside. `c` is sealed under a new key each time. For `TextMatch`, Go sent EQL's match options through a test-only call, because Go's plan cannot send them yet (step 1.1) |
+| Go's and TypeScript's stored values against Rust's | The same bytes, once `c` is set aside. `c` is sealed under a new key each time. For `TextMatch`, Go sent EQL's match options through a test-only call |
 | Rust's decryption of a value Go built | The value opens |
 | A plan with no EQL type, on a value Rust built | The value opens, from the leaf inside `c` |
 | Query values against Rust's | The same bytes, with nothing set aside |
@@ -1464,8 +1463,8 @@ merging.
 The Go half needed no change in Rust. A plan field that lists
 `outputs: ["c", "eq"]` already comes back as a map with those two keys.
 
-**One declaration for encrypt, decrypt, and query (#2043).** The spike is
-built on #2042. The spike's code is in four files of
+**One declaration for encrypt, decrypt, and query (#2043).** The spike's
+code is in four files of
 `packages/stack-encrypt/src`: `target/declaration.rs`,
 `target/declaration/open.rs`, `target/declaration/query.rs`, and
 `dynamic/record/one_sink.rs`.
@@ -1487,10 +1486,8 @@ Each row compares the declaration with today's code, on the same input.
 
 Each of these is refused, in every call it applies to:
 
-- a missing field. The spike refused a field that the declaration does not
-  name too. Replaced on 5 December 2026: decrypt ignores such a field, and
-  the code of step 1.4 ignores it. Replaced on 18 December 2026: a record
-  of a declaration does not refuse a stored record that lacks a field. See
+- a missing field, and a field that the declaration does not name. The
+  design refuses neither: see
   [A row that comes back in part](#a-row-that-comes-back-in-part);
 - a changed context field, and another context;
 - a ciphertext moved to another field's place;
@@ -1512,46 +1509,10 @@ The spike needed two additions to `vitaminc-aead`, and no change to `Sink`,
 - `Option<S>` is a sink when `S` is one, so a field can have a sink or none.
 - `EncryptSink::into(place)` writes its tree into a place the caller lends.
 
-The spike does not cover:
-
-- match terms, order terms, and an operator whose query term is not the
-  stored term;
-- nulls, batches, and a plan's scopes and bindings with values;
-- the JSON queries, and the opening of a JSON document;
-- a derive that writes declarations;
-- `contexts()` without a run, and the kinds of error. Every refusal in the
-  spike is `Error::Aead`.
-
-The spike differs from today's code in four ways. Step 1.4 fixes the first
-three:
-
-- **Decrypt refuses a stored field that has no term.** Today's decrypt
-  ignores terms. This is wrong: a field with an index would not decrypt
-  from its ciphertext alone. The cause is that `Open::retrieve` takes the
-  whole stored output, term included
-  (`target/declaration/open.rs:69` in the spike). The spike rebuilds that
-  output from the stored map, and refuses a map with no `eq`
-  (`dynamic/record/one_sink.rs:567`). The term is then never read
-  (`open.rs:221`). Step 1.4 changes `Open` to take only the parts that
-  open.
-- **On encrypt, the value is walked before the context is checked.** Today
-  the context is checked first. Decrypt is not affected: the spike checks
-  the context before anything opens (`open.rs:196`). Step 1.4 checks the
-  caller's context before the walk. See [The order of the
-  checks](#the-order-of-the-checks).
-- **A typed `JsonPlaintext` is written to text and parsed again.** Today's
-  JSON operation reads it in place. The spike also turns a map from a
-  language binding into a frame, and then into a `serde_json::Value`
-  (`target/declaration.rs:472`). Step 1.4 removes both copies. A typed
-  `JsonPlaintext` contains a parsed document. `next` hands that document
-  to the JSON tree directly.
-- **A function that returns a declaration has to state the type of its
-  query term in its return type.** This is open question 24.
-
 ### The order of the checks
 
-These are the checks of a context, in the spike and today. Each runs before
-a key is requested:
+A context is checked before any key is requested. These are the checks of
+a context in the older code:
 
 - no scope or binding is empty;
 - a field with a term has a scope to derive the term under;
@@ -1559,47 +1520,29 @@ a key is requested:
 - for a record whose context is a field: the field is present, with a label
   as its value.
 
-With the context components of 8 December 2026, the first check is that
-no partition and no bind is empty. The second check is gone: a term needs
-a path, and a declaration with no path does not compile.
+In a declaration, the compiler makes the first two checks. A value from
+the caller cannot be empty, by its type. A term needs a path, and a
+declaration with no path does not compile.
 
-In the spike's encrypt, `run` walks the value first. These checks run
-afterwards, in the finishing step (`target/declaration.rs:231`). The
-effects of that order:
+The caller's context is checked before the walk. A context read from a
+record's field can only be checked after the walk, because the walk is
+what reads it.
 
-- **Security.** When the context is refused, nothing is sealed or returned.
-  No key is requested either. This is as today. But the plaintext has
-  already been copied into the staged value. The staged value is wiped
-  when it is dropped.
+The check of the key descriptor runs after the walk, in the finishing
+step. A partition and a bind are in the descriptor, so a long value from
+the caller can make it too long (`Error::DescriptorTooLong`). This refusal
+goes when a partition and a bind move to key request items (#1566).
+
+A check after the walk has these effects:
+
+- **Security.** When the context is refused, nothing is sealed or
+  returned. No key is requested either. But the plaintext has already been
+  copied into the staged value. The staged value is wiped when it is
+  dropped.
 - **Speed.** A call that is refused for its context pays for one walk.
   Other calls are unchanged.
 - **Correctness.** When both the plaintext and the context are wrong, the
-  error is about the plaintext. Today it is about the context.
-
-A context read from a record's field can only be checked after the walk,
-because the walk is what reads it. Every other check can come first. So
-step 1.4 checks the caller's context before the walk, and checks a context
-field after it.
-
-Since 17 December 2026, a value from the caller cannot be empty, by its
-type. So the first check is made by the compiler. Two checks of a value
-from the caller still run in the fold, after the walk and before any key
-is requested. They are open, not decided:
-
-- **The key descriptor fits in a ZeroKMS request.** A partition and a bind
-  are still in the descriptor, so a long value from the caller can make it
-  too long (`Error::DescriptorTooLong`). This refusal goes when a partition
-  and a bind move to key request items (#1566).
-- **The value of a label has a form in a frame** (`label_kind`). Text,
-  bytes and an integer each have one. A value of a type of the caller's
-  own may not.
-
-Replaced on 17 December 2026: both are decided. The compiler refuses a
-label whose value has no stored form, so no public call is refused with
-`label_kind` after the walk. That check is built in PR #2131, item 5 of
-the stack in [1.4 One walk: declarations](#14-one-walk-declarations). It
-was merged on 20 December 2026. The check of the key descriptor stays after the walk
-until #1566.
+  error is about the plaintext.
 
 ### A row that comes back in part
 
@@ -1611,9 +1554,6 @@ Today decrypt goes through the plan's fields
 
 - a missing field that is `"null": "sql"` opens as a null;
 - any other missing field is refused with `FieldMissing`.
-
-The spike refuses any record whose number of fields differs, with
-`Error::Aead` (`target/declaration/open.rs:590`).
 
 The rule for this plan: decrypt opens the fields that are there. The output
 has an entry for each of them, and none for a missing field. The output
@@ -1629,9 +1569,8 @@ type then decides:
 A type that maps a row for an ORM is the place for a "not selected" state.
 Stack Encrypt does not define one.
 
-The rule is in the code of a record of a declaration since 18 December
-2026 (#2125). The record opens the fields that the stored record has,
-and requests a key for those only. The opened map has no entry for a
+A record of a declaration follows the rule. The record opens the fields
+that the stored record has, and requests a key for those only. The opened map has no entry for a
 missing field. A stored record with no field of the record opens to an
 empty map, and requests no key. Each row of `sequence().each(record()..)`
 follows the rule on its own.
@@ -1645,8 +1584,7 @@ does not name is ignored, also when it is there twice.
   `Option` type. Decided on 19 December 2026. The type of the field
   decides, through a hidden method of `Decrypt` (`missing_field`): an
   alias or a full path of `Option` gets `None` too. The derive refuses
-  any other missing field, with `Error::OpenedType`. Before, the derive
-  refused a missing `Option` field too.
+  any other missing field, with `Error::OpenedType`.
 - A frame has the entries that were opened.
 - The older plan's decrypt (`dynamic/record.rs`) is not changed. That
   decrypt still refuses a missing field that is not `"null": "sql"` with
