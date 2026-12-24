@@ -182,8 +182,11 @@ overrides:
   # bug (possible RCE); raised to 0.35.5 (published 2026-09-27).
   'sharp@<0.35.5': '0.35.5'
   # #303 GHSA-6jpm-p5cq-9q44 / CVE-2026-140012 — terser >=5.0.0 <5.51.3, patched
-  # 5.51.3 (published 2026-11-20). Reached only as vite's optional peer, which
-  # nothing declares directly, so an in-range update cannot move it.
+  # 5.51.3 (published 2026-11-20). It was in the tree only as vite's optional
+  # peer, which nothing here declares or uses. This entry rewrites that peer
+  # range, so pnpm no longer installs terser at all. Keep the entry: without it
+  # a re-resolve can bring a vulnerable terser back. Remove it once vite's own
+  # peer range starts at 5.51.3 or later.
   'terser@>=5.0.0 <5.51.3': '5.51.3'
 
 # Supply-chain hardening — see skills/stash-supply-chain-security/
