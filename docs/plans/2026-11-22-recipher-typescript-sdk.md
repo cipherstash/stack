@@ -71,7 +71,7 @@ uses the current name. The Rust crates of the TypeScript SDK are named
 - [Phases](#phases)
 - [Packages and build targets](#packages-and-build-targets)
 - [The core](#the-core)
-- [Context: policies, labels and partitions](#context-policies-labels-and-partitions)
+- [Context: paths, partitions, and binds](#context-paths-partitions-and-binds)
 - [Values](#values)
 - [The EQL extension](#the-eql-extension)
 - [Credentials, keysets and audit metadata](#credentials-keysets-and-audit-metadata)
@@ -146,7 +146,8 @@ In scope, for the core:
 - A record: fields that are encrypted, indexed or passed through.
 - Stack Encrypt's indexes (`eq`, `match`, `ore`, `ope`) and the query
   terms for them.
-- The parts of a context: policies, labels and partitions.
+- A context: paths, partitions, binds, and labels. Policies, when Stack
+  Encrypt has them.
 - Nulls, credentials, keysets and audit metadata.
 - Every profile of `conformance/stack-encrypt` that needs no EQL type.
 
@@ -179,17 +180,18 @@ is in three phases, and the first starts now.
 | Phase | Starts | What it builds |
 |---|---|---|
 | 1 | Now | Everything that needs no context from the caller. The core first: values, records, query terms, credentials and the wasm build. Then the EQL extension, and a pre-release of both on npm. |
-| 2 | Not decided | Labels and partitions, a value with a context, and the policies Stack Encrypt has. |
+| 2 | Not decided | Partitions and binds, the labels of them, and the policies Stack Encrypt has. |
 | 3 | When the issues that change stored bytes are closed | Refinements, the first stable release and, when `recipher-compat` exists, the adapters. |
 
 [Order of work](#order-of-work) lists the steps of each phase.
 
 ### What phase 1 leaves out
 
-A phase 1 value has no parts. A value encrypted alone has no context. A
-record field's context is its field path: the record's name and the
-field's name. So phase 1 has no `.withContext`, no `with(..)`, no part
-declared in a record and no `.partition`.
+A phase 1 context is a path, and nothing else. A value encrypted alone
+has no context. A record field's path is the record's name and the
+field's name. A field type with no record states its own path. So phase 1
+has no `.partition`, no `.bind`, and no `withPartition`, `withBind`, or
+`expect` on a call.
 
 Two forms may keep their stored bytes in a later build: a value with no
 context, and a value whose whole context is a path. That is open.
@@ -227,7 +229,8 @@ Encrypt. The language adapter works around neither:
 What phase 2 waits for is open. These open issues change a context:
 
 - **#1663**: the `Label` struct and `IntoLabel` go.
-- **#1566**: a value's parts go to ZeroKMS as named key request items.
+- **#1566**: a value's partition and bind go to ZeroKMS as key request
+  items.
 
 A policy also needs ZeroKMS to check it. Phase 2 offers each policy when
 Stack Encrypt and ZeroKMS have it. #1683 is to be rewritten for that.
@@ -799,8 +802,8 @@ and a value. One argument is a value with no type.
 const email = await keyset.encrypt(User.email, "ada@example.com").unwrap();
 const address = await cipher.decrypt(User.email, email).unwrap();
 
-// A field type with no record.
-const Note = recipher.encrypted(kinds.string);
+// A field type with no record. It states its own path.
+const Note = recipher.encrypted(kinds.string).path("notes");
 const note = await keyset.encrypt(Note, "buy milk").unwrap();
 
 // A value with no type.
@@ -813,13 +816,11 @@ const sealed = await keyset.encrypt("a secret message").unwrap();
   in a whole record, and either call decrypts it.
 - **A field type needs no record.** The builder that makes a record's
   fields also makes a type for one call. The type can be written in the
-  call: `keyset.encrypt(recipher.encrypted(kinds.string), "buy milk")`.
-- **An index needs a context.** A field type with an index and no record
-  has no context. The call takes one: `.withContext(..)`, before the
-  `await`. The compiler requires it. In Rust, a ciphertext with terms does
-  not compile with no context either. The language adapter takes no
-  context yet: see
-  [Context](#context-policies-labels-and-partitions).
+  call: `keyset.encrypt(recipher.encrypted(kinds.string).path("notes"), "buy milk")`.
+- **A field type needs a path.** A field type with no record states its
+  path, as `Note` does. The call takes no context. A field type with no
+  path does not compile, as a ciphertext with no path does not compile in
+  Rust. See [Context](#context-paths-partitions-and-binds).
 - **Every call returns the same form.** A value with no type is short
   for `keyset.encrypt(recipher.encrypted(), value)`: an encrypted field
   with no kind and no index. So it returns the field's map, `{ c }`, as
@@ -909,7 +910,7 @@ const byEmail = await keyset.query(User.email, eq("ada@example.com")).unwrap();
   a tree in the second phase of the plan for one walk. Until then, a query
   type is a function of a term's bytes.
 - **Any field type takes a query.** `User.email` has its context. A field
-  type with no record takes a context on the call, as encrypt does.
+  type with no record has the context that it states, as for encrypt.
 - **A term is opaque bytes**, byte-equal to the term Rust derives. An
   equality term compares with `=`. `OreTerm.compare` orders two terms in
   TypeScript.
@@ -938,95 +939,160 @@ const byEmail = await keyset.query(User.email, eq("ada@example.com")).unwrap();
   one.
 - **Each call returns a pending result.** Awaiting it runs the call and
   gives a `Result`. `.audit`, `.withCredential`, and `.signal` set up
-  the call. They come before any `Result` method. Phase 2 adds `.withContext`
-  and `.partition` to the same object, so it changes no phase 1 call. See
+  the call. They come before any `Result` method. Phase 2 adds
+  `withPartition`, `withBind`, and `expect` to the same object, so it
+  changes no phase 1 call. See
   [Results and errors](#results-and-errors).
 
-## Context: policies, labels and partitions
+## Context: paths, partitions, and binds
 
-This section is phase 2.
+This section is phase 2. Paths are in phase 1. A context follows the
+Rust declaration design: see
+[A declaration](2026-12-01-one-walk-records-and-host-built-types.md#a-declaration)
+in the plan for one walk. These parts follow it: the three context
+components, labels, the values the caller gives, and the calls. Two parts
+are still open, because the Rust design does not have them: policies,
+and a partition or a bind read from a field.
 
-A context is a field path and a list of named parts. A part is one of
-three kinds:
+A context has three kinds of context component:
 
-- A **policy** restricts who can read a value. ZeroKMS checks it.
-- A **label** is a fact that is safe to show, such as a row ID. It proves
-  a value was written for that row. It restricts no reader.
-- A **partition** splits data into groups, such as tenants. It keeps one
-  group's values and search terms apart from another's. It restricts no
-  reader.
+- A **path** says what the value is. Paths nest: `users`, then `email`.
+  The declaration always gives the path. The caller never does.
+- A **partition** splits data into groups, such as tenants. A ciphertext
+  and its search terms are under it. It is a `tenantId(..)`.
+- A **bind** ties one ciphertext to one value, such as the ID of a row. A
+  ciphertext is under it. A search term never is. It is a `uniqueId(..)`.
 
-The built-in parts have Stack Encrypt's wire names:
+The declaration states each one, as a step of a field type: `.path(..)`,
+`.partition(..)`, and `.bind(..)`. A record states a partition and a bind
+for every field. The rules are Stack Encrypt's:
 
-| TypeScript | Wire name | Kinds |
-|---|---|---|
-| `notBefore(date)` | `not_before` | policy, label |
-| `notAfter(date)` | `not_after` | policy, label |
-| `forSub` | `for_sub` | policy |
-| `forTenant` | `for_tenant` | policy, partition |
-| `tenantId(value)` | `tenant_id` | label, partition |
-| `recordId(value)` | `record_id` | label |
-| `note(value)` | `note` | label |
+- **One order.** The paths come first, then the partition, then the bind.
+- **A path first.** A partition or a bind needs a path before it.
+- **One of each.** A declaration has one partition and one bind at most.
+- **A query has no bind.** A query takes the partition only.
+- **A passthrough field has no context.**
+- **No kind of the application's own.** A partition is a `tenantId(..)`.
+  A bind is a `uniqueId(..)`. An application cannot add a kind of its
+  own yet.
 
-### A value with a context
+### Who gives a value
 
-```ts
-const sealed = await keyset.encrypt("a secret message").withContext("notes").unwrap();
-const opened = await cipher.decrypt(sealed).withContext("notes").unwrap();
-```
-
-A bare value in `.withContext` is a `note`, which is a label. This is Stack
-Encrypt's `encrypt_with_context`. It also takes named parts:
-`.withContext(tenantId(42n), recordId(id))`.
-
-### A record with parts
+The declaration gives a value, or the caller gives it on each call.
+`given(..)` says that the caller gives it:
 
 ```ts
 import * as recipher from "@cipherstash/recipher";
-import { eq, forSub, kinds, recordId, tenantId } from "@cipherstash/recipher";
+import { eq, given, kinds, tenantId, uniqueId } from "@cipherstash/recipher";
 
-export const Note = recipher.record("notes", {
-  id: recordId<string>(),
-  title: recipher.encrypted(kinds.string).equality(),
-}, { context: [tenantId<bigint>(), forSub] });
+// The term is under ((users, email), (tenant_id, tenant)). The ciphertext
+// is under that context and (unique_id, id).
+const Email = recipher.encrypted(kinds.string)
+  .equality()
+  .path("users")
+  .path("email")
+  .partition(given(tenantId))
+  .bind(given(uniqueId));
 
-const tenant = keyset.with(tenantId(42n));
+const sealed = await keyset
+  .encrypt(Email, "ada@example.com")
+  .withPartition(tenantId(42n))
+  .withBind(uniqueId(7n))
+  .unwrap();
 
-const encrypted = await tenant.encrypt(Note, note).unwrap();
-const term = await tenant.query(Note.title, eq("Renewal")).unwrap();
-const opened = await tenant.decrypt(Note, encrypted).unwrap();
+// A query takes the partition, and no bind.
+const term = await keyset
+  .query(Email, eq("ada@example.com"))
+  .withPartition(tenantId(42n))
+  .unwrap();
+
+const opened = await cipher
+  .decrypt(Email, sealed)
+  .withPartition(tenantId(42n))
+  .withBind(uniqueId(7n))
+  .unwrap();
 ```
 
-- **A record lists its parts.** `context: [..]` names the parts a caller
-  supplies, or that ZeroKMS takes from the reader's token, such as
-  `forSub`.
-- **A part can be read from a field.** `recordId<string>()` is a field
-  type. The field's value is the record's ID. It is kept in the clear. It
-  is a label of the record's other fields. A field type for a
-  partition, such as `tenantId<bigint>()`, does the same for a partition.
-  This replaces a context field. In Rust the field has the label's type
-  too: `id: RecordId<Uuid>`.
-- **The field itself has no label.** It is not encrypted, so a label has
-  nothing in it to bind.
-- **What changes from one caller to the next attaches to the keyset.**
-  `keyset.with(..)` returns a keyset that carries the parts, for the write,
-  the query and the read. No call takes a part of its own, so the three
-  cannot differ. Go's `Cipher.With` is the same.
-- **A query takes partitions only.** A query through a keyset that carries
-  a label does not compile. `.partition(..)` on one query narrows it
-  without a new keyset.
-- **The compiler checks the parts.** A record that lists a part does not
-  compile against a keyset that lacks it. A value for a policy that
-  ZeroKMS takes only from the token, such as `forTenant`, does not compile
-  either.
-- **A custom part.** `label("region")` and `partition("region")` define a
-  label or a partition of the application's own. A built-in wire name is
-  refused. There is no function that defines a policy, because `Policy`
-  is sealed in Stack Encrypt.
-- **The order is Stack Encrypt's.** Parts are sorted by wire name, not by
-  the order they are written in.
-- **A label that does not match is refused before any key is requested**,
-  as an `Err` with the code `stack_encrypt::context_mismatch`.
+- **A path is never given.** `given(..)` goes in `.partition(..)` and
+  `.bind(..)` only.
+- **The call must give each value.** A call that lacks a `given` value
+  does not compile.
+- **A value in the declaration needs no call.** `.partition(tenantId(42n))`
+  puts every value under tenant 42.
+
+### A label
+
+A label is not a fourth kind. It is a path, a partition, or a bind that is
+also written beside the ciphertext. `label(..)` marks one:
+
+```ts
+import * as recipher from "@cipherstash/recipher";
+import { given, kinds, label, uniqueId } from "@cipherstash/recipher";
+
+const Email = recipher.encrypted(kinds.string)
+  .path("users")
+  .bind(label(given(uniqueId)));
+
+// The caller gives the unique ID. It is written as a label too.
+const sealed = await keyset
+  .encrypt(Email, "ada@example.com")
+  .withBind(uniqueId(9n))
+  .unwrap();
+
+// The label gives the unique ID. The caller says the ID of the row it reads.
+const moved = await cipher.decrypt(Email, sealed).expect(uniqueId(8n));
+// moved is an Err with the code stack_encrypt::context_mismatch.
+```
+
+- **Decrypt reads a label back.** The caller does not give the value of a
+  label. The encrypted value has it.
+- **`expect` is optional.** It says what a label must be. A label that
+  differs is refused before any key is requested.
+- **A path is a label as a whole, or not at all.** Each segment is
+  labelled: `.path(label("users")).path(label("email"))`. A path with some
+  segments labelled is refused.
+- **A label is not a secret.** Do not label a value that must not be read.
+
+`Result` has a method named `expect` too. The pending result has the
+methods of `Result`. How the two are told apart is not decided.
+
+### A record
+
+A record states a partition and a bind for every field, in an options
+argument:
+
+```ts
+import * as recipher from "@cipherstash/recipher";
+import { eq, given, kinds, tenantId } from "@cipherstash/recipher";
+
+export const Note = recipher.record("notes", {
+  id: recipher.passthrough<string>(),
+  title: recipher.encrypted(kinds.string).equality(),
+}, { partition: given(tenantId) });
+
+const encrypted = await keyset.encrypt(Note, note).withPartition(tenantId(42n)).unwrap();
+const term = await keyset.query(Note.title, eq("Renewal")).withPartition(tenantId(42n)).unwrap();
+const opened = await cipher.decrypt(Note, encrypted).withPartition(tenantId(42n)).unwrap();
+```
+
+- **The record gives each field its path.** The path of `title` is
+  `notes`, then `title`. So `Note.title` alone has the same context as in
+  the whole record.
+- **A labelled record path labels every field's path.**
+  `recipher.record(label("notes"), { .. })` gives each field a labelled
+  path.
+- **A record type's properties are its fields.** So a record takes its
+  partition and its bind in an argument, not from a method.
+- **Each ciphertext field stores a copy of a label of the record.** The
+  record compares the copies before any key is requested.
+
+### Still open
+
+- **Policies.** A policy restricts who can read a value, and ZeroKMS
+  checks it. The Rust declaration design has none yet. The policies this
+  plan names are `forSub`, `forTenant`, `notBefore`, and `notAfter`.
+- **A partition or a bind read from a field.** Stack Encrypt has parked
+  this form. A row ID in a field cannot be the bind of the record yet.
 - **Refinements** (phase 3). `refine` adds a label or a policy to a stored
   value without encrypting it again. It waits for #1567.
 
@@ -1180,10 +1246,10 @@ each EQL v4 type. A field of that type is stored as the EQL value, ready
 for a PostgreSQL column.
 
 ```ts
-import { Cipher, eq, passthrough, record } from "@cipherstash/recipher";
+import { Cipher, eq, label, passthrough, record } from "@cipherstash/recipher";
 import { types } from "@cipherstash/eql/recipher";
 
-export const users = record("users", {
+export const users = record(label("users"), {
   id: passthrough<bigint>(),
   email: types.TextEq(),
   name: types.TextMatch(),
@@ -1208,15 +1274,19 @@ const byEmail = await keyset.query(users.email, eq("ada@example.com")).unwrap();
 - **The same record and the same calls.** An EQL type goes where
   `encrypted(..)` goes in a record. `encrypt`, `query`, and `decrypt` are the
   core's. The extension adds no call of its own for a scalar type.
-- **A record is a table. A field is a column.** The record's name is the
-  table's name. The field's name is the column's name. EQL stores both in
-  the value, as `i`.
+- **The path of an EQL value is a label of two segments:** the table,
+  then the column. The declaration gives it, as it gives every path. In a
+  record, the record's name and the field's name give it. So a record of
+  EQL fields has a labelled path, as `users` above has. A bare EQL type
+  states its own: `types.TextEq().path(label("users")).path(label("email"))`.
+- **The visitor builds `i` from that label.** The visitor of the EQL field
+  type reads the label, and writes the identifier `i` from it.
 - **The stored field is EQL v4 JSON**, ready for a SQL parameter. Its `c`
   is a prefix and the base64 of the sealed leaf. A type writes the prefix
   `rc:1:`, and reads that prefix and the older `stack-encrypt:1:`.
 - **Decrypt checks the stored `i`.** The type's `leaf` function compares
-  the stored `i` with the record's name and the field's name. A value
-  whose `i` differs is refused, as a context mismatch.
+  the stored `i` with the path of its declaration. A value whose `i`
+  differs is refused, as a context mismatch.
 - **A query value comes from the query type.** Each EQL type has its
   query types, and each query type builds its own value.
 - **The types come from the EQL catalog.** A TypeScript writer is added to
@@ -1232,10 +1302,9 @@ const byEmail = await keyset.query(users.email, eq("ada@example.com")).unwrap();
   `match`, and the reads `selector`, `subtree`, `children` and
   `child_count`. The plan for one walk checks first whether a JSON search
   type can be built in the host language.
-- **Parts** (phase 2). An EQL record takes parts as any record does. Its
-  field path is the table and the column. EQL stores both in the value.
-  A tenant is a `tenantId` part, read from a column or supplied through
-  the keyset.
+- **A partition and a bind** (phase 2). An EQL record takes them as any
+  record does. A tenant is a `tenantId(..)` partition, given on each call
+  with `withPartition`.
 
 ## Credentials, keysets and audit metadata
 
@@ -1298,8 +1367,8 @@ const stored = await keyset
   script, a test or a startup path.
 - **An async call returns a pending result (#2026).** It is a thenable,
   not a `Promise`. It has the methods that set up the call (`.audit`,
-  `.withCredential`, `.signal`, and in phase 2 `.withContext` and
-  `.partition`). It also has the `Result` methods that need no value
+  `.withCredential`, `.signal`, and in phase 2 `withPartition`,
+  `withBind`, and `expect`). It also has the `Result` methods that need no value
   before it arrives: `map`, `mapErr`, `andThen`, `orElse`, `unwrap`,
   `unwrapOr`, `expect`, and `match`. So `await x.unwrap()` needs no
   parentheses. The setup methods come first, because a `Result` method
@@ -1446,7 +1515,7 @@ these rules are checked then.
   build (#1479). The core package runs the profiles that name no EQL type.
   `@cipherstash/eql` runs `eql-json-v1`. Phase 1 runs the cases that take no
   context from the caller. Phase 2 adds the context profiles, as Stack
-  Encrypt rewrites them for named parts. Today they are
+  Encrypt rewrites them for partitions and binds. Today they are
   `record-contexts-v1`, `record-context-boundaries-v1` and
   `record-bindings-v1`. A case a phase skips is listed as not run, never as
   passed. The exchange profile enrols TypeScript in
@@ -1577,12 +1646,12 @@ with no caller context, on Node and on wasm, and that anyone can install
 as a pre-release. Each README says that a pre-release makes no promise
 that a later version opens its stored values.
 
-### Phase 2: when Stack Encrypt has named parts
+### Phase 2: partitions and binds
 
-11. **Labels and partitions.** The built-in parts, `keyset.with(..)`, a
-    part declared on a record and on a field, `.partition(..)`, custom
-    labels and partitions, `.withContext` on a value, and the context
-    profiles.
+11. **Partitions and binds.** `tenantId`, `uniqueId`, `given`, and their
+    labels. `.partition(..)` and `.bind(..)` on a field type and on a
+    record. `withPartition`, `withBind`, and `expect` on a call. The
+    context profiles.
 12. **Policies.** `forSub`, `forTenant`, `notBefore` and `notAfter`, each
     when Stack Encrypt and ZeroKMS have it, with a live test of a refused
     reader.
@@ -1632,8 +1701,6 @@ Decided on 2026-11-23:
   keeps `Result` and the declaration types. (The typed signatures moved
   into Rust's `ts_type` attributes on 2026-11-25.) Replaced on
   2026-12-07: see below.
-- A context follows ADR-0016: policies, labels and partitions, with Stack
-  Encrypt's wire names. Parts attach to the keyset with `with(..)`.
 
 Decided on 2026-11-25:
 
@@ -1718,10 +1785,7 @@ Decided on 2026-12-07:
   groups nothing, unless a field type's own visitor does.
 - A query takes a field type and an operator function:
   `keyset.query(User.email, eq("ada@example.com"))`.
-- A field type with no record takes its context on the call, as encrypt
-  does. Nothing in the core assumes EQL.
-- A label that is read from a field is a field type of its own, such as
-  `recordId<string>()`. A passthrough field takes no label.
+- Nothing in the core assumes EQL.
 - A batch is all or nothing by default. Partial results are a second
   path. That path waits for Stack Encrypt (#2101).
 - A decrypt visitor has two methods, `value` and `missing`. `optional`,
@@ -1735,6 +1799,21 @@ Decided on 2026-12-07:
   language adapter. A passthrough value is plain data.
 - The SDK makes no check of a record that Stack Encrypt makes.
 - Stack Encrypt's Rust API is the reference for an SDK. The Go SDK is not.
+
+Decided on 2026-12-24:
+
+- A context follows the Rust declaration design. A field type states its
+  path, its partition, and its bind: `.path(..)`, `.partition(..)`, and
+  `.bind(..)`. A record gives each field its path, and states a partition
+  and a bind for every field.
+- No call takes a context. The caller gives only the value of a `given`
+  partition or bind, with `withPartition` or `withBind`. On decrypt,
+  `expect` says what a label must be.
+- `label(..)` marks a component that is also written beside the
+  ciphertext.
+- An EQL value takes its path from its declaration, as every other value
+  does. The path is a label of two segments: the table, then the
+  column. The visitor of the EQL field type builds `i` from that label.
 
 ## What was checked
 
