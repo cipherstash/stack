@@ -278,14 +278,28 @@ pub(crate) fn share(transport: impl HttpTransport) -> SharedTransport {
     Arc::new(transport)
 }
 
+/// A builder's transport, and whether it is this crate's own client rather
+/// than one the caller supplied. Only keys fetched over the bundled client may
+/// be shared between strategies (see `token_verifier::SHARED_KEYS`).
+pub(crate) struct Resolved {
+    pub(crate) transport: SharedTransport,
+    pub(crate) bundled: bool,
+}
+
 /// The transport a builder ends up with: the one it was given, else the
 /// bundled `reqwest` client, else an error — a strategy cannot exist
 /// without a way to send.
-pub(crate) fn resolve(configured: Option<SharedTransport>) -> Result<SharedTransport, AuthError> {
+pub(crate) fn resolve(configured: Option<SharedTransport>) -> Result<Resolved, AuthError> {
     match configured {
-        Some(transport) => Ok(transport),
+        Some(transport) => Ok(Resolved {
+            transport,
+            bundled: false,
+        }),
         #[cfg(feature = "http")]
-        None => Ok(default_transport()),
+        None => Ok(Resolved {
+            transport: default_transport(),
+            bundled: true,
+        }),
         #[cfg(not(feature = "http"))]
         None => Err(AuthError::Request(RequestError(Box::new(NoTransport)))),
     }

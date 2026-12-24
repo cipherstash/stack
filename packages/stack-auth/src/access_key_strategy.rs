@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use cts_common::{Crn, CtsServiceDiscovery, ServiceDiscovery, WorkspaceId};
 
 use crate::access_key::AccessKey;
 use crate::access_key_refresher::AccessKeyRefresher;
 use crate::auto_refresh::AutoRefresh;
 use crate::token_store::{NoStore, TokenStore};
-use crate::token_verifier::{self, TokenVerifier};
+use crate::token_verifier::{self, TokenVerifier, VerifiedStore};
 use crate::transport::{self, SharedTransport};
 use crate::HttpTransport;
 use crate::{ensure_trailing_slash, AuthError, AuthStrategy, SecretToken, ServiceToken};
@@ -47,9 +49,9 @@ use crate::{ensure_trailing_slash, AuthError, AuthStrategy, SecretToken, Service
 /// let strategy = AccessKeyStrategy::new(crn, key).unwrap();
 /// ```
 pub struct AccessKeyStrategy<S = NoStore> {
-    inner: AutoRefresh<AccessKeyRefresher, S>,
+    inner: AutoRefresh<AccessKeyRefresher, VerifiedStore<S>>,
     expected_workspace: WorkspaceId,
-    verifier: Option<TokenVerifier>,
+    verifier: Option<Arc<TokenVerifier>>,
 }
 
 impl AccessKeyStrategy {
@@ -105,7 +107,7 @@ impl AccessKeyStrategy {
 impl<S: TokenStore> AuthStrategy for &AccessKeyStrategy<S> {
     async fn get_token(self) -> Result<ServiceToken, AuthError> {
         let token = self.inner.get_token().await?;
-        token_verifier::verify_cached(self.verifier.as_ref(), &self.inner, token)
+        token_verifier::verify_cached(self.verifier.as_deref(), &self.inner, token)
             .await?
             .verify_workspace(self.expected_workspace)
     }
@@ -252,7 +254,6 @@ impl<S: TokenStore> AccessKeyStrategyBuilder<S> {
                 crate::cts_base_url_from_env()?.unwrap_or(CtsServiceDiscovery::endpoint(region)?)
             }
         };
-        let bundled_transport = self.transport.is_none();
         let transport = transport::resolve(self.transport)?;
         // The trusted issuer comes from the region, never from `base_url`:
         // see `token_verifier`.
@@ -264,17 +265,19 @@ impl<S: TokenStore> AccessKeyStrategyBuilder<S> {
             || Ok(region),
             self.audience.clone(),
             &transport,
-            bundled_transport,
         )?
-        .map(|verifier| verifier.with_subject(subject));
+        .map(|verifier| Arc::new(verifier.with_subject(subject)));
         let refresher = AccessKeyRefresher::new(
             self.access_key,
             ensure_trailing_slash(base_url),
             self.audience,
-            transport,
+            transport.transport,
         );
         Ok(AccessKeyStrategy {
-            inner: AutoRefresh::with_store(refresher, self.token_store),
+            inner: AutoRefresh::with_store(
+                refresher,
+                VerifiedStore::new(self.token_store, verifier.clone()),
+            ),
             expected_workspace,
             verifier,
         })
@@ -492,5 +495,30 @@ mod workspace_verification_tests {
                 "call {call}: expected WorkspaceMismatch, got {err:?}",
             );
         }
+    }
+}
+
+#[cfg(all(test, feature = "http", not(target_arch = "wasm32")))]
+mod key_sharing_tests {
+    use super::*;
+    use crate::test_support::crn_with_workspace;
+    use crate::test_support::signing::StubCts;
+
+    #[test]
+    fn keys_are_shared_only_over_the_bundled_transport() {
+        let builder = || {
+            let key = "CSAKkeyId.secret".parse().expect("access key");
+            AccessKeyStrategy::builder(crn_with_workspace("ZVATKW3VHMFG27DY"), key)
+        };
+        let shares = |builder: AccessKeyStrategyBuilder| {
+            let strategy = builder.build().expect("build");
+            strategy.verifier.expect("a verifier").shares_keys()
+        };
+
+        assert!(shares(builder()), "over the bundled transport");
+        assert!(
+            !shares(builder().transport(StubCts::serving(String::new()))),
+            "over the caller's own"
+        );
     }
 }

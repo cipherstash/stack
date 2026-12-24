@@ -192,6 +192,11 @@ token for another workspace with [`AuthError::WorkspaceMismatch`]. A device
 session given no workspace CRN is held to the workspace of the session it
 starts from, so a refresh cannot move it to another workspace.
 
+A token loaded from a [`TokenStore`] is verified as well. One that is refused,
+such as a token issued to an access key since rotated, is replaced by a fresh one
+in the same call. A token the trusted CTS did not issue is never saved, so a
+wrong auth URL does not overwrite a shared store or a saved device session.
+
 The trusted issuer is the CTS that serves the workspace's region: the CRN's
 region when the strategy has one, and for a saved device session with no CRN,
 the region saved with the session. It is
