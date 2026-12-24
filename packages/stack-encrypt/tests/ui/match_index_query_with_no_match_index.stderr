@@ -1,0 +1,17 @@
+error[E0277]: `stack_encrypt::encrypt::Path<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ore, std::string::String>>, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Matches`
+  --> tests/ui/match_index_query_with_no_match_index.rs:12:10
+   |
+12 |         .query::<op::Matches>();
+   |          ^^^^^ this declaration has no `query::<stack_encrypt::op::Matches>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Matches>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, OrderIndex<stack_encrypt::Ore, std::string::String>>, stack_encrypt::context::PathSegment>`
+   = note: add an index that answers `stack_encrypt::op::Matches` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+help: the trait `Queries<Op>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/traits/queries.rs
+   |
+   | / impl<Op, A, P> Queries<Op> for Path<A, P>
+   | | where
+   | |     Op: Operator,
+   | |     A: Queries<Op>,
+   | |     P: IntoPath,
+   | |________________^

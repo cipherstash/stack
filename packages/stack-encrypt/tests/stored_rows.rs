@@ -897,6 +897,129 @@ where
     declared
 }
 
+// ---- a declaration derives the frozen match terms ----------------------------
+
+/// A declaration derives the frozen match terms of the case `every_kind`.
+/// The field `email` has the default options of the older index: 3-grams,
+/// downcased. The field `bio` has the standard tokenizer, no token filter,
+/// 6 positions for each token, and a filter of 1024. Both are under the
+/// paths `kinds` and the field's name.
+#[tokio::test]
+async fn a_declaration_derives_the_frozen_match_terms_of_every_kind() {
+    use stack_encrypt::encrypt::{
+        ciphertext, downcase, matching, record, Declaration as _, EncryptionDeclaration as _,
+        RecordDeclaration as _,
+    };
+    use stack_encrypt::index::Tokenizer;
+    use stack_encrypt::segment;
+
+    #[derive(stack_encrypt::Encrypt)]
+    struct Kinds {
+        email: String,
+        bio: String,
+    }
+    let declaration = record()
+        .path(segment!("kinds"))
+        .field(
+            "email",
+            ciphertext()
+                .index(matching().with_filter(downcase()))
+                .path(segment!("email")),
+        )
+        .field(
+            "bio",
+            ciphertext()
+                .index(
+                    matching()
+                        .with_tokenizer(Tokenizer::Standard)
+                        .with_bloom_filter(6, 1024),
+                )
+                .path(segment!("bio")),
+        );
+    let cipher = deterministic_cipher(SEED).await;
+    let case = frozen_case("every_kind");
+
+    let encrypted = declaration
+        .encrypt(
+            Kinds {
+                email: String::from("Alice.Smith@example.com"),
+                bio: String::from("Encrypted search over short notes"),
+            },
+            &cipher.default_keyset(),
+        )
+        .await
+        .expect("the record should be sealed");
+
+    for field in ["email", "bio"] {
+        assert_eq!(
+            declared_term(&encrypted, field, "match"),
+            frozen_term(&case["stored"], field, "match"),
+            "the match terms of `{field}` should be the frozen terms"
+        );
+    }
+}
+
+/// A declaration derives the frozen equality and match terms of `email` in
+/// each row of the case `batch`. The terms are under the paths `users` and
+/// `email`. The match index has the default options of the older index:
+/// 3-grams, downcased.
+#[tokio::test]
+async fn a_declaration_derives_the_frozen_match_terms_of_a_batch() {
+    use stack_encrypt::encrypt::{
+        ciphertext, downcase, equality, matching, record, sequence, Declaration as _,
+        EncryptionDeclaration as _, RecordDeclaration as _,
+    };
+    use stack_encrypt::segment;
+
+    #[derive(stack_encrypt::Encrypt)]
+    struct User {
+        email: String,
+    }
+    let users = sequence().each(
+        record().path(segment!("users")).field(
+            "email",
+            ciphertext()
+                .index(equality())
+                .index(matching().with_filter(downcase()))
+                .path(segment!("email")),
+        ),
+    );
+    let cipher = deterministic_cipher(SEED).await;
+    let case = frozen_case("batch");
+    let rows = vec![
+        User {
+            email: String::from("frank@example.com"),
+        },
+        User {
+            email: String::from("grace@example.com"),
+        },
+    ];
+
+    let encrypted = users
+        .encrypt(rows, &cipher.default_keyset())
+        .await
+        .expect("the batch should be sealed");
+
+    let CipherText::Sequence(declared) = encrypted else {
+        panic!("expected a sequence of records, got: {encrypted:?}");
+    };
+    let frozen = case["stored"]["seq"].as_array().expect("a batch");
+    assert_eq!(
+        declared.len(),
+        frozen.len(),
+        "one record for each frozen row"
+    );
+    for (row, (declared, frozen)) in declared.iter().zip(frozen).enumerate() {
+        for key in ["eq", "match"] {
+            assert_eq!(
+                declared_term(declared, "email", key),
+                frozen_term(frozen, "email", key),
+                "the `{key}` term of `email` in row {row} should be the frozen term"
+            );
+        }
+    }
+}
+
 // ---- writing the fixture, once ----------------------------------------------
 
 /// One frozen case: a plan, its source, and the context `decrypt` is told

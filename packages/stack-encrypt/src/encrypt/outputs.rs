@@ -71,6 +71,18 @@ fn term_node(bytes: Vec<u8>) -> StackCipherText {
     CipherText::Term(crate::Term::new(bytes))
 }
 
+/// The bytes of the term under `key` in `outputs`, a map of outputs. `None`
+/// when the map has no term under `key`, or `outputs` is not a map.
+pub(crate) fn term_bytes<'o>(outputs: &'o StackCipherText, key: &str) -> Option<&'o [u8]> {
+    match outputs {
+        CipherText::Map(nodes) => nodes.iter().find_map(|(name, node)| match node {
+            CipherText::Term(term) if name == key => Some(term.as_bytes()),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
 /// `outputs` with one more node for each label: the frame of its value,
 /// under its key.
 ///

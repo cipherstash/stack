@@ -17,7 +17,7 @@ use crate::error::refusal;
 #[cfg(doc)]
 use crate::field_reference::QueryInput;
 use crate::index::RangeQuery;
-use crate::op::{Arity, One, Operator, Pair, Supports};
+use crate::op::{Arity, Input, One, Operator, Pair, Supports};
 use crate::target::Index;
 use crate::{Error, KeysetCipher, Pending, StackCipherText};
 
@@ -27,9 +27,13 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///
 /// The query is the index of the declaration that answers `Op`, in its
 /// query form. The output is a map, with the term under the output key of
-/// the index, such as `eq`. The term is derived under the paths and the
-/// partitions of the declaration, as the stored term is. So the query
-/// sends the term that is stored for the same value. A path segment can be
+/// the index, such as `eq`.
+///
+/// The term is derived under the paths and the
+/// partitions of the declaration, as the stored term is. So the query of
+/// an exact index sends the term that is stored for the same value. The
+/// query of the match index sends positions that the stored filter of a
+/// matching value contains. A path segment can be
 /// any text that [`segment!`](crate::segment) takes, here as in the stored
 /// value.
 ///
@@ -46,10 +50,16 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// visitor that builds a query value reads the table and the column from
 /// the `path` node. A query has no bind, and no `c` node.
 ///
-/// The index's [`Supports`] impl for `Op` says what a query is refused
-/// for ([`Supports::prepare`]), before any key is requested. The query
-/// term of an index of a declaration has the type of the term that it
-/// stores, and the query sends that term. So the query calls neither
+/// Each index says what a query is refused for, before any key is
+/// requested. An exact index refuses what its [`Supports::prepare`]
+/// refuses. The match index refuses what every match query refuses.
+///
+/// The query sends the term that the index derives. For the match index,
+/// that is the filter of the tokens of the query. The verifier of
+/// [`with_result_verifier`](crate::encrypt::EncryptCall::with_result_verifier)
+/// checks a row by those tokens.
+///
+/// So the query calls neither
 /// [`Supports::check_label`] nor [`Supports::query`]. Those two methods
 /// take a [`Label`](crate::Label). The query of a field reference and the
 /// EQL types call them. A query of a declaration records nothing beside
@@ -135,6 +145,14 @@ pub enum QueryStaged<S> {
 }
 
 impl<S> QueryStaged<S> {
+    /// What the walk staged. `None` when the index refused the value.
+    pub(crate) fn staged(&self) -> Option<&S> {
+        match self {
+            Self::Staged(staged) => Some(staged),
+            Self::Refused(_) => None,
+        }
+    }
+
     /// What the walk staged, or why the index refused the value.
     fn into_result(self) -> Result<S, Error> {
         match self {
@@ -321,13 +339,14 @@ where
 
 /// An index that a query takes `V` for: the value of a query of one value,
 /// or each bound of a pair. The index names the type of the value that the
-/// query stores. It also names the index that answers the query
-/// ([`Supports`]).
+/// query stores. It also names the index that says what a query of a pair
+/// refuses ([`Supports`]).
 ///
-/// | Index | What a query takes | The index that answers |
+/// | Index | What a query takes | [`Via`](Self::Via) |
 /// |---|---|---|
 /// | [`equality()`](crate::encrypt::equality()) | What a field reference's query takes ([`QueryInput`]) | The equality index |
 /// | An order index over `T` | A `T`, or a reference to one ([`QueryValueOf`](crate::encrypt::operations::QueryValueOf)) | The order index, with the term of its scheme: [`Ore`](crate::Ore), [`Ope`](crate::Ope), or [`OreBlock`](crate::OreBlock) |
+/// | [`matching()`](crate::encrypt::matching()) | Text ([`MatchText`](crate::encrypt::operations::MatchText)) | The match index |
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
@@ -336,11 +355,11 @@ pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
     /// query wipes it when it is derived, refused, or dropped.
     type Value: Zeroize + 'static;
 
-    /// The index that answers the query, and says what it refuses
-    /// ([`Supports`]).
+    /// The index that says what a query of a pair refuses
+    /// ([`Supports`]). Each index of this crate names itself.
     type Via;
 
-    /// The index that answers the query.
+    /// The index that says what a query of a pair refuses.
     fn via(&self) -> &Self::Via;
 
     /// `value`, owned.
@@ -380,32 +399,70 @@ impl<Op, I, V> PrivateTrait<QueryOf<(Op, I, V)>> for One where I: TakesQuery<V> 
 impl<Op, I, Q> PrivateTrait<QueryOf<(Op, I, (Q, Q))>> for Pair where I: TakesQuery<Q> {}
 
 /// A query of one value. The value is one that the index takes for a
-/// query ([`TakesQuery`]), of a type that the index answers `Op` for
-/// ([`Supports`]).
-///
-/// The bound says that the query term of the index is its term, with
-/// nothing to verify. The query sends the term that the index derives:
-/// the declaration's term is the bytes of the index's own term
-/// ([`Index::Term`]). An index whose query is not its term is not an
-/// index of a declaration.
+/// query ([`TakesQuery`]). The index prepares the query of `Op` from that
+/// value ([`PreparesQuery`]).
 impl<Op, I, V> StagesQuery<Op, I, V> for One
 where
     Op: Operator<Arity = One>,
-    I: TakesQuery<V> + Encrypts<<I as TakesQuery<V>>::Value>,
-    I::Via: Index<<I as TakesQuery<V>>::Value>
-        + Supports<
-            Op,
-            <I as TakesQuery<V>>::Value,
-            Verifier = (),
-            Query = <I::Via as Index<<I as TakesQuery<V>>::Value>>::Term,
-        >,
+    I: TakesQuery<V> + PreparesQuery<Op, <I as TakesQuery<V>>::Value>,
 {
     fn stage_query(index: &I, value: V) -> Result<QueryStaged<I::StagedPlaintext>, StageError> {
-        let mut owned = I::into_value(value);
-        match Supports::<Op, _>::prepare(index.via(), &owned) {
-            Ok(()) => index.stage(owned).map(QueryStaged::Staged),
+        index.prepare_query(I::into_value(value))
+    }
+}
+
+/// How an index prepares a query of `Op` from its value `In`: it refuses
+/// the value, or stages it for the fold of the query.
+///
+/// An exact index and the match index stage a query in two ways. An exact
+/// index sends the term that it stores for the same value. So its query
+/// stages the value as a stored value is staged. The match index sends a
+/// filter of the tokens of a query, and these are not the tokens that it
+/// stores for the same text. So its query tokenizes the text as a query.
+///
+/// For example, a query of `"Ada"` through the equality index stages the
+/// value that the index stages to store `"Ada"`. Through the match index,
+/// it stages the tokens that a query of `"Ada"` asks for.
+///
+/// | Index | What it refuses | What the query stages |
+/// |---|---|---|
+/// | An exact index: [`equality()`](crate::encrypt::equality()), or an order index | What its [`Supports::prepare`] refuses | What the index stages from a stored value ([`Encrypts`]) |
+/// | [`matching()`](crate::encrypt::matching()) | Options that the index cannot use, text with no normal form, and text with no token | The tokens of the text, as a query |
+///
+/// A refused value is wiped. No key is requested for it.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+pub trait PreparesQuery<Op, In>: IndexDeclaration {
+    /// What the query stages from `value`, or why the index refused it.
+    ///
+    /// # Errors
+    ///
+    /// Why the walk refused the value.
+    fn prepare_query(&self, value: In) -> Result<QueryStaged<Self::StagedPlaintext>, StageError>;
+}
+
+/// An exact index refuses what its [`Supports::prepare`] refuses. It then
+/// stages the value as it stages a stored one.
+///
+/// The bound says that the query term of the index is its term, with
+/// nothing to verify. So the declaration's term is the bytes of the
+/// index's own term ([`Index::Term`]). An index whose query is not its
+/// term is not an exact index.
+impl<Op, In, I> PreparesQuery<Op, In> for I
+where
+    Op: Operator,
+    In: Input<Op::Arity> + Zeroize,
+    I: IndexDeclaration
+        + Encrypts<In>
+        + Index<In>
+        + Supports<Op, In, Verifier = (), Query = <I as Index<In>>::Term>,
+{
+    fn prepare_query(&self, mut value: In) -> Result<QueryStaged<I::StagedPlaintext>, StageError> {
+        match Supports::<Op, In>::prepare(self, &value) {
+            Ok(()) => self.stage(value).map(QueryStaged::Staged),
             Err(error) => {
-                owned.zeroize();
+                value.zeroize();
                 Ok(QueryStaged::Refused(error))
             }
         }

@@ -133,7 +133,8 @@ pub(crate) fn not_a_scalar() -> WalkError {
 }
 
 /// The error for a scalar that an index does not take. An order index
-/// gives it for a scalar that does not convert to the declared type.
+/// gives it for a scalar that does not convert to the declared type. The
+/// match index gives it for a scalar that is not text.
 pub(crate) fn wrong_type() -> WalkError {
     EncryptError::Shape(Refusal::new(
         Unencryptable::WrongType,

@@ -69,7 +69,7 @@ where
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an index that `index(..)` takes",
-    label = "`index(..)` takes an index, such as `equality()` or `ore()`",
+    label = "`index(..)` takes an index, such as `equality()`, `ore()`, or `matching()`",
     note = "an index derives a term of the value beside the ciphertext: `ciphertext().index(equality())`"
 )]
 pub trait IndexDeclaration:
@@ -484,7 +484,7 @@ pub trait TakesEqualityBeside: PrivateTrait {}
 #[diagnostic::on_unimplemented(
     message = "no index of this declaration answers `{Op}`",
     label = "this declaration has no `query::<{Op}>()`",
-    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text"
+    note = "add an index that answers `{Op}` with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`"
 )]
 pub trait FoundIndex<Op>: PrivateTrait {
     /// The index that answers `Op`.
@@ -579,8 +579,8 @@ where
 /// all five, so two order indexes break the rule for each of them. One
 /// bound gives the developer one error for that mistake, and not five.
 ///
-/// The compiler reports two equality indexes with the message of
-/// [`TwoIndexes`]. It reports the equality index beside an order index of
+/// The compiler reports two equality indexes, or two match indexes, with
+/// the message of [`TwoIndexes`]. It reports the equality index beside an order index of
 /// a type other than text with the message of [`TakesEqualityBeside`]. It
 /// reports two order indexes with the message of this trait. The impl of [`OneOrderIndex`] is not
 /// recommended, so the compiler names the bound of that impl.

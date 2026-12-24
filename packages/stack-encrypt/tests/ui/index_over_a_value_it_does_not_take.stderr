@@ -14,11 +14,11 @@ error[E0277]: `stack_encrypt::Equality` does not encrypt a `Vec<std::string::Str
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
-             stack_encrypt::encrypt::Passthrough
-             stack_encrypt::encrypt::Path<A, P>
+           and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<std::string::String>>`
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -45,11 +45,11 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<std::
              DynamicDeclaration
              IndexQuery<I, Op>
              Indexed<A, I>
+             MatchIndex
              OrderIndex<S, T>
              Partition<A, P>
              stack_encrypt::encrypt::Bind<A, B>
-             stack_encrypt::encrypt::Passthrough
-             stack_encrypt::encrypt::Path<A, P>
+           and $N others
    = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>` to implement `Encrypts<Vec<std::string::String>>`
    = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<std::string::String>>`

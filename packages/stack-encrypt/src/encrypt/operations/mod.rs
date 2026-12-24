@@ -1,12 +1,17 @@
-//! The operations: [`ciphertext()`], [`passthrough()`], [`sequence()`],
-//! the equality index, [`equality()`], and the order indexes, [`ore()`],
-//! [`ope()`], and [`ore_block()`]. The query of an index,
-//! [`IndexQuery`], is an operation too: a declaration's
-//! [`query`](crate::encrypt::Declaration::query) returns it.
+//! The operations are these:
+//!
+//! - [`ciphertext()`], [`passthrough()`], and [`sequence()`];
+//! - the equality index, [`equality()`];
+//! - the order indexes, [`ore()`], [`ope()`], and [`ore_block()`];
+//! - the match index, [`matching()`].
+//!
+//! The query of an index, [`IndexQuery`], is an operation too: a
+//! declaration's [`query`](crate::encrypt::Declaration::query) returns it.
 //!
 //! An operation starts a declaration. A `ciphertext()`, a
 //! `passthrough()`, and an index each write one output. A null has no
-//! order term, so an order index writes none for a null. A
+//! order term and no match terms. So an order index and the match index
+//! write none for a null. A
 //! `sequence()` writes no output of its own. A `sequence()` gives each
 //! element to the declaration that it is given.
 //!
@@ -20,6 +25,9 @@ mod passthrough;
 mod query;
 mod sequence;
 
+#[doc(hidden)]
+pub use crate::index::matching::MatchText;
+pub use crate::index::matching::{downcase, matching, short_words, MatchIndex, TokenFilter};
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 pub use equality::equality;
@@ -28,6 +36,7 @@ pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 pub use order::{OrderValueOf, QueryValueOf};
 pub use passthrough::{passthrough, Passthrough};
 pub use query::IndexQuery;
+pub(crate) use query::{PreparesQuery, QueryOf, QueryStaged};
 #[doc(hidden)]
 pub use query::{StagesQuery, TakesQuery};
 pub use sequence::{sequence, Each, ElementDeclaration, Sequence};
