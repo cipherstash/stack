@@ -3,22 +3,11 @@
 Status: draft, 1 December 2026, updated 24 December 2026. The decisions in
 [Decisions](#decisions) are Dan Draper's. The steps are a proposal.
 
-A design review on 8 December 2026 changed the declaration design.
-[A declaration](#a-declaration) states the design as it stands. A section
-that this update did not change can still have the older words: "scope",
-"binding", "label" for a path, and `zip`.
+This plan states the design as it stands. The order of work is in
+[Phase 1: the record path](#phase-1-the-record-path).
 
-Dan Draper answered every open design question of step 1.4 on 17 December
-2026. [Decisions](#decisions) lists the answers. Each section that they
-change says so.
-
-A spike of the encrypt, decrypt, and query paths is in draft PR #2043. That
-PR was not for merging. It was closed without merging. The table in [Groundwork](#groundwork) says which
-groundwork pull requests exist. Part of step 1.4 is built and merged into
-`next`: see [1.4 One walk: declarations](#14-one-walk-declarations).
-
-Code is cited as it stands on `next` at `b939de404`. The answers of 5 and 6
-December 2026 cite `next` at `bf69526db`.
+Code is cited as it stands on `next` at `b939de404` or at `bf69526db`. At
+those commits, `recipher-aead` had its older name, `vitaminc-aead`.
 
 ## Contents
 
@@ -30,7 +19,6 @@ December 2026 cite `next` at `bf69526db`.
 - [What was checked](#what-was-checked)
 - [Checks to make first](#checks-to-make-first)
 - [Crate layout](#crate-layout)
-- [Groundwork](#groundwork)
 - [Phase 1: the record path](#phase-1-the-record-path)
 - [Phase 2: queries](#phase-2-queries)
 - [What does not change](#what-does-not-change)
@@ -90,17 +78,16 @@ The format of a stored type is written once for each language.
 | Path | A context component that says what the value is, as plain text: `users`, then `email` |
 | Partition | A context component that splits data into groups, such as a tenant ID. The word takes the place of "scope" |
 | Bind | A context component that ties one ciphertext to one value, such as a unique ID. A term is never derived under it |
-| Label | A context component that is also written to the stack ciphertext. In text from before 8 December 2026, "label" means a path as text |
+| Label | A context component that is also written to the stack ciphertext |
 | Term | The bytes an index derives from a value, such as an equality term. A record stores terms beside the ciphertext, and a query sends them |
 | Leaf | One sealed scalar in the encrypted tree |
 | JSON tree | The stored form of a JSON document that can be searched: one entry for each node, with selectors and tokens. It is EQL's `JsonSearch`. The code in `stack-encrypt` calls it the JSON index |
 | Opaque JSON | A JSON document stored as one ciphertext of its JSON text, with no index. It is EQL's `Json` |
-| `StackCipherText` | The encrypted tree: leaves, maps, sequences, and passthrough values. Step 1.3 adds a node for a term |
+| `StackCipherText` | The encrypted tree: leaves, maps, sequences, passthrough values, terms, and labels |
 | AAD | Additional authenticated data: bytes that a leaf is sealed under and must be opened under. Here they come from the leaf's context and its place in the tree |
 | Resolver | The code in `eql-bindings` that builds an EQL type's stored form in Rust today, for every language |
 | Deserializer and visitor | In Go or TypeScript, the deserializer reads the tree and calls the visitor for each node. The visitor builds the value |
-| Spike | Code written to test the design, in draft PR #2043. It was not for merging. It was closed without merging |
-| G1 to G9 | The nine groundwork pull requests. See [Groundwork](#groundwork) |
+| Spike | Code written to test the design, in draft PR #2043. It was not for merging |
 
 ## Decisions
 
