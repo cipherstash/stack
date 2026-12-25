@@ -345,8 +345,8 @@ async function mintCredentials(keyName: string): Promise<MintedCredentials> {
     // `authFailureCliCode` for the same reason as the renewal arm below: this
     // arm already calls `authFailureHint`, so it can print "logging in again
     // will not clear this" — and pairing that with a hardcoded
-    // `not_logged_in` is the exact code/prose disagreement the two tables
-    // exist to prevent. An agent reads `code`, runs `stash auth login`, and
+    // `not_logged_in` is the code/prose disagreement that taking both from
+    // one table prevents. An agent reads `code`, runs `stash auth login`, and
     // arrives back here.
     throw new MintError(
       authFailureCliCode(strategyResult.failure, 'not_logged_in'),
@@ -385,7 +385,7 @@ async function mintCredentials(keyName: string): Promise<MintedCredentials> {
 
   // 2. Workspace region → CRN. The region in the workspace listing is
   //    server-authoritative (CTS derives it from the workspace's host), so
-  //    this works for self-hosted CTS too — no issuer-hostname parsing.
+  //    there is no issuer-hostname parsing.
   //    The list is validated loosely (only `id`), then OUR workspace
   //    strictly — an unrelated malformed entry must not block the mint.
   const wsResponse = await apiFetch(`${ctsBase}/api/workspaces`, token)

@@ -35,6 +35,7 @@ export function csTokenCookieName(workspaceId) {
  * @property {string} workspaceCrn                          `crn:<region>:<workspace-id>`
  * @property {() => string | Promise<string>} getJwt        The OIDC JWT of this request's user (Clerk, …); asked on every call
  * @property {string} [baseUrl]                             Pin federation to a CTS host / mock (overrides region discovery)
+ * @property {boolean} [skipTokenVerification=false]        Trust tokens unverified — only for a CTS you control, such as a mock
  * @property {string} [cookieName]                          Override the cookie name (defaults to `cs_token_<workspaceId>`, derived from `workspaceCrn`)
  * @property {boolean} [secure=true]                        Cookie `Secure` flag — set `false` only for localhost HTTP dev
  * @property {"Strict" | "Lax" | "None"} [sameSite="Lax"]   Cookie `SameSite`
@@ -56,6 +57,7 @@ export async function csFederate(options) {
     workspaceCrn,
     getJwt,
     baseUrl,
+    skipTokenVerification,
     cookieName,
     secure,
     sameSite,
@@ -86,6 +88,7 @@ export async function csFederate(options) {
   const created = OidcFederationStrategy.create(workspaceCrn, getJwt, {
     store,
     baseUrl,
+    skipTokenVerification,
   });
   if (created.failure) throw created.failure.error;
   const strategy = created.data;

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use cts_common::WorkspaceId;
 use url::Url;
 
@@ -6,6 +8,7 @@ use stack_profile::ProfileStore;
 use stack_profile::{FileLockGuard, ProfileData};
 
 use crate::refresher::Refresher;
+use crate::token_verifier::TokenVerifier;
 use crate::transport::SharedTransport;
 use crate::{AuthError, SecretToken, Token};
 
@@ -24,6 +27,8 @@ pub(crate) struct DeviceSessionRefresher {
     /// When set, a refreshed token for any other workspace is refused before
     /// it is cached or written to the store.
     expected_workspace: Option<WorkspaceId>,
+    /// When set, a refreshed token it disowns is not written to the store.
+    verifier: Option<Arc<TokenVerifier>>,
     /// Set once an exchange consumed this session's refresh credential and
     /// returned a token we refused. The credential cannot be replayed (the
     /// issuer would revoke the chain), so every later refresh through this
@@ -48,6 +53,7 @@ impl DeviceSessionRefresher {
             device_instance_id,
             transport,
             expected_workspace: None,
+            verifier: None,
             credential_consumed: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -57,6 +63,13 @@ impl DeviceSessionRefresher {
     /// written over this profile's, where a sibling process would pick it up.
     pub(crate) fn pinned_to(mut self, workspace: Option<WorkspaceId>) -> Self {
         self.expected_workspace = workspace;
+        self
+    }
+
+    /// Leave the saved session alone when `verifier` disowns the refreshed
+    /// token.
+    pub(crate) fn verified_by(mut self, verifier: Option<Arc<TokenVerifier>>) -> Self {
+        self.verifier = verifier;
         self
     }
 
@@ -154,6 +167,21 @@ impl Refresher for DeviceSessionRefresher {
         token.set_client_id(&self.client_id);
         if let Some(ref id) = self.device_instance_id {
             token.set_device_instance_id(id);
+        }
+
+        // Something other than the trusted CTS answered, such as a mock that
+        // `CS_CTS_HOST` names. The session is the trusted CTS's (the strategy
+        // is not built otherwise), so nothing else can have rotated the
+        // credential it was sent. Keep that credential, and the saved session.
+        // The strategy refuses the token when it verifies it.
+        if self
+            .verifier
+            .as_ref()
+            .is_some_and(|verifier| verifier.disowns(&token))
+        {
+            tracing::warn!("not saving a refreshed token the trusted CTS did not issue");
+            token.refresh_token = Some(credential.clone());
+            return Ok(token);
         }
 
         // Before anything is saved or cached: a rejected token must leave

@@ -74,6 +74,7 @@ fn strategy_for(server: &MockServer, dir: &TempDir) -> DeviceCodeStrategy {
     DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "cli")
         .base_url(server.url(""))
         .profile_dir(dir.path())
+        .skip_token_verification()
         .build()
         .unwrap()
 }
@@ -220,6 +221,70 @@ async fn test_poll_for_token_success() {
         "ZVATKW3VHMFG27DY",
         "current workspace should be set after poll_for_token"
     );
+}
+
+/// A mock CTS's token is refused, and does not become the saved session.
+#[tokio::test(start_paused = true)]
+async fn a_login_whose_token_does_not_verify_saves_nothing() {
+    let dir = TempDir::new().unwrap();
+    let mut mocks = MockSet::new();
+    mock_code_endpoint(&mut mocks);
+    mocks.mock(|when, then| {
+        when.post().path("/oauth/device/token");
+        then.json(token_json());
+    });
+    let server = start_server(mocks).await;
+    let strategy = DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "cli")
+        .base_url(server.url(""))
+        .profile_dir(dir.path())
+        .build()
+        .unwrap();
+
+    let result = strategy.begin().await.unwrap().poll_for_token().await;
+
+    assert!(
+        matches!(result, Err(AuthError::InvalidToken(_))),
+        "got {result:?}"
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_login_whose_token_verifies_is_saved() {
+    use crate::test_support::signing::{claims, jwks, KEY_A};
+    use cts_common::{CtsServiceDiscovery, ServiceDiscovery};
+
+    let region = Region::aws("eu-central-1").unwrap();
+    crate::token_verifier::seed_shared_keys(region, &jwks(&[&KEY_A]));
+    let issuer = CtsServiceDiscovery::endpoint(region).unwrap();
+    let jwt = KEY_A.jwt(claims(issuer.as_str(), "ZVATKW3VHMFG27DY"));
+    let dir = TempDir::new().unwrap();
+    let mut mocks = MockSet::new();
+    mock_code_endpoint(&mut mocks);
+    let issued = jwt.clone();
+    mocks.mock(move |when, then| {
+        when.post().path("/oauth/device/token");
+        then.json(serde_json::json!({
+            "access_token": issued, "token_type": "Bearer", "expires_in": 3600
+        }));
+    });
+    let server = start_server(mocks).await;
+    let strategy = DeviceCodeStrategy::builder(region, "cli")
+        .base_url(server.url(""))
+        .profile_dir(dir.path())
+        .build()
+        .unwrap();
+
+    let token = strategy.begin().await.unwrap().poll_for_token().await;
+
+    assert_eq!(token.unwrap().access_token().as_str(), jwt);
+    let store = ProfileStore::new(dir.path());
+    let saved: Token = store
+        .current_workspace_store()
+        .unwrap()
+        .load_profile()
+        .unwrap();
+    assert_eq!(saved.access_token().as_str(), jwt);
 }
 
 /// The device-code start and the token poll both go to CTS, whose edge

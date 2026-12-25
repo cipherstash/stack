@@ -26,6 +26,25 @@ export interface AutoStrategyOptions {
   accessKey?: string
   /** An explicit workspace CRN (takes precedence over `CS_WORKSPACE_CRN` env var). */
   workspaceCrn?: string
+  /** Hand tokens out without verifying them. See `StrategyOptions`. */
+  skipTokenVerification?: boolean
+}
+/**
+ * Options every strategy factory takes, and so do `beginDeviceCodeFlow()` and
+ * `bindClientDevice()`.
+ */
+export interface StrategyOptions {
+  /**
+   * Hand tokens out without verifying them. Off unless `true`.
+   *
+   * By default every token is checked against the signing keys published
+   * by the CTS for the workspace's region, and a token from any other CTS
+   * fails `getToken()` with `INVALID_TOKEN`. With verification skipped, the
+   * strategy trusts whatever the auth URL returned, and whoever controls
+   * that URL can send this client's key requests to a ZeroKMS of their
+   * choosing. Use it only for a CTS you control, such as a local mock.
+   */
+  skipTokenVerification?: boolean
 }
 /**
  * Metadata returned after a successful device code authentication.
@@ -48,10 +67,17 @@ export interface AuthResult {
  *
  * This is a no-op if the secret key already exists or the server returns
  * 409 (conflict).
+ *
+ * The saved token is verified first, because it names the ZeroKMS that
+ * issues the secret key.
  */
-export declare function bindClientDevice(): Promise<void>
-/** Begin the OAuth 2.0 Device Authorization flow. */
-export declare function beginDeviceCodeFlow(region: string, clientId: string): Promise<DeviceCodeResult>
+export declare function bindClientDevice(options?: StrategyOptions | undefined | null): Promise<void>
+/**
+ * Begin the OAuth 2.0 Device Authorization flow.
+ *
+ * `pollForToken()` verifies the token before saving the session.
+ */
+export declare function beginDeviceCodeFlow(region: string, clientId: string, options?: StrategyOptions | undefined | null): Promise<DeviceCodeResult>
 /**
  * An auth strategy that auto-detects credentials from environment variables
  * and the local profile store.
@@ -89,7 +115,7 @@ export declare class AccessKeyStrategy {
    * used to verify every issued token belongs to the right workspace.
    * A mismatch fails `getToken()` with `code === "WORKSPACE_MISMATCH"`.
    */
-  static create(workspaceCrn: string, accessKey: string): AccessKeyStrategy
+  static create(workspaceCrn: string, accessKey: string, options?: StrategyOptions | undefined | null): AccessKeyStrategy
   /** Retrieve a valid access token, refreshing or re-authenticating as needed. */
   getToken(): Promise<TokenResult>
 }
@@ -99,7 +125,7 @@ export declare class AccessKeyStrategy {
  */
 export declare class DeviceSessionStrategy {
   /** Load credentials from the default profile store and create a `DeviceSessionStrategy`. */
-  static fromProfile(): DeviceSessionStrategy
+  static fromProfile(options?: StrategyOptions | undefined | null): DeviceSessionStrategy
   /** Retrieve a valid access token, refreshing as needed. */
   getToken(): Promise<TokenResult>
 }
@@ -146,8 +172,12 @@ export declare class OidcFederationStrategy {
    * Size it to the users a long-lived strategy serves within a CTS token's
    * lifetime (about 15 minutes). `0` caches nothing. Each eviction is
    * logged at `debug`.
+   *
+   * Tokens are verified against the CTS for the CRN's region whatever
+   * `baseUrl` says, so a mock or self-hosted CTS also needs
+   * `skipTokenVerification` in `options`.
    */
-  static create(workspaceCrn: string, getJwt: () => any, baseUrl?: string | undefined | null, cacheCapacity?: number | undefined | null): OidcFederationStrategy
+  static create(workspaceCrn: string, getJwt: () => any, baseUrl?: string | undefined | null, cacheCapacity?: number | undefined | null, options?: StrategyOptions | undefined | null): OidcFederationStrategy
   /**
    * Create an `OidcFederationStrategy` backed by external token-store callbacks.
    *
@@ -163,7 +193,7 @@ export declare class OidcFederationStrategy {
    * strategy-scoped CTS host that overrides `CS_CTS_HOST` and service
    * discovery, and the number of JWTs whose token is kept in memory.
    */
-  static createWithStore(workspaceCrn: string, getJwt: () => any, loadToken: () => any, saveToken: (arg: string) => any, baseUrl?: string | undefined | null, cacheCapacity?: number | undefined | null): OidcFederationStrategy
+  static createWithStore(workspaceCrn: string, getJwt: () => any, loadToken: () => any, saveToken: (arg: string) => any, baseUrl?: string | undefined | null, cacheCapacity?: number | undefined | null, options?: StrategyOptions | undefined | null): OidcFederationStrategy
   /**
    * Retrieve a valid CTS service token, federating or re-federating as needed.
    *

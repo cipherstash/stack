@@ -20,9 +20,14 @@
  */
 
 import type { Result } from "@byteslice/result";
-import type { TokenResult, AuthResult, AutoStrategyOptions } from "./native";
+import type {
+  TokenResult,
+  AuthResult,
+  AutoStrategyOptions,
+  StrategyOptions,
+} from "./native";
 
-export type { TokenResult, AuthResult, AutoStrategyOptions };
+export type { TokenResult, AuthResult, AutoStrategyOptions, StrategyOptions };
 
 /** Fields present on every `AuthFailure`. */
 interface FailureBase {
@@ -86,11 +91,13 @@ export declare class AccessKeyStrategy {
   /**
    * Create a new `AccessKeyStrategy` for the given workspace CRN and access key.
    * The CRN format is `crn:<region>:<workspace-id>`. A workspace mismatch fails
-   * `getToken()` with `failure.type === "WORKSPACE_MISMATCH"`.
+   * `getToken()` with `failure.type === "WORKSPACE_MISMATCH"`, and a token that
+   * does not verify with `"INVALID_TOKEN"` (see {@link StrategyOptions}).
    */
   static create(
     workspaceCrn: string,
     accessKey: string,
+    options?: StrategyOptions | undefined | null,
   ): Result<AccessKeyStrategy, AuthFailure>;
   /** Retrieve a valid access token, refreshing or re-authenticating as needed. */
   getToken(): Promise<Result<TokenResult, AuthFailure>>;
@@ -102,7 +109,9 @@ export declare class AccessKeyStrategy {
  */
 export declare class DeviceSessionStrategy {
   /** Load credentials from the default profile store. */
-  static fromProfile(): Result<DeviceSessionStrategy, AuthFailure>;
+  static fromProfile(
+    options?: StrategyOptions | undefined | null,
+  ): Result<DeviceSessionStrategy, AuthFailure>;
   /** Retrieve a valid access token, refreshing as needed. */
   getToken(): Promise<Result<TokenResult, AuthFailure>>;
 }
@@ -123,13 +132,16 @@ export declare class OidcFederationStrategy {
    * `0` caches nothing). Return the same JWT for a user until the identity
    * provider rotates it: a `getJwt` that mints a new JWT on every call
    * exchanges on every call, and each new JWT takes a slot from another user.
-   * `baseUrl` pins the strategy to a specific CTS host.
+   * `baseUrl` pins the strategy to a specific CTS host. Tokens are verified
+   * against the CTS for the CRN's region whatever it says, so a mock or
+   * self-hosted CTS also needs `skipTokenVerification` in `options`.
    */
   static create(
     workspaceCrn: string,
     getJwt: () => Promise<string> | string,
     baseUrl?: string | undefined | null,
     cacheCapacity?: number | undefined | null,
+    options?: StrategyOptions | undefined | null,
   ): Result<OidcFederationStrategy, AuthFailure>;
   /**
    * Like `create` but persists the federated CTS token through `loadToken` /
@@ -143,6 +155,7 @@ export declare class OidcFederationStrategy {
     saveToken: (json: string) => Promise<void> | void,
     baseUrl?: string | undefined | null,
     cacheCapacity?: number | undefined | null,
+    options?: StrategyOptions | undefined | null,
   ): Result<OidcFederationStrategy, AuthFailure>;
   /**
    * Retrieve a valid CTS service token, federating or re-federating as needed.
@@ -174,14 +187,24 @@ export declare class DeviceCodeResult {
   openInBrowser(): Result<boolean, AuthFailure>;
 }
 
-/** Begin the OAuth 2.0 Device Authorization flow. */
+/**
+ * Begin the OAuth 2.0 Device Authorization flow. `pollForToken()` verifies the
+ * token before saving the session, and fails with `INVALID_TOKEN` if it was not
+ * issued by the CTS for `region`.
+ */
 export declare function beginDeviceCodeFlow(
   region: string,
   clientId: string,
+  options?: StrategyOptions,
 ): Promise<Result<DeviceCodeResult, AuthFailure>>;
 
-/** Provision a device client in ZeroKMS after login. */
-export declare function bindClientDevice(): Promise<Result<void, AuthFailure>>;
+/**
+ * Provision a device client in ZeroKMS after login. The saved token is verified
+ * first, because it names the ZeroKMS that issues the client key.
+ */
+export declare function bindClientDevice(
+  options?: StrategyOptions,
+): Promise<Result<void, AuthFailure>>;
 
 /**
  * Deprecated alias for {@link DeviceSessionStrategy}, exported at runtime as

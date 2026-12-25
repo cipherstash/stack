@@ -239,6 +239,17 @@ describe('csFederateCurrent', () => {
       ])
     })
 
+    it('never gives a caller that verifies a token another caller left unverified', async () => {
+      await inRequest(requestWith(), async () => {
+        await csFederateCurrent({ ...options, skipTokenVerification: true })
+        await csFederateCurrent(options)
+      })
+      expect(create.mock.calls.map((c) => c[2].skipTokenVerification)).toEqual([
+        true,
+        undefined,
+      ])
+    })
+
     it('rejects conflicting cookie settings instead of silently keeping the first', async () => {
       // A later caller joins the federation already started, so its settings
       // are never applied. Asking for a Secure cookie and getting the

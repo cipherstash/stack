@@ -35,7 +35,8 @@ var (
 	// ErrEncoding is an input the guest refused: a directory, id or filename
 	// that is not UTF-8.
 	ErrEncoding = guest.ErrEncoding
-	// ErrState is a call on a store that has been closed.
+	// ErrState is a call on a store that has been closed: by Close, or because
+	// a ctx ended while a call was running in the guest (see [Strategy.Token]).
 	ErrState = guest.ErrState
 	// ErrInternal is a guest panic or any other unexpected guest failure.
 	ErrInternal = guest.ErrInternal
@@ -47,9 +48,11 @@ var (
 	ErrUsageLimit = guest.ErrAuthUsageLimit
 	// ErrNotAuthenticated means no usable auth credential is available.
 	ErrNotAuthenticated = guest.ErrAuthNotAuthenticated
-	// ErrTransport is a failed auth HTTP exchange or response read.
+	// ErrTransport is a failed auth HTTP exchange or response read, including
+	// a fetch of the signing keys tokens are verified with. It can be retried.
 	ErrTransport = guest.ErrAuthTransport
-	// ErrConfig is invalid auth configuration or token data.
+	// ErrConfig is invalid auth configuration or token data, including a token
+	// that does not verify. Retrying does not help.
 	ErrConfig = guest.ErrAuthConfig
 	// ErrOther is an auth failure outside the actionable categories above.
 	ErrOther = guest.ErrAuthOther

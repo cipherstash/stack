@@ -53,11 +53,25 @@ function memStore() {
   }
 }
 
-/** Unwrap a `create` Result, failing the test if it returned a failure. */
+/** The mock CTS issues unsigned tokens, which are refused unless skipped. */
+const SKIP = { skipTokenVerification: true }
+
+/**
+ * Unwrap a `create` Result, failing the test if it returned a failure. Tokens
+ * are not verified unless `options` says otherwise.
+ */
 function mustCreate(
-  ...args: Parameters<typeof OidcFederationStrategy.create>
+  ...[crn, getJwt, baseUrl, cacheCapacity, options = SKIP]: Parameters<
+    typeof OidcFederationStrategy.create
+  >
 ): InstanceType<typeof OidcFederationStrategy> {
-  const cr = OidcFederationStrategy.create(...args)
+  const cr = OidcFederationStrategy.create(
+    crn,
+    getJwt,
+    baseUrl,
+    cacheCapacity,
+    options,
+  )
   if (cr.failure) {
     expect.unreachable(`create failed: ${cr.failure.type}`)
   }
@@ -66,9 +80,25 @@ function mustCreate(
 
 /** Unwrap a `createWithStore` Result, failing the test if it returned a failure. */
 function mustCreateWithStore(
-  ...args: Parameters<typeof OidcFederationStrategy.createWithStore>
+  ...[
+    crn,
+    getJwt,
+    load,
+    save,
+    baseUrl,
+    cacheCapacity,
+    options = SKIP,
+  ]: Parameters<typeof OidcFederationStrategy.createWithStore>
 ): InstanceType<typeof OidcFederationStrategy> {
-  const cr = OidcFederationStrategy.createWithStore(...args)
+  const cr = OidcFederationStrategy.createWithStore(
+    crn,
+    getJwt,
+    load,
+    save,
+    baseUrl,
+    cacheCapacity,
+    options,
+  )
   if (cr.failure) {
     expect.unreachable(`createWithStore failed: ${cr.failure.type}`)
   }

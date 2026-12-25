@@ -10,6 +10,7 @@
 import type { CookieJar } from "./cookies.d.ts";
 import type { TokenResult } from "./wasm-types.d.ts";
 import type { WarmedAuthStrategy } from "./warmed.d.ts";
+import type { TokenVerificationOptions } from "./wasm-inline.d.ts";
 
 export type { TokenResult } from "./wasm-types.d.ts";
 
@@ -20,7 +21,7 @@ export declare const CS_TOKEN_HEADER: "x-cs-cts-token";
 export declare function csTokenCookieName(workspaceId: string): string;
 
 /** The federation options that do not depend on where the cookie lives. */
-export interface CsFederateCommonOptions {
+export interface CsFederateCommonOptions extends TokenVerificationOptions {
   /** Workspace CRN, `crn:<region>:<workspace-id>`. */
   workspaceCrn: string;
   /** The third-party OIDC JWT of the user this request is for (asked on every call). */

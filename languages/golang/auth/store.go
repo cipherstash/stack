@@ -229,6 +229,11 @@ func (s *ProfileStore) callArgs(ctx context.Context, fn export, args ...guest.Ar
 		r.closed = true
 		return nil, ErrState
 	}
+	// A call made with a finished ctx closes the module, and the profile with
+	// it. The deadline may have passed while this one waited for the lock.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	growth := r.inst.mem.GrowthRefusal()
 	out, err := guest.Call(ctx, r.inst.mem, r.inst.module, r.inst.exports, fn(r.inst), args...)
 	switch {

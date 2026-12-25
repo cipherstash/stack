@@ -103,7 +103,22 @@ func loggedIn(token string) profileFiles {
 func newProfile(t *testing.T, files profileFiles) string {
 	t.Helper()
 	dir := t.TempDir()
-	ws := filepath.Join(dir, "workspaces", testWorkspace)
+	writeWorkspace(t, dir, testWorkspace, files)
+	store, err := auth.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SetCurrentWorkspace(context.Background(), testWorkspace); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// writeWorkspace writes files into the profile directory dir for workspace.
+func writeWorkspace(t *testing.T, dir, workspace string, files profileFiles) {
+	t.Helper()
+	ws := filepath.Join(dir, "workspaces", workspace)
 	if err := os.MkdirAll(ws, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -114,15 +129,6 @@ func newProfile(t *testing.T, files profileFiles) string {
 			}
 		}
 	}
-	store, err := auth.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.SetCurrentWorkspace(context.Background(), testWorkspace); err != nil {
-		t.Fatal(err)
-	}
-	return dir
 }
 
 // authServer is CTS's access-key exchange: it answers every /api/authorise
@@ -162,7 +168,7 @@ func newAuthServer(t *testing.T) *authServer {
 // the test.
 func resolve(t *testing.T) (*resolvedCredentials, error) {
 	t.Helper()
-	resolved, err := AutoCredentials().resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	resolved, err := AutoCredentialsWith(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err == nil {
 		t.Cleanup(func() { _ = resolved.Close() })
 	}
@@ -201,6 +207,28 @@ func TestAutoCredentialsFromTheProfile(t *testing.T) {
 	}
 	if err := resolved.MemoryLockError(); err != nil && !errors.Is(err, ErrMemoryLock) {
 		t.Errorf("MemoryLockError() = %v, want nil or ErrMemoryLock", err)
+	}
+}
+
+// The token and the client key come from one workspace: the one
+// CS_WORKSPACE_CRN names, not the current one.
+func TestAutoCredentialsFromTheConfiguredWorkspace(t *testing.T) {
+	authGuestOrSkip(t)
+	dir := newProfile(t, loggedIn("current-token"))
+	configured := loggedIn("configured-token")
+	configured.secretKey = strings.Replace(configured.secretKey, profileClientID, testClientID, 1)
+	writeWorkspace(t, dir, "BBBBBBBBBBBBBBBB", configured)
+	cleanEnv(t, dir)
+	t.Setenv(envWorkspaceCRN, "crn:ap-southeast-2.aws:BBBBBBBBBBBBBBBB:zerokms")
+	resolved, err := resolve(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := token(t, resolved); got != "configured-token" {
+		t.Errorf("Token = %q, want the configured workspace's", got)
+	}
+	if resolved.ClientID != testClientID {
+		t.Errorf("ClientID = %q, want the configured workspace's", resolved.ClientID)
 	}
 }
 
@@ -261,7 +289,9 @@ func TestAutoCredentialsPrecedence(t *testing.T) {
 		}
 	})
 	t.Run("the environment's access key wins over the stored session", func(t *testing.T) {
-		cleanEnv(t, newProfile(t, loggedIn("profile-token")))
+		dir := newProfile(t, loggedIn("current-token"))
+		writeWorkspace(t, dir, "ZVATKW3VHMFG27DY", loggedIn("profile-token"))
+		cleanEnv(t, dir)
 		cts := newAuthServer(t)
 		t.Setenv(envAccessKey, testAccessKey)
 		t.Setenv(envWorkspaceCRN, testCRN)
@@ -412,7 +442,7 @@ func TestNewClientWithAutoCredentials(t *testing.T) {
 	t.Setenv("CS_ZEROKMS_HOST", stub.URL)
 	var released *resolvedCredentials
 	creds := credentialsFunc(func(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-		r, err := AutoCredentials().resolve(ctx, opts)
+		r, err := AutoCredentialsWith(auth.WithSkipTokenVerification()).resolve(ctx, opts)
 		released = r
 		return r, err
 	})
@@ -669,7 +699,7 @@ func TestZeroKMSEndpointOrder(t *testing.T) {
 func TestAutoCredentialsCloseReleasesTheGuest(t *testing.T) {
 	authGuestOrSkip(t)
 	cleanEnv(t, newProfile(t, loggedIn("profile-token")))
-	resolved, err := AutoCredentials().resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	resolved, err := AutoCredentialsWith(auth.WithSkipTokenVerification()).resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -769,7 +799,7 @@ func TestRequireLockedMemoryRefusesUnlockedCredentials(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = store.Close() })
-			strategy, err := store.AccessKey(ctx, testCRN, testAccessKey, auth.WithBaseURL(cts.URL))
+			strategy, err := store.AccessKey(ctx, testCRN, testAccessKey, auth.WithBaseURL(cts.URL), auth.WithSkipTokenVerification())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -778,7 +808,7 @@ func TestRequireLockedMemoryRefusesUnlockedCredentials(t *testing.T) {
 		},
 		"AutoCredentials": func(t *testing.T) Credentials {
 			cleanEnv(t, newProfile(t, loggedIn("profile-token")))
-			return AutoCredentials()
+			return AutoCredentialsWith(auth.WithSkipTokenVerification())
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -874,7 +904,7 @@ func TestNewCredentialsLeavesTheStrategyToTheCaller(t *testing.T) {
 	}
 	defer store.Close()
 	cts := newStub(t, http.StatusUnauthorized, "", "nope")
-	strategy, err := store.AccessKey(ctx, testCRN, "CSAKtest.key", auth.WithBaseURL(cts.URL))
+	strategy, err := store.AccessKey(ctx, testCRN, "CSAKtest.key", auth.WithBaseURL(cts.URL), auth.WithSkipTokenVerification())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -901,5 +931,26 @@ func TestNewCredentialsLeavesTheStrategyToTheCaller(t *testing.T) {
 	}
 	if len(cts.requests) == before {
 		t.Error("the strategy made no request after NewClient: it was closed")
+	}
+}
+
+// AutoCredentials verifies tokens unless told not to: the mock CTS's are
+// refused by default.
+func TestAutoCredentialsRefusesAnUnverifiedToken(t *testing.T) {
+	authGuestOrSkip(t)
+	cleanEnv(t, filepath.Join(t.TempDir(), "absent"))
+	newAuthServer(t)
+	t.Setenv(envAccessKey, testAccessKey)
+	t.Setenv(envWorkspaceCRN, testCRN)
+	t.Setenv(envClientID, testClientID)
+	t.Setenv(envClientKey, testClientKey)
+	resolved, err := AutoCredentials().resolve(context.Background(), resolveOptions{Transport: http.DefaultTransport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resolved.Close() }()
+	resolved.ClientKey.Wipe()
+	if token, err := resolved.Token.Token(context.Background()); !errors.Is(err, auth.ErrConfig) || token != "" {
+		t.Fatalf("Token = %q, %v, want auth.ErrConfig", token, err)
 	}
 }

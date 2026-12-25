@@ -178,6 +178,67 @@ Sensitive values ([`SecretToken`]) are automatically zeroized when dropped
 and are masked in [`Debug`](std::fmt::Debug) output to prevent accidental
 leaks in logs.
 
+### Verifying tokens
+
+A strategy verifies every token before handing it out. The token must be
+signed with RS256 by a key that the trusted issuer publishes at
+`<issuer>/.well-known/jwks.json`, name that issuer as `iss`, and be within
+its `exp` and `nbf`. A token whose header has a `crit` member is refused, since
+no critical extension is supported. An access key strategy also requires `sub`
+to name its key (`CS|CSAK<key_id>`), so a real token issued to another key
+cannot stand in for this one, and with an `audience` the token must be for that
+audience. A token that fails is refused with [`AuthError::InvalidToken`], and a
+token for another workspace with [`AuthError::WorkspaceMismatch`]. A device
+session given no workspace CRN is held to the workspace of the session it
+starts from, so a refresh cannot move it to another workspace.
+
+A token loaded from a [`TokenStore`] is verified as well. One that is refused,
+such as a token issued to an access key since rotated, is replaced by a fresh one
+in the same call. A new token is not saved when its claims or signature show that
+the trusted CTS did not issue it, so a wrong auth URL does not overwrite a shared
+store or a saved device session. A token signed with a key the strategy has not
+fetched is saved, since the CTS may just have rotated its keys. It is still
+refused if it does not verify.
+
+A device-code login verifies the token before saving the session, and
+`bind_client_device` verifies the saved token before asking for a client key. For
+a mock, use `DeviceCodeStrategyBuilder::skip_token_verification()` and
+`bind_client_device_unverified`.
+
+The trusted issuer is the CTS that serves the workspace's region: the CRN's
+region when the strategy has one, and for a saved device session with no CRN,
+the region saved with the session. A saved session from another region's CTS is
+refused when the strategy is built, before anything is sent. The issuer is
+pinned separately from the auth URL: `base_url()` and `CS_CTS_HOST` change
+where tokens are requested, never which issuer is trusted, so a redirected
+auth URL cannot hand the client a token naming its own ZeroKMS endpoint.
+
+The signing keys are fetched the first time a strategy verifies a token, then
+cached for an hour and shared by the process's strategies (those given their own
+`transport` each fetch their own), so a process needs to reach the region's CTS as well as any
+`base_url()`.
+
+A CTS that is not the region's own, such as a local mock, issues tokens that
+name another issuer, and they are refused. To use one, call
+`skip_token_verification()` on the strategy's builder. The strategy then trusts
+whatever the auth URL returns, so never do this for a CTS you do not control.
+No environment variable turns verification off.
+
+```rust,no_run
+use stack_auth::{AccessKey, AccessKeyStrategy};
+use cts_common::Crn;
+
+# fn run() -> Result<(), Box<dyn std::error::Error>> {
+let crn: Crn = "crn:ap-southeast-2.aws:ZVATKW3VHMFG27DY".parse()?;
+let key: AccessKey = "CSAKmyKeyId.myKeySecret".parse()?;
+let strategy = AccessKeyStrategy::builder(crn, key)
+    .base_url("http://localhost:3001".parse()?)
+    .skip_token_verification()
+    .build()?;
+# Ok(())
+# }
+```
+
 ## Token refresh
 
 All strategies that cache tokens ([`AccessKeyStrategy`], [`DeviceSessionStrategy`],

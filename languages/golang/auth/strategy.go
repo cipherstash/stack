@@ -17,11 +17,15 @@ import (
 type StrategyOption func(*strategyOptions)
 
 type strategyOptions struct {
-	baseURL       string
-	cacheCapacity *uint32
+	baseURL          string
+	cacheCapacity    *uint32
+	skipVerification bool
 }
 
-// WithBaseURL overrides CTS service discovery for one strategy.
+// WithBaseURL overrides CTS service discovery for one strategy. It changes
+// where tokens are requested, not which are accepted: tokens from a CTS other
+// than the one for the workspace's region are refused unless the strategy is
+// also given [WithSkipTokenVerification].
 func WithBaseURL(url string) StrategyOption {
 	return func(o *strategyOptions) { o.baseURL = url }
 }
@@ -34,6 +38,21 @@ func WithBaseURL(url string) StrategyOption {
 // CTS token. Zero caches nothing. Only [ProfileStore.OIDC] reads it.
 func WithCacheCapacity(n uint32) StrategyOption {
 	return func(o *strategyOptions) { o.cacheCapacity = &n }
+}
+
+// WithSkipTokenVerification hands tokens out without verifying them.
+//
+// By default every token is checked against the signing keys published by the
+// CTS for the workspace's region, and one that fails is refused with
+// [ErrConfig]. A local mock's tokens always fail, because they name
+// another issuer.
+//
+// With verification skipped the strategy trusts whatever the auth URL returned.
+// Whoever controls that URL, or the profile directory, can hand the client a
+// token that sends its key requests to a ZeroKMS of their choosing. Use it
+// only for a CTS you control. No environment variable has this effect.
+func WithSkipTokenVerification() StrategyOption {
+	return func(o *strategyOptions) { o.skipVerification = true }
 }
 
 func strategyConfig(opts []StrategyOption) strategyOptions {
@@ -86,11 +105,12 @@ func (s *ProfileStore) AccessKey(ctx context.Context, crn, key string, opts ...S
 	}
 	o := strategyConfig(opts)
 	return s.newStrategy(ctx, struct {
-		Kind    string `json:"kind"`
-		CRN     string `json:"crn"`
-		Key     string `json:"access_key"`
-		BaseURL string `json:"base_url,omitempty"`
-	}{"access_key", crn, key, o.baseURL}, false)
+		Kind             string `json:"kind"`
+		CRN              string `json:"crn"`
+		Key              string `json:"access_key"`
+		BaseURL          string `json:"base_url,omitempty"`
+		SkipVerification bool   `json:"skip_token_verification,omitempty"`
+	}{"access_key", crn, key, o.baseURL, o.skipVerification}, false)
 }
 
 // OIDC constructs stack-auth's federation strategy. provider is called on
@@ -105,12 +125,13 @@ func (s *ProfileStore) OIDC(ctx context.Context, crn string, provider OIDCProvid
 	o := strategyConfig(opts)
 	id := s.root.inst.transport.register(provider)
 	config := struct {
-		Kind          string  `json:"kind"`
-		CRN           string  `json:"crn"`
-		Provider      uint32  `json:"provider"`
-		BaseURL       string  `json:"base_url,omitempty"`
-		CacheCapacity *uint32 `json:"cache_capacity,omitempty"`
-	}{"oidc", crn, id, o.baseURL, o.cacheCapacity}
+		Kind             string  `json:"kind"`
+		CRN              string  `json:"crn"`
+		Provider         uint32  `json:"provider"`
+		BaseURL          string  `json:"base_url,omitempty"`
+		CacheCapacity    *uint32 `json:"cache_capacity,omitempty"`
+		SkipVerification bool    `json:"skip_token_verification,omitempty"`
+	}{"oidc", crn, id, o.baseURL, o.cacheCapacity, o.skipVerification}
 	strategy, err := s.newStrategy(ctx, config, false)
 	if err != nil {
 		s.root.inst.transport.unregister(id)
@@ -123,24 +144,40 @@ func (s *ProfileStore) OIDC(ctx context.Context, crn string, provider OIDCProvid
 // DeviceSession uses this workspace store's auth.json. Fresh tokens are read
 // without a lock. A refresh takes the same cross-process lock as the Rust
 // CLI, then the guest re-reads and saves before the lock is released.
+//
+// Unless given [WithSkipTokenVerification], it returns tokens for this store's
+// workspace only.
 func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption) (*Strategy, error) {
+	return s.deviceSession(ctx, "", opts...)
+}
+
+// deviceSession is DeviceSession held to the region of crn as well, when it is
+// not empty. crn must name this store's workspace.
+func (s *ProfileStore) deviceSession(ctx context.Context, crn string, opts ...StrategyOption) (*Strategy, error) {
 	if s.dir == guestRoot {
 		return nil, ErrConfig
 	}
 	o := strategyConfig(opts)
 	return s.newStrategy(ctx, struct {
-		Kind    string `json:"kind"`
-		Dir     string `json:"workspace_dir"`
-		BaseURL string `json:"base_url,omitempty"`
-	}{"device_session", s.dir, o.baseURL}, true)
+		Kind             string `json:"kind"`
+		Dir              string `json:"workspace_dir"`
+		CRN              string `json:"crn,omitempty"`
+		BaseURL          string `json:"base_url,omitempty"`
+		SkipVerification bool   `json:"skip_token_verification,omitempty"`
+	}{"device_session", s.dir, crn, o.baseURL, o.skipVerification}, true)
 }
 
 // Auto follows stack-auth's detection order against the Go host's
-// environment: access key first, then the current workspace's device token.
+// environment: access key first, then a stored device session. The session is
+// that of the workspace CS_WORKSPACE_CRN names, or of the current workspace when
+// that variable is not set. With no session for it, the error is
+// [ErrNotAuthenticated].
 func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strategy, error) {
 	crn, crnSet := os.LookupEnv("CS_WORKSPACE_CRN")
+	var crnWorkspace []byte
 	if crnSet {
-		_, err := s.callArgs(ctx, func(i *instance) api.Function { return i.authValidateCRN }, guest.BufArg([]byte(crn)))
+		var err error
+		crnWorkspace, err = s.callArgs(ctx, func(i *instance) api.Function { return i.authValidateCRN }, guest.BufArg([]byte(crn)))
 		if err != nil {
 			return nil, err
 		}
@@ -151,7 +188,13 @@ func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strat
 		}
 		return s.AccessKey(ctx, crn, key, opts...)
 	}
-	workspace, err := s.CurrentWorkspaceStore(ctx)
+	var workspace *ProfileStore
+	var err error
+	if crnSet {
+		workspace, err = s.WorkspaceStore(ctx, string(crnWorkspace))
+	} else {
+		workspace, err = s.CurrentWorkspaceStore(ctx)
+	}
 	if err != nil {
 		if errors.Is(err, ErrNoCurrentWorkspace) || errors.Is(err, ErrNoProfile) {
 			return nil, ErrNotAuthenticated
@@ -165,7 +208,7 @@ func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strat
 	if !hasToken {
 		return nil, ErrNotAuthenticated
 	}
-	return workspace.DeviceSession(ctx, opts...)
+	return workspace.deviceSession(ctx, crn, opts...)
 }
 
 func (s *ProfileStore) hasToken(ctx context.Context) (bool, error) {
@@ -181,6 +224,15 @@ func (s *ProfileStore) hasToken(ctx context.Context) (bool, error) {
 
 // Token gets the current CTS bearer credential. Device sessions read a fresh
 // token without a file lock; only a refresh call takes the cross-process lock.
+//
+// Unless the strategy was given [WithSkipTokenVerification], the token is
+// verified first. That fetches the region CTS's signing keys at most once an
+// hour, or once a minute while a token does not verify, so even a fresh saved
+// session can need the network and fail with [ErrTransport].
+//
+// A ctx that ends while a request is in progress closes the profile and
+// every strategy opened from it: later calls return [ErrState]. Give ctx enough
+// time for an HTTP request, and open the profile again after one is cut short.
 func (s *Strategy) Token(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

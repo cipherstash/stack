@@ -81,8 +81,22 @@ export interface TokenStore {
   save(json: string): Promise<void>;
 }
 
+/** The option to skip token verification, shared by every strategy here. */
+export interface TokenVerificationOptions {
+  /**
+   * Hand tokens out without verifying them. Off unless `true`.
+   *
+   * By default every token is checked against the signing keys published by the
+   * CTS for the workspace's region, whatever `baseUrl` says, and a token from
+   * any other CTS fails with `INVALID_TOKEN`. With verification skipped, whoever
+   * controls the auth URL can send this client's key requests to a ZeroKMS of
+   * their choosing. Use it only for a CTS you control, such as a local mock.
+   */
+  skipTokenVerification?: boolean;
+}
+
 /** Options accepted by {@link AccessKeyStrategy.create}. */
-export interface AccessKeyStrategyOptions {
+export interface AccessKeyStrategyOptions extends TokenVerificationOptions {
   /**
    * External persistence. Consulted on cold start before issuing any HTTP
    * request, and written to after every successful refresh / initial auth.
@@ -151,7 +165,7 @@ export declare class AccessKeyStrategy {
 export type OidcProvider = () => string | Promise<string>;
 
 /** Options accepted by {@link OidcFederationStrategy.create}. */
-export interface OidcFederationStrategyOptions {
+export interface OidcFederationStrategyOptions extends TokenVerificationOptions {
   /**
    * External persistence for the federated CTS token — see
    * {@link AccessKeyStrategyOptions.store}.
@@ -162,6 +176,8 @@ export interface OidcFederationStrategyOptions {
    * local mock auth server — overriding region service discovery. Scoped to
    * this strategy alone. In wasm there is no `CS_CTS_HOST` env fallback, so
    * this is the only way to target a host other than the region-discovered one.
+   * Tokens from any other CTS are refused unless
+   * {@link skipTokenVerification} is `true`.
    */
   baseUrl?: string;
   /**

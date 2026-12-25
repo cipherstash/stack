@@ -83,7 +83,8 @@ read is `ErrNoProfile`.
 `profile.AccessKey(ctx, crn, key)`, `profile.OIDC(ctx, crn, provider)`, and
 `profile.Auto(ctx)` also return strategies that `encrypt.NewCredentials`
 takes. `Auto` checks `CS_CLIENT_ACCESS_KEY` and
-`CS_WORKSPACE_CRN` first, then the current workspace's stored device session.
+`CS_WORKSPACE_CRN` first, then a stored device session: that of the workspace
+`CS_WORKSPACE_CRN` names, or of the current workspace when it is not set.
 The OIDC provider is a one-method `Token(context.Context) (string, error)`
 interface, called on every token fetch for the JWT of the user the call is
 for; each distinct JWT is exchanged once while its CTS token lasts. Use
@@ -92,6 +93,24 @@ for; each distinct JWT is exchanged once while its CTS token lasts. Use
 discovery for local tests or a custom CTS host; `WithCacheCapacity(n)` sets
 how many users' CTS tokens an OIDC strategy keeps (1024 unless set), sized to
 the users it serves within a CTS token's lifetime.
+
+Every strategy verifies a token before returning it. The token must be signed by
+the CTS for the workspace's region, unexpired, and for the expected workspace.
+For an access key or OIDC, that is the CRN's workspace. For a device session, it
+is the store's own.
+
+A token that fails is `ErrConfig`, which means something needs correcting. Its
+diagnostic code is `stack_auth::workspace_mismatch` for a genuine token of
+another workspace, and `stack_auth::invalid_token` for the rest.
+
+Verifying fetches the signing keys from the region's CTS, even with `WithBaseURL`
+set or a fresh saved session. When they cannot be fetched the error is
+`ErrTransport`, which can be retried.
+
+`WithBaseURL` and `CS_CTS_HOST` change where tokens are requested, never which
+CTS is trusted. A local mock's tokens are refused unless the strategy is given
+`WithSkipTokenVerification()`. That trusts whatever the auth URL returns, so use
+it only for a CTS you control. No environment variable has this effect.
 
 ## What the guest is given
 

@@ -38,11 +38,30 @@ function requestWith(cookie?: string): Request {
   })
 }
 
-/** Unwrap a `createWithStore` Result, failing the test if it returned a failure. */
+/**
+ * Unwrap a `createWithStore` Result, failing the test if it returned a failure.
+ * The mock CTS issues unsigned tokens, so verification is skipped.
+ */
 function mustCreateWithStore(
-  ...args: Parameters<typeof OidcFederationStrategy.createWithStore>
+  ...[
+    crn,
+    getJwt,
+    load,
+    save,
+    baseUrl,
+    cacheCapacity,
+    options = { skipTokenVerification: true },
+  ]: Parameters<typeof OidcFederationStrategy.createWithStore>
 ): InstanceType<typeof OidcFederationStrategy> {
-  const cr = OidcFederationStrategy.createWithStore(...args)
+  const cr = OidcFederationStrategy.createWithStore(
+    crn,
+    getJwt,
+    load,
+    save,
+    baseUrl,
+    cacheCapacity,
+    options,
+  )
   if (cr.failure) {
     expect.unreachable(`createWithStore failed: ${cr.failure.type}`)
   }

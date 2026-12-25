@@ -60,6 +60,7 @@ export function saveTestToken(
     access_token: jwt,
     token_type: 'Bearer',
     expires_at: now + 3600,
+    region: 'ap-southeast-2.aws',
   }
   const wsDir = join(profileDir, 'workspaces', WORKSPACE_ID)
   mkdirSync(wsDir, { recursive: true })

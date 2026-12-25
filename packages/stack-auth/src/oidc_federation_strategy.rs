@@ -9,6 +9,7 @@ use crate::auto_refresh::{AutoRefresh, StickyDenial};
 use crate::clock::{system_clock, SharedClock};
 use crate::oidc_refresher::{JwtDigest, JwtRefresher, OidcFederation, OidcProvider};
 use crate::token_store::{NoStore, TokenStore};
+use crate::token_verifier::{self, TokenVerifier, VerifiedStore};
 use crate::transport::{self, SharedTransport};
 use crate::HttpTransport;
 use crate::{ensure_trailing_slash, AuthError, AuthStrategy, SecretToken, ServiceToken, Token};
@@ -43,7 +44,7 @@ pub(crate) const DEFAULT_CACHE_CAPACITY: usize = 1024;
 /// the call that created the strategy instead, and lose the request.
 ///
 /// The cache is keyed on the whole JWT, never on claims read from it (the
-/// client cannot verify a JWT, so a forged one naming another user's `sub`
+/// client cannot verify the provider's JWT, so a forged one naming another user's `sub`
 /// must not reach that user's token), and holds at most
 /// [`cache_capacity`](OidcFederationStrategyBuilder::cache_capacity) JWTs
 /// (1024 by default), dropping the least recently used. Because
@@ -103,6 +104,7 @@ pub struct OidcFederationStrategy<P, S = NoStore> {
     federation: Arc<OidcFederation>,
     store: Arc<S>,
     expected_workspace: WorkspaceId,
+    verifier: Option<Arc<TokenVerifier>>,
     engines: Mutex<Engines<S>>,
     /// The last account-level refusal (a usage limit, an unprovisioned org),
     /// remembered for the strategy as a whole.
@@ -120,7 +122,7 @@ pub struct OidcFederationStrategy<P, S = NoStore> {
 /// The refresh engine for one provider JWT: the same [`AutoRefresh`] every
 /// strategy uses, over a refresher that federates that one JWT and a store
 /// view bound to it.
-type RefreshEngine<S> = Arc<AutoRefresh<JwtRefresher, BoundStore<S>>>;
+type RefreshEngine<S> = Arc<AutoRefresh<JwtRefresher, VerifiedStore<BoundStore<S>>>>;
 
 /// The strategy's engines, in two tiers.
 ///
@@ -198,6 +200,7 @@ impl<P: OidcProvider> OidcFederationStrategy<P> {
             transport: None,
             cache_capacity: DEFAULT_CACHE_CAPACITY,
             clock: system_clock(),
+            verify_tokens: true,
         }
     }
 }
@@ -227,10 +230,14 @@ impl<P, S: TokenStore> OidcFederationStrategy<P, S> {
         }
         let engine = Arc::new(AutoRefresh::with_store(
             JwtRefresher::new(jwt, Arc::clone(&self.federation)),
-            BoundStore {
-                inner: Arc::clone(&self.store),
-                digest,
-            },
+            VerifiedStore::new(
+                BoundStore {
+                    inner: Arc::clone(&self.store),
+                    digest,
+                },
+                self.verifier.clone(),
+                self.expected_workspace,
+            ),
         ));
         let _ = engines.pending.insert(digest, Arc::clone(&engine));
         Ok(engine)
@@ -382,7 +389,9 @@ impl<P, S: TokenStore> OidcFederationStrategy<P, S> {
                 return Err(err);
             }
         };
-        token.verify_workspace(self.expected_workspace)
+        token_verifier::verify_cached(self.verifier.as_deref(), &engine, token)
+            .await?
+            .verify_workspace(self.expected_workspace)
     }
 }
 
@@ -406,6 +415,7 @@ pub struct OidcFederationStrategyBuilder<P, S = NoStore> {
     transport: Option<SharedTransport>,
     cache_capacity: usize,
     clock: SharedClock,
+    verify_tokens: bool,
 }
 
 impl<P, S> OidcFederationStrategyBuilder<P, S> {
@@ -428,6 +438,38 @@ impl<P, S> OidcFederationStrategyBuilder<P, S> {
         self.transport = Some(transport::share(transport));
         self
     }
+
+    /// Hand tokens out without verifying them.
+    ///
+    /// By default every token is checked before
+    /// [`get_token`](AuthStrategy::get_token) returns it, against the CTS that
+    /// serves the CRN's region.
+    ///
+    /// The token must be signed with RS256 by a key that issuer publishes at
+    /// `<issuer>/.well-known/jwks.json`, name that issuer as `iss`, and be
+    /// within its `exp` and, when it has one, its `nbf` (60 seconds of clock
+    /// skew allowed on each). A token that fails is refused with
+    /// [`AuthError::InvalidToken`]. A token for another workspace is refused
+    /// with [`AuthError::WorkspaceMismatch`] whether or not tokens are verified;
+    /// verifying means the `workspace` claim compared is one the issuer signed.
+    ///
+    /// The issuer is pinned from the CRN's region, not from
+    /// [`base_url`](Self::base_url) or `CS_CTS_HOST`, so redirecting where
+    /// tokens are requested does not change which tokens are accepted.
+    ///
+    /// # Security
+    ///
+    /// With verification off the strategy trusts whatever the auth URL
+    /// returned. Whoever controls that URL, or the token store, can hand the
+    /// client a token that sends its key requests to a ZeroKMS of their
+    /// choosing. Skip verification only for a CTS that is not the region's own
+    /// and that you control, such as a local mock: its tokens name another
+    /// issuer, so they are otherwise refused.
+    pub fn skip_token_verification(mut self) -> Self {
+        self.verify_tokens = false;
+        self
+    }
+
     /// Override the base URL resolved by service discovery.
     ///
     /// Takes precedence over both the `CS_CTS_HOST` environment variable and
@@ -436,6 +478,11 @@ impl<P, S> OidcFederationStrategyBuilder<P, S> {
     /// mock auth server in development — without relying on the process-wide
     /// `CS_CTS_HOST`, which would also redirect any other CTS client (e.g. the
     /// `protect-ffi` encryption client) sharing the same process.
+    ///
+    /// This does not change which tokens are accepted: they are still verified
+    /// against the CTS for the CRN's region. Tokens from any other CTS are
+    /// refused unless the builder is told to
+    /// [`skip_token_verification`](Self::skip_token_verification).
     pub fn base_url(mut self, url: url::Url) -> Self {
         self.base_url_override = Some(url);
         self
@@ -502,6 +549,7 @@ impl<P, S> OidcFederationStrategyBuilder<P, S> {
             transport: self.transport,
             cache_capacity: self.cache_capacity,
             clock: self.clock,
+            verify_tokens: self.verify_tokens,
         }
     }
 }
@@ -523,16 +571,23 @@ impl<P: OidcProvider, S: TokenStore> OidcFederationStrategyBuilder<P, S> {
                 crate::cts_base_url_from_env()?.unwrap_or(CtsServiceDiscovery::endpoint(region)?)
             }
         };
+        let transport = transport::resolve(self.transport)?;
+        // The trusted issuer comes from the region, never from `base_url`:
+        // see `token_verifier`.
+        let verifier =
+            token_verifier::resolve(self.verify_tokens, || Ok(region), None, &transport)?
+                .map(Arc::new);
         let federation = OidcFederation::new(
             expected_workspace,
             ensure_trailing_slash(base_url),
-            transport::resolve(self.transport)?,
+            transport.transport,
         );
         Ok(OidcFederationStrategy {
             provider: self.oidc_provider,
             federation: Arc::new(federation),
             store: Arc::new(self.token_store),
             expected_workspace,
+            verifier,
             engines: Mutex::new(Engines {
                 cache: JwtCache::new(self.cache_capacity),
                 pending: HashMap::new(),
@@ -649,7 +704,9 @@ mod tests {
         server: &MockServer,
         provider: P,
     ) -> OidcFederationStrategyBuilder<P> {
-        OidcFederationStrategy::builder(crn_with_workspace(WS), provider).base_url(server.url(""))
+        OidcFederationStrategy::builder(crn_with_workspace(WS), provider)
+            .skip_token_verification()
+            .base_url(server.url(""))
     }
 
     /// A stored CTS token for [`WS`], as a strategy would have persisted it
@@ -685,6 +742,7 @@ mod tests {
         #[test]
         fn absent_is_a_noop() {
             let b = OidcFederationStrategy::builder(crn_with_workspace(WS), provider())
+                .skip_token_verification()
                 .maybe_base_url(None)
                 .unwrap();
             assert!(b.base_url_override.is_none());
@@ -693,6 +751,7 @@ mod tests {
         #[test]
         fn empty_string_is_a_noop() {
             let b = OidcFederationStrategy::builder(crn_with_workspace(WS), provider())
+                .skip_token_verification()
                 .maybe_base_url(Some(String::new()))
                 .unwrap();
             assert!(b.base_url_override.is_none());
@@ -701,6 +760,7 @@ mod tests {
         #[test]
         fn valid_url_sets_the_override() {
             let b = OidcFederationStrategy::builder(crn_with_workspace(WS), provider())
+                .skip_token_verification()
                 .maybe_base_url(Some("https://cts.example.com".to_string()))
                 .unwrap();
             assert_eq!(
@@ -714,6 +774,7 @@ mod tests {
             // The builder isn't `Debug`, so match on the result rather than
             // `unwrap_err()` (which would require `T: Debug`).
             match OidcFederationStrategy::builder(crn_with_workspace(WS), provider())
+                .skip_token_verification()
                 .maybe_base_url(Some("not a url".to_string()))
             {
                 Err(AuthError::InvalidUrl(_)) => {}
@@ -728,7 +789,8 @@ mod tests {
     #[test]
     fn the_default_cache_capacity_is_the_documented_one() {
         assert_eq!(DEFAULT_CACHE_CAPACITY, 1024);
-        let b = OidcFederationStrategy::builder(crn_with_workspace(WS), provider());
+        let b = OidcFederationStrategy::builder(crn_with_workspace(WS), provider())
+            .skip_token_verification();
         assert_eq!(b.cache_capacity, DEFAULT_CACHE_CAPACITY);
         assert_eq!(
             b.cache_capacity(7)
@@ -759,6 +821,7 @@ mod tests {
         // would target this and fail rather than hitting the mock.
         let strategy = temp_env::with_var("CS_CTS_HOST", Some("http://127.0.0.1:1/"), || {
             OidcFederationStrategy::builder(crn_with_workspace(WS), provider())
+                .skip_token_verification()
                 .maybe_base_url(Some(server.url("").to_string()))
                 .expect("override URL parses")
                 .build()
@@ -806,6 +869,7 @@ mod tests {
             .expect("CRN with service_name parses");
 
         let strategy = OidcFederationStrategy::builder(crn, provider())
+            .skip_token_verification()
             .base_url(server.url(""))
             .build()
             .expect("CRN with service_name should construct a strategy");
@@ -925,7 +989,7 @@ mod tests {
     /// The cache is keyed on the JWT's bytes, not its claims: a JWT that
     /// copies a cached user's header and payload under another signature is
     /// exchanged (and refused here), never served that user's token. The
-    /// client cannot verify a signature, so a cache keyed on `iss`/`sub`
+    /// client cannot verify the provider JWT's signature, so a cache keyed on `iss`/`sub`
     /// would hand this forgery the victim's CTS token without CTS ever
     /// seeing it.
     #[tokio::test]
@@ -1382,6 +1446,7 @@ mod tests {
         provider: P,
     ) -> OidcFederationStrategyBuilder<P> {
         OidcFederationStrategy::builder(crn_with_workspace(WS), provider)
+            .skip_token_verification()
             .transport(cts.clone())
             .base_url("https://cts.example.com/".parse().expect("url"))
     }
@@ -1850,5 +1915,31 @@ mod tests {
             .expect_err("the refusal is the account's, so B gets it too");
         assert!(matches!(err, AuthError::UsageLimitExceeded(_)), "{err:?}");
         assert_eq!(cts.exchanges(), 2, "B did not re-ask CTS");
+    }
+}
+
+#[cfg(all(test, feature = "http", not(target_arch = "wasm32")))]
+#[allow(clippy::expect_used)]
+mod key_sharing_tests {
+    use super::*;
+    use crate::test_support::crn_with_workspace;
+    use crate::test_support::signing::StubCts;
+    use crate::OidcProviderFn;
+
+    #[test]
+    fn keys_are_shared_only_over_the_bundled_transport() {
+        let crn = || crn_with_workspace("ZVATKW3VHMFG27DY");
+        let provider = || OidcProviderFn::new(|| async { Ok(SecretToken::new("a.b.c")) });
+
+        let bundled = OidcFederationStrategy::builder(crn(), provider())
+            .build()
+            .expect("build");
+        let own = OidcFederationStrategy::builder(crn(), provider())
+            .transport(StubCts::serving(String::new()))
+            .build()
+            .expect("build");
+
+        assert!(bundled.verifier.expect("a verifier").shares_keys());
+        assert!(!own.verifier.expect("a verifier").shares_keys());
     }
 }

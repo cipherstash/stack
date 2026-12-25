@@ -278,14 +278,28 @@ pub(crate) fn share(transport: impl HttpTransport) -> SharedTransport {
     Arc::new(transport)
 }
 
+/// A builder's transport, and whether it is this crate's own client rather
+/// than one the caller supplied. Only keys fetched over the bundled client may
+/// be shared between strategies (see `token_verifier::SHARED_KEYS`).
+pub(crate) struct Resolved {
+    pub(crate) transport: SharedTransport,
+    pub(crate) bundled: bool,
+}
+
 /// The transport a builder ends up with: the one it was given, else the
 /// bundled `reqwest` client, else an error — a strategy cannot exist
 /// without a way to send.
-pub(crate) fn resolve(configured: Option<SharedTransport>) -> Result<SharedTransport, AuthError> {
+pub(crate) fn resolve(configured: Option<SharedTransport>) -> Result<Resolved, AuthError> {
     match configured {
-        Some(transport) => Ok(transport),
+        Some(transport) => Ok(Resolved {
+            transport,
+            bundled: false,
+        }),
         #[cfg(feature = "http")]
-        None => Ok(default_transport()),
+        None => Ok(Resolved {
+            transport: default_transport(),
+            bundled: true,
+        }),
         #[cfg(not(feature = "http"))]
         None => Err(AuthError::Request(RequestError(Box::new(NoTransport)))),
     }
@@ -418,6 +432,25 @@ pub(crate) async fn post_form<B: serde::Serialize>(
         form_body(body)?,
     )
     .await
+}
+
+/// `GET` `url` with an `accept` header and [`user_agent`], and no body. Used
+/// for CTS's public signing keys, so nothing it sends is a secret.
+pub(crate) async fn get(
+    transport: &SharedTransport,
+    url: Url,
+    accept: &str,
+) -> Result<HttpResponse, RequestError> {
+    let request = HttpRequest {
+        method: "GET",
+        url,
+        headers: Zeroizing::new(vec![
+            ("accept".to_string(), accept.to_string()),
+            ("user-agent".to_string(), user_agent().to_string()),
+        ]),
+        body: Zeroizing::new(Vec::new()),
+    };
+    transport.send_dyn(request).await
 }
 
 /// `POST` `body` as `content_type`, with `extra` headers first and then

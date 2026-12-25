@@ -95,6 +95,21 @@ describe('csFederate', () => {
     expect(free).toHaveBeenCalledOnce()
   })
 
+  it('verifies tokens unless told to skip it', async () => {
+    const options = {
+      request: requestWith(),
+      responseHeaders: new Headers(),
+      workspaceCrn: WORKSPACE_CRN,
+      getJwt: () => 'jwt',
+    }
+    await csFederate(options)
+    await csFederate({ ...options, skipTokenVerification: true })
+    expect(create.mock.calls.map((c) => c[2].skipTokenVerification)).toEqual([
+      undefined,
+      true,
+    ])
+  })
+
   it('defaults the cookie name to cs_token_<workspaceId> from the CRN when omitted', async () => {
     const responseHeaders = new Headers()
     await csFederate({
