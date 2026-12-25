@@ -249,7 +249,7 @@ impl<'s, S: 's, T: 'static, K: 'static, Ctx: 's, M: SourceMode<'s, S>>
     where
         T: crate::sealed::Reader,
     {
-        self.try_map(|output| crate::sealed::Reader::read(output, U::visitor()))
+        self.try_map(<T as crate::sealed::Reader>::transcode::<U>)
     }
     /// Run both descriptions over the same source, under the one context this
     /// description is handed, settling their key requests in one batch.

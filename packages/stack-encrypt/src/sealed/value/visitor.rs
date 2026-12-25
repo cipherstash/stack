@@ -28,6 +28,18 @@ pub trait Reader: Sized {
     /// Whatever the visitor returns; for its default methods, that is
     /// [`Error::UnsupportedShape`].
     fn read<V: Visitor>(self, visitor: V) -> Result<V::Value, Error>;
+    /// Build this output into `T`, with the visitor that `T` names.
+    ///
+    /// `output.transcode::<T>()` is `output.read(T::visitor())`. The caller
+    /// names the type, not its visitor.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the visitor of `T` returns. A shape that it does not take
+    /// is refused with [`Error::UnsupportedShape`].
+    fn transcode<T: Transcode>(self) -> Result<T, Error> {
+        self.read(T::visitor())
+    }
 }
 /// How a destination is built from each shape of encrypted output.
 ///
@@ -154,9 +166,9 @@ pub trait Visitor: Sized {
         Err(Error::UnsupportedShape)
     }
 }
-/// A destination that names its visitor, so an
-/// [`Encryption`](crate::target::Encryption) can be transcoded into it by type alone.
-/// Choosing the visitor sees neither plaintext nor cipher.
+/// A destination that names its visitor. So any [`Reader`] is built into it
+/// by type alone, with [`Reader::transcode`]. Choosing the visitor sees
+/// neither plaintext nor cipher.
 pub trait Transcode: Sized {
     /// The visitor that builds this destination.
     type Visitor: Visitor<Value = Self>;

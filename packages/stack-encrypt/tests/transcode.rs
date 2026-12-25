@@ -614,3 +614,35 @@ fn a_term_is_refused_by_a_visitor_that_does_not_take_one() {
         "the default refuses a term"
     );
 }
+
+/// A reader is built into a type that names its visitor, as `read` builds it.
+#[test]
+fn a_reader_transcodes_into_a_type_that_names_its_visitor() {
+    #[derive(Debug, PartialEq)]
+    struct LabelFrame(Vec<u8>);
+    struct LabelFrameVisitor;
+    impl Visitor for LabelFrameVisitor {
+        type Value = LabelFrame;
+        fn label(self, value: PassthroughFrame) -> Result<LabelFrame, Error> {
+            Ok(LabelFrame(value.0))
+        }
+    }
+    impl Transcode for LabelFrame {
+        type Visitor = LabelFrameVisitor;
+        fn visitor() -> LabelFrameVisitor {
+            LabelFrameVisitor
+        }
+    }
+    let label = || CipherText::Label(PassthroughFrame(vec![0x01, 0x02]));
+    let transcoded: LabelFrame = label().transcode().unwrap();
+    assert_eq!(
+        transcoded,
+        LabelFrame(vec![0x01, 0x02]),
+        "the visitor that the type names builds it from the label's frame"
+    );
+    assert_eq!(
+        transcoded,
+        label().read(LabelFrame::visitor()).unwrap(),
+        "transcode builds what read builds with the same visitor"
+    );
+}

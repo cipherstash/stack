@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`sealed::Reader::transcode` builds an output into a type that names
+  its visitor.** `output.transcode::<T>()` is `output.read(T::visitor())`,
+  for a `T` that implements `sealed::Transcode`. The caller names the
+  type, not its visitor. `target::Encryption::transcode` calls it.
+
 - **`stack_encrypt::EncryptNull`.** The crate re-exports the trait of
   `recipher-aead` that says how a null of a type is sealed. A type that
   implements `Encrypt` needs an impl of it. With the re-export, a caller
