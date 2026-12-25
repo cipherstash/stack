@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.2
+
+### Patch Changes
+
+- 0df832b: The native binding is built with patched versions of Rust dependencies that have published advisories, among them `block-buffer`, `crossbeam-epoch` and `serde_json`. The API does not change.
+
 ## 0.33.1
 
 ### Patch Changes

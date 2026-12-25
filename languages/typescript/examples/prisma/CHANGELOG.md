@@ -1,5 +1,13 @@
 # @cipherstash/prisma-next-example
 
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [61ff5a5]
+  - @cipherstash/stack@1.4.0
+  - @cipherstash/stack-prisma@1.4.0
+
 ## 0.1.5
 
 ### Patch Changes

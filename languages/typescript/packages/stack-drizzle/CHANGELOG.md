@@ -1,5 +1,12 @@
 # @cipherstash/stack-drizzle
 
+## 1.4.0
+
+### Patch Changes
+
+- Updated dependencies [61ff5a5]
+  - @cipherstash/stack@1.4.0
+
 ## 1.3.0
 
 ### Minor Changes

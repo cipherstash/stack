@@ -1,7 +1,7 @@
 {
   "name": "@cipherstash/prisma-example",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "End-to-end example of @cipherstash/stack-prisma: searchable application-layer encryption for Postgres with Prisma 8, using @cipherstash/stack as the SDK.",
   "type": "module",
   "scripts": {
