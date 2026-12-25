@@ -66,6 +66,14 @@ const EQUALITY: &str = "eq";
 /// - [`Error::Other`] when the term under `eq` does not have the length of
 ///   an equality term.
 /// - [`Error::UnsupportedShape`] when a map has two labels under one key.
+///
+/// # The way back
+///
+/// A `TextEq` is a [`Reader`] too. It gives back the outputs of the
+/// declaration, with each label of `l`. So the same declaration opens it,
+/// as the example shows. The declaration compares each label with its own
+/// path, partition, and bind. A `TextEq` for another column or another
+/// tenant is refused before any key is requested.
 #[cfg_attr(not(doctest), doc = include_str!("text_eq_visitor_example.md"))]
 pub struct TextEqVisitor;
 

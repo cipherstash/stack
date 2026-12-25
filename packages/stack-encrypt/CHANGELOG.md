@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`StackCipherText` implements `sealed::Transcode`.** Its visitor is the
+  new `sealed::StackCipherTextVisitor`. It builds the tree from the nodes
+  that any reader gives it, as they are. A value stored in a shape of its
+  own gives back the tree that its declaration decrypts:
+  `stored.transcode::<StackCipherText>()`. Reading a `StackCipherText`
+  with this visitor gives an equal tree. A typed term is refused with
+  `Error::UnsupportedShape`.
+
+- **`sealed::label_frame` writes the value of a label as a frame.** It is
+  the inverse of `sealed::label_value`. A type that stores a label in a
+  shape of its own gives the label back to a visitor with it.
+  `Visitor::label` takes the frame. A value that no label has, such as a
+  unit, is refused with `Error::Input` and the reason `LabelKind`.
+
 - **`sealed::label_value` reads the value of a label node.** A
   `sealed::Visitor` is given the frame of a label in its `label` method.
   `label_value(&frame)` returns the value in that frame as a

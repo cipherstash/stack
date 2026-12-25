@@ -75,8 +75,21 @@
 //! `outputs.transcode::<TextEq>()` builds a `TextEq` with that visitor
 //! ([`Reader::transcode`]). The docs of the visitor have an example.
 //!
+//! The same declaration opens the `TextEq`. A `TextEq` is a [`Reader`]. It
+//! gives back the outputs of the declaration, with the label of the path
+//! built from `i`, and each label of `l`. So `stored.transcode()` builds the [`StackCipherText`]
+//! that the declaration decrypts: `email.decrypt(stored.transcode()?,
+//! &cipher)`. The example of the visitor opens the `TextEq` that it built.
+//!
+//! The declaration compares each label with its own path, partition, and
+//! bind, before any key is requested. A `TextEq` whose `i` names another
+//! table or column is refused with [`Error::ContextMismatch`]. So is a
+//! `TextEq` whose `l` names another tenant.
+//!
 //! [`TextEq::visitor`]: stack_encrypt::sealed::Transcode::visitor
 //! [`Reader::transcode`]: stack_encrypt::sealed::Reader::transcode
+//! [`Reader`]: stack_encrypt::sealed::Reader
+//! [`Error::ContextMismatch`]: stack_encrypt::Error::ContextMismatch
 //!
 //! # Unsupported conversions
 //!
