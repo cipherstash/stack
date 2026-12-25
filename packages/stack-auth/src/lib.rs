@@ -282,43 +282,35 @@ pub mod store {
 /// that JWT is the one that refreshes, so users sharing a client never share a
 /// token. See its docs.
 ///
-/// ## Flow diagram
+/// ## How a call is decided
 ///
-/// ```mermaid
-/// flowchart TD
-///     Start["get_token()"] --> Lock["Acquire lock"]
-///     Lock --> Cached{Token cached?}
-///     Cached -- No --> InitAuth["Authenticate
-///     (lock held)"]
-///     InitAuth -- OK --> ReturnNew["Return new token"]
-///     InitAuth -- NotFound --> ErrNotFound["NotAuthenticated"]
-///     InitAuth -- Err --> ErrAuth["Return error"]
-///     Cached -- Yes --> CheckRefresh{Expired?}
+/// Each call to `get_token` takes the lock, then follows the first line that
+/// applies:
 ///
-///     CheckRefresh -- "No (fresh)" --> ReturnOk["Return cached token"]
+/// ```text
+/// No token cached: authenticate, holding the lock
+/// ├── succeeds ............................ return the new token
+/// ├── no credentials found ................ NotAuthenticated
+/// └── fails ............................... return the error
 ///
-///     CheckRefresh -- "Yes (needs refresh)" --> InProgress{Refresh in progress?}
-///     InProgress -- Yes --> WaitOrReturn["Return token if usable,
-///     else wait for refresh"]
-///     WaitOrReturn -- OK --> ReturnOk
-///     WaitOrReturn -- "refresh failed" --> ErrExpired["TokenExpired"]
+/// Token cached and fresh .................. return the cached token
 ///
-///     InProgress -- No --> HasCred{Refresh credential?}
-///     HasCred -- None --> CheckUsable["Return token if usable,
-///     else TokenExpired"]
-///
-///     HasCred -- Yes --> Usable{Still usable?}
-///
-///     Usable -- "Yes (preemptive)" --> NonBlocking["Refresh in background
-///     (lock released)"]
-///     NonBlocking --> ReturnOld["Return current token"]
-///
-///     Usable -- "No (fully expired)" --> Blocking["Refresh
-///     (lock held)"]
-///     Blocking -- OK --> ReturnNew2["Return new token"]
-///     Blocking -- Err --> ErrExpired["TokenExpired"]
+/// Token cached and needs a refresh
+/// ├── another caller is refreshing
+/// │   ├── token still usable .............. return the cached token
+/// │   └── token expired: wait for it
+/// │       ├── refresh succeeds ............ return the new token
+/// │       └── refresh fails ............... TokenExpired
+/// ├── no refresh credential
+/// │   ├── token still usable .............. return the cached token
+/// │   └── token expired ................... TokenExpired
+/// └── this caller refreshes
+///     ├── token still usable: refresh in the background, lock released,
+///     │   and meanwhile ................. return the cached token
+///     └── token expired: refresh, holding the lock
+///         ├── succeeds .................... return the new token
+///         └── fails ....................... TokenExpired
 /// ```
-#[cfg_attr(doc, aquamarine::aquamarine)]
 #[cfg(not(target_arch = "wasm32"))]
 pub trait AuthStrategy: Send {
     /// Retrieve a valid access token, refreshing or re-authenticating as needed.

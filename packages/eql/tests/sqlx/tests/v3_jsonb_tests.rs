@@ -229,7 +229,7 @@ async fn v3_jsonb_entry_equality_is_blocked(pool: PgPool) -> anyhow::Result<()> 
 
 macro_rules! v3_jsonb_ord_correctness {
     ( $( ($name:ident, $op:literal, $lo_rel:expr, $eq_rel:expr, $hi_rel:expr) ),+ $(,)? ) => {
-        $( paste::paste! {
+        $( pastey::paste! {
             #[sqlx::test]
             async fn [<v3_jsonb_op_ $name _correctness>](pool: PgPool) -> anyhow::Result<()> {
                 let lo = op_entry(OP_LADDER[1]);
@@ -835,7 +835,7 @@ async fn v3_jsonb_containment_rejects_wrong_selector(pool: PgPool) -> anyhow::Re
 
 macro_rules! v3_jsonb_supported_null {
     ( $( ($name:ident, $sql:expr) ),+ $(,)? ) => {
-        $( paste::paste! {
+        $( pastey::paste! {
             #[sqlx::test]
             async fn [<v3_jsonb_ $name _supported_null>](pool: PgPool) -> anyhow::Result<()> {
                 // Supported operators are STRICT: a NULL operand yields NULL, not
@@ -921,7 +921,7 @@ async fn v3_jsonb_arrow_accessors_supported_null(pool: PgPool) -> anyhow::Result
 
 macro_rules! v3_jsonb_blocker_cases {
     ( $( ($name:ident, $op:literal, $rhs:expr, rhs_domain = $rhs_domain:expr) ),+ $(,)? ) => {
-        $( paste::paste! {
+        $( pastey::paste! {
             #[sqlx::test]
             async fn [<v3_jsonb_ $name _blocker>](pool: PgPool) -> anyhow::Result<()> {
                 let lhs = format!("'{}'::public.eql_v3_json_search", NN_DOC);

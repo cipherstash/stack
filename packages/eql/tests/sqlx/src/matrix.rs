@@ -726,7 +726,7 @@ macro_rules! __scalar_matrix_sanity {
         domains = [$(($name:ident, $variant:ident)),+ $(,)?] $(,)?
     ) => {
         $(
-            $crate::paste::paste! {
+            $crate::pastey::paste! {
                 #[sqlx::test]
                 async fn [<matrix_ $suite _ $name _sanity>](_pool: sqlx::PgPool)
                     -> anyhow::Result<()>
@@ -862,7 +862,7 @@ macro_rules! __scalar_matrix_correctness_case {
         op_name = $op_name:ident, op = $op:literal,
         pivot = ($pivot_name:ident, $pivot_val:expr) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _ $op_name _pivot_ $pivot_name _correctness>](
                 pool: sqlx::PgPool,
@@ -907,7 +907,7 @@ macro_rules! __scalar_matrix_cross_shape_case {
         op_name = $op_name:ident, op = $op:literal,
         pivot = ($pivot_name:ident, $pivot_val:expr) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _ $op_name _pivot_ $pivot_name _cross_shape>](
                 pool: sqlx::PgPool,
@@ -968,7 +968,7 @@ macro_rules! __scalar_matrix_supported_null_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         op = ($op_name:ident, $op:literal) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _ $op_name _supported_null>](
                 pool: sqlx::PgPool,
@@ -1032,7 +1032,7 @@ macro_rules! __scalar_matrix_blocker_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         op = ($op_name:ident, $op:literal) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _ $op_name _blocker>](
                 pool: sqlx::PgPool,
@@ -1099,7 +1099,7 @@ macro_rules! __scalar_matrix_payload_check_case {
         suite = $suite:ident, scalar = $scalar:ty,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _payload_check>](
                 pool: sqlx::PgPool,
@@ -1172,7 +1172,7 @@ macro_rules! __scalar_matrix_path_op_case {
         suite = $suite:ident, scalar = $scalar:ty,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _path_op_blockers>](
                 pool: sqlx::PgPool,
@@ -1229,7 +1229,7 @@ macro_rules! __scalar_matrix_native_absent_case {
         suite = $suite:ident, scalar = $scalar:ty,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _native_absent_ops>](
                 pool: sqlx::PgPool,
@@ -1304,7 +1304,7 @@ macro_rules! __scalar_matrix_native_jsonb_blocker_case {
         suite = $suite:ident, scalar = $scalar:ty,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _native_jsonb_blockers>](
                 pool: sqlx::PgPool,
@@ -1407,7 +1407,7 @@ macro_rules! __scalar_matrix_typed_column_case {
         suite = $suite:ident, scalar = $scalar:ty,
         combo = ($dom_name:ident, $variant:ident, [$(($op_name:ident, $op:literal)),+ $(,)?]) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _typed_column_blocker>](
                 pool: sqlx::PgPool,
@@ -1488,7 +1488,7 @@ macro_rules! __scalar_matrix_planner_metadata_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         ops_list = [$(($op_name:ident, $op:literal)),+ $(,)?] $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _planner_metadata_ $group>](
                 pool: sqlx::PgPool,
@@ -1589,7 +1589,7 @@ macro_rules! __scalar_matrix_scale_case {
             [$(($op_name:ident, $op:literal)),+ $(,)?] $(,)?
         ) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[cfg(feature = "scale")]
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _scale_preference_ $using>](
@@ -1815,7 +1815,7 @@ macro_rules! __scalar_matrix_scale_default_case {
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal,
         combo = ($dom_name:ident, $variant:ident, $using:literal) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _scale_preference_default_ $using>](
                 pool: sqlx::PgPool,
@@ -1906,7 +1906,7 @@ macro_rules! __scalar_matrix_fixture_shape {
     (
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _fixture_shape>](
                 pool: sqlx::PgPool,
@@ -2089,7 +2089,7 @@ macro_rules! __scalar_matrix_ord_routes_case {
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _ord_routes_through_ordering_term>](
                 pool: sqlx::PgPool,
@@ -2267,7 +2267,7 @@ macro_rules! __scalar_matrix_match_case {
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _match_self>](
                 pool: sqlx::PgPool,
@@ -2406,7 +2406,7 @@ macro_rules! __scalar_matrix_ore_injectivity_case {
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _ore_injectivity>](
                 pool: sqlx::PgPool,
@@ -2469,7 +2469,7 @@ macro_rules! __scalar_matrix_index_case {
             [$(($op_name:ident, $op:literal)),+ $(,)?] $(,)?
         ) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _index_engages_ $using>](
                 pool: sqlx::PgPool,
@@ -2622,7 +2622,7 @@ macro_rules! __scalar_matrix_order_by_case {
         mode_name = $mode_name:ident, direction = $direction:literal,
         filter = $filter:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _order_by_ $mode_name>](
                 pool: sqlx::PgPool,
@@ -2738,7 +2738,7 @@ macro_rules! __scalar_matrix_order_by_nulls_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         mode_name = $mode_name:ident, direction = $direction:literal, nulls = $nulls:literal $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _order_by_ $mode_name>](
                 pool: sqlx::PgPool,
@@ -2866,7 +2866,7 @@ macro_rules! __scalar_matrix_order_by_using_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         op_name = $op_name:ident, op = $op:literal $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _order_by_using_ $op_name _rejects>](
                 pool: sqlx::PgPool,
@@ -2955,7 +2955,7 @@ macro_rules! __scalar_matrix_aggregate_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         op_name = $op_name:ident, agg_fn = $agg_fn:literal, picker = $picker:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             // Extremum identity: aggregate returns the exact payload of the
             // smallest (or largest) fixture row. Domain-cast on both sides
             // so the comparator routes through the variant's `<` / `>`.
@@ -3171,7 +3171,7 @@ macro_rules! __scalar_matrix_aggregate_parallel_case {
         suite = $suite:ident, scalar = $scalar:ty,
         domain = ($dom_name:ident, $variant:ident) $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _aggregate_parallel_safe>](
                 pool: sqlx::PgPool,
@@ -3256,7 +3256,7 @@ macro_rules! __scalar_matrix_aggregate_group_by_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         op_name = $op_name:ident, agg_fn = $agg_fn:literal, picker = $picker:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _aggregate_group_by_ $op_name>](
                 pool: sqlx::PgPool,
@@ -3417,7 +3417,7 @@ macro_rules! __scalar_matrix_aggregate_typecheck_case {
         dom_name = $dom_name:ident, variant = $variant:ident,
         op_name = $op_name:ident, agg_fn = $agg_fn:literal $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test]
             async fn [<matrix_ $suite _ $dom_name _aggregate_typecheck_ $op_name>](
                 pool: sqlx::PgPool,
@@ -3529,7 +3529,7 @@ macro_rules! __scalar_matrix_count_case {
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             // COUNT(value) on a typed column — pins that PG's native COUNT
             // works on a domain-typed column without an aggregate declaration.
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
@@ -3613,7 +3613,7 @@ macro_rules! __scalar_matrix_count_distinct_dispatch {
         suite = $suite:ident, scalar = $scalar:ty, script = $script:literal, script_path = $script_path:literal,
         dom_name = $dom_name:ident, variant = $variant:ident $(,)?
     ) => {
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
             #[sqlx::test(fixtures(path = $script_path, scripts($script)))]
             async fn [<matrix_ $suite _ $dom_name _count_distinct_extractor>](
                 pool: sqlx::PgPool,
