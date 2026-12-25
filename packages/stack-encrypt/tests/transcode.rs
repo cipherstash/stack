@@ -646,3 +646,205 @@ fn a_reader_transcodes_into_a_type_that_names_its_visitor() {
         "transcode builds what read builds with the same visitor"
     );
 }
+
+/// A plain copy of a tree: each node with its bytes. A `CipherText` has
+/// no `PartialEq`, and the `Debug` of a term or a frame hides its bytes.
+#[derive(Clone, Debug, PartialEq)]
+enum Shape {
+    Single(Vec<u8>),
+    Sequence(Vec<Shape>),
+    Map(Vec<(String, Shape)>),
+    EmptySequence(Vec<u8>),
+    EmptyMap(Vec<u8>),
+    Passthrough(Vec<u8>),
+    Term(Vec<u8>),
+    Label(Vec<u8>),
+}
+
+impl Shape {
+    /// The shape of `tree`.
+    fn of(tree: &StackCipherText) -> Self {
+        match tree {
+            CipherText::Single(leaf) => Self::Single(leaf.to_bytes()),
+            CipherText::Sequence(items) => Self::Sequence(items.iter().map(Self::of).collect()),
+            CipherText::Map(entries) => Self::Map(
+                entries
+                    .iter()
+                    .map(|(key, node)| (key.clone(), Self::of(node)))
+                    .collect(),
+            ),
+            CipherText::EmptySequence(marker) => Self::EmptySequence(marker.to_bytes()),
+            CipherText::EmptyMap(marker) => Self::EmptyMap(marker.to_bytes()),
+            CipherText::Passthrough(frame) => Self::Passthrough(frame.0.clone()),
+            CipherText::Term(term) => Self::Term(term.as_bytes().to_vec()),
+            CipherText::Label(frame) => Self::Label(frame.0.clone()),
+        }
+    }
+
+    /// The tree of this shape. Each leaf and each marker is decoded from
+    /// its bytes.
+    fn into_tree(self) -> StackCipherText {
+        let sealed = |bytes: Vec<u8>| SealedValue::from_bytes(&bytes).expect("a sealed value");
+        match self {
+            Self::Single(bytes) => CipherText::Single(sealed(bytes)),
+            Self::Sequence(items) => {
+                CipherText::Sequence(items.into_iter().map(Self::into_tree).collect())
+            }
+            Self::Map(entries) => CipherText::Map(
+                entries
+                    .into_iter()
+                    .map(|(key, node)| (key, node.into_tree()))
+                    .collect(),
+            ),
+            Self::EmptySequence(bytes) => CipherText::EmptySequence(sealed(bytes)),
+            Self::EmptyMap(bytes) => CipherText::EmptyMap(sealed(bytes)),
+            Self::Passthrough(bytes) => CipherText::Passthrough(PassthroughFrame(bytes)),
+            Self::Term(bytes) => CipherText::Term(Term::new(bytes)),
+            Self::Label(bytes) => CipherText::Label(PassthroughFrame(bytes)),
+        }
+    }
+}
+
+/// The bytes of a sealed value, from a real encryption.
+fn sealed_bytes() -> Vec<u8> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    runtime.block_on(async {
+        let cipher = common::stack_cipher().await;
+        match cipher
+            .default_keyset()
+            .encrypt_tree("leaf".to_owned(), nonempty!("value"))
+            .await
+            .expect("the value should be sealed")
+        {
+            CipherText::Single(leaf) => leaf.to_bytes(),
+            other => panic!("a scalar should be sealed as one leaf, got: {other:?}"),
+        }
+    })
+}
+
+/// `tree`, read by the visitor of a `StackCipherText`, as a shape.
+fn rebuilt(tree: StackCipherText) -> Shape {
+    let rebuilt: StackCipherText = tree.transcode().expect("the visitor should build a tree");
+    Shape::of(&rebuilt)
+}
+
+mod given_a_tree_read_by_the_visitor_of_a_stack_ciphertext {
+    use super::*;
+
+    #[test]
+    fn builds_a_sealed_value() {
+        let shape = Shape::Single(sealed_bytes());
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_a_sequence_with_each_item() {
+        let shape = Shape::Sequence(vec![
+            Shape::Single(sealed_bytes()),
+            Shape::Passthrough(vec![1]),
+        ]);
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_a_map_with_each_key_in_order() {
+        let shape = Shape::Map(vec![
+            ("c".to_owned(), Shape::Single(sealed_bytes())),
+            ("path".to_owned(), Shape::Label(vec![2])),
+            ("eq".to_owned(), Shape::Term(vec![3])),
+        ]);
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_the_marker_of_an_empty_sequence() {
+        let shape = Shape::EmptySequence(sealed_bytes());
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_the_marker_of_an_empty_map() {
+        let shape = Shape::EmptyMap(sealed_bytes());
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_a_passthrough() {
+        let shape = Shape::Passthrough(vec![4, 5]);
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_a_term() {
+        let shape = Shape::Term(vec![6, 7]);
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_a_label() {
+        let shape = Shape::Label(vec![8, 9]);
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn builds_a_map_with_no_entries() {
+        let shape = Shape::Map(Vec::new());
+
+        assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+    }
+
+    #[test]
+    fn refuses_a_typed_term() {
+        let built = EqualityTerm::from_bytes([7; 32]).transcode::<StackCipherText>();
+
+        assert!(
+            matches!(built, Err(Error::UnsupportedShape)),
+            "a typed term should be refused, got: {built:?}"
+        );
+    }
+
+    mod given_any_tree {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        /// Any shape of a tree, with `leaf` as the bytes of each sealed
+        /// value and marker.
+        fn shapes(leaf: Vec<u8>) -> impl Strategy<Value = Shape> {
+            let bytes = || proptest::collection::vec(any::<u8>(), 0..8);
+            prop_oneof![
+                Just(Shape::Single(leaf.clone())),
+                Just(Shape::EmptySequence(leaf.clone())),
+                Just(Shape::EmptyMap(leaf)),
+                bytes().prop_map(Shape::Passthrough),
+                bytes().prop_map(Shape::Term),
+                bytes().prop_map(Shape::Label),
+            ]
+            .prop_recursive(3, 32, 4, |inner| {
+                let key = any::<u8>().prop_map(|key| format!("k{key}"));
+                prop_oneof![
+                    proptest::collection::vec(inner.clone(), 0..4).prop_map(Shape::Sequence),
+                    proptest::collection::vec((key, inner), 0..4).prop_map(Shape::Map),
+                ]
+            })
+        }
+
+        proptest! {
+            #[test]
+            fn builds_an_equal_tree(shape in shapes(sealed_bytes())) {
+                prop_assert_eq!(rebuilt(shape.clone().into_tree()), shape);
+            }
+        }
+    }
+}

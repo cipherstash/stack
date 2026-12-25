@@ -230,6 +230,77 @@ impl Reader for StackCipherText {
         }
     }
 }
+/// Builds a [`StackCipherText`] from the nodes that a reader gives it, as
+/// they are.
+///
+/// [`StackCipherText::visitor`](Transcode::visitor) returns it. So
+/// [`Reader::transcode`] builds the tree from any reader by type alone. A
+/// value stored in a shape of its own, such as an EQL value, gives back
+/// the tree that its declaration decrypts.
+///
+/// Each kind of node becomes the variant of its kind. A sequence and a map
+/// are read one item at a time. A visitor of this kind builds each item. A
+/// map keeps its keys and their order. Reading a `StackCipherText` with
+/// this visitor gives an equal tree.
+///
+/// A typed term is refused with [`Error::UnsupportedShape`]. That is an
+/// equality, match, ORE, OPE, or block ORE term. A reader of the tree
+/// gives a term as a term node.
+pub struct StackCipherTextVisitor;
+
+impl Visitor for StackCipherTextVisitor {
+    type Value = StackCipherText;
+
+    fn sealed(self, leaf: SealedValue) -> Result<StackCipherText, Error> {
+        Ok(CipherText::Single(leaf))
+    }
+
+    fn sequence<R: SequenceReader>(self, mut items: R) -> Result<StackCipherText, Error> {
+        std::iter::from_fn(|| items.next())
+            .map(|item| item.read(Self))
+            .collect::<Result<_, _>>()
+            .map(CipherText::Sequence)
+    }
+
+    fn map<R: MapReader>(self, mut entries: R) -> Result<StackCipherText, Error> {
+        std::iter::from_fn(|| entries.next())
+            .map(|(key, node)| node.read(Self).map(|node| (key, node)))
+            .collect::<Result<_, _>>()
+            .map(CipherText::Map)
+    }
+
+    fn empty_sequence(self, marker: SealedValue) -> Result<StackCipherText, Error> {
+        Ok(CipherText::EmptySequence(marker))
+    }
+
+    fn empty_map(self, marker: SealedValue) -> Result<StackCipherText, Error> {
+        Ok(CipherText::EmptyMap(marker))
+    }
+
+    fn passthrough(self, frame: PassthroughFrame) -> Result<StackCipherText, Error> {
+        Ok(CipherText::Passthrough(frame))
+    }
+
+    fn term(self, term: Term) -> Result<StackCipherText, Error> {
+        Ok(CipherText::Term(term))
+    }
+
+    fn label(self, frame: PassthroughFrame) -> Result<StackCipherText, Error> {
+        Ok(CipherText::Label(frame))
+    }
+}
+
+/// A [`StackCipherText`] is built from any reader by a
+/// [`StackCipherTextVisitor`]. So `stored.transcode::<StackCipherText>()`
+/// gives back the tree of a value stored in a shape of its own. A
+/// declaration decrypts that tree.
+impl Transcode for StackCipherText {
+    type Visitor = StackCipherTextVisitor;
+
+    fn visitor() -> StackCipherTextVisitor {
+        StackCipherTextVisitor
+    }
+}
 impl Reader for EqualityTerm {
     fn read<V: Visitor>(self, visitor: V) -> Result<V::Value, Error> {
         visitor.equality(self)

@@ -4,7 +4,9 @@
 pub(crate) mod ciphertext;
 mod value;
 
-pub use value::visitor::{MapReader, Reader, SequenceReader, Transcode, Visitor};
+pub use value::visitor::{
+    MapReader, Reader, SequenceReader, StackCipherTextVisitor, Transcode, Visitor,
+};
 pub use value::{SealedValue, SealedValueError};
 
 /// The value of a label, read from the frame of a label node.
