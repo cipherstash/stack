@@ -65,6 +65,50 @@ pub fn label_value(frame: &crate::PassthroughFrame) -> Option<crate::ContextPiec
     crate::context::value_in(frame)
 }
 
+/// The frame of the value of a label, as encryption writes it in a label
+/// node.
+///
+/// It is the inverse of [`label_value`]. A type that stores a label in a
+/// shape of its own gives the label back to a [`Visitor`] as a label node.
+/// [`Visitor::label`] takes this frame.
+///
+/// | The value | In the frame |
+/// |---|---|
+/// | Text | Text |
+/// | Bytes | Bytes |
+/// | An integer | An integer of the same width |
+/// | A list | A sequence of its values |
+///
+/// Nothing authenticates a label node. Decryption reads the label of the
+/// path, and compares it with the path of the declaration. A label that
+/// differs is refused before any key is requested.
+///
+/// ```
+/// use stack_encrypt::sealed::{label_frame, label_value};
+/// use stack_encrypt::ContextPiece;
+///
+/// // The label of the path `users`, `email`.
+/// let path = ContextPiece::List(vec![
+///     ContextPiece::Text("users".into()),
+///     ContextPiece::Text("email".into()),
+/// ]);
+///
+/// let frame = label_frame(path.clone())?;
+/// assert_eq!(label_value(&frame), Some(path));
+/// # Ok::<(), stack_encrypt::Error>(())
+/// ```
+///
+/// # Errors
+///
+/// [`Error::Input`](crate::Error::Input) with the reason
+/// [`LabelKind`](crate::error::refusal::Reason::LabelKind) when the value,
+/// or a value in a list, is not text, bytes, an integer, or a list.
+pub fn label_frame(
+    value: crate::ContextPiece<'static>,
+) -> Result<crate::PassthroughFrame, crate::Error> {
+    crate::context::frame_of(&value)
+}
+
 /// The recursive ciphertext container produced by [`StackCipher`](crate::StackCipher): vitaminc's
 /// ciphertext tree ([`Node`](recipher_aead::Node)) over [`SealedValue`] leaves. Its shape
 /// mirrors the encrypted plaintext: a scalar, `None` included, yields
@@ -74,3 +118,71 @@ pub fn label_value(frame: &crate::PassthroughFrame) -> Option<crate::ContextPiec
 /// as a [`PassthroughFrame`](crate::PassthroughFrame): the subtree's
 /// frame bytes.
 pub type StackCipherText = recipher_aead::Node<SealedValue>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::refusal::Reason;
+    use crate::tests::text;
+    use crate::{ContextPiece, Error};
+
+    /// The reason of a refusal of the caller's input.
+    fn reason<T>(result: &Result<T, Error>) -> Option<Reason> {
+        match result {
+            Err(Error::Input(refusal)) => refusal.reason(),
+            _ => None,
+        }
+    }
+
+    mod given_the_value_of_a_label {
+        use super::*;
+
+        #[test]
+        fn writes_a_frame_that_label_value_reads_back() {
+            let values = [
+                text("acme"),
+                ContextPiece::Bytes(vec![1u8, 2, 3].into()),
+                ContextPiece::U64(7),
+                ContextPiece::I128(-7),
+                ContextPiece::List(vec![text("users"), text("email")]),
+                ContextPiece::List(Vec::new()),
+            ];
+
+            for value in values {
+                let frame = label_frame(value.clone()).expect("the value should have a frame");
+
+                assert_eq!(
+                    label_value(&frame),
+                    Some(value.clone()),
+                    "the value should be read back as it was written: {value:?}"
+                );
+            }
+        }
+    }
+
+    mod given_a_value_that_no_label_has {
+        use super::*;
+
+        #[test]
+        fn refuses_a_unit() {
+            let refused = label_frame(ContextPiece::Unit);
+
+            assert_eq!(
+                reason(&refused),
+                Some(Reason::LabelKind),
+                "a unit should be refused, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_list_with_a_unit() {
+            let refused = label_frame(ContextPiece::List(vec![text("users"), ContextPiece::Unit]));
+
+            assert_eq!(
+                reason(&refused),
+                Some(Reason::LabelKind),
+                "a list with a unit should be refused, got: {refused:?}"
+            );
+        }
+    }
+}
