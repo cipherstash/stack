@@ -1,7 +1,11 @@
 use super::*;
 use cts_common::Region;
 use mocktail::prelude::*;
+use mocktail::server::MockServerConfig;
 use tempfile::TempDir;
+
+use crate::error::RequestError;
+use crate::transport::{HttpRequest, HttpResponse, HttpTransport};
 
 fn device_code_json() -> serde_json::Value {
     serde_json::json!({
@@ -64,10 +68,61 @@ fn mock_code_endpoint(mocks: &mut MockSet) {
     });
 }
 
+/// The bundled transport, holding the paused clock still while a request is in
+/// flight.
+///
+/// With `start_paused`, tokio jumps to the next timer whenever the runtime is
+/// idle, and waiting on a real socket counts as idle. The next timer is then
+/// the poll deadline, so a reply that is not instant is reported as an expired
+/// code. tokio does not jump while a blocking task runs, so one runs for as
+/// long as the request does. Sleeps between polls still skip ahead.
+#[derive(Default)]
+pub(super) struct ClockHoldingTransport(ReqwestTransport);
+
+impl HttpTransport for ClockHoldingTransport {
+    async fn send(&self, request: HttpRequest) -> Result<HttpResponse, RequestError> {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        // Ends when `release` is dropped, including if this future is.
+        let hold = tokio::task::spawn_blocking(move || held.recv());
+        let response = self.0.send(request).await;
+        drop(release);
+        let _ = hold.await;
+        response
+    }
+}
+
+/// Listen on loopback only. The default is every address, and macOS allows
+/// that on a port another program already holds on 127.0.0.1. Requests then
+/// reach that program, and the test hangs if it never answers. Asking for the
+/// same address makes the bind fail, and mocktail tries another port.
+fn loopback_only() -> MockServerConfig {
+    MockServerConfig {
+        listen_addr: std::net::Ipv4Addr::LOCALHOST.into(),
+        ..Default::default()
+    }
+}
+
 async fn start_server(mocks: MockSet) -> MockServer {
-    let server = MockServer::new_http("stack-auth-test").with_mocks(mocks);
+    let server = MockServer::new_http("stack-auth-test")
+        .with_config(loopback_only())
+        .with_mocks(mocks);
     server.start().await.unwrap();
     server
+}
+
+#[tokio::test]
+async fn the_mock_server_refuses_a_port_in_use_on_loopback() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let mut config = loopback_only();
+    config.port_range_start = port;
+    config.port_range_end = port + 1;
+    let server = MockServer::new_http("stack-auth-test").with_config(config);
+
+    assert!(
+        server.start().await.is_err(),
+        "the only port allowed is taken, so the server must not start"
+    );
 }
 
 fn strategy_for(server: &MockServer, dir: &TempDir) -> DeviceCodeStrategy {
@@ -333,6 +388,52 @@ async fn poll_classifies_a_bodyless_402() {
     assert!(
         matches!(err, AuthError::UsageLimitExceeded(_)),
         "expected a usage limit, got {err:?}",
+    );
+}
+
+/// Answer one request with a bodyless 402 after a real delay. It runs on its
+/// own thread, so the runtime under test is idle while it waits.
+fn slow_bodyless_402(delay: std::time::Duration) -> Url {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 1024];
+        let _ = stream.read(&mut request).unwrap();
+        std::thread::sleep(delay);
+        stream
+            .write_all(b"HTTP/1.1 402 Payment Required\r\ncontent-length: 0\r\n\r\n")
+            .unwrap();
+        // Close only once the client has, so it never sees a reset.
+        let _ = std::io::copy(&mut stream, &mut std::io::sink());
+    });
+    Url::parse(&url).unwrap()
+}
+
+/// Paused time must not run on to the poll deadline while a request waits on
+/// a real socket: a slow reply would then be reported as an expired code.
+#[tokio::test(start_paused = true)]
+async fn a_slow_reply_does_not_use_up_the_paused_clock() {
+    let dir = TempDir::new().unwrap();
+    let mut mocks = MockSet::new();
+    mock_code_endpoint(&mut mocks);
+    let server = start_server(mocks).await;
+    let mut pending = begin_pending(&server, &dir).await;
+    pending.token_url = slow_bodyless_402(std::time::Duration::from_millis(100));
+    let started = tokio::time::Instant::now();
+
+    let err = pending.poll_for_token().await.unwrap_err();
+
+    assert!(
+        matches!(err, AuthError::UsageLimitExceeded(_)),
+        "expected the server's reply, got {err:?}",
+    );
+    assert_eq!(
+        started.elapsed(),
+        std::time::Duration::ZERO,
+        "the paused clock moved while the request was in flight"
     );
 }
 
