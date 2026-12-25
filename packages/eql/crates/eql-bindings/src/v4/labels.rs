@@ -1,6 +1,6 @@
 //! The labels of a stored EQL v4 value: its key `l`.
 
-use std::collections::BTreeMap;
+use std::collections::{btree_map, BTreeMap};
 use std::fmt;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -78,6 +78,11 @@ impl Labels {
     /// The key of each label, in the order of the keys.
     pub fn keys(&self) -> impl Iterator<Item = &str> {
         self.0.keys().map(String::as_str)
+    }
+
+    /// Each label: its key, then its frame, in the order of the keys.
+    pub(crate) fn into_frames(self) -> btree_map::IntoIter<String, PassthroughFrame> {
+        self.0.into_iter()
     }
 
     /// These labels, with the frame of `node` under `key` when `node` is a
