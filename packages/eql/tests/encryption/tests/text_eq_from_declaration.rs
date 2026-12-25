@@ -17,7 +17,7 @@
 mod common;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use eql_bindings::encryption::{IdentifierError, NativeCiphertextVisitor as NativeLeaf};
+use eql_bindings::encryption::IdentifierError;
 use eql_bindings::v4::terms::Ciphertext;
 use eql_bindings::v4::text::TextEq;
 use eql_bindings::Identifier;
@@ -248,13 +248,11 @@ mod given_the_outputs_of_a_declaration {
         let (cipher, _) = common::cipher().await;
 
         let older = older(&cipher).await;
-        let leaf = older.c.read(NativeLeaf).expect("a sealed value");
-        let path = output(declared(&cipher).await, "path");
         let opened: String = ciphertext()
             .index(equality())
             .path(label(segment!("users")))
             .path(label(segment!("email")))
-            .decrypt(map([("c", leaf), ("path", path)]), &cipher)
+            .decrypt(older.transcode().expect("the outputs"), &cipher)
             .await
             .expect("the declaration should open the `c` of the older target");
 
