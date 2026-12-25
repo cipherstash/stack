@@ -13,9 +13,9 @@ import {
 } from "./wasm/stack_auth_wasm_inline.js";
 
 /** @typedef {{ load(): Promise<string | null | undefined>; save(json: string): Promise<void> }} TokenStore */
-/** @typedef {{ store?: TokenStore }} AccessKeyStrategyOptions */
+/** @typedef {{ store?: TokenStore; skipTokenVerification?: boolean }} AccessKeyStrategyOptions */
 /** @typedef {() => string | Promise<string>} OidcProvider */
-/** @typedef {{ store?: TokenStore; baseUrl?: string; cacheCapacity?: number }} OidcFederationStrategyOptions */
+/** @typedef {{ store?: TokenStore; baseUrl?: string; cacheCapacity?: number; skipTokenVerification?: boolean }} OidcFederationStrategyOptions */
 
 // Convert a thrown/rejected wasm error into a `Result` `failure`. The wasm
 // binding attaches the serialized `AuthError` as an `__authFailure` object on
@@ -84,6 +84,7 @@ export class AccessKeyStrategy {
   static create(workspaceCrn, accessKey, options) {
     try {
       const store = options?.store;
+      const skipTokenVerification = options?.skipTokenVerification === true;
       if (store) {
         // Wrap the user's `load` / `save` so the wasm binding always sees
         // Promise-returning functions even if the caller passed sync ones —
@@ -99,13 +100,18 @@ export class AccessKeyStrategy {
               accessKey,
               load,
               save,
+              skipTokenVerification,
             ),
           ),
         };
       }
       return {
         data: new AccessKeyStrategy(
-          RawAccessKeyStrategy.create(workspaceCrn, accessKey),
+          RawAccessKeyStrategy.create(
+            workspaceCrn,
+            accessKey,
+            skipTokenVerification,
+          ),
         ),
       };
     } catch (err) {
@@ -158,6 +164,7 @@ export class OidcFederationStrategy {
       const store = options?.store;
       const baseUrl = options?.baseUrl;
       const cacheCapacity = options?.cacheCapacity;
+      const skipTokenVerification = options?.skipTokenVerification === true;
       if (store) {
         const load = () => Promise.resolve(store.load());
         const save = (/** @type {string} */ json) =>
@@ -171,6 +178,7 @@ export class OidcFederationStrategy {
               save,
               baseUrl,
               cacheCapacity,
+              skipTokenVerification,
             ),
             getJwt,
           ),
@@ -183,6 +191,7 @@ export class OidcFederationStrategy {
             jwt,
             baseUrl,
             cacheCapacity,
+            skipTokenVerification,
           ),
           getJwt,
         ),

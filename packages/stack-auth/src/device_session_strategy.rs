@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use cts_common::{Crn, CtsServiceDiscovery, Region, ServiceDiscovery, WorkspaceId};
 use tracing::warn;
 
@@ -38,7 +40,7 @@ pub struct DeviceSessionStrategy {
     crn: Option<Crn>,
     /// When set, every token is checked against this workspace.
     expected_workspace: Option<WorkspaceId>,
-    verifier: Option<TokenVerifier>,
+    verifier: Option<Arc<TokenVerifier>>,
     inner: AutoRefresh<DeviceSessionRefresher>,
 }
 
@@ -62,6 +64,7 @@ impl DeviceSessionStrategy {
             transport: None,
             expected_workspace: None,
             expected_region: None,
+            verifier: None,
             verify_tokens: true,
         }
     }
@@ -81,6 +84,7 @@ impl DeviceSessionStrategy {
             transport: None,
             expected_workspace: None,
             expected_region: None,
+            verifier: None,
             verify_tokens: true,
         }
     }
@@ -97,6 +101,7 @@ impl DeviceSessionStrategy {
             transport: None,
             expected_workspace: None,
             expected_region: None,
+            verifier: None,
             verify_tokens: true,
         }
     }
@@ -111,7 +116,7 @@ impl AuthStrategy for &DeviceSessionStrategy {
     async fn get_token(self) -> Result<ServiceToken, AuthError> {
         let token = self.inner.get_token().await?;
         let token =
-            token_verifier::verify_cached(self.verifier.as_ref(), &self.inner, token).await?;
+            token_verifier::verify_cached(self.verifier.as_deref(), &self.inner, token).await?;
         match self.expected_workspace {
             Some(expected) => token.verify_workspace(expected),
             None => Ok(token),
@@ -143,6 +148,9 @@ pub struct DeviceSessionStrategyBuilder {
     /// The region of the CRN passed to
     /// [`workspace_crn`](DeviceSessionStrategyBuilder::workspace_crn), if any.
     expected_region: Option<Region>,
+    /// The verifier passed to
+    /// [`verifier`](DeviceSessionStrategyBuilder::verifier), if any.
+    verifier: Option<Arc<TokenVerifier>>,
     verify_tokens: bool,
 }
 
@@ -216,6 +224,19 @@ impl DeviceSessionStrategyBuilder {
         self
     }
 
+    /// Verify with `verifier`, and pin the strategy to its workspace as
+    /// [`workspace_crn`](Self::workspace_crn) does.
+    ///
+    /// A host that builds a strategy for each refresh passes the verifier it
+    /// checks saved sessions with, so the signing keys are not fetched again.
+    /// The keys are fetched over the verifier's own transport. With
+    /// [`skip_token_verification`](Self::skip_token_verification) only the pin
+    /// applies.
+    pub fn verifier(mut self, verifier: &DeviceSessionVerifier) -> Self {
+        self.verifier = Some(Arc::clone(&verifier.verifier));
+        self.workspace_crn(&verifier.crn)
+    }
+
     /// Send this strategy's requests through `transport` instead of the
     /// bundled `reqwest` client.
     ///
@@ -268,9 +289,14 @@ impl DeviceSessionStrategyBuilder {
             transport,
             expected_workspace,
             expected_region,
+            verifier,
             verify_tokens,
         } = self;
-        let transport = transport::resolve(transport)?;
+        let verification = match verifier {
+            _ if !verify_tokens => Verification::Skipped,
+            Some(verifier) => Verification::With(verifier),
+            None => Verification::New,
+        };
         match source {
             OAuthTokenSource::Token {
                 region,
@@ -283,7 +309,7 @@ impl DeviceSessionStrategyBuilder {
                 base_url_override,
                 transport,
                 expected_workspace,
-                verify_tokens,
+                verification,
             ),
             OAuthTokenSource::Store(store) => {
                 let ws_store = match expected_workspace {
@@ -296,7 +322,7 @@ impl DeviceSessionStrategyBuilder {
                     transport,
                     expected_workspace,
                     expected_region,
-                    verify_tokens,
+                    verification,
                 )
             }
             OAuthTokenSource::WorkspaceStore(store) => Self::build_from_workspace_store(
@@ -305,7 +331,7 @@ impl DeviceSessionStrategyBuilder {
                 transport,
                 expected_workspace,
                 expected_region,
-                verify_tokens,
+                verification,
             ),
         }
     }
@@ -316,11 +342,12 @@ impl DeviceSessionStrategyBuilder {
         client_id: String,
         mut token: Token,
         base_url_override: Option<url::Url>,
-        transport: SharedTransport,
+        transport: Option<SharedTransport>,
         expected_workspace: Option<WorkspaceId>,
-        verify_tokens: bool,
+        verification: Verification,
     ) -> Result<DeviceSessionStrategy, AuthError> {
-        let verifier = token_verifier::resolve(verify_tokens, || Ok(region), None, &transport)?;
+        let transport = transport::resolve(transport)?;
+        let verifier = verification.verifier(|| Ok(region), &transport)?;
         let base_url = match base_url_override {
             Some(url) => url,
             None => {
@@ -339,7 +366,7 @@ impl DeviceSessionStrategyBuilder {
             })
             .ok();
         ensure_workspace(&token, expected_workspace)?;
-        let expected_workspace = session_pin(&token, expected_workspace, verify_tokens)?;
+        let expected_workspace = session_pin(&token, expected_workspace, verifier.is_some())?;
         let region_id = region.identifier();
         let device_instance_id = token.device_instance_id().map(String::from);
         token.set_region(&region_id);
@@ -350,9 +377,13 @@ impl DeviceSessionStrategyBuilder {
             &client_id,
             &region_id,
             device_instance_id,
-            transport,
+            transport.transport,
         )
-        .pinned_to(expected_workspace);
+        .pinned_to(expected_workspace)
+        .verified_by(verifier.clone());
+        if verifier.is_some() {
+            token.expires_at = token.expires_at_or_jwt_exp();
+        }
         Ok(DeviceSessionStrategy {
             crn,
             expected_workspace,
@@ -365,16 +396,17 @@ impl DeviceSessionStrategyBuilder {
     fn build_from_workspace_store(
         ws_store: ProfileStore,
         base_url_override: Option<url::Url>,
-        transport: SharedTransport,
+        transport: Option<SharedTransport>,
         expected_workspace: Option<WorkspaceId>,
         expected_region: Option<Region>,
-        verify_tokens: bool,
+        verification: Verification,
     ) -> Result<DeviceSessionStrategy, AuthError> {
-        let token: Token = ws_store.load_profile()?;
+        let transport = transport::resolve(transport)?;
+        let mut token: Token = ws_store.load_profile()?;
         // Before `AutoRefresh` can see it: refreshing another workspace's
         // session would consume that session's refresh credential.
         ensure_workspace(&token, expected_workspace)?;
-        let expected_workspace = session_pin(&token, expected_workspace, verify_tokens)?;
+        let expected_workspace = session_pin(&token, expected_workspace, verification.is_on())?;
 
         let region_str = token
             .region()
@@ -396,15 +428,25 @@ impl DeviceSessionStrategyBuilder {
         // with the session; never the token's `iss`, which is exactly what is
         // being checked. A store the caller does not control cannot then
         // choose the issuer when a CRN pins the workspace.
-        let verifier = token_verifier::resolve(
-            verify_tokens,
+        let verifier = verification.verifier(
             || match expected_region {
                 Some(region) => Ok(region),
                 None => Ok(Region::new(&region_str)?),
             },
-            None,
             &transport,
         )?;
+        // Before `AutoRefresh` can see it: another CTS, such as another
+        // region's, would rotate the session's refresh credential for a token
+        // the verifier then refuses.
+        if let Some(verifier) = &verifier {
+            if !verifier.is_issuer_of(&token)? {
+                return Err(AuthError::InvalidToken(crate::error::InvalidToken(
+                    "the saved session is not from the CTS for the workspace's region; \
+                     check the region in the workspace CRN, or log in again"
+                        .to_string(),
+                )));
+            }
+        }
 
         let base_url = match base_url_override {
             Some(url) => url,
@@ -417,15 +459,121 @@ impl DeviceSessionStrategyBuilder {
             &client_id,
             &region_str,
             device_instance_id,
-            transport,
+            transport.transport,
         )
-        .pinned_to(expected_workspace);
+        .pinned_to(expected_workspace)
+        .verified_by(verifier.clone());
+        if verifier.is_some() {
+            token.expires_at = token.expires_at_or_jwt_exp();
+        }
         Ok(DeviceSessionStrategy {
             crn,
             expected_workspace,
             verifier,
             inner: AutoRefresh::with_token(refresher, token),
         })
+    }
+}
+
+/// How a strategy being built verifies its tokens.
+enum Verification {
+    Skipped,
+    /// With a verifier of the strategy's own.
+    New,
+    With(Arc<TokenVerifier>),
+}
+
+impl Verification {
+    fn is_on(&self) -> bool {
+        !matches!(self, Self::Skipped)
+    }
+
+    /// The verifier, trusting the CTS for `region` if it is a new one.
+    fn verifier(
+        self,
+        region: impl FnOnce() -> Result<Region, AuthError>,
+        transport: &transport::Resolved,
+    ) -> Result<Option<Arc<TokenVerifier>>, AuthError> {
+        match self {
+            Self::With(verifier) => Ok(Some(verifier)),
+            Self::New => Ok(token_verifier::resolve(true, region, None, transport)?.map(Arc::new)),
+            Self::Skipped => Ok(None),
+        }
+    }
+}
+
+/// Verifies saved device sessions without refreshing them.
+///
+/// [`DeviceSessionStrategy`] verifies the tokens it hands out, but also
+/// refreshes them. A host that reads a saved session itself, because it
+/// refreshes only while holding a lock shared with other processes, uses this
+/// to check what it read. The checks are the ones the strategy makes; see
+/// [`DeviceSessionStrategyBuilder::skip_token_verification`].
+///
+/// Keep one for as long as sessions of its workspace are read, and give it to
+/// [`DeviceSessionStrategyBuilder::verifier`] when one needs refreshing: it
+/// caches the issuer's signing keys, limits how often they are fetched, and
+/// remembers the tokens that verified.
+#[derive(Clone)]
+pub struct DeviceSessionVerifier {
+    verifier: Arc<TokenVerifier>,
+    crn: Crn,
+}
+
+impl DeviceSessionVerifier {
+    /// A verifier for sessions of the workspace `crn` names, trusting the CTS
+    /// for its region. The signing keys are fetched over `transport`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the region has no known CTS.
+    pub fn new(crn: Crn, transport: impl HttpTransport) -> Result<Self, AuthError> {
+        let issuer = CtsServiceDiscovery::endpoint(crn.region)?;
+        let verifier = TokenVerifier::new(
+            issuer,
+            None,
+            transport::share(transport),
+            crate::clock::system_clock(),
+        )?;
+        Ok(Self {
+            verifier: Arc::new(verifier),
+            crn,
+        })
+    }
+
+    /// The workspace and region sessions are verified for.
+    pub fn crn(&self) -> &Crn {
+        &self.crn
+    }
+
+    /// Whether `session` needs refreshing before it can verify.
+    ///
+    /// Like [`Token::is_expired`], but it also counts the access token's own
+    /// `exp`, which [`verify`](Self::verify) goes by. With this machine's clock
+    /// ahead of the issuer's, that passes first.
+    pub fn is_expired(&self, session: &Token) -> bool {
+        crate::token::is_expired_at(
+            session.expires_at_or_jwt_exp(),
+            crate::token::now_unix_secs(),
+        )
+    }
+
+    /// `session`'s access token, if it verifies.
+    ///
+    /// # Errors
+    ///
+    /// - [`AuthError::InvalidToken`]: the token was not issued by the trusted
+    ///   CTS, or is outside its `exp` or `nbf`.
+    /// - [`AuthError::WorkspaceMismatch`]: the token is genuine but for another
+    ///   workspace.
+    /// - [`AuthError::Request`] or [`AuthError::Server`]: the signing keys could
+    ///   not be fetched. This says nothing about the token, and can be retried.
+    pub async fn verify(&self, session: &Token) -> Result<ServiceToken, AuthError> {
+        let token = ServiceToken::new(session.access_token().clone());
+        self.verifier
+            .verify(token)
+            .await?
+            .verify_workspace(self.crn.workspace_id)
     }
 }
 
@@ -593,6 +741,8 @@ mod tests {
         impl HttpTransport for RefreshingCts {
             async fn send(&self, request: HttpRequest) -> Result<HttpResponse, RequestError> {
                 if request.method() == "POST" && request.url().path().ends_with("/oauth/token") {
+                    // The stub has no such endpoint; it keeps the record.
+                    let _ = self.keys.send(request).await;
                     let body = serde_json::json!({
                         "access_token": self.refreshed,
                         "token_type": "Bearer",
@@ -669,38 +819,204 @@ mod tests {
             );
         }
 
-        /// The store says the session is Virginia's, and the token is
-        /// genuinely Virginia's; the CRN says Sydney. The CRN wins.
+        /// Verification pins a saved session to its own workspace. With it
+        /// skipped, one whose workspace cannot be read is still usable.
         #[tokio::test]
-        async fn get_token_verifies_against_the_crns_region_not_the_saved_one() {
+        async fn an_unreadable_workspace_matters_only_when_verifying() {
+            let (_dir, store) = saved_session(ISSUER, "ap-southeast-2.aws", false);
+            let ws_store = store.workspace_store(WORKSPACE).expect("workspace store");
+            let mut saved: Token = ws_store.load_profile().expect("saved session");
+            saved.access_token = crate::SecretToken::new("opaque");
+            ws_store.save_profile(&saved).expect("save session");
+            let builder = || {
+                DeviceSessionStrategy::with_workspace_store(ws_store.clone())
+                    .base_url("https://auth.example.com/".parse().expect("valid url"))
+            };
+
+            assert!(builder().build().is_err(), "verifying needs a workspace");
+
+            let strategy = builder().skip_token_verification().build().expect("build");
+            let token = (&strategy).get_token().await.expect("a token");
+            assert_eq!(token.as_str(), "opaque");
+        }
+
+        /// The auth URL points at a mock, which answers the refresh with a
+        /// token of its own. The trusted CTS never saw the refresh token, so
+        /// the saved session still works once the URL is corrected.
+        #[tokio::test]
+        async fn a_refresh_the_trusted_cts_did_not_answer_leaves_the_session_alone() {
+            let (_dir, store) = saved_session(ISSUER, "ap-southeast-2.aws", true);
+            let ws_store = store.workspace_store(WORKSPACE).expect("workspace store");
+            let before: Token = ws_store.load_profile().expect("saved session");
+            // For another workspace too, which would otherwise clear the
+            // session as one whose refresh token is spent.
+            for workspace in [WORKSPACE, OTHER_WORKSPACE] {
+                let cts = RefreshingCts {
+                    keys: StubCts::serving(jwks(&[&KEY_A])),
+                    refreshed: KEY_A.jwt(claims("https://mock.example.com/", workspace)),
+                };
+                let strategy = DeviceSessionStrategy::with_workspace_store(ws_store.clone())
+                    .base_url("https://auth.example.com/".parse().expect("valid url"))
+                    .transport(cts)
+                    .build()
+                    .expect("build");
+
+                let result = (&strategy).get_token().await;
+
+                assert!(
+                    matches!(result, Err(AuthError::InvalidToken(_))),
+                    "the mock's token must be refused, got {:?}",
+                    result.map(|_| "a token")
+                );
+                let after: Token = ws_store.load_profile().expect("saved session");
+                assert_eq!(
+                    after.access_token().as_str(),
+                    before.access_token().as_str()
+                );
+                assert_eq!(
+                    after.refresh_token().map(|t| t.as_str()),
+                    before.refresh_token().map(|t| t.as_str())
+                );
+            }
+        }
+
+        /// The clock here is ahead of CTS's: the token's own `exp` has passed
+        /// though the session was saved as good for another hour.
+        #[tokio::test]
+        async fn a_session_whose_jwt_has_expired_is_refreshed_not_refused() {
+            let (_dir, store) = saved_session(ISSUER, "ap-southeast-2.aws", false);
+            let ws_store = store.workspace_store(WORKSPACE).expect("workspace store");
+            let mut lapsed = claims(ISSUER, WORKSPACE);
+            lapsed["exp"] = (crate::token::now_unix_secs() - 600).into();
+            let mut saved: Token = ws_store.load_profile().expect("saved session");
+            let fresh = crate::test_support::raw_token(&KEY_A.jwt(claims(ISSUER, WORKSPACE)));
+            saved.access_token = crate::SecretToken::new(KEY_A.jwt(lapsed));
+            ws_store.save_profile(&saved).expect("save session");
+            let crn: Crn = format!("crn:ap-southeast-2.aws:{WORKSPACE}")
+                .parse()
+                .expect("valid crn");
+            let verifier = DeviceSessionVerifier::new(crn, StubCts::serving(jwks(&[&KEY_A])))
+                .expect("verifier");
+            assert!(!saved.is_expired(), "the session claims to be fresh");
+            assert!(verifier.is_expired(&saved), "its JWT is not");
+            assert!(!verifier.is_expired(&fresh), "one with a good JWT is");
+            let refreshed = KEY_A.jwt(claims(ISSUER, WORKSPACE));
+            let strategy = DeviceSessionStrategy::with_workspace_store(ws_store)
+                .base_url("https://auth.example.com/".parse().expect("valid url"))
+                .transport(RefreshingCts {
+                    keys: StubCts::serving(jwks(&[&KEY_A])),
+                    refreshed: refreshed.clone(),
+                })
+                .build()
+                .expect("build");
+
+            let token = (&strategy).get_token().await.expect("a refreshed token");
+
+            assert_eq!(token.as_str(), refreshed);
+        }
+
+        /// A strategy given a verifier fetches no keys of its own, and is held
+        /// to the verifier's workspace.
+        #[tokio::test]
+        async fn a_strategy_given_a_verifier_uses_its_keys_and_workspace() {
+            let (_dir, store) = saved_session(ISSUER, "ap-southeast-2.aws", false);
+            let ws_store = store.workspace_store(WORKSPACE).expect("workspace store");
+            let saved: Token = ws_store.load_profile().expect("saved session");
+            let verifier = |workspace: &str, cts: &Arc<StubCts>| {
+                let crn = format!("crn:ap-southeast-2.aws:{workspace}")
+                    .parse()
+                    .expect("valid crn");
+                DeviceSessionVerifier::new(crn, Arc::clone(cts)).expect("verifier")
+            };
+            let keys = StubCts::serving(jwks(&[&KEY_A]));
+            let own = verifier(WORKSPACE, &keys);
+            own.verify(&saved).await.expect("the session verifies");
+            let transport = StubCts::serving(jwks(&[&KEY_A]));
+            let build = |verifier: &DeviceSessionVerifier| {
+                DeviceSessionStrategy::with_workspace_store(ws_store.clone())
+                    .base_url("https://auth.example.com/".parse().expect("valid url"))
+                    .transport(Arc::clone(&transport))
+                    .verifier(verifier)
+                    .build()
+            };
+
+            let strategy = build(&own).expect("build");
+            (&strategy).get_token().await.expect("a token");
+
+            assert_eq!(keys.jwks_requests().len(), 1, "the keys are fetched once");
+            assert!(transport.jwks_requests().is_empty(), "and by the verifier");
+            assert!(
+                matches!(
+                    build(&verifier(OTHER_WORKSPACE, &keys)),
+                    Err(AuthError::WorkspaceMismatch(_))
+                ),
+                "a session for another workspace is refused"
+            );
+        }
+
+        #[test]
+        fn keys_are_shared_only_over_the_bundled_transport() {
+            let (_dir, store) = saved_session(ISSUER, "ap-southeast-2.aws", false);
+            let saved = || crate::test_support::raw_token(&KEY_A.jwt(claims(ISSUER, WORKSPACE)));
+            let region = Region::aws("ap-southeast-2").expect("valid region");
+            for build in [
+                &(|| DeviceSessionStrategy::with_profile(store.clone()))
+                    as &dyn Fn() -> DeviceSessionStrategyBuilder,
+                &|| DeviceSessionStrategy::with_token(region, "client-id", saved()),
+            ] {
+                // `with_profile` needs a current workspace, which the CRN names.
+                let crn: Crn = format!("crn:ap-southeast-2.aws:{WORKSPACE}")
+                    .parse()
+                    .expect("valid crn");
+                let shares = |builder: DeviceSessionStrategyBuilder| {
+                    let strategy = builder.workspace_crn(&crn).build().expect("build");
+                    strategy.verifier.expect("a verifier").shares_keys()
+                };
+                assert!(shares(build()), "over the bundled transport");
+                assert!(
+                    !shares(build().transport(StubCts::serving(jwks(&[&KEY_A])))),
+                    "over the caller's own"
+                );
+            }
+        }
+
+        /// The session is genuinely Virginia's; the CRN says Sydney. The CRN
+        /// wins. Refreshing the session would spend its refresh token at
+        /// Virginia's CTS for a token this strategy must refuse, so nothing is
+        /// sent, and the session still works once the CRN is corrected.
+        #[tokio::test]
+        async fn a_session_from_another_region_is_refused_and_not_refreshed() {
             let virginia = Region::new("us-east-1.aws").expect("valid region");
             let virginia_issuer = CtsServiceDiscovery::endpoint(virginia)
                 .expect("virginia CTS")
                 .to_string();
-            let (_dir, store) = saved_session(&virginia_issuer, "us-east-1.aws", false);
             let sydney: Crn = format!("crn:ap-southeast-2.aws:{WORKSPACE}")
                 .parse()
                 .expect("valid crn");
-            let cts = StubCts::serving(jwks(&[&KEY_A]));
+            for expired in [false, true] {
+                let (_dir, store) = saved_session(&virginia_issuer, "us-east-1.aws", expired);
+                let ws_store = store.workspace_store(WORKSPACE).expect("workspace store");
+                let before: Token = ws_store.load_profile().expect("saved session");
+                let keys = StubCts::serving(jwks(&[&KEY_A]));
 
-            let strategy = DeviceSessionStrategy::with_profile(store)
-                .base_url("https://auth.example.com/".parse().expect("valid url"))
-                .transport(Arc::clone(&cts))
-                .workspace_crn(&sydney)
-                .build()
-                .expect("build should succeed for a session of the CRN's workspace");
-            let result = (&strategy).get_token().await;
-
-            assert!(
-                matches!(result, Err(AuthError::InvalidToken(_))),
-                "a token from the saved region's CTS must be refused, got {:?}",
-                result.map(|_| "a token")
-            );
-            assert!(
-                cts.jwks_requests().is_empty(),
-                "the issuer check refuses the token before any keys are fetched, got {:?}",
-                cts.jwks_requests()
-            );
+                let built = DeviceSessionStrategy::with_profile(store)
+                    .transport(RefreshingCts {
+                        keys: Arc::clone(&keys),
+                        refreshed: KEY_A.jwt(claims(&virginia_issuer, WORKSPACE)),
+                    })
+                    .workspace_crn(&sydney)
+                    .build();
+                assert!(
+                    matches!(built, Err(AuthError::InvalidToken(_))),
+                    "expired {expired}: refused when built"
+                );
+                assert_eq!(keys.requests(), [], "expired {expired}: nothing is sent");
+                let after: Token = ws_store.load_profile().expect("saved session");
+                assert_eq!(
+                    after.refresh_token().map(|t| t.as_str()),
+                    before.refresh_token().map(|t| t.as_str())
+                );
+            }
         }
     }
 }

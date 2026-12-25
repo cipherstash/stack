@@ -225,12 +225,12 @@ jobs:
           fi
 
       # `test:integration:stack-auth` builds only the napi module, so the
-      # wasm-inline Result tests self-skip there. Build the inline shim and
+      # wasm-inline tests self-skip there. Build the inline shim and
       # run them here. wasm-pack comes from the root mise.toml.
-      - name: Build the wasm shim and run the wasm-inline Result tests
+      - name: Build the wasm shim and run the wasm-inline tests
         run: |
           mise x -- pnpm --filter @cipherstash/auth run build:wasm
-          pnpm --filter @cipherstash/auth exec vitest run __tests__/wasm-inline-result.test.ts
+          pnpm --filter @cipherstash/auth exec vitest run __tests__/wasm-inline-result.test.ts __tests__/token-verification.test.ts
 
       - name: cargo check stack-auth-wasm (wasm32-unknown-unknown)
         run: cargo check --locked --target wasm32-unknown-unknown -p stack-auth-wasm

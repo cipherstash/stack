@@ -5,13 +5,14 @@
 //! orchestration logic so that any consumer (not just the CLI) can perform
 //! this step.
 
+use cts_common::Region;
 use stack_profile::{DeviceIdentity, ErrorPayload, ProfileStore};
 use uuid::Uuid;
 use zerokms_protocol::{CreateClientRequest, CreateClientResponse, ViturKeyMaterial, ViturRequest};
 
 use crate::error::RequestError;
 use crate::transport::{self, ReqwestTransport};
-use crate::{ensure_trailing_slash, ServiceToken, Token};
+use crate::{ensure_trailing_slash, token_verifier, AuthError, ServiceToken, Token};
 
 // ---------------------------------------------------------------------------
 // Secret key file (output)
@@ -96,7 +97,48 @@ impl ErrorPayload for DeviceClientError {
 ///
 /// If the secret key already exists on disk, or the server returns 409
 /// (conflict), this is a no-op.
+///
+/// The saved token is verified first against the CTS for the region saved with
+/// it, because it names the ZeroKMS that issues the secret key.
+///
+/// # Errors
+///
+/// - [`DeviceClientError::Auth`]: the saved token has expired, does not verify,
+///   or its signing keys could not be fetched.
+/// - [`DeviceClientError::Profile`]: the profile could not be read or written.
+/// - [`DeviceClientError::Request`], [`DeviceClientError::Server`]: ZeroKMS
+///   could not be reached, or refused.
 pub async fn bind_client_device(store: &ProfileStore) -> Result<(), DeviceClientError> {
+    provision(store, true).await
+}
+
+/// [`bind_client_device`] without verifying the saved token.
+///
+/// Whoever controls the auth URL the session came from then chooses the ZeroKMS
+/// that issues the secret key. Use it only for a CTS you control, such as a
+/// local mock.
+///
+/// # Errors
+///
+/// As [`bind_client_device`], less those about verifying the token.
+pub async fn bind_client_device_unverified(store: &ProfileStore) -> Result<(), DeviceClientError> {
+    provision(store, false).await
+}
+
+/// Refuse a saved session the trusted CTS did not issue.
+async fn verify_saved(token: &Token) -> Result<(), AuthError> {
+    let region = token
+        .region()
+        .ok_or(AuthError::NotAuthenticated(crate::error::NotAuthenticated))?;
+    let region = Region::new(region)?;
+    // Said apart from a token that does not verify: logging in again fixes it.
+    if token.is_expired() {
+        return Err(AuthError::TokenExpired(crate::error::TokenExpired));
+    }
+    token_verifier::verify_login(token, region).await
+}
+
+async fn provision(store: &ProfileStore, verify_token: bool) -> Result<(), DeviceClientError> {
     let ws_store = store.current_workspace_store()?;
 
     if ws_store.exists(SECRET_KEY_FILENAME) {
@@ -105,6 +147,9 @@ pub async fn bind_client_device(store: &ProfileStore) -> Result<(), DeviceClient
     }
 
     let token: Token = ws_store.load_profile()?;
+    if verify_token {
+        verify_saved(&token).await?;
+    }
     let service_token = ServiceToken::new(token.access_token().clone());
     let zerokms_url = ensure_trailing_slash(service_token.zerokms_url()?);
 
@@ -239,7 +284,7 @@ mod tests {
             refresh_token: None,
             token_type: "Bearer".into(),
             expires_at: now + 3600,
-            region: None,
+            region: Some("eu-west-1.aws".to_string()),
             client_id: None,
             device_instance_id: None,
             federated_from: None,
@@ -290,12 +335,80 @@ mod tests {
         let jwt = make_test_jwt(server.url("/"));
         save_test_token(&store, &jwt);
 
-        bind_client_device(&store).await.unwrap();
+        bind_client_device_unverified(&store).await.unwrap();
 
         let ws_store = store.workspace_store(TEST_WORKSPACE_ID).unwrap();
         let saved: serde_json::Value = ws_store.load(SECRET_KEY_FILENAME).unwrap();
         assert_eq!(saved["client_id"], "00000000-0000-0000-0000-000000000001");
         assert_eq!(saved["client_key"], "dGVzdC1rZXktbWF0ZXJpYWw=");
+    }
+
+    /// The saved token names the ZeroKMS that would issue the client key, so
+    /// one the trusted CTS did not issue must not be used to ask for it.
+    #[tokio::test]
+    async fn a_token_that_does_not_verify_is_not_used() {
+        let dir = TempDir::new().unwrap();
+        let store = ProfileStore::new(dir.path());
+        let mut mocks = MockSet::new();
+        mocks.mock(|when, then| {
+            when.post().path("/create-client");
+            then.json(client_response_json());
+        });
+        let server = start_server(mocks).await;
+        save_test_token(&store, &make_test_jwt(server.url("/")));
+
+        let result = bind_client_device(&store).await;
+
+        assert!(
+            matches!(
+                result,
+                Err(DeviceClientError::Auth(AuthError::InvalidToken(_)))
+            ),
+            "got {result:?}"
+        );
+        let ws_store = store.workspace_store(TEST_WORKSPACE_ID).unwrap();
+        assert!(!ws_store.exists(SECRET_KEY_FILENAME), "no key is saved");
+    }
+
+    /// The current session's token, saved so by a login, is used when genuine
+    /// and reported as expired, not as forged, when it has lapsed.
+    #[tokio::test]
+    async fn a_token_that_verifies_is_used_until_it_expires() {
+        use crate::test_support::signing::{claims, jwks, KEY_A};
+        use cts_common::{CtsServiceDiscovery, ServiceDiscovery};
+
+        let region = Region::new("eu-west-1.aws").unwrap();
+        token_verifier::seed_shared_keys(region, &jwks(&[&KEY_A]));
+        let issuer = CtsServiceDiscovery::endpoint(region).unwrap();
+        let dir = TempDir::new().unwrap();
+        let store = ProfileStore::new(dir.path());
+        let mut mocks = MockSet::new();
+        mocks.mock(|when, then| {
+            when.post().path("/create-client");
+            then.json(client_response_json());
+        });
+        let server = start_server(mocks).await;
+        let mut claims = claims(issuer.as_str(), TEST_WORKSPACE_ID);
+        claims["services"] = serde_json::json!({ "zerokms": server.url("/").to_string() });
+        save_test_token(&store, &KEY_A.jwt(claims));
+        let ws_store = store.workspace_store(TEST_WORKSPACE_ID).unwrap();
+        let mut saved: Token = ws_store.load_profile().unwrap();
+        let expires_at = std::mem::take(&mut saved.expires_at);
+        ws_store.save_profile(&saved).unwrap();
+
+        let result = bind_client_device(&store).await;
+        assert!(
+            matches!(
+                result,
+                Err(DeviceClientError::Auth(AuthError::TokenExpired(_)))
+            ),
+            "got {result:?}"
+        );
+
+        saved.expires_at = expires_at;
+        ws_store.save_profile(&saved).unwrap();
+        bind_client_device(&store).await.unwrap();
+        assert!(ws_store.exists(SECRET_KEY_FILENAME));
     }
 
     #[tokio::test]
@@ -315,7 +428,7 @@ mod tests {
             .unwrap();
 
         // No mock server needed — the HTTP call should never happen.
-        bind_client_device(&store).await.unwrap();
+        bind_client_device_unverified(&store).await.unwrap();
 
         let saved: serde_json::Value = ws_store.load(SECRET_KEY_FILENAME).unwrap();
         assert_eq!(
@@ -340,7 +453,7 @@ mod tests {
         let jwt = make_test_jwt(server.url("/"));
         save_test_token(&store, &jwt);
 
-        bind_client_device(&store).await.unwrap();
+        bind_client_device_unverified(&store).await.unwrap();
 
         let ws_store = store.workspace_store(TEST_WORKSPACE_ID).unwrap();
         assert!(
@@ -365,7 +478,7 @@ mod tests {
         let jwt = make_test_jwt(server.url("/"));
         save_test_token(&store, &jwt);
 
-        let err = bind_client_device(&store).await.unwrap_err();
+        let err = bind_client_device_unverified(&store).await.unwrap_err();
         assert!(
             matches!(err, DeviceClientError::Server { status: 500, .. }),
             "expected Server error, got: {err:?}"

@@ -9,7 +9,7 @@ use crate::auto_refresh::{AutoRefresh, StickyDenial};
 use crate::clock::{system_clock, SharedClock};
 use crate::oidc_refresher::{JwtDigest, JwtRefresher, OidcFederation, OidcProvider};
 use crate::token_store::{NoStore, TokenStore};
-use crate::token_verifier::{self, TokenVerifier};
+use crate::token_verifier::{self, TokenVerifier, VerifiedStore};
 use crate::transport::{self, SharedTransport};
 use crate::HttpTransport;
 use crate::{ensure_trailing_slash, AuthError, AuthStrategy, SecretToken, ServiceToken, Token};
@@ -104,7 +104,7 @@ pub struct OidcFederationStrategy<P, S = NoStore> {
     federation: Arc<OidcFederation>,
     store: Arc<S>,
     expected_workspace: WorkspaceId,
-    verifier: Option<TokenVerifier>,
+    verifier: Option<Arc<TokenVerifier>>,
     engines: Mutex<Engines<S>>,
     /// The last account-level refusal (a usage limit, an unprovisioned org),
     /// remembered for the strategy as a whole.
@@ -122,7 +122,7 @@ pub struct OidcFederationStrategy<P, S = NoStore> {
 /// The refresh engine for one provider JWT: the same [`AutoRefresh`] every
 /// strategy uses, over a refresher that federates that one JWT and a store
 /// view bound to it.
-type RefreshEngine<S> = Arc<AutoRefresh<JwtRefresher, BoundStore<S>>>;
+type RefreshEngine<S> = Arc<AutoRefresh<JwtRefresher, VerifiedStore<BoundStore<S>>>>;
 
 /// The strategy's engines, in two tiers.
 ///
@@ -230,10 +230,14 @@ impl<P, S: TokenStore> OidcFederationStrategy<P, S> {
         }
         let engine = Arc::new(AutoRefresh::with_store(
             JwtRefresher::new(jwt, Arc::clone(&self.federation)),
-            BoundStore {
-                inner: Arc::clone(&self.store),
-                digest,
-            },
+            VerifiedStore::new(
+                BoundStore {
+                    inner: Arc::clone(&self.store),
+                    digest,
+                },
+                self.verifier.clone(),
+                self.expected_workspace,
+            ),
         ));
         let _ = engines.pending.insert(digest, Arc::clone(&engine));
         Ok(engine)
@@ -385,7 +389,7 @@ impl<P, S: TokenStore> OidcFederationStrategy<P, S> {
                 return Err(err);
             }
         };
-        token_verifier::verify_cached(self.verifier.as_ref(), &engine, token)
+        token_verifier::verify_cached(self.verifier.as_deref(), &engine, token)
             .await?
             .verify_workspace(self.expected_workspace)
     }
@@ -571,11 +575,12 @@ impl<P: OidcProvider, S: TokenStore> OidcFederationStrategyBuilder<P, S> {
         // The trusted issuer comes from the region, never from `base_url`:
         // see `token_verifier`.
         let verifier =
-            token_verifier::resolve(self.verify_tokens, || Ok(region), None, &transport)?;
+            token_verifier::resolve(self.verify_tokens, || Ok(region), None, &transport)?
+                .map(Arc::new);
         let federation = OidcFederation::new(
             expected_workspace,
             ensure_trailing_slash(base_url),
-            transport,
+            transport.transport,
         );
         Ok(OidcFederationStrategy {
             provider: self.oidc_provider,
@@ -1910,5 +1915,31 @@ mod tests {
             .expect_err("the refusal is the account's, so B gets it too");
         assert!(matches!(err, AuthError::UsageLimitExceeded(_)), "{err:?}");
         assert_eq!(cts.exchanges(), 2, "B did not re-ask CTS");
+    }
+}
+
+#[cfg(all(test, feature = "http", not(target_arch = "wasm32")))]
+#[allow(clippy::expect_used)]
+mod key_sharing_tests {
+    use super::*;
+    use crate::test_support::crn_with_workspace;
+    use crate::test_support::signing::StubCts;
+    use crate::OidcProviderFn;
+
+    #[test]
+    fn keys_are_shared_only_over_the_bundled_transport() {
+        let crn = || crn_with_workspace("ZVATKW3VHMFG27DY");
+        let provider = || OidcProviderFn::new(|| async { Ok(SecretToken::new("a.b.c")) });
+
+        let bundled = OidcFederationStrategy::builder(crn(), provider())
+            .build()
+            .expect("build");
+        let own = OidcFederationStrategy::builder(crn(), provider())
+            .transport(StubCts::serving(String::new()))
+            .build()
+            .expect("build");
+
+        assert!(bundled.verifier.expect("a verifier").shares_keys());
+        assert!(!own.verifier.expect("a verifier").shares_keys());
     }
 }

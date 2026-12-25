@@ -144,7 +144,9 @@ Branch on `authCode` there, not `code`.
 
 On the CLI, `stash env` reports these under their own codes rather than
 `session_invalid` — `usage_limit_exceeded` and `org_not_provisioned` — and points
-at the dashboard or at support instead of telling you to log in again. On
+at the dashboard or at support instead of telling you to log in again. A token
+that fails verification is `invalid_token`: unset `CS_CTS_HOST` if it is set,
+then log in again. On
 `--json` the remedy arrives in a `hint` field, not in `message`.
 `stash auth login --json` retains the upstream uppercase spellings
 `USAGE_LIMIT_EXCEEDED` and `ORG_NOT_PROVISIONED`; consumers of both command
@@ -201,6 +203,45 @@ OIDC providers; the registered issuer URL must match the JWT's `iss` claim
 exactly. An unregistered issuer fails the exchange with `No OIDC provider
 found for issuer: …`. A workspace can register multiple OIDC providers,
 subject to billing conditions / plan level.
+
+### Token verification
+
+Every `@cipherstash/auth` strategy verifies the CTS token before handing it
+out: signed by the CTS for the workspace's region, unexpired, and for the
+expected workspace. A genuine token for another workspace is
+`failure.type === "WORKSPACE_MISMATCH"`; any other that fails is
+`"INVALID_TOKEN"`. A refused token in a `store` is replaced in the same call.
+`baseUrl` and `CS_CTS_HOST` change where tokens are requested, never which CTS
+is trusted, so tokens from a local mock CTS are refused.
+
+A login is held to the same rule: a session whose token does not verify is not
+saved, and `bindClientDevice()` does not use one. `AutoStrategy.detect()` and
+`DeviceSessionStrategy.fromProfile()` return `"INVALID_TOKEN"` when the saved
+session is from another region's CTS. Check the region in `CS_WORKSPACE_CRN`,
+then log in again.
+
+Two paths do **not** verify:
+
+- The default native client, `Encryption({ schemas })` with no
+  `config.authStrategy`. It gets its token inside `@cipherstash/protect-ffi`,
+  which has no verification yet. Pass a strategy, such as
+  `AutoStrategy.detect()`, to have tokens verified. The `wasm-inline` client
+  verifies with either `accessKey` or a strategy.
+- The strategy `csAuthHeader` returns. It hands on the token in the request
+  header, which the middleware verified. Strip that header from every inbound
+  request with `csSanitizeHeaders`.
+
+`skipTokenVerification: true` turns this off, and belongs **only** in tests or
+development against a CTS you control. Never add it to make an `INVALID_TOKEN`
+go away in an app that talks to CipherStash: check for a stray `CS_CTS_HOST`
+or `baseUrl` instead. With it, whoever controls the auth URL can send the
+app's key requests to a ZeroKMS of their choosing.
+
+It is an option of `AutoStrategy.detect()`, the `wasm-inline` strategies and
+the framework adapters. On the native entry it goes in a trailing options
+argument: `AccessKeyStrategy.create(crn, key, options?)`,
+`DeviceSessionStrategy.fromProfile(options?)` and
+`OidcFederationStrategy.create(crn, getJwt, baseUrl?, cacheCapacity?, options?)`.
 
 ### The Result trap
 
@@ -300,7 +341,7 @@ the request from `AsyncLocalStorage` the way Clerk's `auth()` and Next.js
 produced it. Keep `getJwt` cheap: it runs per operation, and IdP SDKs cache
 their session, so calling them per request is fine. The cost is one exchange
 each time the IdP rotates a user's JWT. The cache holds `cacheCapacity` JWTs
-— `create(crn, getJwt, baseUrl?, cacheCapacity?)` on the native entry,
+— `create(crn, getJwt, baseUrl?, cacheCapacity?, options?)` on the native entry,
 `{ cacheCapacity }` in the `wasm-inline` options — 1024 unless set; past
 that the least recently used user is exchanged again, and each eviction is
 logged at `debug`.

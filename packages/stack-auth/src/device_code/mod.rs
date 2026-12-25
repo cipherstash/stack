@@ -69,6 +69,7 @@ pub struct DeviceCodeStrategy {
     client_id: String,
     profile_dir: Option<PathBuf>,
     device_identity: Option<DeviceIdentity>,
+    verify_tokens: bool,
 }
 
 impl DeviceCodeStrategy {
@@ -99,6 +100,7 @@ impl DeviceCodeStrategy {
             base_url_override: None,
             profile_dir: None,
             device_identity: None,
+            verify_tokens: true,
         }
     }
 
@@ -175,6 +177,7 @@ impl DeviceCodeStrategy {
             deadline: tokio::time::Instant::now() + tokio::time::Duration::from_secs(expires_in),
             profile_dir: self.profile_dir.clone(),
             device_identity: self.device_identity.clone(),
+            verify_tokens: self.verify_tokens,
         })
     }
 }
@@ -188,6 +191,7 @@ pub struct DeviceCodeStrategyBuilder {
     base_url_override: Option<Url>,
     profile_dir: Option<PathBuf>,
     device_identity: Option<DeviceIdentity>,
+    verify_tokens: bool,
 }
 
 impl DeviceCodeStrategyBuilder {
@@ -198,6 +202,10 @@ impl DeviceCodeStrategyBuilder {
     /// specific host — e.g. a self-hosted CTS, or a local mock auth server in
     /// development — without relying on the process-wide `CS_CTS_HOST`, which
     /// would redirect every other CTS client sharing the process.
+    ///
+    /// The token is verified against the CTS for the region whatever this
+    /// says, so a CTS that is not the region's own also needs
+    /// [`skip_token_verification`](Self::skip_token_verification).
     pub fn base_url(mut self, url: Url) -> Self {
         self.base_url_override = Some(url);
         self
@@ -222,6 +230,17 @@ impl DeviceCodeStrategyBuilder {
         self
     }
 
+    /// Save the session without verifying its token.
+    ///
+    /// By default the token must be signed by a key the CTS for the region
+    /// publishes, and a session that does not verify is not saved. Skip it only
+    /// for a CTS you control, such as a local mock: the saved session names the
+    /// ZeroKMS that later requests go to.
+    pub fn skip_token_verification(mut self) -> Self {
+        self.verify_tokens = false;
+        self
+    }
+
     /// Build the [`DeviceCodeStrategy`].
     ///
     /// Resolves the base URL in priority order: an explicit [`base_url`]
@@ -241,6 +260,7 @@ impl DeviceCodeStrategyBuilder {
             client_id: self.client_id,
             profile_dir: self.profile_dir,
             device_identity: self.device_identity,
+            verify_tokens: self.verify_tokens,
         })
     }
 }
@@ -291,6 +311,8 @@ pub struct PendingDeviceCode {
     profile_dir: Option<PathBuf>,
     /// Device identity to associate with the token.
     device_identity: Option<DeviceIdentity>,
+    /// Whether the token is verified before it is saved.
+    verify_tokens: bool,
 }
 
 impl PendingDeviceCode {
@@ -329,15 +351,19 @@ impl PendingDeviceCode {
     /// Poll the auth server until the user authorizes (or the code expires).
     ///
     /// This method consumes `self` and blocks asynchronously, polling at a
-    /// server-controlled interval (starting at 5 seconds). It returns a
-    /// [`Token`] on success.
+    /// server-controlled interval (starting at 5 seconds). It verifies the
+    /// token, saves the session and returns the [`Token`]. A session that does
+    /// not verify is not saved.
     ///
     /// # Errors
     ///
     /// - [`AuthError::AccessDenied`] — the user rejected the request.
     /// - [`AuthError::TokenExpired`] — the device code expired before the user
     ///   authorized.
-    /// - [`AuthError::Request`] — a network error occurred while polling.
+    /// - [`AuthError::InvalidToken`] — the token was not issued by the CTS for
+    ///   the region.
+    /// - [`AuthError::Request`] — a network error occurred while polling, or
+    ///   while fetching the keys the token is verified with.
     pub async fn poll_for_token(self) -> Result<Token, AuthError> {
         let transport = bundled_transport();
         let mut interval = tokio::time::Duration::from_secs(5);
@@ -393,6 +419,10 @@ impl PendingDeviceCode {
                 token.set_client_id(&self.client_id);
                 if let Some(ref identity) = self.device_identity {
                     token.set_device_instance_id(identity.device_instance_id.to_string());
+                }
+
+                if self.verify_tokens {
+                    crate::token_verifier::verify_login(&token, self.region).await?;
                 }
 
                 let store = match &self.profile_dir {

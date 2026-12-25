@@ -696,16 +696,22 @@ mod given_the_key_cache {
         )
         .unwrap();
 
-        let (first, second, ()) = tokio::join!(
-            verdict(&verifier, KEY_A.jwt(claims())),
-            verdict(&verifier, another_token()),
-            async {
-                for _ in 0..10 {
-                    tokio::task::yield_now().await;
-                }
-                open.notify_one();
-            },
-        );
+        let calls = async {
+            tokio::join!(
+                verdict(&verifier, KEY_A.jwt(claims())),
+                verdict(&verifier, another_token()),
+                async {
+                    for _ in 0..10 {
+                        tokio::task::yield_now().await;
+                    }
+                    open.notify_one();
+                },
+            )
+        };
+        // A second fetch would wait for a gate that never opens again.
+        let (first, second, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), calls)
+            .await
+            .expect("the second caller should not start a fetch of its own");
 
         assert_eq!(
             (first, second),
@@ -856,6 +862,61 @@ mod given_the_key_cache {
             verdict(&verifier, KEY_B.jwt(claims())).await.is_err(),
             "a key published for encryption must not verify a signature"
         );
+    }
+}
+
+mod given_a_token_to_disown {
+    use super::*;
+    use crate::test_support::raw_token;
+
+    /// With the issuer's key already fetched, only a definite mismatch counts.
+    #[tokio::test]
+    async fn only_a_token_that_can_never_verify_is_disowned() {
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        let verifier = verifier(&cts, &TestClock::new(NOW));
+        verdict(&verifier, KEY_A.jwt(claims())).await.unwrap();
+        let genuine = KEY_A.jwt(claims());
+        let (signed, _) = genuine.rsplit_once('.').unwrap();
+        let bad_signature = format!("{signed}.{}", URL_SAFE_NO_PAD.encode([0; 256]));
+
+        for (name, jwt, disowned) in [
+            ("genuine", genuine.clone(), false),
+            ("bad signature", bad_signature, true),
+            ("unknown key", KEY_B.jwt(claims()), false),
+            (
+                "another issuer",
+                KEY_A.jwt(with(claims(), "iss", "https://rogue.example/".into())),
+                true,
+            ),
+            (
+                "expired",
+                KEY_A.jwt(with(claims(), "exp", (NOW - 3600).into())),
+                false,
+            ),
+            ("not a JWT", "nonsense".to_string(), true),
+        ] {
+            assert_eq!(verifier.disowns(&raw_token(&jwt)), disowned, "{name}");
+        }
+        assert_eq!(cts.jwks_requests().len(), 1, "it never fetches");
+    }
+}
+
+mod given_the_clock_steps_back {
+    use super::*;
+
+    /// How long ago the keys were fetched is then unknown, and a rotated key
+    /// must not be refused until the clock catches up.
+    #[tokio::test]
+    async fn a_rotated_key_is_still_fetched() {
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        let verifier = verifier(&cts, &clock);
+        verdict(&verifier, KEY_A.jwt(claims())).await.unwrap();
+
+        clock.set(NOW - 30);
+        cts.rotate_to(jwks(&[&KEY_B]));
+
+        verdict(&verifier, KEY_B.jwt(claims())).await.unwrap();
     }
 }
 
@@ -1139,6 +1200,13 @@ mod given_the_keys_cannot_be_fetched {
 mod given_the_verification_setting {
     use super::*;
 
+    fn own(transport: SharedTransport) -> transport::Resolved {
+        transport::Resolved {
+            transport,
+            bundled: false,
+        }
+    }
+
     fn region() -> Region {
         Region::aws("ap-southeast-2").unwrap()
     }
@@ -1146,7 +1214,7 @@ mod given_the_verification_setting {
     #[test]
     fn off_builds_no_verifier() {
         let cts = transport::share(StubCts::serving(String::new()));
-        let resolved = resolve(false, || panic!("region asked for"), None, &cts).unwrap();
+        let resolved = resolve(false, || panic!("region asked for"), None, &own(cts)).unwrap();
         assert!(
             resolved.is_none(),
             "verification off should build no verifier"
@@ -1156,7 +1224,7 @@ mod given_the_verification_setting {
     #[test]
     fn the_issuer_is_the_regions_cts() {
         let cts = transport::share(StubCts::serving(String::new()));
-        let verifier = resolve(true, || Ok(region()), None, &cts)
+        let verifier = resolve(true, || Ok(region()), None, &own(cts))
             .unwrap()
             .expect("a verifier");
         assert_eq!(
@@ -1300,6 +1368,287 @@ mod given_each_rs256_backend {
     }
 }
 
+/// Keys shared between verifiers. Each test has an issuer of its own, because
+/// what is shared outlives the test.
+mod given_verifiers_that_share_keys {
+    use super::*;
+
+    fn sharing(cts: &Arc<StubCts>, clock: &TestClock, issuer: &str) -> TokenVerifier {
+        not_sharing(cts, clock, issuer).sharing_keys()
+    }
+
+    fn not_sharing(cts: &Arc<StubCts>, clock: &TestClock, issuer: &str) -> TokenVerifier {
+        TokenVerifier::new(
+            issuer.parse().unwrap(),
+            None,
+            transport::share(Arc::clone(cts)),
+            clock.shared(),
+        )
+        .unwrap()
+    }
+
+    fn jwt(key: &TestKey, issuer: &str) -> String {
+        key.jwt(with(claims(), "iss", issuer.into()))
+    }
+
+    #[tokio::test]
+    async fn a_later_verifier_does_not_fetch_the_keys_again() {
+        const ISSUER: &str = "https://shared-once.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+
+        for _ in 0..3 {
+            let verifier = sharing(&cts, &clock, ISSUER);
+            verdict(&verifier, jwt(&KEY_A, ISSUER)).await.unwrap();
+        }
+
+        assert_eq!(
+            cts.jwks_requests().len(),
+            1,
+            "one fetch for three verifiers"
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_keys_go_stale_like_a_verifiers_own() {
+        const ISSUER: &str = "https://shared-stale.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        let first = sharing(&cts, &clock, ISSUER);
+        verdict(&first, jwt(&KEY_A, ISSUER)).await.unwrap();
+
+        clock.set(NOW + KEYS_TTL_SECS);
+        let token = KEY_A.jwt(with(
+            with(claims(), "iss", ISSUER.into()),
+            "exp",
+            (NOW + 2 * KEYS_TTL_SECS).into(),
+        ));
+        verdict(&sharing(&cts, &clock, ISSUER), token)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            cts.jwks_requests().len(),
+            2,
+            "a stale copy is fetched again"
+        );
+    }
+
+    #[tokio::test]
+    async fn forged_tokens_do_not_make_each_new_verifier_fetch() {
+        const ISSUER: &str = "https://shared-forged.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+
+        for _ in 0..3 {
+            let verifier = sharing(&cts, &clock, ISSUER);
+            assert!(
+                verdict(&verifier, jwt(&KEY_B, ISSUER)).await.is_err(),
+                "a token signed by an unpublished key should be refused"
+            );
+        }
+
+        assert_eq!(cts.jwks_requests().len(), 1, "fetches stay a minute apart");
+    }
+
+    /// A caller's transport answers for the issuer's URL, so its keys must not
+    /// become the ones another strategy trusts.
+    #[tokio::test]
+    async fn keys_from_a_verifier_that_does_not_share_are_not_shared() {
+        const ISSUER: &str = "https://shared-never.example/";
+        let clock = TestClock::new(NOW);
+        let rogue = StubCts::serving(jwks(&[&KEY_B]));
+        let own = not_sharing(&rogue, &clock, ISSUER);
+        verdict(&own, jwt(&KEY_B, ISSUER)).await.unwrap();
+
+        let genuine = StubCts::serving(jwks(&[&KEY_A]));
+        let verifier = sharing(&genuine, &clock, ISSUER);
+
+        assert!(
+            verdict(&verifier, jwt(&KEY_B, ISSUER)).await.is_err(),
+            "the rogue transport's key should not be trusted"
+        );
+        verdict(&verifier, jwt(&KEY_A, ISSUER)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_verifier_that_does_not_share_ignores_shared_keys() {
+        const ISSUER: &str = "https://shared-ignored.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        verdict(&sharing(&cts, &clock, ISSUER), jwt(&KEY_A, ISSUER))
+            .await
+            .unwrap();
+
+        verdict(&not_sharing(&cts, &clock, ISSUER), jwt(&KEY_A, ISSUER))
+            .await
+            .unwrap();
+
+        assert_eq!(cts.jwks_requests().len(), 2, "it fetches keys of its own");
+    }
+
+    /// The fetches made by three verifiers built one after another, `step`
+    /// seconds apart, while the JWKS endpoint answers 503.
+    async fn fetches_during_an_outage(
+        cts: &Arc<StubCts>,
+        clock: &TestClock,
+        issuer: &str,
+        step: u64,
+    ) -> usize {
+        cts.set_status(503);
+        let before = cts.jwks_requests().len();
+        for _ in 0..3 {
+            let _ = sharing(cts, clock, issuer)
+                .verify(token(jwt(&KEY_A, issuer)))
+                .await;
+            clock.advance(step);
+        }
+        cts.jwks_requests().len() - before
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_holds_the_next_verifiers_off() {
+        const ISSUER: &str = "https://shared-outage.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+
+        assert_eq!(fetches_during_an_outage(&cts, &clock, ISSUER, 1).await, 1);
+    }
+
+    /// With no key to fall back on, holding off for the full interval would
+    /// turn one dropped connection into a minute of refusals.
+    #[tokio::test]
+    async fn with_no_keys_yet_a_new_verifier_soon_tries_again() {
+        const ISSUER: &str = "https://shared-blip.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        let fetches = fetches_during_an_outage(&cts, &clock, ISSUER, SHARED_FAILURE_SECS).await;
+        assert_eq!(fetches, 3);
+
+        cts.set_status(200);
+
+        verdict(&sharing(&cts, &clock, ISSUER), jwt(&KEY_A, ISSUER))
+            .await
+            .unwrap();
+    }
+
+    /// The verifier built during the hold-off, not only the ones built after
+    /// it, tries again once the hold-off ends.
+    #[tokio::test]
+    async fn a_verifier_built_during_the_hold_off_is_held_no_longer() {
+        const ISSUER: &str = "https://shared-inherited.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        cts.set_status(503);
+        let first = sharing(&cts, &clock, ISSUER);
+        let failed = first.verify(token(jwt(&KEY_A, ISSUER))).await;
+        assert!(failed.is_err(), "the keys cannot be fetched");
+        cts.set_status(200);
+        clock.advance(SHARED_FAILURE_SECS - 1);
+        let held = sharing(&cts, &clock, ISSUER);
+        let early = held.verify(token(jwt(&KEY_A, ISSUER))).await;
+        assert!(early.is_err(), "still held off");
+        assert_eq!(cts.jwks_requests().len(), 1);
+
+        clock.advance(1);
+
+        verdict(&held, jwt(&KEY_A, ISSUER)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stale_shared_keys_still_verify_with_one_fetch_an_interval() {
+        const ISSUER: &str = "https://shared-stale-outage.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        verdict(&sharing(&cts, &clock, ISSUER), jwt(&KEY_A, ISSUER))
+            .await
+            .unwrap();
+        clock.set(NOW + KEYS_TTL_SECS);
+
+        let step = MIN_REFETCH_SECS / 4;
+        assert_eq!(
+            fetches_during_an_outage(&cts, &clock, ISSUER, step).await,
+            1
+        );
+
+        let late = KEY_A.jwt(with(
+            with(claims(), "iss", ISSUER.into()),
+            "exp",
+            (NOW + 2 * KEYS_TTL_SECS).into(),
+        ));
+        verdict(&sharing(&cts, &clock, ISSUER), late).await.unwrap();
+    }
+}
+
+mod given_a_device_session_verifier {
+    use super::*;
+    use crate::test_support::signing::claims as cts_claims;
+    use crate::{DeviceSessionVerifier, Token};
+
+    const WORKSPACE: &str = "ZVATKW3VHMFG27DY";
+
+    fn session(jwt: &str) -> Token {
+        let mut session = crate::test_support::raw_token(jwt);
+        session.set_region("ap-southeast-2.aws");
+        session
+    }
+
+    fn genuine(workspace: &str) -> Token {
+        session(&KEY_A.jwt(cts_claims(ISSUER, workspace)))
+    }
+
+    fn cts() -> Arc<StubCts> {
+        StubCts::serving(jwks(&[&KEY_A]))
+    }
+
+    fn verifier(cts: &Arc<StubCts>) -> DeviceSessionVerifier {
+        let crn = format!("crn:ap-southeast-2.aws:{WORKSPACE}");
+        DeviceSessionVerifier::new(crn.parse().unwrap(), Arc::clone(cts)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_genuine_session_verifies_and_the_keys_are_fetched_once() {
+        let cts = cts();
+        let saved = genuine(WORKSPACE);
+        let verifier = verifier(&cts);
+
+        for _ in 0..2 {
+            let token = verifier.verify(&saved).await.unwrap();
+            assert_eq!(token.as_str(), saved.access_token().as_str());
+        }
+
+        assert_eq!(
+            cts.jwks_requests(),
+            vec![format!("{ISSUER}.well-known/jwks.json")]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_forged_session_is_refused() {
+        let saved = session(&KEY_B.jwt(cts_claims(ISSUER, WORKSPACE)));
+        let verifier = verifier(&cts());
+
+        let err = verifier.verify(&saved).await.unwrap_err();
+
+        assert!(matches!(err, AuthError::InvalidToken(_)), "got {err:?}");
+    }
+
+    #[tokio::test]
+    async fn a_genuine_session_for_another_workspace_is_refused() {
+        let verifier = verifier(&cts());
+
+        let err = verifier
+            .verify(&genuine("AAAAAAAAAAAAAAAA"))
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(err, AuthError::WorkspaceMismatch(_)),
+            "got {err:?}"
+        );
+    }
+}
+
 /// Verification by each strategy, end to end through a stub CTS. Nothing here
 /// asks for it: it is on unless a builder skips it.
 mod given_a_strategy {
@@ -1307,7 +1656,7 @@ mod given_a_strategy {
     use crate::test_support::signing::{claims as cts_claims, StubCts};
     use crate::{
         AccessKey, AccessKeyStrategy, AuthStrategy, AutoStrategy, DeviceSessionStrategy,
-        OidcFederationStrategy, OidcProviderFn,
+        InMemoryTokenStore, OidcFederationStrategy, OidcProviderFn, TokenStore,
     };
     use cts_common::Crn;
 
@@ -1469,6 +1818,169 @@ mod given_a_strategy {
             strategy.get_token().await.is_ok(),
             "the next call should get the new, genuine token"
         );
+    }
+
+    /// The token of the key that was in use before `key()`: genuine, but for
+    /// another `sub`.
+    fn old_keys_token() -> String {
+        KEY_A.jwt(with(
+            cts_claims(ISSUER, WORKSPACE),
+            "sub",
+            "CS|CSAKoldKeyId".into(),
+        ))
+    }
+
+    /// The access token `store` holds.
+    async fn stored(store: &InMemoryTokenStore) -> Option<String> {
+        store
+            .load()
+            .await
+            .map(|token| token.access_token().as_str().to_string())
+    }
+
+    /// As when an access key is rotated and the store is shared: each new
+    /// strategy would otherwise load, and refuse, the old key's token.
+    #[tokio::test]
+    async fn a_stored_token_that_is_refused_is_replaced_in_the_same_call() {
+        let (refused, issued) = (old_keys_token(), genuine());
+        let cts = cts(issued.clone());
+        let store = Arc::new(InMemoryTokenStore::new());
+        store.save(&crate::test_support::raw_token(&refused)).await;
+        let strategy = AccessKeyStrategy::builder(crn(), key())
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(Arc::clone(&cts))
+            .with_token_store(Arc::clone(&store))
+            .build()
+            .unwrap();
+
+        let token = strategy.get_token().await.unwrap();
+
+        assert_eq!(token.as_str(), issued);
+        assert_eq!(stored(&store).await.as_deref(), Some(issued.as_str()));
+    }
+
+    /// Two apps in one region that share a store or cookie name. Both tokens
+    /// are genuine, but each app is held to its own workspace.
+    #[tokio::test]
+    async fn a_stored_token_for_another_workspace_is_replaced_in_the_same_call() {
+        let issued = genuine();
+        let theirs = KEY_A.jwt(key_claims(ISSUER, "AAAAAAAAAAAAAAAA"));
+        let access_key_store = Arc::new(InMemoryTokenStore::new());
+        access_key_store
+            .save(&crate::test_support::raw_token(&theirs))
+            .await;
+        let access_key = AccessKeyStrategy::builder(crn(), key())
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(cts(issued.clone()))
+            .with_token_store(Arc::clone(&access_key_store))
+            .build()
+            .unwrap();
+        assert_eq!(access_key.get_token().await.unwrap().as_str(), issued);
+        assert_eq!(stored(&access_key_store).await, Some(issued.clone()));
+
+        let cookie = Arc::new(InMemoryTokenStore::new());
+        let oidc = |workspace: Crn, token: &str| {
+            let provider = OidcProviderFn::new(|| async { Ok(SecretToken::new("a.b.c")) });
+            OidcFederationStrategy::builder(workspace, provider)
+                .base_url(AUTH_URL.parse().unwrap())
+                .transport(cts(token.to_string()))
+                .with_token_store(Arc::clone(&cookie))
+                .build()
+                .unwrap()
+        };
+        let other = "crn:ap-southeast-2.aws:AAAAAAAAAAAAAAAA".parse().unwrap();
+        oidc(other, &theirs).get_token().await.unwrap();
+        assert_eq!(stored(&cookie).await, Some(theirs));
+
+        let token = oidc(crn(), &issued).get_token().await.unwrap();
+
+        assert_eq!(token.as_str(), issued);
+        assert_eq!(stored(&cookie).await, Some(issued));
+    }
+
+    #[tokio::test]
+    async fn a_stored_token_that_verifies_is_used() {
+        let cts = cts(String::new());
+        let store = Arc::new(InMemoryTokenStore::new());
+        let saved = genuine();
+        store.save(&crate::test_support::raw_token(&saved)).await;
+        let strategy = AccessKeyStrategy::builder(crn(), key())
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(Arc::clone(&cts))
+            .with_token_store(store)
+            .build()
+            .unwrap();
+
+        assert_eq!(strategy.get_token().await.unwrap().as_str(), saved);
+        assert!(
+            cts.requests().iter().all(|(method, _)| method == "GET"),
+            "no token should be requested, got {:?}",
+            cts.requests()
+        );
+    }
+
+    /// The keys cannot be fetched, which says nothing about the stored token:
+    /// it must be neither handed out nor thrown away.
+    #[tokio::test]
+    async fn a_stored_token_is_kept_when_the_keys_cannot_be_fetched() {
+        let cts = cts(String::new());
+        cts.set_status(503);
+        let store = Arc::new(InMemoryTokenStore::new());
+        let saved = genuine();
+        store.save(&crate::test_support::raw_token(&saved)).await;
+        let strategy = AccessKeyStrategy::builder(crn(), key())
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(Arc::clone(&cts))
+            .with_token_store(Arc::clone(&store))
+            .build()
+            .unwrap();
+
+        let err = strategy.get_token().await.unwrap_err();
+
+        assert!(!matches!(err, AuthError::InvalidToken(_)), "got {err:?}");
+        assert_eq!(stored(&store).await, Some(saved));
+    }
+
+    /// A process pointed at a mock must not replace the token others share.
+    #[tokio::test]
+    async fn a_token_from_another_issuer_is_not_stored() {
+        let cts = cts(KEY_A.jwt(key_claims("https://mock.example.com/", WORKSPACE)));
+        let store = Arc::new(InMemoryTokenStore::new());
+        let strategy = AccessKeyStrategy::builder(crn(), key())
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(Arc::clone(&cts))
+            .with_token_store(Arc::clone(&store))
+            .build()
+            .unwrap();
+
+        let err = strategy.get_token().await.unwrap_err();
+
+        assert!(matches!(err, AuthError::InvalidToken(_)), "got {err:?}");
+        assert_eq!(stored(&store).await, None);
+    }
+
+    /// As for the access key strategy, with a cookie saved while verification
+    /// was skipped.
+    #[tokio::test]
+    async fn a_refused_cookie_is_replaced_in_the_same_call() {
+        let refused = forged();
+        let cts = cts(refused.clone());
+        let store = Arc::new(InMemoryTokenStore::new());
+        let builder = || {
+            let provider = OidcProviderFn::new(|| async { Ok(SecretToken::new("a.b.c")) });
+            OidcFederationStrategy::builder(crn(), provider)
+                .base_url(AUTH_URL.parse().unwrap())
+                .transport(Arc::clone(&cts))
+                .with_token_store(Arc::clone(&store))
+        };
+        let skipping = builder().skip_token_verification().build().unwrap();
+        skipping.get_token().await.unwrap();
+        assert_eq!(stored(&store).await, Some(refused));
+        cts.set_token(genuine());
+
+        let token = builder().build().unwrap().get_token().await.unwrap();
+
+        assert_eq!(stored(&store).await.as_deref(), Some(token.as_str()));
     }
 
     /// A token CTS keeps issuing and the verifier keeps refusing (here a
@@ -1661,10 +2173,11 @@ mod given_a_strategy {
         let cts = cts(String::new());
         let result = DeviceSessionStrategy::with_workspace_store(ws_store)
             .transport(Arc::clone(&cts))
-            .build()
-            .unwrap()
-            .get_token()
-            .await;
+            .build();
+        let result = match result {
+            Ok(strategy) => strategy.get_token().await,
+            Err(error) => Err(error),
+        };
         (cts, result)
     }
 

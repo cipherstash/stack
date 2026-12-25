@@ -8,10 +8,29 @@
   other CTS, such as a local mock reached through `base_url()` or `CS_CTS_HOST`,
   is refused with `AuthError::InvalidToken`: call `skip_token_verification()` on
   the strategy's builder to use one. A device session whose workspace cannot be
-  read now fails to build. See "Verifying tokens" in the README.
+  read now fails to build, and so does one whose saved session is from another
+  region's CTS. See "Verifying tokens" in the README.
+- A device-code login verifies the token before saving the session, and
+  `bind_client_device` verifies the saved token before using it. For a mock, call
+  `DeviceCodeStrategyBuilder::skip_token_verification()` and
+  `bind_client_device_unverified`.
 
 ### Features
 
+- `DeviceSessionVerifier` verifies a saved device session without refreshing
+  it, for a host that refreshes under its own lock. It is built for one
+  workspace CRN, and `DeviceSessionStrategyBuilder::verifier` gives a strategy
+  its workspace and its signing keys.
+- Strategies on the bundled HTTP client share the signing keys they fetch, and
+  when a fetch last failed, so a process that builds a strategy per request does
+  not fetch them per request.
+- A token loaded from a `TokenStore` is verified too. One that is refused is
+  replaced by a fresh one in the same `get_token` call, as is one for another
+  workspace.
+- A token whose claims or signature show that the trusted CTS did not issue it is
+  not saved, in a `TokenStore` or over a saved device session.
+- A saved device session is refreshed once its access token's own `exp` has
+  passed, even if this machine's clock says the session has longer.
 - The HTTPS client offers the hybrid post-quantum key exchange `X25519MLKEM768`
   first. The workspace's rustls dependency now turns on `prefer-post-quantum`,
   which moves the group to the front of the aws-lc-rs default provider's order,

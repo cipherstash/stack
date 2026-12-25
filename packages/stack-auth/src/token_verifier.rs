@@ -45,20 +45,33 @@
 //! published within that interval of the last fetch is refused. A fetch
 //! abandoned part way (its caller timed out or was dropped) is not a failed
 //! one: it is forgotten, and the next caller fetches again.
+//!
+//! Strategies on the bundled HTTP client start from the keys any of them last
+//! fetched for the same issuer, and from when one last tried (see
+//! [`SHARED_KEYS`]), so a process that builds a strategy per request does not
+//! fetch the JWKS per request, nor wait on a failing one per request. While no
+//! fetch has ever succeeded, a failure holds a new strategy off for only
+//! [`SHARED_FAILURE_SECS`]: there is no key to fall back on, so one dropped
+//! connection must not refuse every token for a minute.
+//!
+//! A token a [`TokenStore`] hands back is verified as it is loaded, and one
+//! that is refused counts as a cache miss (see [`VerifiedStore`]).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 
 use cts_common::claims::Audience;
-use cts_common::{CtsServiceDiscovery, Region, ServiceDiscovery};
+use cts_common::{CtsServiceDiscovery, Region, ServiceDiscovery, WorkspaceId};
 use url::Url;
 use vitaminc_protected::{Equatable, Protected, ProtectedDigest};
 
 use crate::auto_refresh::AutoRefresh;
 use crate::clock::{system_clock, SharedClock};
 use crate::error::{InvalidToken, ServerError};
+use crate::token_store::TokenStore;
 use crate::transport::{self, SharedTransport};
-use crate::{AuthError, ServiceToken};
+use crate::{AuthError, ServiceToken, Token};
 
 /// Clock skew allowed on `exp` and `nbf`, matching what ZeroKMS allows.
 pub(crate) const LEEWAY_SECS: u64 = 60;
@@ -70,6 +83,10 @@ pub(crate) const KEYS_TTL_SECS: u64 = 60 * 60;
 /// strategy replaces a token that keeps being refused (see
 /// [`AutoRefresh::expire`]).
 pub(crate) const MIN_REFETCH_SECS: u64 = 60;
+
+/// How long after a failed fetch a new strategy waits before trying again
+/// itself, when no strategy in the process has ever fetched the keys.
+const SHARED_FAILURE_SECS: u64 = 5;
 
 /// How many verified tokens are remembered.
 pub(crate) const REMEMBERED_TOKENS: usize = 16;
@@ -89,17 +106,48 @@ const REFUSED: &str =
 ///
 /// `region` is asked for only when verifying, so a strategy with
 /// verification off fails in no new way.
+///
+/// Keys fetched over the bundled client are shared (see [`SHARED_KEYS`]).
 pub(crate) fn resolve(
     verify_tokens: bool,
     region: impl FnOnce() -> Result<Region, AuthError>,
     audience: Option<String>,
-    transport: &SharedTransport,
+    transport: &transport::Resolved,
 ) -> Result<Option<TokenVerifier>, AuthError> {
     if !verify_tokens {
         return Ok(None);
     }
     let issuer = CtsServiceDiscovery::endpoint(region()?)?;
-    TokenVerifier::new(issuer, audience, transport.clone(), system_clock()).map(Some)
+    let verifier = TokenVerifier::new(
+        issuer,
+        audience,
+        transport.transport.clone(),
+        system_clock(),
+    )?;
+    Ok(Some(if transport.bundled {
+        verifier.sharing_keys()
+    } else {
+        verifier
+    }))
+}
+
+/// The signing keys last fetched over the bundled HTTP client, by JWKS URL.
+///
+/// Only the keys, when they were fetched and when a fetch last failed are
+/// shared, as a copy each verifier takes when it is built. A fetch in progress
+/// is not: a runtime such as Cloudflare Workers does not let one request wait
+/// on another's I/O.
+///
+/// A caller's own transport neither reads nor writes these. It decides what
+/// answers for the issuer's URL, so sharing would let one strategy's transport
+/// choose the keys another trusts. The URLs come from service discovery, so
+/// there is at most one entry per region.
+static SHARED_KEYS: std::sync::Mutex<Option<HashMap<Url, KeyCache>>> = std::sync::Mutex::new(None);
+
+fn shared_keys() -> std::sync::MutexGuard<'static, Option<HashMap<Url, KeyCache>>> {
+    SHARED_KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `token`, which `engine` handed out, verified by `verifier` when there is
@@ -126,6 +174,117 @@ pub(crate) async fn verify_cached<R, S>(
     }
 }
 
+/// Verify `token`, which a login to the CTS for `region` returned or saved,
+/// before it is saved or used outside a strategy.
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+pub(crate) async fn verify_login(token: &Token, region: Region) -> Result<(), AuthError> {
+    let verifier = resolve(true, || Ok(region), None, &transport::resolve(None)?)?;
+    if let Some(verifier) = verifier {
+        let _ = verifier
+            .verify(ServiceToken::new(token.access_token().clone()))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Trust `key` for `region` in every verifier on the bundled client, so a test
+/// of one needs no network. Tests share a process under `cargo test`: use a
+/// region no other test verifies for.
+#[cfg(all(test, feature = "http", not(target_arch = "wasm32")))]
+pub(crate) fn seed_shared_keys(region: Region, jwks: &str) {
+    let issuer = CtsServiceDiscovery::endpoint(region).expect("a CTS for the region");
+    let jwks_url = cts_common::oidc::jwks_url(issuer.as_str()).expect("a JWKS URL");
+    let jwks: Jwks = serde_json::from_str(jwks).expect("a JWKS");
+    let now = crate::token::now_unix_secs();
+    let _ = shared_keys().get_or_insert_with(HashMap::new).insert(
+        jwks_url,
+        KeyCache {
+            keys: jwks.keys.into_iter().filter_map(Jwk::into_key).collect(),
+            fetched_at: Some(now),
+            attempted_at: Some(now),
+        },
+    );
+}
+
+/// A [`TokenStore`] view that only hands back tokens `verifier` accepts, for
+/// `workspace`.
+///
+/// A store outlives the strategy that wrote to it, and the settings that
+/// strategy had. After an access key is rotated, or verification is turned
+/// back on, it can hold a token this strategy refuses. A strategy built per
+/// request would load and refuse that token on every request until it expired.
+/// Here it is a miss, so the same call fetches a new one and saves it over
+/// the refused one. So is a token for another workspace, which a store or
+/// cookie name that two apps share can hold.
+///
+/// When the signing keys cannot be fetched the stored token is handed back:
+/// it is verified again before any caller gets it, and that reports why.
+pub(crate) struct VerifiedStore<S> {
+    inner: S,
+    verifier: Option<Arc<TokenVerifier>>,
+    workspace: WorkspaceId,
+}
+
+impl<S> VerifiedStore<S> {
+    pub(crate) fn new(
+        inner: S,
+        verifier: Option<Arc<TokenVerifier>>,
+        workspace: WorkspaceId,
+    ) -> Self {
+        Self {
+            inner,
+            verifier,
+            workspace,
+        }
+    }
+}
+
+impl<S: TokenStore> TokenStore for VerifiedStore<S> {
+    async fn load(&self) -> Option<Token> {
+        let token = self.inner.load().await?;
+        let Some(verifier) = &self.verifier else {
+            return Some(token);
+        };
+        let access_token = ServiceToken::new(token.access_token().clone());
+        match verifier.examine(&access_token).await {
+            Ok(()) => match access_token.verify_workspace(self.workspace) {
+                Ok(_) => Some(token),
+                Err(error) => {
+                    tracing::debug!(%error, "ignoring a stored token for another workspace");
+                    None
+                }
+            },
+            Err(Failure::Keys(error)) => {
+                tracing::warn!(
+                    url = %verifier.jwks_url,
+                    %error,
+                    "could not fetch CTS's signing keys to verify a stored token"
+                );
+                Some(token)
+            }
+            Err(Failure::Rejected(rejection)) => {
+                tracing::debug!(%rejection, "ignoring a stored token that does not verify");
+                None
+            }
+        }
+    }
+
+    /// A token the verifier [disowns](TokenVerifier::disowns), such as one from
+    /// another issuer, is not saved: a store shared with other processes would
+    /// lose the token they can use.
+    async fn save(&self, token: &Token) {
+        if self
+            .verifier
+            .as_ref()
+            .is_some_and(|verifier| verifier.disowns(token))
+        {
+            tracing::warn!("not storing a token the trusted CTS did not issue");
+            return;
+        }
+        self.inner.save(token).await
+    }
+}
+
 /// Verifies CTS access tokens against a pinned issuer's signing keys. See the
 /// module docs.
 pub(crate) struct TokenVerifier {
@@ -137,6 +296,8 @@ pub(crate) struct TokenVerifier {
     transport: SharedTransport,
     clock: SharedClock,
     keys: std::sync::Mutex<KeyCache>,
+    /// Whether fetched keys go into [`SHARED_KEYS`].
+    shares_keys: bool,
     /// Held while the JWKS is fetched, so only one fetch runs at a time.
     fetching: tokio::sync::Mutex<()>,
     /// The last [`REMEMBERED_TOKENS`] tokens to verify, oldest first. The
@@ -178,7 +339,7 @@ enum Lookup {
     Fetch(Option<SigningKey>),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct KeyCache {
     keys: Vec<SigningKey>,
     /// When the keys were last fetched; `None` before the first fetch.
@@ -213,9 +374,49 @@ impl TokenVerifier {
             transport,
             clock,
             keys: std::sync::Mutex::new(KeyCache::default()),
+            shares_keys: false,
             fetching: tokio::sync::Mutex::new(()),
             verified: std::sync::Mutex::new(VecDeque::with_capacity(REMEMBERED_TOKENS)),
         })
+    }
+
+    /// Start from the keys in [`SHARED_KEYS`], and add to them.
+    fn sharing_keys(mut self) -> Self {
+        self.shares_keys = true;
+        let shared = shared_keys()
+            .as_ref()
+            .and_then(|shared| shared.get(&self.jwks_url).cloned());
+        if let Some(mut cache) = shared {
+            let now = self.clock.now_unix_secs();
+            if cache.fetched_at.is_none() {
+                // Back-dated, so that what is left of `MIN_REFETCH_SECS` runs
+                // out `SHARED_FAILURE_SECS` after the failure.
+                cache.attempted_at = cache
+                    .attempted_at
+                    .filter(|at| within(*at, now, SHARED_FAILURE_SECS))
+                    .map(|at| at.saturating_sub(MIN_REFETCH_SECS - SHARED_FAILURE_SECS));
+            }
+            *self.cache() = cache;
+        }
+        self
+    }
+
+    #[cfg(all(test, feature = "http", not(target_arch = "wasm32")))]
+    pub(crate) fn shares_keys(&self) -> bool {
+        self.shares_keys
+    }
+
+    /// Apply `update` to this issuer's entry in [`SHARED_KEYS`], when this
+    /// verifier shares.
+    fn share(&self, update: impl FnOnce(&mut KeyCache)) {
+        if self.shares_keys {
+            update(
+                shared_keys()
+                    .get_or_insert_with(HashMap::new)
+                    .entry(self.jwks_url.clone())
+                    .or_default(),
+            );
+        }
     }
 
     /// Also require `sub` to be `subject`, when there is one.
@@ -230,14 +431,7 @@ impl TokenVerifier {
     /// server's error ([`AuthError::Request`] or [`AuthError::Server`]), not
     /// the token's: it says nothing about whether the token is genuine.
     pub(crate) async fn verify(&self, token: ServiceToken) -> Result<ServiceToken, AuthError> {
-        let digest = digest(&token);
-        let result = match self.verified_times(&digest) {
-            Some(times) => self.check_times(times),
-            None => self.check(token.as_str()).await.map(|times| {
-                self.remember(Verified { digest, times });
-            }),
-        };
-        match result {
+        match self.examine(&token).await {
             Ok(()) => Ok(token),
             Err(Failure::Keys(err)) => Err(err),
             Err(Failure::Rejected(rejection)) => {
@@ -249,6 +443,42 @@ impl TokenVerifier {
                 Err(AuthError::InvalidToken(InvalidToken(REFUSED.to_string())))
             }
         }
+    }
+
+    /// Every check on `token`, or only its times if it has passed before.
+    async fn examine(&self, token: &ServiceToken) -> Result<(), Failure> {
+        let digest = digest(token);
+        match self.verified_times(&digest) {
+            Some(times) => self.check_times(times),
+            None => self.check(token.as_str()).await.map(|times| {
+                self.remember(Verified { digest, times });
+            }),
+        }
+    }
+
+    /// Whether `token` names the trusted issuer as its own. This reads the
+    /// claim without verifying the token.
+    pub(crate) fn is_issuer_of(&self, token: &Token) -> Result<bool, AuthError> {
+        Ok(crate::ensure_trailing_slash(token.issuer()?) == self.issuer)
+    }
+
+    /// Whether `token` is certainly not one the trusted issuer issued to this
+    /// strategy, going by its claims and the keys already cached.
+    ///
+    /// It never fetches, so it can be asked while a lock is held. `false` is
+    /// not a verdict: the token may be forged with a key this verifier has not
+    /// looked up, or be genuine but refused for now because of its times.
+    pub(crate) fn disowns(&self, token: &Token) -> bool {
+        let Ok(parts) = Parts::split(token.access_token().as_str()) else {
+            return true;
+        };
+        match self.check_claims(&parts) {
+            Err(Failure::Rejected(Rejection::Expired | Rejection::NotYetValid)) => return false,
+            Err(_) => return true,
+            Ok(()) => {}
+        }
+        let key = self.cache().find(parts.header.kid.as_deref());
+        key.is_some_and(|key| !rs256::verify(&key, parts.signed.as_bytes(), &parts.signature))
     }
 
     /// The times of a remembered token, if `digest` is one's.
@@ -387,19 +617,24 @@ impl TokenVerifier {
             Ok(keys) => {
                 cache.keys = keys;
                 cache.fetched_at = Some(now);
+                self.share(|shared| *shared = cache.clone());
                 Ok(cache.find(kid))
             }
-            Err(err) => match stale {
-                Some(key) => {
-                    tracing::warn!(
-                        url = %self.jwks_url,
-                        error = %err,
-                        "could not refresh CTS's signing keys; using the cached ones"
-                    );
-                    Ok(Some(key))
-                }
-                None => Err(err),
-            },
+            Err(err) => {
+                // When it failed, not when it started: a fetch that timed out
+                // started longer ago than others should be held off for.
+                let failed_at = self.clock.now_unix_secs();
+                self.share(|shared| shared.attempted_at = Some(failed_at));
+                let Some(key) = stale else {
+                    return Err(err);
+                };
+                tracing::warn!(
+                    url = %self.jwks_url,
+                    error = %err,
+                    "could not refresh CTS's signing keys; using the cached ones"
+                );
+                Ok(Some(key))
+            }
         }
     }
 
@@ -409,14 +644,14 @@ impl TokenVerifier {
         let now = self.clock.now_unix_secs();
         let fresh = cache
             .fetched_at
-            .is_some_and(|at| now.saturating_sub(at) < KEYS_TTL_SECS);
+            .is_some_and(|at| within(at, now, KEYS_TTL_SECS));
         let cached = cache.find(kid);
         if fresh && cached.is_some() {
             return Lookup::Done(Ok(cached));
         }
         let tried_recently = cache
             .attempted_at
-            .is_some_and(|at| now.saturating_sub(at) < MIN_REFETCH_SECS);
+            .is_some_and(|at| within(at, now, MIN_REFETCH_SECS));
         if tried_recently {
             return Lookup::Done(match cached {
                 Some(key) => Ok(Some(key)),
@@ -447,6 +682,13 @@ impl TokenVerifier {
         let jwks: Jwks = response.json()?;
         Ok(jwks.keys.into_iter().filter_map(Jwk::into_key).collect())
     }
+}
+
+/// Whether `now` is less than `secs` after `at`. A clock that has stepped back
+/// to before `at` says nothing about how long ago it was, so the answer is no:
+/// one early fetch costs less than keys that stay frozen until it catches up.
+fn within(at: u64, now: u64, secs: u64) -> bool {
+    now >= at && now - at < secs
 }
 
 /// Puts back the attempt a fetch recorded if the fetch is dropped before it

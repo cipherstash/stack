@@ -102,6 +102,28 @@ pub struct AutoStrategyOptions {
     pub access_key: Option<String>,
     /// An explicit workspace CRN (takes precedence over `CS_WORKSPACE_CRN` env var).
     pub workspace_crn: Option<String>,
+    /// Hand tokens out without verifying them. See `StrategyOptions`.
+    pub skip_token_verification: Option<bool>,
+}
+
+/// Options every strategy factory takes, and so do `beginDeviceCodeFlow()` and
+/// `bindClientDevice()`.
+#[derive(OpaqueDebug)]
+#[napi(object)]
+pub struct StrategyOptions {
+    /// Hand tokens out without verifying them. Off unless `true`.
+    ///
+    /// By default every token is checked against the signing keys published
+    /// by the CTS for the workspace's region, and a token from any other CTS
+    /// fails `getToken()` with `INVALID_TOKEN`. With verification skipped, the
+    /// strategy trusts whatever the auth URL returned, and whoever controls
+    /// that URL can send this client's key requests to a ZeroKMS of their
+    /// choosing. Use it only for a CTS you control, such as a local mock.
+    pub skip_token_verification: Option<bool>,
+}
+
+fn skips_verification(options: Option<StrategyOptions>) -> bool {
+    options.and_then(|options| options.skip_token_verification) == Some(true)
 }
 
 /// An auth strategy that auto-detects credentials from environment variables
@@ -126,9 +148,7 @@ impl AutoStrategy {
     /// environment variables.
     #[napi(factory)]
     pub fn detect(options: Option<AutoStrategyOptions>) -> Result<Self> {
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
-        let mut builder = stack_auth::AutoStrategy::builder().skip_token_verification();
+        let mut builder = stack_auth::AutoStrategy::builder();
 
         if let Some(opts) = options {
             if let Some(key) = opts.access_key {
@@ -136,6 +156,9 @@ impl AutoStrategy {
             }
             if let Some(crn_str) = opts.workspace_crn {
                 builder = builder.with_workspace_crn(parse_workspace_crn(&crn_str)?);
+            }
+            if opts.skip_token_verification == Some(true) {
+                builder = builder.skip_token_verification();
             }
         }
 
@@ -173,17 +196,20 @@ impl AccessKeyStrategy {
     /// used to verify every issued token belongs to the right workspace.
     /// A mismatch fails `getToken()` with `code === "WORKSPACE_MISMATCH"`.
     #[napi(factory)]
-    pub fn create(workspace_crn: String, access_key: String) -> Result<Self> {
+    pub fn create(
+        workspace_crn: String,
+        access_key: String,
+        options: Option<StrategyOptions>,
+    ) -> Result<Self> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let key: stack_auth::AccessKey = access_key
             .parse()
             .map_err(|e| to_napi_error(AuthError::from(e)))?;
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
-        let inner = stack_auth::AccessKeyStrategy::builder(crn, key)
-            .skip_token_verification()
-            .build()
-            .map_err(to_napi_error)?;
+        let mut builder = stack_auth::AccessKeyStrategy::builder(crn, key);
+        if skips_verification(options) {
+            builder = builder.skip_token_verification();
+        }
+        let inner = builder.build().map_err(to_napi_error)?;
         Ok(Self { inner })
     }
 
@@ -210,15 +236,14 @@ pub struct DeviceSessionStrategy {
 impl DeviceSessionStrategy {
     /// Load credentials from the default profile store and create a `DeviceSessionStrategy`.
     #[napi(factory)]
-    pub fn from_profile() -> Result<Self> {
+    pub fn from_profile(options: Option<StrategyOptions>) -> Result<Self> {
         let store = stack_profile::ProfileStore::resolve(None)
             .map_err(|e| to_napi_error(AuthError::from(e)))?;
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
-        let inner = stack_auth::DeviceSessionStrategy::with_profile(store)
-            .skip_token_verification()
-            .build()
-            .map_err(to_napi_error)?;
+        let mut builder = stack_auth::DeviceSessionStrategy::with_profile(store);
+        if skips_verification(options) {
+            builder = builder.skip_token_verification();
+        }
+        let inner = builder.build().map_err(to_napi_error)?;
         Ok(Self { inner })
     }
 
@@ -382,23 +407,28 @@ impl OidcFederationStrategy {
     /// Size it to the users a long-lived strategy serves within a CTS token's
     /// lifetime (about 15 minutes). `0` caches nothing. Each eviction is
     /// logged at `debug`.
+    ///
+    /// Tokens are verified against the CTS for the CRN's region whatever
+    /// `baseUrl` says, so a mock or self-hosted CTS also needs
+    /// `skipTokenVerification` in `options`.
     #[napi(factory)]
     pub fn create(
         workspace_crn: String,
         get_jwt: ThreadsafeFunction<(), ErrorStrategy::Fatal>,
         base_url: Option<String>,
         cache_capacity: Option<u32>,
+        options: Option<StrategyOptions>,
     ) -> Result<Self> {
         let crn = parse_workspace_crn(&workspace_crn)?;
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
         let mut builder =
             stack_auth::OidcFederationStrategy::builder(crn, NapiOidcProvider { get_jwt })
-                .skip_token_verification()
                 .maybe_base_url(base_url)
                 .map_err(to_napi_error)?;
         if let Some(capacity) = cache_capacity {
             builder = builder.cache_capacity(capacity as usize);
+        }
+        if skips_verification(options) {
+            builder = builder.skip_token_verification();
         }
         let inner = builder.build().map_err(to_napi_error)?;
         Ok(Self {
@@ -427,21 +457,22 @@ impl OidcFederationStrategy {
         save_token: ThreadsafeFunction<String, ErrorStrategy::Fatal>,
         base_url: Option<String>,
         cache_capacity: Option<u32>,
+        options: Option<StrategyOptions>,
     ) -> Result<Self> {
         let crn = parse_workspace_crn(&workspace_crn)?;
         let store = NapiTokenStore {
             load: load_token,
             save: save_token,
         };
-        // Verified tokens are not in this API yet: with no way to opt
-        // out, a mock or self-hosted CTS would have every token refused.
         let mut builder =
             stack_auth::OidcFederationStrategy::builder(crn, NapiOidcProvider { get_jwt })
-                .skip_token_verification()
                 .maybe_base_url(base_url)
                 .map_err(to_napi_error)?;
         if let Some(capacity) = cache_capacity {
             builder = builder.cache_capacity(capacity as usize);
+        }
+        if skips_verification(options) {
+            builder = builder.skip_token_verification();
         }
         let inner = builder
             .with_token_store(store)
@@ -616,20 +647,36 @@ fn device_client_to_napi_error(err: DeviceClientError) -> napi::Error {
 ///
 /// This is a no-op if the secret key already exists or the server returns
 /// 409 (conflict).
+///
+/// The saved token is verified first, because it names the ZeroKMS that
+/// issues the secret key.
 #[napi]
-pub async fn bind_client_device() -> Result<()> {
+pub async fn bind_client_device(options: Option<StrategyOptions>) -> Result<()> {
     let store = stack_profile::ProfileStore::resolve(None)
         .map_err(|e| device_client_to_napi_error(DeviceClientError::from(e)))?;
-    stack_auth::bind_client_device(&store)
-        .await
-        .map_err(device_client_to_napi_error)
+    let bound = if skips_verification(options) {
+        stack_auth::bind_client_device_unverified(&store).await
+    } else {
+        stack_auth::bind_client_device(&store).await
+    };
+    bound.map_err(device_client_to_napi_error)
 }
 
 /// Begin the OAuth 2.0 Device Authorization flow.
+///
+/// `pollForToken()` verifies the token before saving the session.
 #[napi]
-pub async fn begin_device_code_flow(region: String, client_id: String) -> Result<DeviceCodeResult> {
+pub async fn begin_device_code_flow(
+    region: String,
+    client_id: String,
+    options: Option<StrategyOptions>,
+) -> Result<DeviceCodeResult> {
     let region = Region::new(&region).map_err(|e| to_napi_error(AuthError::from(e)))?;
-    let strategy = DeviceCodeStrategy::new(region, client_id).map_err(to_napi_error)?;
+    let mut builder = DeviceCodeStrategy::builder(region, client_id);
+    if skips_verification(options) {
+        builder = builder.skip_token_verification();
+    }
+    let strategy = builder.build().map_err(to_napi_error)?;
     let pending = strategy.begin().await.map_err(to_napi_error)?;
     Ok(DeviceCodeResult::from_pending(pending))
 }
@@ -860,6 +907,7 @@ mod tests {
             DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "test-client")
                 .base_url(server.url(""))
                 .profile_dir(dir.path())
+                .skip_token_verification()
                 .build()
                 .unwrap();
         let pending = strategy.begin().await.unwrap();
@@ -1233,10 +1281,13 @@ mod tests {
 
             #[tokio::test]
             async fn returns_invalid_region_error() {
-                let err =
-                    begin_device_code_flow("not-a-region".to_string(), "test-client".to_string())
-                        .await
-                        .unwrap_err();
+                let err = begin_device_code_flow(
+                    "not-a-region".to_string(),
+                    "test-client".to_string(),
+                    None,
+                )
+                .await
+                .unwrap_err();
 
                 assertions::has_error_code(&err, "INVALID_REGION");
             }
@@ -1309,6 +1360,7 @@ mod tests {
                 let err = expect_err(AutoStrategy::detect(Some(AutoStrategyOptions {
                     access_key: Some("CSAKtestKeyId.testKeySecret".to_string()),
                     workspace_crn: None,
+                    skip_token_verification: None,
                 })));
 
                 if let Some(val) = saved_key {
@@ -1330,6 +1382,7 @@ mod tests {
                 let err = expect_err(AutoStrategy::detect(Some(AutoStrategyOptions {
                     access_key: Some("CSAKtestKeyId.testKeySecret".to_string()),
                     workspace_crn: Some("not-a-crn".to_string()),
+                    skip_token_verification: None,
                 })));
 
                 assertions::has_error_code(&err, "INVALID_CRN");
@@ -1349,6 +1402,7 @@ mod tests {
                 let result = AutoStrategy::detect(Some(AutoStrategyOptions {
                     access_key: Some("CSAKtestKeyId.testKeySecret".to_string()),
                     workspace_crn: Some("crn:ap-southeast-2.aws:ZVATKW3VHMFG27DY".to_string()),
+                    skip_token_verification: None,
                 }));
 
                 assert!(
@@ -1375,6 +1429,7 @@ mod tests {
                 let err = expect_err(AccessKeyStrategy::create(
                     "not-a-crn".to_string(),
                     "CSAKid.secret".to_string(),
+                    None,
                 ));
 
                 assertions::has_error_code(&err, "INVALID_CRN");
@@ -1389,6 +1444,7 @@ mod tests {
                 let err = expect_err(AccessKeyStrategy::create(
                     VALID_CRN.to_string(),
                     "not-a-valid-key".to_string(),
+                    None,
                 ));
 
                 assertions::has_error_code(&err, "INVALID_ACCESS_KEY");
@@ -1409,6 +1465,7 @@ mod tests {
                 let result = AccessKeyStrategy::create(
                     VALID_CRN.to_string(),
                     "CSAKtestKeyId.testKeySecret".to_string(),
+                    None,
                 );
 
                 assert!(

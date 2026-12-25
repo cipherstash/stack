@@ -54,6 +54,12 @@ pub(crate) fn cap_expires_at(now: u64, expires_at: u64) -> u64 {
     expires_at.min(now.saturating_add(MAX_TOKEN_LIFETIME_SECS))
 }
 
+/// Whether a token expiring at `expires_at` is due a refresh at `now`: it has
+/// expired, or will within [`EXPIRY_LEEWAY_SECS`].
+pub(crate) fn is_expired_at(expires_at: u64, now: u64) -> bool {
+    now.saturating_add(EXPIRY_LEEWAY_SECS) >= expires_at
+}
+
 /// The current Unix time in whole seconds, from the system wall clock.
 ///
 /// Delegates to [`SystemClock`](crate::clock::SystemClock) so the crate has a
@@ -129,7 +135,23 @@ impl Token {
     /// Used internally so [`AutoRefresh`](crate::auto_refresh::AutoRefresh) can
     /// drive expiry from an injected [`Clock`](crate::clock::Clock).
     pub(crate) fn is_expired_at(&self, now: u64) -> bool {
-        now.saturating_add(EXPIRY_LEEWAY_SECS) >= self.expires_at
+        is_expired_at(self.expires_at, now)
+    }
+
+    /// [`expires_at`](Self::expires_at), or the access token's own `exp` claim
+    /// when that is earlier.
+    ///
+    /// `expires_at` is counted from this machine's clock when the token was
+    /// issued, and `exp` from the issuer's. With the local clock ahead, a
+    /// verifier refuses the token at `exp`, before `expires_at` says to
+    /// refresh it. A token whose `exp` cannot be read keeps its `expires_at`.
+    pub(crate) fn expires_at_or_jwt_exp(&self) -> u64 {
+        #[derive(serde::Deserialize)]
+        struct Expiry {
+            exp: u64,
+        }
+        crate::decode_jwt_payload::<Expiry>(self.access_token.as_str())
+            .map_or(self.expires_at, |jwt| jwt.exp.min(self.expires_at))
     }
 
     /// Returns `true` if the token is still usable (before the actual expiry timestamp).

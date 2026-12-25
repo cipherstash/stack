@@ -185,11 +185,13 @@ function federateOnce(request, options) {
   }
 
   // What decides which token comes back: the workspace, where it is exchanged,
-  // and which cookie caches it. `getJwt` is deliberately not part of the key —
+  // whether it is verified (a caller that verifies must not be handed a token
+  // another left unverified), and which cookie caches it. `getJwt` is deliberately not part of the key —
   // within one request it is the same user's JWT whichever closure asks.
   const key = JSON.stringify([
     options.workspaceCrn,
     options.baseUrl ?? null,
+    options.skipTokenVerification === true,
     cookieKey,
   ]);
   const existing = federations.get(key);

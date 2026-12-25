@@ -122,10 +122,16 @@ client, err := encrypt.NewClient(ctx,
 `AutoCredentials`, the default, reads the environment first
 (`CS_CLIENT_ACCESS_KEY` and `CS_WORKSPACE_CRN` for the token, `CS_CLIENT_ID`
 and `CS_CLIENT_KEY` for the key), then the developer profile `stash auth login`
-writes, through the [`auth`](../auth) package. `NewCredentials` takes a client
+writes, through the [`auth`](../auth) package. It reads the profile of the
+workspace `CS_WORKSPACE_CRN` names, or of the current workspace when that is not
+set. `NewCredentials` takes a client
 id, a client key and an `auth` strategy explicitly; `OIDCFederation` mints the
 token from an identity provider's. No credentials take a raw token. The client
 key is consumed by `NewClient` and wiped, whatever the outcome.
+
+Tokens are verified against the CTS for the workspace's region. For a local mock
+CTS, pass `auth.WithSkipTokenVerification()` to `AutoCredentialsWith` or
+`OIDCFederation`.
 
 ## The cipher
 

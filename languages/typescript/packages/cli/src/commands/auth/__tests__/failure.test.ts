@@ -110,6 +110,20 @@ describe('authFailureHint', () => {
     expect(hint).not.toContain('dashboard.cipherstash.com')
   })
 
+  it('has a token that did not verify point at CS_CTS_HOST, then at login', () => {
+    // A login made while CS_CTS_HOST still names a mock gets a token that is
+    // refused again, so the order matters.
+    const hint = authFailureHint(
+      failure('INVALID_TOKEN', 'Invalid token'),
+      LOGIN_HINT,
+    )
+
+    expect(hint).toMatch(/CS_CTS_HOST.*stash auth login/)
+    expect(authFailureHint(failure('INVALID_TOKEN', 'Invalid token'))).toMatch(
+      /CS_CTS_HOST/,
+    )
+  })
+
   it('keeps the caller-supplied hint for an ordinary auth failure', () => {
     expect(
       authFailureHint(failure('EXPIRED_TOKEN', 'Token expired'), LOGIN_HINT),
@@ -138,6 +152,15 @@ describe('authFailureHint', () => {
 })
 
 describe('authFailureCliCode', () => {
+  it('reports a token that did not verify under its own code', () => {
+    expect(
+      authFailureCliCode(
+        failure('INVALID_TOKEN', 'refused'),
+        'session_invalid',
+      ),
+    ).toBe('invalid_token')
+  })
+
   // The JSON stream's `code` is the only machine-readable field on it. An
   // agent that reads `session_invalid` runs `stash auth login` and comes
   // straight back here — which is the loop for BOTH terminal codes, not just

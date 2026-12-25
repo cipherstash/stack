@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"github.com/cipherstash/stack/languages/golang/auth"
@@ -173,13 +174,15 @@ var envZeroKMSHost = []string{"CS_ZEROKMS_HOST", "CS_VITUR_HOST"}
 //
 //   - The token, by stack-auth's AutoStrategy order: CS_CLIENT_ACCESS_KEY
 //     (with CS_WORKSPACE_CRN, which is then required) exchanged for a token;
-//     else the current workspace's stored device session, refreshed under
-//     the same cross-process lock as the CLI. CS_CTS_HOST overrides the
-//     authentication endpoint.
+//     else a stored device session, refreshed under the same cross-process
+//     lock as the CLI. CS_CTS_HOST overrides the authentication endpoint.
 //   - The client key: CS_CLIENT_ID and CS_CLIENT_KEY when both are set (the
-//     hex form, or the base64 of secretkey.json); else the current
-//     workspace's secretkey.json. Only one of the two set is the same as
-//     neither. Set but empty is an error, not a fall-through.
+//     hex form, or the base64 of secretkey.json); else the profile's
+//     secretkey.json. Only one of the two set is the same as neither. Set but
+//     empty is an error, not a fall-through.
+//
+// Both profile files are those of the workspace CS_WORKSPACE_CRN names, or of
+// the current workspace when it is not set.
 //
 // The profile is CS_CONFIG_PATH, else ~/.cipherstash; a profile that cannot
 // be opened is not an error — an environment-only deployment has none — it
@@ -193,16 +196,35 @@ var envZeroKMSHost = []string{"CS_ZEROKMS_HOST", "CS_VITUR_HOST"}
 // not in the crypto guest, which still sees no environment and no
 // filesystem. The credential guest lives as long as the client, and
 // Client.Close releases it.
+//
+// Tokens are verified against the CTS for the workspace's region, so those of a
+// mock CTS named by CS_CTS_HOST are refused. Use [AutoCredentialsWith] for one.
 func AutoCredentials() Credentials { return autoCredentials{} }
 
-type autoCredentials struct{}
+// AutoCredentialsWith is [AutoCredentials] with options for the token strategy,
+// which it takes as auth.ProfileStore.Auto does. A mock CTS needs
+// auth.WithSkipTokenVerification.
+func AutoCredentialsWith(opts ...auth.StrategyOption) Credentials {
+	if len(opts) == 0 {
+		return autoCredentials{}
+	}
+	return autoCredentials{opts: &opts}
+}
+
+// opts is a pointer because Credentials are comparable and a slice is not;
+// nil when there are none, so AutoCredentials() equals AutoCredentials().
+type autoCredentials struct{ opts *[]auth.StrategyOption }
 
 // String names the credentials' kind; nothing is resolved to print it.
 func (autoCredentials) String() string { return "encrypt.AutoCredentials" }
 
-func (autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-	return resolveWithStrategy(ctx, opts, func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
-		strategy, err := profile.Auto(ctx)
+func (c autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
+	return resolveWithStrategy(ctx, opts, configuredWorkspace(), func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error) {
+		var strategyOpts []auth.StrategyOption
+		if c.opts != nil {
+			strategyOpts = *c.opts
+		}
+		strategy, err := profile.Auto(ctx, strategyOpts...)
 		switch {
 		case errors.Is(err, auth.ErrNotAuthenticated):
 			if noProfile != nil {
@@ -237,7 +259,8 @@ func (autoCredentials) resolve(ctx context.Context, opts resolveOptions) (*resol
 // auth.ProfileStore.OIDC: auth.WithBaseURL pins the CTS
 // endpoint for these credentials alone (without it, CS_CTS_HOST overrides
 // the endpoint, else it is discovered), and auth.WithCacheCapacity
-// sets how many users' tokens are kept (1024 unless set).
+// sets how many users' tokens are kept (1024 unless set). A mock CTS also needs
+// auth.WithSkipTokenVerification.
 func OIDCFederation(crn string, provider auth.OIDCProvider, opts ...auth.StrategyOption) Credentials {
 	return &oidcCredentials{crn: crn, provider: provider, opts: opts}
 }
@@ -255,7 +278,7 @@ func (c oidcCredentials) String() string {
 }
 
 func (c oidcCredentials) resolve(ctx context.Context, opts resolveOptions) (*resolvedCredentials, error) {
-	return resolveWithStrategy(ctx, opts, func(ctx context.Context, profile *auth.ProfileStore, _ error) (*auth.Strategy, error) {
+	return resolveWithStrategy(ctx, opts, "", func(ctx context.Context, profile *auth.ProfileStore, _ error) (*auth.Strategy, error) {
 		strategy, err := profile.OIDC(ctx, c.crn, c.provider, c.opts...)
 		if err != nil {
 			return nil, fmt.Errorf("encrypt: credentials: OIDC federation: %w", err)
@@ -267,12 +290,14 @@ func (c oidcCredentials) resolve(ctx context.Context, opts resolveOptions) (*res
 // resolveWithStrategy opens the credential guest — over the profile when
 // there is one, with nothing mounted when there is not — asks strategy for
 // the token source (passing why there is no profile, when there is none),
-// then resolves the client key from the environment or
-// the profile. On success the guest and the strategy are the resolved
+// then resolves the client key from the environment or the profile. The
+// profile's key is that of the workspace with that id, or of the current one
+// when it is empty. On success the guest and the strategy are the resolved
 // credentials' to close; on failure they are closed here.
 func resolveWithStrategy(
 	ctx context.Context,
 	opts resolveOptions,
+	workspace string,
 	strategy func(ctx context.Context, profile *auth.ProfileStore, noProfile error) (*auth.Strategy, error),
 ) (_ *resolvedCredentials, err error) {
 	authOpts := []auth.Option{auth.WithRoundTripper(opts.Transport)}
@@ -323,7 +348,7 @@ func resolveWithStrategy(
 		return nil, err
 	}
 	if key == nil {
-		if clientID, key, err = clientKeyFromProfile(ctx, profile, noProfile); err != nil {
+		if clientID, key, err = clientKeyFromProfile(ctx, profile, workspace, noProfile); err != nil {
 			return nil, err
 		}
 	}
@@ -339,6 +364,18 @@ func resolveWithStrategy(
 		},
 		MemoryLockError: profile.MemoryLockError,
 	}, nil
+}
+
+// configuredWorkspace is the id of the workspace CS_WORKSPACE_CRN names, or ""
+// when it is not set. The CRN is not checked here: auth.ProfileStore.Auto
+// refuses one that does not parse before the id is used.
+func configuredWorkspace() string {
+	// crn:<region>:<workspace id>, then an optional :<service>.
+	fields := strings.Split(os.Getenv(envWorkspaceCRN), ":")
+	if len(fields) < 3 {
+		return ""
+	}
+	return fields[2]
 }
 
 // accessKeyConfigured reports whether either variable of the access-key
@@ -371,18 +408,24 @@ func clientKeyFromEnv() (string, *ClientKey, error) {
 	return id, NewClientKey([]byte(material)), nil
 }
 
-// clientKeyFromProfile is the current workspace's secretkey.json. The
-// "nothing there" answers — no profile, no current workspace, no file — are
-// ErrNoCredentials; a file that is there but unreadable keeps its own error.
+// clientKeyFromProfile is the secretkey.json of the workspace with that id, or
+// of the current workspace when it is empty. The "nothing there" answers (no
+// profile, no current workspace, no file) are ErrNoCredentials; a file that is there but unreadable keeps its own error.
 // noProfile, when not nil, is why the profile could not be opened; the
 // store's own answer to a read is then a bare ErrNoProfile, and the reason
 // is the useful one.
-func clientKeyFromProfile(ctx context.Context, profile *auth.ProfileStore, noProfile error) (string, *ClientKey, error) {
+func clientKeyFromProfile(ctx context.Context, profile *auth.ProfileStore, workspaceID string, noProfile error) (string, *ClientKey, error) {
 	notConfigured := func(err error) error {
 		return fmt.Errorf("%w: no client key: set %s and %s, or run `stash auth login`: %w",
 			ErrNoCredentials, envClientID, envClientKey, err)
 	}
-	workspace, err := profile.CurrentWorkspaceStore(ctx)
+	var workspace *auth.ProfileStore
+	var err error
+	if workspaceID != "" {
+		workspace, err = profile.WorkspaceStore(ctx, workspaceID)
+	} else {
+		workspace, err = profile.CurrentWorkspaceStore(ctx)
+	}
 	if errors.Is(err, auth.ErrNoProfile) && noProfile != nil {
 		err = noProfile
 	}

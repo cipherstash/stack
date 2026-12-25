@@ -192,15 +192,30 @@ token for another workspace with [`AuthError::WorkspaceMismatch`]. A device
 session given no workspace CRN is held to the workspace of the session it
 starts from, so a refresh cannot move it to another workspace.
 
+A token loaded from a [`TokenStore`] is verified as well. One that is refused,
+such as a token issued to an access key since rotated, is replaced by a fresh one
+in the same call. A new token is not saved when its claims or signature show that
+the trusted CTS did not issue it, so a wrong auth URL does not overwrite a shared
+store or a saved device session. A token signed with a key the strategy has not
+fetched is saved, since the CTS may just have rotated its keys. It is still
+refused if it does not verify.
+
+A device-code login verifies the token before saving the session, and
+`bind_client_device` verifies the saved token before asking for a client key. For
+a mock, use `DeviceCodeStrategyBuilder::skip_token_verification()` and
+`bind_client_device_unverified`.
+
 The trusted issuer is the CTS that serves the workspace's region: the CRN's
 region when the strategy has one, and for a saved device session with no CRN,
-the region saved with the session. It is
+the region saved with the session. A saved session from another region's CTS is
+refused when the strategy is built, before anything is sent. The issuer is
 pinned separately from the auth URL: `base_url()` and `CS_CTS_HOST` change
 where tokens are requested, never which issuer is trusted, so a redirected
 auth URL cannot hand the client a token naming its own ZeroKMS endpoint.
 
 The signing keys are fetched the first time a strategy verifies a token, then
-cached for an hour, so a process needs to reach the region's CTS as well as any
+cached for an hour and shared by the process's strategies (those given their own
+`transport` each fetch their own), so a process needs to reach the region's CTS as well as any
 `base_url()`.
 
 A CTS that is not the region's own, such as a local mock, issues tokens that
