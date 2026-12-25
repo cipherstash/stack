@@ -73,6 +73,7 @@ async fn text_round_trips_through_json_and_both_canonical_directions() {
                 .unwrap()
                 .read(Hmac256::visitor())
                 .unwrap(),
+            l: Default::default(),
         };
         let opened = String::decrypt_from_with_context(stored, &cipher, column())
             .await

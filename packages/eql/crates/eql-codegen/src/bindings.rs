@@ -140,7 +140,12 @@ fn struct_doc_lines(version: EqlVersion, full: &str, domain: &Domain) -> [String
         .collect::<Vec<_>>()
         .join(" ");
 
-    let detail = format!(" Operators: {ops_str}. Required keys: {keys_str}.");
+    // A stored EQL v4 type has the optional key of `labels_field`.
+    let optional = match version {
+        EqlVersion::V3 => "",
+        EqlVersion::V4 => " Optional key: `l`, the [`Labels`] of the declaration.",
+    };
+    let detail = format!(" Operators: {ops_str}. Required keys: {keys_str}.{optional}");
     // Blank middle line so rustdoc/schemars/ts-rs treat the summary as the short
     // description and the operators/keys line as the body.
     [summary, String::new(), detail]
@@ -204,6 +209,7 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
         let attrs = term_field_attrs(eql, term, false);
         fields.extend(quote! { #attrs pub #fid: #ty, });
     }
+    fields.extend(labels_field(eql, &version));
 
     // The domain's required term keys, threaded through the trait so
     // `from_v2::TargetDomain::parse` resolves them from the inventory alone —
@@ -246,6 +252,26 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
             }
             #schema_id
         }
+    }
+}
+
+/// The key `l` of a stored EQL v4 type: the labels of its declaration,
+/// other than the path. It is the last field, so its key comes last in the
+/// JSON. The key is optional. A value with no such label leaves it out, so
+/// its JSON is the same as a value of the type without the field.
+///
+/// `default` is the attribute that the `stack-encrypt` derive takes on a
+/// field that it fills with its default: the attribute of `v`. The older
+/// target writes no labels. A stored type of EQL v3, and every query type,
+/// has no `l`.
+fn labels_field(eql: EqlVersion, default: &TokenStream) -> TokenStream {
+    match eql {
+        EqlVersion::V3 => quote!(),
+        EqlVersion::V4 => quote! {
+            #default
+            #[serde(default, skip_serializing_if = "Labels::is_empty")]
+            pub l: Labels,
+        },
     }
 }
 
@@ -944,12 +970,14 @@ fn family_imports(version: EqlVersion, used: &FamilyTerms) -> TokenStream {
         quote!(use stack_encrypt::index::{ #(#idents),* };)
     });
     let module = format_ident!("{}", module_name(version));
+    // A stored EQL v4 type has the labels of its declaration (`labels_field`).
+    let labels = (version == EqlVersion::V4).then(|| quote!(Labels,));
     quote! {
         use schemars::{schema_for, JsonSchema, Schema};
         #sem
 
         use crate::#module::terms::{ #(#used_idents),* };
-        use crate::#module::{DomainType, SchemaVersion};
+        use crate::#module::{DomainType, #labels SchemaVersion};
         use crate::Identifier;
         use serde::{Deserialize, Serialize};
         use ts_rs::TS;
@@ -1687,6 +1715,19 @@ mod tests {
     }
 
     #[test]
+    fn a_v4_stored_struct_has_l_last_and_a_v3_or_query_struct_has_none() {
+        let v4 = render_family_bindings(EqlVersion::V4, family("text"));
+        assert_eq!(field_idents(&v4, "TextEq"), ["v", "i", "c", "hm", "l"]);
+        assert_eq!(field_idents(&v4, "Text"), ["v", "i", "c", "l"]);
+        assert_eq!(field_idents(&v4, "TextEqQuery"), ["v", "i", "hm"]);
+        assert!(v4.contains("use crate::v4::{DomainType, Labels, SchemaVersion};"));
+
+        let v3 = render_family_bindings(EqlVersion::V3, family("text"));
+        assert_eq!(field_idents(&v3, "TextEq"), ["v", "i", "c", "hm"]);
+        assert!(!v3.contains("Labels"));
+    }
+
+    #[test]
     fn integer_family_structs_have_pinned_shape() {
         let out = render_family_bindings(EqlVersion::V3, family("integer"));
         assert!(out.starts_with(crate::consts::RUST_GENERATED_MARKER));
@@ -1942,7 +1983,7 @@ mod tests {
         assert!(text.contains("derive(stack_encrypt::EncryptTarget)"));
         assert!(text.contains("`public.eql_v4_text_eq` — equality domain."));
         assert!(text.contains("\"eql_v4.query_text_eq\""));
-        assert!(text.contains("use crate::v4::{DomainType, SchemaVersion};"));
+        assert!(text.contains("use crate::v4::{DomainType, Labels, SchemaVersion};"));
         assert!(!text.contains("eql_v3"));
     }
 

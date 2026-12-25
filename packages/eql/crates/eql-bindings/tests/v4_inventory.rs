@@ -125,3 +125,128 @@ fn a_v4_type_admits_only_version_4() {
     assert!(entry.parse_value(&text_eq(4)).is_ok());
     assert!(entry.parse_value(&text_eq(3)).is_err());
 }
+
+/// A `TextEq` with the label `tenant_id`: the frame of the integer 42, of
+/// 64 bits, in base64.
+fn text_eq_with_labels(labels: Value) -> Value {
+    let mut value = text_eq(4);
+    value["l"] = labels;
+    value
+}
+
+#[test]
+fn a_text_eq_reads_and_writes_its_labels_after_hm() {
+    let stored: v4::text::TextEq =
+        serde_json::from_value(text_eq_with_labels(json!({ "tenant_id": "ByoAAAAAAAAA" })))
+            .expect("a TextEq with labels");
+
+    assert_eq!(stored.l.keys().collect::<Vec<_>>(), ["tenant_id"]);
+    assert_eq!(
+        serde_json::to_string(&stored).expect("a TextEq is JSON"),
+        format!(
+            r#"{{"v":4,"i":{{"t":"users","c":"email"}},"c":"stack-encrypt:1:ciphertext","hm":"{}","l":{{"tenant_id":"ByoAAAAAAAAA"}}}}"#,
+            "a".repeat(64)
+        ),
+        "`l` should be the last key"
+    );
+}
+
+#[test]
+fn a_text_eq_with_no_labels_leaves_l_out() {
+    let stored: v4::text::TextEq = serde_json::from_value(text_eq(4)).expect("a TextEq");
+
+    assert!(stored.l.is_empty());
+    assert_eq!(
+        serde_json::to_value(&stored).expect("a TextEq is JSON"),
+        text_eq(4),
+        "the JSON should have no `l`"
+    );
+}
+
+#[test]
+fn a_text_eq_reads_an_empty_l_as_no_labels() {
+    let stored: v4::text::TextEq =
+        serde_json::from_value(text_eq_with_labels(json!({}))).expect("a TextEq");
+
+    assert!(stored.l.is_empty());
+    assert_eq!(
+        serde_json::to_value(&stored).expect("a TextEq is JSON"),
+        text_eq(4),
+        "the JSON should have no `l`"
+    );
+}
+
+/// Each stored v4 type of a scalar domain takes `l`, as its JSON Schema
+/// says. No query type takes it. The stored document of the JSON tree has
+/// no `l`: its type is written by hand.
+#[test]
+fn every_stored_scalar_type_and_no_query_type_takes_l() {
+    let documents: Vec<&str> = eql_domains::DOCUMENT_FAMILIES
+        .iter()
+        .flat_map(|f| f.domains.iter())
+        .map(|d| d.sql_domain.trim_start_matches("public."))
+        .collect();
+    let scalars = v4::all()
+        .into_iter()
+        .filter(|entry| !documents.contains(&entry.domain()));
+    for entry in scalars {
+        let properties = entry.schema().as_value()["properties"].clone();
+        assert!(
+            properties.get("l").is_some(),
+            "{}: the schema should have `l`",
+            entry.domain()
+        );
+        let required = entry.schema().as_value()["required"].clone();
+        assert!(
+            !required
+                .as_array()
+                .is_some_and(|keys| keys.contains(&json!("l"))),
+            "{}: `l` should be optional",
+            entry.domain()
+        );
+    }
+    for entry in v4::all_query().into_iter().chain(v4::all_range_query()) {
+        let properties = entry.schema().as_value()["properties"].clone();
+        assert!(
+            properties.get("l").is_none(),
+            "{}: a query type should have no `l`",
+            entry.domain()
+        );
+    }
+}
+
+#[test]
+fn a_text_eq_refuses_an_l_that_is_not_base64() {
+    let refused = serde_json::from_value::<v4::text::TextEq>(text_eq_with_labels(
+        json!({ "tenant_id": "not base64!" }),
+    ))
+    .unwrap_err();
+
+    assert!(
+        refused
+            .to_string()
+            .starts_with("the label `tenant_id` is not base64"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_text_eq_query_refuses_l() {
+    let mut query = text_eq(4);
+    query.as_object_mut().expect("an object").remove("c");
+    assert!(serde_json::from_value::<v4::text::TextEqQuery>(query.clone()).is_ok());
+
+    query["l"] = json!({ "tenant_id": "ByoAAAAAAAAA" });
+
+    assert!(serde_json::from_value::<v4::text::TextEqQuery>(query).is_err());
+}
+
+#[test]
+fn a_v3_text_eq_refuses_l() {
+    let mut v3 = text_eq(3);
+    assert!(serde_json::from_value::<eql_bindings::v3::text::TextEq>(v3.clone()).is_ok());
+
+    v3["l"] = json!({ "tenant_id": "ByoAAAAAAAAA" });
+
+    assert!(serde_json::from_value::<eql_bindings::v3::text::TextEq>(v3).is_err());
+}

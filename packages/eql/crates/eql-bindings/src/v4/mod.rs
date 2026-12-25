@@ -19,6 +19,10 @@
 //! domain's `ob` or `op` value, in a `{v, i, lo, hi}` envelope, and the one
 //! operand of `eql_v4.between(column, range)`. EQL v3 has no range domains.
 //!
+//! Every generated stored type has a key that v3 does not have: `l`, the
+//! [`Labels`] of the declaration of the value, other than its path. The key is optional, and a value with no such label leaves it
+//! out. No domain CHECK reads it. The query types have no `l`.
+//!
 //! v4 has no SteVec bindings, payload enums, TypeScript export or
 //! published JSON Schema yet; those follow in `@cipherstash/eql` 4.0. It
 //! does have the hand-written [`json_tree`] family, the JSON tree document
@@ -62,6 +66,8 @@ pub mod json;
 // plain comment: an outer doc comment here would resolve the module's own
 // links from this scope.
 pub mod json_tree;
+// The labels of a stored value, its key `l`: `Labels`.
+mod labels;
 pub mod numeric;
 // The Rust plaintexts of the `date`, `timestamp` and `numeric` families. A
 // plain comment: an outer doc comment here would resolve the module's own
@@ -83,6 +89,7 @@ pub mod timestamp;
 
 pub use crate::v3::domain_type::{DomainType, SQL_SCHEMA};
 pub use inventory::{all, all_query, all_range_query};
+pub use labels::Labels;
 
 /// The wire-field types of the v4 payloads:
 ///

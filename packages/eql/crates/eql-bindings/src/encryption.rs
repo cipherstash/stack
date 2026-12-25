@@ -64,6 +64,20 @@
 //! stored identifier matches the expected destination before retrieving keys.
 //! `decrypt_from(stored, &keyset)` instead uses the stored identifier alone.
 //!
+//! # A `TextEq` from a declaration
+//!
+//! A declaration of Stack Encrypt says how a value is encrypted. Its path
+//! is a label: the table, then the column. [`TextEq::visitor`] returns a
+//! [`TextEqVisitor`]. That visitor builds a `TextEq` from the outputs of
+//! the declaration, and takes `i` from the label of the path. Each other
+//! label, such as the tenant of a labelled partition, is stored in `l`.
+//!
+//! `outputs.transcode::<TextEq>()` builds a `TextEq` with that visitor
+//! ([`Reader::transcode`]). The docs of the visitor have an example.
+//!
+//! [`TextEq::visitor`]: stack_encrypt::sealed::Transcode::visitor
+//! [`Reader::transcode`]: stack_encrypt::sealed::Reader::transcode
+//!
 //! # Unsupported conversions
 //!
 //! Query terms cannot recover plaintext:
@@ -95,6 +109,9 @@
 
 pub mod query;
 
+mod declaration;
+pub use declaration::TextEqVisitor;
+
 // The by-name dispatch over the EQL v4 types (`targets` feature). A plain
 // comment: a doc comment here would resolve the module's own links from
 // this scope.
@@ -117,7 +134,7 @@ use stack_encrypt::target::{self, DecryptSource, EncryptTarget, IndexSpec, Owned
 use stack_encrypt::{
     CipherText, ContextPiece, Decrypt, DecryptField, Decryptable, Decryption, Describe,
     Description, Encrypt, EncryptRef, Encryption, Error, IntoContext, MaybeEmpty, NonEmpty,
-    SealedValue, StackCipherText,
+    SealedValue, StackCipherText, Term,
 };
 use zeroize::Zeroize;
 
@@ -412,6 +429,14 @@ impl Visitor for EqualityVisitor {
     type Value = Hmac256;
     fn equality(self, term: EqualityTerm) -> Result<Self::Value, Error> {
         Ok(hmac256(&term))
+    }
+    /// The term node under `eq` in the outputs of a declaration. Its bytes
+    /// are the bytes of an equality term. A node of another length is
+    /// refused with a `TermBytesError`.
+    fn term(self, term: Term) -> Result<Self::Value, Error> {
+        EqualityTerm::try_from(term.as_bytes())
+            .map(|term| hmac256(&term))
+            .map_err(codec)
     }
 }
 

@@ -12,3 +12,10 @@
 // test build. From `packages/eql`:
 //
 //     cargo test -p eql-encryption-tests --doc
+
+// The example in the docs of `eql_bindings::encryption::TextEqVisitor`. The
+// docs of `eql-bindings` include the same file, but leave it out of that
+// crate's own doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../crates/eql-bindings/src/encryption/text_eq_visitor_example.md")]
+pub struct TextEqVisitorExample;
