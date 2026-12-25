@@ -1,5 +1,16 @@
 # @cipherstash/ffi-integration-tests
 
+## 1.0.4
+
+### Patch Changes
+
+- Updated dependencies [bd652ed]
+- Updated dependencies [80529ab]
+- Updated dependencies [0df832b]
+- Updated dependencies [0df832b]
+  - @cipherstash/auth@0.46.0
+  - @cipherstash/protect-ffi@0.33.2
+
 ## 1.0.3
 
 ### Patch Changes

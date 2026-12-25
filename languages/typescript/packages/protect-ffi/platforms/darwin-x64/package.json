@@ -1,7 +1,7 @@
 {
   "name": "@cipherstash/protect-ffi-darwin-x64",
   "description": "Prebuilt binary package for `@cipherstash/protect-ffi` on `darwin-x64`.",
-  "version": "0.33.1",
+  "version": "0.33.2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/cipherstash/stack.git",

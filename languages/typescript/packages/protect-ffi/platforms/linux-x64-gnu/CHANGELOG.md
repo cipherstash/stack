@@ -1,5 +1,7 @@
 # @cipherstash/protect-ffi-linux-x64-gnu
 
+## 0.33.2
+
 ## 0.33.1
 
 ### Patch Changes

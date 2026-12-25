@@ -1,5 +1,13 @@
 # @cipherstash/basic-example
 
+## 1.2.20
+
+### Patch Changes
+
+- Updated dependencies [61ff5a5]
+  - @cipherstash/stack@1.4.0
+  - @cipherstash/stack-drizzle@1.4.0
+
 ## 1.2.19
 
 ### Patch Changes
