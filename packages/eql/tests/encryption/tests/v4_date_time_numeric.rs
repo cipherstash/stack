@@ -348,6 +348,7 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
         v: stored.v,
         i: stored.i,
         c: stored.c,
+        l: stored.l,
     };
     let opened = Timestamp::decrypt_from_with_context(moved, &cipher, column()).await;
     assert!(opened.is_err(), "a date is not a timestamp");
