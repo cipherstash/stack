@@ -1532,6 +1532,29 @@ mod given_verifiers_that_share_keys {
             .unwrap();
     }
 
+    /// The verifier built during the hold-off, not only the ones built after
+    /// it, tries again once the hold-off ends.
+    #[tokio::test]
+    async fn a_verifier_built_during_the_hold_off_is_held_no_longer() {
+        const ISSUER: &str = "https://shared-inherited.example/";
+        let clock = TestClock::new(NOW);
+        let cts = StubCts::serving(jwks(&[&KEY_A]));
+        cts.set_status(503);
+        let first = sharing(&cts, &clock, ISSUER);
+        let failed = first.verify(token(jwt(&KEY_A, ISSUER))).await;
+        assert!(failed.is_err(), "the keys cannot be fetched");
+        cts.set_status(200);
+        clock.advance(SHARED_FAILURE_SECS - 1);
+        let held = sharing(&cts, &clock, ISSUER);
+        let early = held.verify(token(jwt(&KEY_A, ISSUER))).await;
+        assert!(early.is_err(), "still held off");
+        assert_eq!(cts.jwks_requests().len(), 1);
+
+        clock.advance(1);
+
+        verdict(&held, jwt(&KEY_A, ISSUER)).await.unwrap();
+    }
+
     #[tokio::test]
     async fn stale_shared_keys_still_verify_with_one_fetch_an_interval() {
         const ISSUER: &str = "https://shared-stale-outage.example/";
@@ -1836,6 +1859,45 @@ mod given_a_strategy {
         assert_eq!(stored(&store).await.as_deref(), Some(issued.as_str()));
     }
 
+    /// Two apps in one region that share a store or cookie name. Both tokens
+    /// are genuine, but each app is held to its own workspace.
+    #[tokio::test]
+    async fn a_stored_token_for_another_workspace_is_replaced_in_the_same_call() {
+        let issued = genuine();
+        let theirs = KEY_A.jwt(key_claims(ISSUER, "AAAAAAAAAAAAAAAA"));
+        let access_key_store = Arc::new(InMemoryTokenStore::new());
+        access_key_store
+            .save(&crate::test_support::raw_token(&theirs))
+            .await;
+        let access_key = AccessKeyStrategy::builder(crn(), key())
+            .base_url(AUTH_URL.parse().unwrap())
+            .transport(cts(issued.clone()))
+            .with_token_store(Arc::clone(&access_key_store))
+            .build()
+            .unwrap();
+        assert_eq!(access_key.get_token().await.unwrap().as_str(), issued);
+        assert_eq!(stored(&access_key_store).await, Some(issued.clone()));
+
+        let cookie = Arc::new(InMemoryTokenStore::new());
+        let oidc = |workspace: Crn, token: &str| {
+            let provider = OidcProviderFn::new(|| async { Ok(SecretToken::new("a.b.c")) });
+            OidcFederationStrategy::builder(workspace, provider)
+                .base_url(AUTH_URL.parse().unwrap())
+                .transport(cts(token.to_string()))
+                .with_token_store(Arc::clone(&cookie))
+                .build()
+                .unwrap()
+        };
+        let other = "crn:ap-southeast-2.aws:AAAAAAAAAAAAAAAA".parse().unwrap();
+        oidc(other, &theirs).get_token().await.unwrap();
+        assert_eq!(stored(&cookie).await, Some(theirs));
+
+        let token = oidc(crn(), &issued).get_token().await.unwrap();
+
+        assert_eq!(token.as_str(), issued);
+        assert_eq!(stored(&cookie).await, Some(issued));
+    }
+
     #[tokio::test]
     async fn a_stored_token_that_verifies_is_used() {
         let cts = cts(String::new());
@@ -2111,10 +2173,11 @@ mod given_a_strategy {
         let cts = cts(String::new());
         let result = DeviceSessionStrategy::with_workspace_store(ws_store)
             .transport(Arc::clone(&cts))
-            .build()
-            .unwrap()
-            .get_token()
-            .await;
+            .build();
+        let result = match result {
+            Ok(strategy) => strategy.get_token().await,
+            Err(error) => Err(error),
+        };
         (cts, result)
     }
 

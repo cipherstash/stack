@@ -10,6 +10,7 @@
 import type { CookieJar } from "./cookies.d.ts";
 import type { TokenResult } from "./wasm-types.d.ts";
 import type { WarmedAuthStrategy } from "./warmed.d.ts";
+import type { TokenVerificationOptions } from "./wasm-inline.d.ts";
 
 export type { TokenResult } from "./wasm-types.d.ts";
 
@@ -20,23 +21,13 @@ export declare const CS_TOKEN_HEADER: "x-cs-cts-token";
 export declare function csTokenCookieName(workspaceId: string): string;
 
 /** The federation options that do not depend on where the cookie lives. */
-export interface CsFederateCommonOptions {
+export interface CsFederateCommonOptions extends TokenVerificationOptions {
   /** Workspace CRN, `crn:<region>:<workspace-id>`. */
   workspaceCrn: string;
   /** The third-party OIDC JWT of the user this request is for (asked on every call). */
   getJwt: () => string | Promise<string>;
   /** Pin federation to a specific CTS host / mock, overriding region discovery. */
   baseUrl?: string;
-  /**
-   * Hand tokens out without verifying them. Off unless `true`.
-   *
-   * By default every token is checked against the signing keys published by the
-   * CTS for the workspace's region, whatever `baseUrl` says, and a token from
-   * any other CTS fails with `INVALID_TOKEN`. With verification skipped, whoever
-   * controls the auth URL can send this client's key requests to a ZeroKMS of
-   * their choosing. Use it only for a CTS you control, such as a local mock.
-   */
-  skipTokenVerification?: boolean;
   /**
    * Cookie name. Defaults to `cs_token_<workspace-id>` derived from
    * `workspaceCrn` (per-workspace cache). Only set this to override that name.

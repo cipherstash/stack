@@ -62,7 +62,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use cts_common::claims::Audience;
-use cts_common::{CtsServiceDiscovery, Region, ServiceDiscovery};
+use cts_common::{CtsServiceDiscovery, Region, ServiceDiscovery, WorkspaceId};
 use url::Url;
 use vitaminc_protected::{Equatable, Protected, ProtectedDigest};
 
@@ -134,8 +134,9 @@ pub(crate) fn resolve(
 /// The signing keys last fetched over the bundled HTTP client, by JWKS URL.
 ///
 /// Only the keys, when they were fetched and when a fetch last failed are
-/// shared, as a copy each verifier takes when it is built. A fetch in progress is not: a runtime
-/// such as Cloudflare Workers does not let one request wait on another's I/O.
+/// shared, as a copy each verifier takes when it is built. A fetch in progress
+/// is not: a runtime such as Cloudflare Workers does not let one request wait
+/// on another's I/O.
 ///
 /// A caller's own transport neither reads nor writes these. It decides what
 /// answers for the issuer's URL, so sharing would let one strategy's transport
@@ -173,25 +174,68 @@ pub(crate) async fn verify_cached<R, S>(
     }
 }
 
-/// A [`TokenStore`] view that only hands back tokens `verifier` accepts.
+/// Verify `token`, which a login to the CTS for `region` returned or saved,
+/// before it is saved or used outside a strategy.
+#[cfg(all(feature = "http", not(target_arch = "wasm32")))]
+pub(crate) async fn verify_login(token: &Token, region: Region) -> Result<(), AuthError> {
+    let verifier = resolve(true, || Ok(region), None, &transport::resolve(None)?)?;
+    if let Some(verifier) = verifier {
+        let _ = verifier
+            .verify(ServiceToken::new(token.access_token().clone()))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Trust `key` for `region` in every verifier on the bundled client, so a test
+/// of one needs no network. Tests share a process under `cargo test`: use a
+/// region no other test verifies for.
+#[cfg(all(test, feature = "http", not(target_arch = "wasm32")))]
+pub(crate) fn seed_shared_keys(region: Region, jwks: &str) {
+    let issuer = CtsServiceDiscovery::endpoint(region).expect("a CTS for the region");
+    let jwks_url = cts_common::oidc::jwks_url(issuer.as_str()).expect("a JWKS URL");
+    let jwks: Jwks = serde_json::from_str(jwks).expect("a JWKS");
+    let now = crate::token::now_unix_secs();
+    let _ = shared_keys().get_or_insert_with(HashMap::new).insert(
+        jwks_url,
+        KeyCache {
+            keys: jwks.keys.into_iter().filter_map(Jwk::into_key).collect(),
+            fetched_at: Some(now),
+            attempted_at: Some(now),
+        },
+    );
+}
+
+/// A [`TokenStore`] view that only hands back tokens `verifier` accepts, for
+/// `workspace`.
 ///
 /// A store outlives the strategy that wrote to it, and the settings that
 /// strategy had. After an access key is rotated, or verification is turned
 /// back on, it can hold a token this strategy refuses. A strategy built per
 /// request would load and refuse that token on every request until it expired.
 /// Here it is a miss, so the same call fetches a new one and saves it over
-/// the refused one.
+/// the refused one. So is a token for another workspace, which a store or
+/// cookie name that two apps share can hold.
 ///
 /// When the signing keys cannot be fetched the stored token is handed back:
 /// it is verified again before any caller gets it, and that reports why.
 pub(crate) struct VerifiedStore<S> {
     inner: S,
     verifier: Option<Arc<TokenVerifier>>,
+    workspace: WorkspaceId,
 }
 
 impl<S> VerifiedStore<S> {
-    pub(crate) fn new(inner: S, verifier: Option<Arc<TokenVerifier>>) -> Self {
-        Self { inner, verifier }
+    pub(crate) fn new(
+        inner: S,
+        verifier: Option<Arc<TokenVerifier>>,
+        workspace: WorkspaceId,
+    ) -> Self {
+        Self {
+            inner,
+            verifier,
+            workspace,
+        }
     }
 }
 
@@ -203,7 +247,13 @@ impl<S: TokenStore> TokenStore for VerifiedStore<S> {
         };
         let access_token = ServiceToken::new(token.access_token().clone());
         match verifier.examine(&access_token).await {
-            Ok(()) => Some(token),
+            Ok(()) => match access_token.verify_workspace(self.workspace) {
+                Ok(_) => Some(token),
+                Err(error) => {
+                    tracing::debug!(%error, "ignoring a stored token for another workspace");
+                    None
+                }
+            },
             Err(Failure::Keys(error)) => {
                 tracing::warn!(
                     url = %verifier.jwks_url,
@@ -219,8 +269,9 @@ impl<S: TokenStore> TokenStore for VerifiedStore<S> {
         }
     }
 
-    /// Tokens from another issuer are not saved: a store shared with other
-    /// processes would lose the token they can use.
+    /// A token the verifier [disowns](TokenVerifier::disowns), such as one from
+    /// another issuer, is not saved: a store shared with other processes would
+    /// lose the token they can use.
     async fn save(&self, token: &Token) {
         if self
             .verifier
@@ -338,9 +389,12 @@ impl TokenVerifier {
         if let Some(mut cache) = shared {
             let now = self.clock.now_unix_secs();
             if cache.fetched_at.is_none() {
+                // Back-dated, so that what is left of `MIN_REFETCH_SECS` runs
+                // out `SHARED_FAILURE_SECS` after the failure.
                 cache.attempted_at = cache
                     .attempted_at
-                    .filter(|at| within(*at, now, SHARED_FAILURE_SECS));
+                    .filter(|at| within(*at, now, SHARED_FAILURE_SECS))
+                    .map(|at| at.saturating_sub(MIN_REFETCH_SECS - SHARED_FAILURE_SECS));
             }
             *self.cache() = cache;
         }
@@ -400,6 +454,12 @@ impl TokenVerifier {
                 self.remember(Verified { digest, times });
             }),
         }
+    }
+
+    /// Whether `token` names the trusted issuer as its own. This reads the
+    /// claim without verifying the token.
+    pub(crate) fn is_issuer_of(&self, token: &Token) -> Result<bool, AuthError> {
+        Ok(crate::ensure_trailing_slash(token.issuer()?) == self.issuer)
     }
 
     /// Whether `token` is certainly not one the trusted issuer issued to this

@@ -238,7 +238,7 @@ If your bundler doesn't handle `.wasm` imports, fall back to `@cipherstash/auth/
 
 ## API
 
-### Node — `beginDeviceCodeFlow(region, clientId)`
+### Node — `beginDeviceCodeFlow(region, clientId, options?)`
 
 Starts the OAuth 2.0 Device Authorization flow. Returns a `Promise<DeviceCodeResult>`.
 
@@ -286,9 +286,17 @@ Helper that returns a `TokenStore` backed by an HTTP-only cookie. Works in any r
 
 ## Token verification
 
-Every strategy verifies the service token CTS issues before handing it out. The token must be signed by a key published by the CTS for your workspace's region, name that CTS as its issuer, be unexpired, and be for your workspace. A token that fails is refused: `getToken()` resolves to `failure.type === "WORKSPACE_MISMATCH"` for a genuine token of another workspace, and `"INVALID_TOKEN"` for any other. A token loaded from a `store` is verified too, and one that fails is replaced by a fresh one in the same call.
+Every strategy verifies the service token CTS issues before handing it out. The token must be:
 
-The strategy `csAuthHeader` returns is the exception. It hands on the token in the request header as it is, because the middleware verified that token when it warmed it, so what it returns is only as trustworthy as [the header](#nextjs-app-router-adapter--cipherstashauthnext).
+- signed by a key published by the CTS for your workspace's region, and name that CTS as its issuer;
+- unexpired;
+- for your workspace.
+
+A token that fails is refused. `getToken()` resolves to `failure.type === "WORKSPACE_MISMATCH"` for a genuine token of another workspace, and `"INVALID_TOKEN"` for any other. A token loaded from a `store` is verified too, and one that fails is replaced by a fresh one in the same call.
+
+A login is held to the same rule. `pollForToken()` does not save a session whose token fails, and `bindClientDevice()` does not use one. `DeviceSessionStrategy.fromProfile()` and `AutoStrategy.detect()` fail with `"INVALID_TOKEN"` when the saved session is from another region's CTS.
+
+The strategy `csAuthHeader` returns is the exception. It hands on the token in the request header as it is, because the middleware verified that token when it warmed it. What it returns is therefore only as trustworthy as [the header](#nextjs-app-router-adapter--cipherstashauthnext).
 
 `baseUrl` and `CS_CTS_HOST` change where tokens are requested, never which CTS is trusted. A redirected auth URL therefore cannot hand your app a token that sends its key requests to someone else's ZeroKMS. It also means the tokens of a local mock or self-hosted CTS are refused. To use one, pass `skipTokenVerification: true`:
 
@@ -297,6 +305,8 @@ The strategy `csAuthHeader` returns is the exception. It hands on the token in t
 AutoStrategy.detect({ skipTokenVerification: true });
 AccessKeyStrategy.create(workspaceCrn, accessKey, { skipTokenVerification: true });
 DeviceSessionStrategy.fromProfile({ skipTokenVerification: true });
+beginDeviceCodeFlow(region, clientId, { skipTokenVerification: true });
+bindClientDevice({ skipTokenVerification: true });
 OidcFederationStrategy.create(workspaceCrn, getJwt, "http://localhost:3001", undefined, {
   skipTokenVerification: true,
 });
@@ -310,7 +320,7 @@ OidcFederationStrategy.create(workspaceCrn, getJwt, {
 
 The Next.js and TanStack Start adapters take the same option. A strategy that skips verification trusts whatever the auth URL returns, so never use it for a CTS you do not control. No environment variable has this effect.
 
-The signing keys are fetched the first time a token is verified and shared by every strategy in the process for an hour, so the runtime must be able to reach the region's CTS.
+The signing keys are fetched the first time a token is verified. Every strategy in the process shares them for an hour. The runtime must be able to reach the region's CTS.
 
 ## Error handling
 

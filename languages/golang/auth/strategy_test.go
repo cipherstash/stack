@@ -326,8 +326,10 @@ func TestAutoPrefersAccessKeyThenDeviceSession(t *testing.T) {
 	if accessCalls.Load() != 1 || refreshCalls.Load() != 0 {
 		t.Fatalf("access key should win: access=%d refresh=%d", accessCalls.Load(), refreshCalls.Load())
 	}
-	if err := os.Unsetenv("CS_CLIENT_ACCESS_KEY"); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"CS_CLIENT_ACCESS_KEY", "CS_WORKSPACE_CRN"} {
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	strategy, err = profile.Auto(context.Background(), WithBaseURL(server.URL), WithSkipTokenVerification())
 	if err != nil {

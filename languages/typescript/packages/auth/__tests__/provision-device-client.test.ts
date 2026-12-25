@@ -52,7 +52,7 @@ describe('provision device client (TypeScript / vitest)', () => {
     server.mockCreateClientEndpoint()
     saveTestToken(profileDir, server.baseUrl)
 
-    const r = await bindClientDevice()
+    const r = await bindClientDevice({ skipTokenVerification: true })
     if (r.failure) {
       expect.unreachable(`bindClientDevice failed: ${r.failure.type}`)
     }
@@ -61,6 +61,16 @@ describe('provision device client (TypeScript / vitest)', () => {
     const secretKey = JSON.parse(raw)
     expect(secretKey.client_id).toBe('00000000-0000-0000-0000-000000000001')
     expect(secretKey.client_key).toBe('dGVzdC1rZXktbWF0ZXJpYWw=')
+  })
+
+  it('does not use a token the region did not issue by default', async () => {
+    server.mockCreateClientEndpoint()
+    saveTestToken(profileDir, server.baseUrl)
+
+    const r = await bindClientDevice()
+
+    expect(r.failure?.type).toBe('INVALID_TOKEN')
+    expect(existsSync(join(workspaceDir(), 'secretkey.json'))).toBe(false)
   })
 
   it('is a no-op when secretkey.json already exists', async () => {
@@ -74,7 +84,7 @@ describe('provision device client (TypeScript / vitest)', () => {
     })
     writeFileSync(join(workspaceDir(), 'secretkey.json'), existing)
 
-    const r = await bindClientDevice()
+    const r = await bindClientDevice({ skipTokenVerification: true })
     if (r.failure) {
       expect.unreachable(`bindClientDevice failed: ${r.failure.type}`)
     }
@@ -88,7 +98,7 @@ describe('provision device client (TypeScript / vitest)', () => {
     server.mockCreateClientConflict()
     saveTestToken(profileDir, server.baseUrl)
 
-    const r = await bindClientDevice()
+    const r = await bindClientDevice({ skipTokenVerification: true })
     if (r.failure) {
       expect.unreachable(`bindClientDevice failed: ${r.failure.type}`)
     }
@@ -100,14 +110,14 @@ describe('provision device client (TypeScript / vitest)', () => {
     // No mock endpoint — server will return an error for unmatched route.
     saveTestToken(profileDir, server.baseUrl)
 
-    const r = await bindClientDevice()
+    const r = await bindClientDevice({ skipTokenVerification: true })
     expect(r.failure).toBeTruthy()
     expect(r.failure?.error).toBeInstanceOf(Error)
   })
 
   it('fails with STORE_ERROR when auth token is missing', async () => {
     // No token saved — should fail trying to load auth.json
-    const r = await bindClientDevice()
+    const r = await bindClientDevice({ skipTokenVerification: true })
     expect(r.failure?.error).toBeInstanceOf(Error)
     expect(r.failure?.type).toBe('STORE_ERROR')
   })

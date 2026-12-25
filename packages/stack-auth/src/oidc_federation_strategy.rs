@@ -236,6 +236,7 @@ impl<P, S: TokenStore> OidcFederationStrategy<P, S> {
                     digest,
                 },
                 self.verifier.clone(),
+                self.expected_workspace,
             ),
         ));
         let _ = engines.pending.insert(digest, Arc::clone(&engine));

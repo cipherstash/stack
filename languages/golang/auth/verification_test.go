@@ -97,17 +97,23 @@ func (f *fakeCTS) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
+// saveSession writes a login's auth.json, holding token and saying it is good
+// until expires, into workspaceDir, and returns the file's path.
+func saveSession(t *testing.T, workspaceDir, token string, expires time.Time) string {
+	t.Helper()
+	authJSON := filepath.Join(workspaceDir, "auth.json")
+	write(t, authJSON, fmt.Sprintf(
+		`{"access_token":%q,"refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
+		token, expires.Unix()))
+	return authJSON
+}
+
 // Every strategy verifies by default: it hands out a token signed by the
 // trusted CTS, refuses one signed by anyone else, and accepts that one only
 // when told to skip verification.
 func TestStrategiesVerifyTokensUnlessToldNotTo(t *testing.T) {
 	guestOrSkip(t)
 	key, forger := signingKey(t), signingKey(t)
-	saveSession := func(t *testing.T, dir, token string, expires time.Time) {
-		write(t, filepath.Join(dir, "auth.json"), fmt.Sprintf(
-			`{"access_token":%q,"refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
-			token, expires.Unix()))
-	}
 	deviceSession := func(ctx context.Context, p *ProfileStore, opts ...StrategyOption) (*Strategy, error) {
 		ws, err := p.WorkspaceStore(ctx, wsA)
 		if err != nil {
@@ -210,9 +216,7 @@ func TestSavedDeviceSessionIsVerifiedWithoutRefreshing(t *testing.T) {
 			ctx := context.Background()
 			cts := &fakeCTS{t: t, key: key, token: signedJWT(t, tc.signer, "CS|user", wsA)}
 			dir, workspaceDir := expiredDeviceProfile(t)
-			write(t, filepath.Join(workspaceDir, "auth.json"), fmt.Sprintf(
-				`{"access_token":%q,"refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
-				cts.token, time.Now().Add(time.Hour).Unix()))
+			saveSession(t, workspaceDir, cts.token, time.Now().Add(time.Hour))
 			profile, err := Open(ctx, dir, WithRoundTripper(cts))
 			if err != nil {
 				t.Fatal(err)
@@ -248,10 +252,7 @@ func savedSession(t *testing.T, cts *fakeCTS, token string, expires time.Time) (
 	t.Helper()
 	ctx := context.Background()
 	dir, workspaceDir := expiredDeviceProfile(t)
-	authJSON = filepath.Join(workspaceDir, "auth.json")
-	write(t, authJSON, fmt.Sprintf(
-		`{"access_token":%q,"refresh_token":"refresh-1","token_type":"Bearer","expires_at":%d,"region":"ap-southeast-2.aws","client_id":"client-1"}`,
-		token, expires.Unix()))
+	authJSON = saveSession(t, workspaceDir, token, expires)
 	profile, err := Open(ctx, dir, WithRoundTripper(cts))
 	if err != nil {
 		t.Fatal(err)
@@ -287,6 +288,71 @@ func TestDeviceSessionIsHeldToTheStoresWorkspace(t *testing.T) {
 			wantCode(t, err, "stack_auth::workspace_mismatch")
 			if n := cts.refreshes.Load(); n != 0 {
 				t.Errorf("refreshes = %d, want 0: it is not this workspace's credential to spend", n)
+			}
+		})
+	}
+}
+
+// With no access key, Auto takes the session of the workspace CS_WORKSPACE_CRN
+// names, as Rust's AutoStrategy does, and holds it to the CRN's region.
+func TestAutoTakesTheSessionOfTheConfiguredWorkspace(t *testing.T) {
+	guestOrSkip(t)
+	key := signingKey(t)
+	const wsCRN = "ZVATKW3VHMFG27DY"
+	for _, tc := range []struct {
+		name, crn, want string
+		wantErr         error
+		expired         bool
+	}{
+		{name: "no CRN", want: wsA},
+		{name: "a CRN", crn: testCRN, want: wsCRN},
+		{name: "a CRN with no session", crn: "crn:ap-southeast-2.aws:BBBBBBBBBBBBBBBB", wantErr: ErrNotAuthenticated},
+		{name: "a CRN in another region", crn: "crn:us-east-1.aws:" + wsCRN, wantErr: ErrConfig},
+		{name: "a CRN in another region, expired", crn: "crn:us-east-1.aws:" + wsCRN, wantErr: ErrConfig, expired: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			t.Setenv("CS_WORKSPACE_CRN", tc.crn)
+			if tc.crn == "" {
+				if err := os.Unsetenv("CS_WORKSPACE_CRN"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tokens := map[string]string{
+				wsA: signedJWT(t, key, "CS|user", wsA), wsCRN: signedJWT(t, key, "CS|user", wsCRN),
+			}
+			cts := &fakeCTS{t: t, key: key, token: tokens[wsCRN]}
+			dir := t.TempDir()
+			expires := time.Now().Add(time.Hour)
+			if tc.expired {
+				expires = time.Now().Add(-time.Hour)
+			}
+			for workspace, token := range tokens {
+				workspaceDir := filepath.Join(dir, "workspaces", workspace)
+				if err := os.MkdirAll(workspaceDir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				saveSession(t, workspaceDir, token, expires)
+			}
+			profile, err := Open(ctx, dir, WithRoundTripper(cts))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer profile.Close()
+			if err := profile.SetCurrentWorkspace(ctx, wsA); err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			s, err := profile.Auto(ctx)
+			if err == nil {
+				defer s.Close()
+				got, err = s.Token(ctx)
+			}
+			if !errors.Is(err, tc.wantErr) || got != tokens[tc.want] {
+				t.Fatalf("Token = %q, %v, want workspace %q's, %v", got, err, tc.want, tc.wantErr)
+			}
+			if n := cts.refreshes.Load(); n != 0 {
+				t.Errorf("refreshes = %d, want 0", n)
 			}
 		})
 	}

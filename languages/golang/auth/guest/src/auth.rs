@@ -53,6 +53,9 @@ enum Config {
     },
     DeviceSession {
         workspace_dir: String,
+        /// The CRN the caller is configured with, if any. The session must be
+        /// for its workspace and region.
+        crn: Option<String>,
         base_url: Option<String>,
         /// See `auth.WithSkipTokenVerification`.
         #[serde(default)]
@@ -89,6 +92,9 @@ const EARLY_REFRESH_SECS: u64 = 60;
 
 #[derive(Default)]
 struct SessionCheck {
+    /// The region the session must be for, when the caller names one. The
+    /// region saved with the session is used otherwise.
+    region: Option<Region>,
     /// Kept whether or not a session verified, because it limits how often
     /// the signing keys are fetched. Replaced only when the saved session
     /// names another region, as a later login may.
@@ -98,15 +104,19 @@ struct SessionCheck {
 }
 
 impl SessionCheck {
-    /// The verifier for sessions of `workspace` in the region `session` was
-    /// saved with.
+    /// The verifier for sessions of `workspace`, in the region asked for or
+    /// else the one `session` was saved with.
     fn verifier(
         &self,
         workspace: WorkspaceId,
         session: &Token,
     ) -> Result<DeviceSessionVerifier, AuthError> {
         let region = session.region().ok_or(stack_auth::NotAuthenticated)?;
-        let crn = Crn::new(Region::new(region)?, workspace);
+        let region = match self.region {
+            Some(region) => region,
+            None => Region::new(region)?,
+        };
+        let crn = Crn::new(region, workspace);
         let mut kept = self.verifier.borrow_mut();
         if let Some(verifier) = kept.as_ref().filter(|verifier| *verifier.crn() == crn) {
             return Ok(verifier.clone());
@@ -146,10 +156,11 @@ fn parse_base_url(value: Option<String>) -> Result<Option<url::Url>, u32> {
         .transpose()
 }
 
+/// Returns the id of the workspace the CRN names.
 pub fn validate_crn(bytes: &[u8]) -> Result<Vec<u8>, u32> {
     let text = std::str::from_utf8(bytes).map_err(|_| malformed("the CRN is not UTF-8"))?;
-    let _: Crn = text.parse().map_err(|e| fail_auth(&AuthError::from(e)))?;
-    Ok(Vec::new())
+    let crn: Crn = text.parse().map_err(|e| fail_auth(&AuthError::from(e)))?;
+    Ok(crn.workspace_id.as_str().as_bytes().to_vec())
 }
 
 // A CRN or access key that does not parse is a configuration error, the
@@ -206,6 +217,7 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
         }
         Config::DeviceSession {
             workspace_dir,
+            crn,
             base_url,
             skip_token_verification,
         } => {
@@ -219,6 +231,18 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
                 .ok_or_else(|| {
                     malformed("the strategy config's workspace_dir does not name a workspace")
                 })?;
+            let crn: Option<Crn> = crn
+                .map(|crn| crn.parse())
+                .transpose()
+                .map_err(|e| fail_auth(&AuthError::from(e)))?;
+            if crn
+                .as_ref()
+                .is_some_and(|crn| crn.workspace_id != workspace)
+            {
+                return Err(malformed(
+                    "the strategy config's crn is not for its workspace_dir",
+                ));
+            }
             Strategy::DeviceSession {
                 workspace_dir,
                 workspace,
@@ -226,7 +250,10 @@ pub fn create(config: &[u8]) -> Result<Vec<u8>, u32> {
                 verification: if skip_token_verification {
                     Verification::Skipped
                 } else {
-                    Verification::On(SessionCheck::default())
+                    Verification::On(SessionCheck {
+                        region: crn.map(|crn| crn.region),
+                        ..SessionCheck::default()
+                    })
                 },
             }
         }
@@ -270,8 +297,9 @@ pub fn token(handle: &[u8]) -> Result<Vec<u8>, u32> {
     })
 }
 
-/// A fresh token needs only a profile read. The 90-second refresh window is
-/// decided by stack-auth's Token, so Go does not duplicate that rule.
+/// A fresh token needs no refresh, and so no profile lock. Verifying it can
+/// still fetch the signing keys. The 90-second refresh window is decided by
+/// stack-auth's Token, so Go does not duplicate that rule.
 ///
 /// The token is verified here, not by a strategy: a strategy would refresh a
 /// token it refused, and only `refresh` runs under the profile lock.

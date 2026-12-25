@@ -106,7 +106,8 @@ pub struct AutoStrategyOptions {
     pub skip_token_verification: Option<bool>,
 }
 
-/// Options every strategy factory takes.
+/// Options every strategy factory takes, and so do `beginDeviceCodeFlow()` and
+/// `bindClientDevice()`.
 #[derive(OpaqueDebug)]
 #[napi(object)]
 pub struct StrategyOptions {
@@ -646,20 +647,36 @@ fn device_client_to_napi_error(err: DeviceClientError) -> napi::Error {
 ///
 /// This is a no-op if the secret key already exists or the server returns
 /// 409 (conflict).
+///
+/// The saved token is verified first, because it names the ZeroKMS that
+/// issues the secret key.
 #[napi]
-pub async fn bind_client_device() -> Result<()> {
+pub async fn bind_client_device(options: Option<StrategyOptions>) -> Result<()> {
     let store = stack_profile::ProfileStore::resolve(None)
         .map_err(|e| device_client_to_napi_error(DeviceClientError::from(e)))?;
-    stack_auth::bind_client_device(&store)
-        .await
-        .map_err(device_client_to_napi_error)
+    let bound = if skips_verification(options) {
+        stack_auth::bind_client_device_unverified(&store).await
+    } else {
+        stack_auth::bind_client_device(&store).await
+    };
+    bound.map_err(device_client_to_napi_error)
 }
 
 /// Begin the OAuth 2.0 Device Authorization flow.
+///
+/// `pollForToken()` verifies the token before saving the session.
 #[napi]
-pub async fn begin_device_code_flow(region: String, client_id: String) -> Result<DeviceCodeResult> {
+pub async fn begin_device_code_flow(
+    region: String,
+    client_id: String,
+    options: Option<StrategyOptions>,
+) -> Result<DeviceCodeResult> {
     let region = Region::new(&region).map_err(|e| to_napi_error(AuthError::from(e)))?;
-    let strategy = DeviceCodeStrategy::new(region, client_id).map_err(to_napi_error)?;
+    let mut builder = DeviceCodeStrategy::builder(region, client_id);
+    if skips_verification(options) {
+        builder = builder.skip_token_verification();
+    }
+    let strategy = builder.build().map_err(to_napi_error)?;
     let pending = strategy.begin().await.map_err(to_napi_error)?;
     Ok(DeviceCodeResult::from_pending(pending))
 }
@@ -890,6 +907,7 @@ mod tests {
             DeviceCodeStrategy::builder(Region::aws("ap-southeast-2").unwrap(), "test-client")
                 .base_url(server.url(""))
                 .profile_dir(dir.path())
+                .skip_token_verification()
                 .build()
                 .unwrap();
         let pending = strategy.begin().await.unwrap();
@@ -1263,10 +1281,13 @@ mod tests {
 
             #[tokio::test]
             async fn returns_invalid_region_error() {
-                let err =
-                    begin_device_code_flow("not-a-region".to_string(), "test-client".to_string())
-                        .await
-                        .unwrap_err();
+                let err = begin_device_code_flow(
+                    "not-a-region".to_string(),
+                    "test-client".to_string(),
+                    None,
+                )
+                .await
+                .unwrap_err();
 
                 assertions::has_error_code(&err, "INVALID_REGION");
             }

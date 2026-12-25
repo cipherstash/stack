@@ -148,6 +148,12 @@ func (s *ProfileStore) OIDC(ctx context.Context, crn string, provider OIDCProvid
 // Unless given [WithSkipTokenVerification], it returns tokens for this store's
 // workspace only.
 func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption) (*Strategy, error) {
+	return s.deviceSession(ctx, "", opts...)
+}
+
+// deviceSession is DeviceSession held to the region of crn as well, when it is
+// not empty. crn must name this store's workspace.
+func (s *ProfileStore) deviceSession(ctx context.Context, crn string, opts ...StrategyOption) (*Strategy, error) {
 	if s.dir == guestRoot {
 		return nil, ErrConfig
 	}
@@ -155,19 +161,23 @@ func (s *ProfileStore) DeviceSession(ctx context.Context, opts ...StrategyOption
 	return s.newStrategy(ctx, struct {
 		Kind             string `json:"kind"`
 		Dir              string `json:"workspace_dir"`
+		CRN              string `json:"crn,omitempty"`
 		BaseURL          string `json:"base_url,omitempty"`
 		SkipVerification bool   `json:"skip_token_verification,omitempty"`
-	}{"device_session", s.dir, o.baseURL, o.skipVerification}, true)
+	}{"device_session", s.dir, crn, o.baseURL, o.skipVerification}, true)
 }
 
 // Auto follows stack-auth's detection order against the Go host's
-// environment: access key first, then the current workspace's device token.
-// CS_WORKSPACE_CRN selects the workspace only with an access key: a device
-// session is for the current workspace, whatever that variable names.
+// environment: access key first, then a stored device session. The session is
+// that of the workspace CS_WORKSPACE_CRN names, or of the current workspace when
+// that variable is not set. With no session for it, the error is
+// [ErrNotAuthenticated].
 func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strategy, error) {
 	crn, crnSet := os.LookupEnv("CS_WORKSPACE_CRN")
+	var crnWorkspace []byte
 	if crnSet {
-		_, err := s.callArgs(ctx, func(i *instance) api.Function { return i.authValidateCRN }, guest.BufArg([]byte(crn)))
+		var err error
+		crnWorkspace, err = s.callArgs(ctx, func(i *instance) api.Function { return i.authValidateCRN }, guest.BufArg([]byte(crn)))
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +188,13 @@ func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strat
 		}
 		return s.AccessKey(ctx, crn, key, opts...)
 	}
-	workspace, err := s.CurrentWorkspaceStore(ctx)
+	var workspace *ProfileStore
+	var err error
+	if crnSet {
+		workspace, err = s.WorkspaceStore(ctx, string(crnWorkspace))
+	} else {
+		workspace, err = s.CurrentWorkspaceStore(ctx)
+	}
 	if err != nil {
 		if errors.Is(err, ErrNoCurrentWorkspace) || errors.Is(err, ErrNoProfile) {
 			return nil, ErrNotAuthenticated
@@ -192,7 +208,7 @@ func (s *ProfileStore) Auto(ctx context.Context, opts ...StrategyOption) (*Strat
 	if !hasToken {
 		return nil, ErrNotAuthenticated
 	}
-	return workspace.DeviceSession(ctx, opts...)
+	return workspace.deviceSession(ctx, crn, opts...)
 }
 
 func (s *ProfileStore) hasToken(ctx context.Context) (bool, error) {

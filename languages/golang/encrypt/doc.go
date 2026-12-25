@@ -132,7 +132,8 @@
 // in. The default, [AutoCredentials], mirrors the Rust client — the
 // environment first (CS_CLIENT_ACCESS_KEY with CS_WORKSPACE_CRN for the
 // token, CS_CLIENT_ID with CS_CLIENT_KEY for the key), then the developer
-// profile, which it reads through the auth package's credential guest.
+// profile, which it reads through the auth package's credential guest: that
+// of the workspace CS_WORKSPACE_CRN names, or the current one's.
 // CS_ZEROKMS_HOST (or CS_VITUR_HOST) pins the endpoint whatever the
 // credentials. [NewCredentials] takes a client id, a client key and a
 // strategy explicitly, and [OIDCFederation] mints the token from an identity

@@ -837,7 +837,8 @@ Things to know:
   **`invalid_token` means the token did not verify**: it did not come from the
   CipherStash auth server for the workspace's region. Unset `CS_CTS_HOST` if it
   is set, *then* run `stash auth login`; with it still set, a new login gets
-  another refused token. The CLI does not work with a mock or self-hosted auth
+  another refused token, which it does not save. If it is not set, check the
+  region in `CS_WORKSPACE_CRN`. The CLI does not work with a mock or self-hosted auth
   server.
 
   On `--json`, the remedy for any of these arrives in `hint`, not in `message`. See

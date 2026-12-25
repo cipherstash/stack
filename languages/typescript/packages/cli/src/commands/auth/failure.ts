@@ -32,30 +32,6 @@ type RenderableFailure = {
 }
 
 /**
- * Account refusals for which another login cannot help. Their guidance comes
- * from stack-auth's `help` and `url`; the CLI owns no copy of that prose.
- */
-const TERMINAL_AUTH_CODES: ReadonlySet<string> = new Set([
-  'USAGE_LIMIT_EXCEEDED',
-  'ORG_NOT_PROVISIONED',
-])
-
-/**
- * The `--json` `code` to report for each terminal refusal, replacing whatever
- * generic code the call site would otherwise use.
- *
- * `code` is the only machine-readable field on the error envelope, so it has to
- * agree with the hint: reporting `session_invalid` while the hint says "logging
- * in again will not clear this" tells an agent to re-login and land straight
- * back here. `__tests__/failure.test.ts` asserts the terminal set and CLI code
- * mapping stay in step.
- */
-const TERMINAL_CLI_CODES: ReadonlyMap<string, string> = new Map([
-  ['USAGE_LIMIT_EXCEEDED', 'usage_limit_exceeded'],
-  ['ORG_NOT_PROVISIONED', 'org_not_provisioned'],
-])
-
-/**
  * What to do about a token that did not verify.
  *
  * Another login helps only once requests go to the right CTS. The commands do
@@ -64,6 +40,42 @@ const TERMINAL_CLI_CODES: ReadonlyMap<string, string> = new Map([
  */
 const INVALID_TOKEN_HINT =
   'If CS_CTS_HOST is set, unset it: only tokens from the CipherStash auth server for your region are accepted.'
+
+/** How the CLI reports a failure that logging in again does not clear by itself. */
+type SpecialCase = {
+  /**
+   * The `--json` `code`, replacing the call site's generic one. It is the only
+   * machine-readable field on the error envelope, so it has to agree with the
+   * hint: `session_invalid` beside "logging in again will not clear this" tells
+   * an agent to log in and land straight back here.
+   */
+  code: string
+  /** The hint, given the call site's own. */
+  hint: (failure: RenderableFailure, fallback?: string) => string | undefined
+}
+
+/**
+ * An account refusal, for which another login cannot help. The guidance comes
+ * from stack-auth's `help` and `url`; the CLI owns no copy of that prose.
+ */
+const accountRefusal = (code: string): SpecialCase => ({
+  code,
+  hint: (failure) =>
+    [failure.help, failure.url].filter(Boolean).join(' ') || undefined,
+})
+
+const SPECIAL_CASES: ReadonlyMap<string | undefined, SpecialCase> = new Map([
+  ['USAGE_LIMIT_EXCEEDED', accountRefusal('usage_limit_exceeded')],
+  ['ORG_NOT_PROVISIONED', accountRefusal('org_not_provisioned')],
+  [
+    'INVALID_TOKEN',
+    {
+      code: 'invalid_token',
+      hint: (_failure, fallback) =>
+        [INVALID_TOKEN_HINT, fallback].filter(Boolean).join(' '),
+    },
+  ],
+])
 
 /**
  * Sentence-ending punctuation, for deciding whether the joiner below owes the
@@ -99,32 +111,19 @@ export function authFailureMessage(failure: RenderableFailure): string {
  * is one no retry can clear. A token that did not verify gets its own remedy
  * first, then the caller's.
  *
- * `type` is `string | undefined` (see {@link RenderableFailure}), and the
- * lookup has to survive both. It is written as a `?? ''` key rather than
- * `failure.type && …` because that form short-circuits an EMPTY type to `''`,
- * which `??` does not rescue — `stash env` then built a `MintError` with
- * `hint: ''` and its own `if (failure.hint)` guard swallowed the hint whole.
- *
  * @param fallback the hint that applies to an ordinary auth failure
  */
 export function authFailureHint(
   failure: RenderableFailure,
   fallback?: string,
 ): string | undefined {
-  if (failure.type === 'INVALID_TOKEN') {
-    return [INVALID_TOKEN_HINT, fallback].filter(Boolean).join(' ')
-  }
-  if (!TERMINAL_AUTH_CODES.has(failure.type ?? '')) return fallback
-  return [failure.help, failure.url].filter(Boolean).join(' ') || undefined
+  const special = SPECIAL_CASES.get(failure.type)
+  return special ? special.hint(failure, fallback) : fallback
 }
 
 /**
  * The `--json` `code` to report for this failure — the caller's own, unless the
  * failure is one that logging in again does not clear by itself.
- *
- * Pairs with {@link authFailureHint}: whenever that returns a terminal remedy,
- * this returns the matching terminal code, so the stream's machine-readable
- * field and its prose cannot disagree about whether re-login is worth trying.
  *
  * @param fallback the code that applies to an ordinary auth failure
  */
@@ -132,6 +131,5 @@ export function authFailureCliCode(
   failure: RenderableFailure,
   fallback: string,
 ): string {
-  if (failure.type === 'INVALID_TOKEN') return 'invalid_token'
-  return TERMINAL_CLI_CODES.get(failure.type ?? '') ?? fallback
+  return SPECIAL_CASES.get(failure.type)?.code ?? fallback
 }

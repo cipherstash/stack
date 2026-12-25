@@ -187,14 +187,24 @@ export declare class DeviceCodeResult {
   openInBrowser(): Result<boolean, AuthFailure>;
 }
 
-/** Begin the OAuth 2.0 Device Authorization flow. */
+/**
+ * Begin the OAuth 2.0 Device Authorization flow. `pollForToken()` verifies the
+ * token before saving the session, and fails with `INVALID_TOKEN` if it was not
+ * issued by the CTS for `region`.
+ */
 export declare function beginDeviceCodeFlow(
   region: string,
   clientId: string,
+  options?: StrategyOptions,
 ): Promise<Result<DeviceCodeResult, AuthFailure>>;
 
-/** Provision a device client in ZeroKMS after login. */
-export declare function bindClientDevice(): Promise<Result<void, AuthFailure>>;
+/**
+ * Provision a device client in ZeroKMS after login. The saved token is verified
+ * first, because it names the ZeroKMS that issues the client key.
+ */
+export declare function bindClientDevice(
+  options?: StrategyOptions,
+): Promise<Result<void, AuthFailure>>;
 
 /**
  * Deprecated alias for {@link DeviceSessionStrategy}, exported at runtime as

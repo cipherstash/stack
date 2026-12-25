@@ -103,7 +103,22 @@ func loggedIn(token string) profileFiles {
 func newProfile(t *testing.T, files profileFiles) string {
 	t.Helper()
 	dir := t.TempDir()
-	ws := filepath.Join(dir, "workspaces", testWorkspace)
+	writeWorkspace(t, dir, testWorkspace, files)
+	store, err := auth.Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := store.SetCurrentWorkspace(context.Background(), testWorkspace); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// writeWorkspace writes files into the profile directory dir for workspace.
+func writeWorkspace(t *testing.T, dir, workspace string, files profileFiles) {
+	t.Helper()
+	ws := filepath.Join(dir, "workspaces", workspace)
 	if err := os.MkdirAll(ws, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -114,15 +129,6 @@ func newProfile(t *testing.T, files profileFiles) string {
 			}
 		}
 	}
-	store, err := auth.Open(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
-	if err := store.SetCurrentWorkspace(context.Background(), testWorkspace); err != nil {
-		t.Fatal(err)
-	}
-	return dir
 }
 
 // authServer is CTS's access-key exchange: it answers every /api/authorise
@@ -204,6 +210,28 @@ func TestAutoCredentialsFromTheProfile(t *testing.T) {
 	}
 }
 
+// The token and the client key come from one workspace: the one
+// CS_WORKSPACE_CRN names, not the current one.
+func TestAutoCredentialsFromTheConfiguredWorkspace(t *testing.T) {
+	authGuestOrSkip(t)
+	dir := newProfile(t, loggedIn("current-token"))
+	configured := loggedIn("configured-token")
+	configured.secretKey = strings.Replace(configured.secretKey, profileClientID, testClientID, 1)
+	writeWorkspace(t, dir, "BBBBBBBBBBBBBBBB", configured)
+	cleanEnv(t, dir)
+	t.Setenv(envWorkspaceCRN, "crn:ap-southeast-2.aws:BBBBBBBBBBBBBBBB:zerokms")
+	resolved, err := resolve(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := token(t, resolved); got != "configured-token" {
+		t.Errorf("Token = %q, want the configured workspace's", got)
+	}
+	if resolved.ClientID != testClientID {
+		t.Errorf("ClientID = %q, want the configured workspace's", resolved.ClientID)
+	}
+}
+
 func TestAutoCredentialsFromTheEnvironmentWithNoProfile(t *testing.T) {
 	authGuestOrSkip(t)
 	// The CI shape: four variables and no profile directory at all.
@@ -261,7 +289,9 @@ func TestAutoCredentialsPrecedence(t *testing.T) {
 		}
 	})
 	t.Run("the environment's access key wins over the stored session", func(t *testing.T) {
-		cleanEnv(t, newProfile(t, loggedIn("profile-token")))
+		dir := newProfile(t, loggedIn("current-token"))
+		writeWorkspace(t, dir, "ZVATKW3VHMFG27DY", loggedIn("profile-token"))
+		cleanEnv(t, dir)
 		cts := newAuthServer(t)
 		t.Setenv(envAccessKey, testAccessKey)
 		t.Setenv(envWorkspaceCRN, testCRN)

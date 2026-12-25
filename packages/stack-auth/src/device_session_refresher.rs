@@ -170,9 +170,10 @@ impl Refresher for DeviceSessionRefresher {
         }
 
         // Something other than the trusted CTS answered, such as a mock that
-        // `CS_CTS_HOST` names, so it cannot have rotated the credential it was
-        // sent. Keep that credential, and the saved session, for the trusted
-        // CTS. The strategy refuses the token when it verifies it.
+        // `CS_CTS_HOST` names. The session is the trusted CTS's (the strategy
+        // is not built otherwise), so nothing else can have rotated the
+        // credential it was sent. Keep that credential, and the saved session.
+        // The strategy refuses the token when it verifies it.
         if self
             .verifier
             .as_ref()

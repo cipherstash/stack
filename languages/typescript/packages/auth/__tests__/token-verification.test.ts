@@ -122,11 +122,15 @@ describe('native strategies given a token the trusted CTS did not issue', () => 
     ],
   ]
 
-  it.each(strategies)('%s refuses it by default', async (_name, create) => {
-    expect(await outcome(create())).toBe('INVALID_TOKEN')
-    expect(await outcome(create({}))).toBe('INVALID_TOKEN')
+  it.each(strategies)('%s refuses it by default', async (name, create) => {
+    // A saved session names its issuer, so it is refused before any request.
+    const refused = /device session|fromProfile/.test(name)
+      ? 'create failed: INVALID_TOKEN'
+      : 'INVALID_TOKEN'
+    expect(await outcome(create())).toBe(refused)
+    expect(await outcome(create({}))).toBe(refused)
     expect(await outcome(create({ skipTokenVerification: false }))).toBe(
-      'INVALID_TOKEN',
+      refused,
     )
   })
 

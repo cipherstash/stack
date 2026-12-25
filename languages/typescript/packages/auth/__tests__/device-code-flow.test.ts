@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { DeviceCodeResult } from '../index'
+import type { DeviceCodeResult, StrategyOptions } from '../index'
 import { MockCtsServer } from './helpers/mock-cts-server'
 
 const { beginDeviceCodeFlow } =
@@ -19,8 +19,14 @@ async function startServer(): Promise<MockCtsServer> {
 
 // The production `beginDeviceCodeFlow` resolves its auth host from CS_CTS_HOST
 // (set in `beforeEach` below), so no test-only base-URL override is needed.
-async function beginFlow(): Promise<DeviceCodeResult> {
-  const r = await beginDeviceCodeFlow('ap-southeast-2.aws', 'test-client')
+async function beginFlow(
+  options: StrategyOptions = { skipTokenVerification: true },
+): Promise<DeviceCodeResult> {
+  const r = await beginDeviceCodeFlow(
+    'ap-southeast-2.aws',
+    'test-client',
+    options,
+  )
   if (r.failure) {
     expect.unreachable(`beginDeviceCodeFlow failed: ${r.failure.type}`)
   }
@@ -83,6 +89,14 @@ describe('device code flow (TypeScript / vitest)', () => {
       expect(auth.expiresAt).toBeGreaterThan(0)
       expect(auth.expiresIn).toBeGreaterThanOrEqual(3598)
       expect(auth.expiresIn).toBeLessThanOrEqual(3600)
+    })
+
+    it('pollForToken refuses a token the region did not issue by default', async () => {
+      server.mockTokenEndpoint()
+      const result = await beginFlow({})
+
+      const pr = await result.pollForToken()
+      expect(pr.failure?.type).toBe('INVALID_TOKEN')
     })
 
     it('pollForToken fails on second call (consumed handle)', async () => {

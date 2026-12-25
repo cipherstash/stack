@@ -214,6 +214,12 @@ expected workspace. A genuine token for another workspace is
 `baseUrl` and `CS_CTS_HOST` change where tokens are requested, never which CTS
 is trusted, so tokens from a local mock CTS are refused.
 
+A login is held to the same rule: a session whose token does not verify is not
+saved, and `bindClientDevice()` does not use one. `AutoStrategy.detect()` and
+`DeviceSessionStrategy.fromProfile()` return `"INVALID_TOKEN"` when the saved
+session is from another region's CTS. Check the region in `CS_WORKSPACE_CRN`,
+then log in again.
+
 Two paths do **not** verify:
 
 - The default native client, `Encryption({ schemas })` with no

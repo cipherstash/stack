@@ -151,7 +151,7 @@ pub type OAuthStrategy = DeviceSessionStrategy;
 pub type OAuthStrategyBuilder = DeviceSessionStrategyBuilder;
 
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
-pub use device_client::{bind_client_device, DeviceClientError};
+pub use device_client::{bind_client_device, bind_client_device_unverified, DeviceClientError};
 #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
 pub use device_code::{DeviceCodeStrategy, DeviceCodeStrategyBuilder, PendingDeviceCode};
 
@@ -200,8 +200,8 @@ pub mod auth {
 
     #[cfg(all(feature = "http", not(target_arch = "wasm32")))]
     pub use crate::{
-        bind_client_device, DeviceClientError, DeviceCodeStrategy, DeviceCodeStrategyBuilder,
-        PendingDeviceCode,
+        bind_client_device, bind_client_device_unverified, DeviceClientError, DeviceCodeStrategy,
+        DeviceCodeStrategyBuilder, PendingDeviceCode,
     };
 
     #[cfg(any(test, feature = "test-utils"))]

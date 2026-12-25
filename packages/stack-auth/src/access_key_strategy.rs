@@ -276,7 +276,7 @@ impl<S: TokenStore> AccessKeyStrategyBuilder<S> {
         Ok(AccessKeyStrategy {
             inner: AutoRefresh::with_store(
                 refresher,
-                VerifiedStore::new(self.token_store, verifier.clone()),
+                VerifiedStore::new(self.token_store, verifier.clone(), expected_workspace),
             ),
             expected_workspace,
             verifier,

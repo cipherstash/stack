@@ -8,6 +8,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let region = Region::aws("ap-southeast-2")?;
     let strategy = DeviceCodeStrategy::builder(region, "cli")
         .base_url("http://localhost:3001".parse()?)
+        // Only because this is a local mock.
+        .skip_token_verification()
         .build()?;
 
     // Step 1: Begin the device code flow

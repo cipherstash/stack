@@ -29,7 +29,10 @@ export interface AutoStrategyOptions {
   /** Hand tokens out without verifying them. See `StrategyOptions`. */
   skipTokenVerification?: boolean
 }
-/** Options every strategy factory takes. */
+/**
+ * Options every strategy factory takes, and so do `beginDeviceCodeFlow()` and
+ * `bindClientDevice()`.
+ */
 export interface StrategyOptions {
   /**
    * Hand tokens out without verifying them. Off unless `true`.
@@ -64,10 +67,17 @@ export interface AuthResult {
  *
  * This is a no-op if the secret key already exists or the server returns
  * 409 (conflict).
+ *
+ * The saved token is verified first, because it names the ZeroKMS that
+ * issues the secret key.
  */
-export declare function bindClientDevice(): Promise<void>
-/** Begin the OAuth 2.0 Device Authorization flow. */
-export declare function beginDeviceCodeFlow(region: string, clientId: string): Promise<DeviceCodeResult>
+export declare function bindClientDevice(options?: StrategyOptions | undefined | null): Promise<void>
+/**
+ * Begin the OAuth 2.0 Device Authorization flow.
+ *
+ * `pollForToken()` verifies the token before saving the session.
+ */
+export declare function beginDeviceCodeFlow(region: string, clientId: string, options?: StrategyOptions | undefined | null): Promise<DeviceCodeResult>
 /**
  * An auth strategy that auto-detects credentials from environment variables
  * and the local profile store.

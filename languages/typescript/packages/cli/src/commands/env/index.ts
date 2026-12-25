@@ -345,8 +345,8 @@ async function mintCredentials(keyName: string): Promise<MintedCredentials> {
     // `authFailureCliCode` for the same reason as the renewal arm below: this
     // arm already calls `authFailureHint`, so it can print "logging in again
     // will not clear this" — and pairing that with a hardcoded
-    // `not_logged_in` is the exact code/prose disagreement the two tables
-    // exist to prevent. An agent reads `code`, runs `stash auth login`, and
+    // `not_logged_in` is the code/prose disagreement that taking both from
+    // one table prevents. An agent reads `code`, runs `stash auth login`, and
     // arrives back here.
     throw new MintError(
       authFailureCliCode(strategyResult.failure, 'not_logged_in'),

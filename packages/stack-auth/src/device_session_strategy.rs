@@ -435,6 +435,18 @@ impl DeviceSessionStrategyBuilder {
             },
             &transport,
         )?;
+        // Before `AutoRefresh` can see it: another CTS, such as another
+        // region's, would rotate the session's refresh credential for a token
+        // the verifier then refuses.
+        if let Some(verifier) = &verifier {
+            if !verifier.is_issuer_of(&token)? {
+                return Err(AuthError::InvalidToken(crate::error::InvalidToken(
+                    "the saved session is not from the CTS for the workspace's region; \
+                     check the region in the workspace CRN, or log in again"
+                        .to_string(),
+                )));
+            }
+        }
 
         let base_url = match base_url_override {
             Some(url) => url,
@@ -729,6 +741,8 @@ mod tests {
         impl HttpTransport for RefreshingCts {
             async fn send(&self, request: HttpRequest) -> Result<HttpResponse, RequestError> {
                 if request.method() == "POST" && request.url().path().ends_with("/oauth/token") {
+                    // The stub has no such endpoint; it keeps the record.
+                    let _ = self.keys.send(request).await;
                     let body = serde_json::json!({
                         "access_token": self.refreshed,
                         "token_type": "Bearer",
@@ -966,38 +980,43 @@ mod tests {
             }
         }
 
-        /// The store says the session is Virginia's, and the token is
-        /// genuinely Virginia's; the CRN says Sydney. The CRN wins.
+        /// The session is genuinely Virginia's; the CRN says Sydney. The CRN
+        /// wins. Refreshing the session would spend its refresh token at
+        /// Virginia's CTS for a token this strategy must refuse, so nothing is
+        /// sent, and the session still works once the CRN is corrected.
         #[tokio::test]
-        async fn get_token_verifies_against_the_crns_region_not_the_saved_one() {
+        async fn a_session_from_another_region_is_refused_and_not_refreshed() {
             let virginia = Region::new("us-east-1.aws").expect("valid region");
             let virginia_issuer = CtsServiceDiscovery::endpoint(virginia)
                 .expect("virginia CTS")
                 .to_string();
-            let (_dir, store) = saved_session(&virginia_issuer, "us-east-1.aws", false);
             let sydney: Crn = format!("crn:ap-southeast-2.aws:{WORKSPACE}")
                 .parse()
                 .expect("valid crn");
-            let cts = StubCts::serving(jwks(&[&KEY_A]));
+            for expired in [false, true] {
+                let (_dir, store) = saved_session(&virginia_issuer, "us-east-1.aws", expired);
+                let ws_store = store.workspace_store(WORKSPACE).expect("workspace store");
+                let before: Token = ws_store.load_profile().expect("saved session");
+                let keys = StubCts::serving(jwks(&[&KEY_A]));
 
-            let strategy = DeviceSessionStrategy::with_profile(store)
-                .base_url("https://auth.example.com/".parse().expect("valid url"))
-                .transport(Arc::clone(&cts))
-                .workspace_crn(&sydney)
-                .build()
-                .expect("build should succeed for a session of the CRN's workspace");
-            let result = (&strategy).get_token().await;
-
-            assert!(
-                matches!(result, Err(AuthError::InvalidToken(_))),
-                "a token from the saved region's CTS must be refused, got {:?}",
-                result.map(|_| "a token")
-            );
-            assert!(
-                cts.jwks_requests().is_empty(),
-                "the issuer check refuses the token before any keys are fetched, got {:?}",
-                cts.jwks_requests()
-            );
+                let built = DeviceSessionStrategy::with_profile(store)
+                    .transport(RefreshingCts {
+                        keys: Arc::clone(&keys),
+                        refreshed: KEY_A.jwt(claims(&virginia_issuer, WORKSPACE)),
+                    })
+                    .workspace_crn(&sydney)
+                    .build();
+                assert!(
+                    matches!(built, Err(AuthError::InvalidToken(_))),
+                    "expired {expired}: refused when built"
+                );
+                assert_eq!(keys.requests(), [], "expired {expired}: nothing is sent");
+                let after: Token = ws_store.load_profile().expect("saved session");
+                assert_eq!(
+                    after.refresh_token().map(|t| t.as_str()),
+                    before.refresh_token().map(|t| t.as_str())
+                );
+            }
         }
     }
 }
