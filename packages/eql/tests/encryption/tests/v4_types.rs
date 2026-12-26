@@ -1159,6 +1159,7 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
         v: narrow.v,
         i: narrow.i.clone(),
         c: narrow.c.clone(),
+        l: Default::default(),
     };
     let opened = i64::decrypt_from_with_context(moved, &cipher, column())
         .await
@@ -1173,6 +1174,7 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
         v: narrow.v,
         i: wide.i,
         c: wide.c,
+        l: Default::default(),
     };
     let opened = i32::decrypt_from_with_context(moved, &cipher, column()).await;
     assert!(opened.is_err(), "i64::MAX does not fit an i32");
@@ -1181,6 +1183,7 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
         v: narrow.v,
         i: narrow.i.clone(),
         c: narrow.c.clone(),
+        l: Default::default(),
     };
     let opened = i16::decrypt_from_with_context(moved, &cipher, column())
         .await
@@ -1194,6 +1197,7 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
         v: narrow.v,
         i: big.i,
         c: big.c,
+        l: Default::default(),
     };
     let opened = i16::decrypt_from_with_context(moved, &cipher, column()).await;
     assert!(opened.is_err(), "70000 does not fit an i16");
@@ -1206,6 +1210,7 @@ async fn a_value_of_another_kind_is_refused_not_converted() {
         v: narrow.v,
         i: flag.i,
         c: flag.c,
+        l: Default::default(),
     };
     let opened = i32::decrypt_from_with_context(moved, &cipher, column()).await;
     assert!(opened.is_err(), "a bool is not an integer");
