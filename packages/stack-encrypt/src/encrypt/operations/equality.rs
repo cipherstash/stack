@@ -9,13 +9,15 @@ use vitaminc_prf::IntoPrfContext as _;
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
-use crate::encrypt::adapters::IndexDeclaration;
+use crate::encrypt::adapters::{
+    IndexDeclaration, IndexPlaintext, IndexPlaintextOf, Nullness, TakesValue, TakesValueOf,
+};
 use crate::encrypt::operations::not_a_scalar;
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
-    PathLabelling, WalkError,
+    PathLabelling, StatedKind, WalkError,
 };
 use crate::field_reference::QueryInput;
 use crate::index::{equality_of_normalized, EqualityTerm, TermError};
@@ -215,8 +217,22 @@ where
     }
 }
 
+/// The equality index takes a plaintext of any kind.
+impl<PLAINTEXT: StatedKind> PrivateTrait<IndexPlaintextOf<PLAINTEXT>> for Equality {}
+
+impl<PLAINTEXT: StatedKind> IndexPlaintext<PLAINTEXT> for Equality {
+    type Plaintext = PLAINTEXT;
+}
+
+/// The equality index takes one scalar, or an `Option` of one, under every
+/// plaintext.
+impl<VALUE: ScalarOrNull, PLAINTEXT> PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> for Equality {}
+
+impl<VALUE: ScalarOrNull, PLAINTEXT> TakesValue<VALUE, PLAINTEXT> for Equality {}
+
 impl IndexDeclaration for Equality {
     type Term = EqualityTerm;
+    type OutputTerm<NULLNESS: Nullness> = EqualityTerm;
 
     fn spec(&self) -> IndexSpec {
         IndexSpec::Equality
@@ -247,6 +263,21 @@ impl IndexDeclaration for Equality {
             }
             Err(error) => Pending::failed(cipher, error),
         }
+    }
+
+    /// A null has an equality term too, so the item is the term under
+    /// every plaintext.
+    fn derive_output_term<'a, NULLNESS, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, EqualityTerm, K>
+    where
+        NULLNESS: Nullness,
+        K: 'static,
+    {
+        self.derive_term(staged, cipher, outer)
     }
 }
 

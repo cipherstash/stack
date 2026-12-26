@@ -190,7 +190,7 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
     message = "`{Self}` has no typed output",
     label = "the declaration has no typed output",
     note = "a ciphertext has a typed output only when it states its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null",
-    note = "an index, a record, and a sequence have no typed output",
+    note = "a record and a sequence have no typed output",
     note = "`encrypt` and `decrypt` take a declaration with no typed output"
 )]
 pub trait DeclaredOutput<PATH, LABELS> {

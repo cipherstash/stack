@@ -1,0 +1,63 @@
+error[E0277]: the index `MatchIndex` does not take the stated plaintext `u32`
+ --> tests/ui/match_index_over_a_plaintext_that_is_not_text.rs:6:44
+  |
+6 |     let _ = ciphertext().of::<u32>().index(matching());
+  |                                      ----- ^^^^^^^^^^ the declaration states `u32` as its plaintext
+  |                                      |
+  |                                      required by a bound introduced by this call
+  |
+  = help: the trait `IndexPlaintext<u32>` is not implemented for `MatchIndex`
+  = note: an order index over `T` takes a plaintext of `T` or `Option<T>`: `ciphertext().of::<Option<u32>>().index(ore::<u32>())`
+  = note: the match index takes a plaintext of `String` or `Option<String>`
+  = note: the equality index takes a plaintext of any kind
+help: the following other types implement trait `IndexPlaintext<PLAINTEXT>`
+ --> src/index/matching/encrypt.rs
+  |
+  | impl IndexPlaintext<Unstated> for MatchIndex {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Unstated>`
+...
+  | impl IndexPlaintext<String> for MatchIndex {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<std::string::String>`
+...
+  | impl IndexPlaintext<Option<String>> for MatchIndex {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Option<std::string::String>>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+ --> src/encrypt/traits/declaration.rs
+  |
+  |     fn index<I>(self, index: I) -> Indexed<Self, I>
+  |        ----- required by a bound in this associated function
+...
+  |         I: IndexDeclaration + IndexPlaintext<Self::Plaintext>,
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: the index `MatchIndex` does not take the stated plaintext `Option<Vec<u8>>`
+ --> tests/ui/match_index_over_a_plaintext_that_is_not_text.rs:7:56
+  |
+7 |     let _ = ciphertext().of::<Option<Vec<u8>>>().index(matching());
+  |                                                  ----- ^^^^^^^^^^ the declaration states `Option<Vec<u8>>` as its plaintext
+  |                                                  |
+  |                                                  required by a bound introduced by this call
+  |
+  = help: the trait `IndexPlaintext<Option<Vec<u8>>>` is not implemented for `MatchIndex`
+  = note: an order index over `T` takes a plaintext of `T` or `Option<T>`: `ciphertext().of::<Option<u32>>().index(ore::<u32>())`
+  = note: the match index takes a plaintext of `String` or `Option<String>`
+  = note: the equality index takes a plaintext of any kind
+help: the following other types implement trait `IndexPlaintext<PLAINTEXT>`
+ --> src/index/matching/encrypt.rs
+  |
+  | impl IndexPlaintext<Unstated> for MatchIndex {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Unstated>`
+...
+  | impl IndexPlaintext<String> for MatchIndex {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<std::string::String>`
+...
+  | impl IndexPlaintext<Option<String>> for MatchIndex {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Option<std::string::String>>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+ --> src/encrypt/traits/declaration.rs
+  |
+  |     fn index<I>(self, index: I) -> Indexed<Self, I>
+  |        ----- required by a bound in this associated function
+...
+  |         I: IndexDeclaration + IndexPlaintext<Self::Plaintext>,
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`

@@ -4,7 +4,8 @@
 use std::marker::PhantomData;
 
 use recipher_aead::plaintext::{
-    Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
+    AsValueKind, Checked, FixedType, Logical, MaybeNull, NeverNull, Physical, ScalarOrNullOnly,
+    Sink, TakesNull, TakesScalar,
 };
 use recipher_aead::EncryptRef;
 use recipher_normalize::{Normalize as _, NormalizeError};
@@ -17,13 +18,15 @@ use zeroize::Zeroize;
 use crate::__private::PrivateTrait;
 use crate::context::CallerContext;
 use crate::context::{IntoPath, OuterContext};
-use crate::encrypt::adapters::IndexDeclaration;
+use crate::encrypt::adapters::{
+    IndexDeclaration, IndexPlaintext, IndexPlaintextOf, Nullness, TakesValue, TakesValueOf,
+};
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::operations::{not_a_scalar, wrong_type};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
-    PathLabelling, WalkError,
+    PathLabelling, StatedKind, Unstated, WalkError,
 };
 use crate::index::{self, target_of, TermError};
 use crate::kms::MaybeSend;
@@ -73,9 +76,11 @@ use crate::{Encrypt, Error, KeysetCipher, Label, Orderable, Pending, StackCipher
 /// is a query of a `T`.
 ///
 /// In a field of a record, or an element of a sequence, the compiler does
-/// not check the value. The index converts each scalar to `T`, as a record
-/// plan converts a value to the type of its field. A scalar that does not
-/// convert is refused with
+/// not check the value. Where no plaintext is stated, the index converts
+/// each scalar to `T`, as a record plan converts a value to the type of
+/// its field. A stated plaintext takes a scalar of its own kind
+/// only. A scalar that does not convert, or is not of the stated kind, is
+/// refused with
 /// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType), before
 /// any key is requested.
 pub fn ore<T: OrderValue>() -> OrderIndex<Ore, T::Declared> {
@@ -367,8 +372,12 @@ impl OrderStaged {
 ///
 /// Every value that the index refuses stops the walk, before any key is
 /// requested. A scalar that does not convert to `T` names its place.
+///
+/// The sink of an order index in a declaration whose plaintext is never
+/// null refuses a null. See [`IndexDeclaration::sink_for`].
 pub struct OrderSink<S, T> {
     scheme: S,
+    takes_null: bool,
     declared: PhantomData<fn() -> T>,
 }
 
@@ -396,14 +405,19 @@ impl<S: OrderScheme, T: OrderValue> TakesScalar for OrderSink<S, T> {
     }
 }
 
-/// A null has no order term.
+/// A null has no order term. In a declaration whose plaintext is never
+/// null, the sink refuses the null as `wrong_type`.
 impl<S: OrderScheme, T: OrderValue> TakesNull for OrderSink<S, T> {
     fn null(self) -> Result<OrderStaged, WalkError> {
-        Ok(OrderStaged(None))
+        if self.takes_null {
+            Ok(OrderStaged(None))
+        } else {
+            Err(wrong_type())
+        }
     }
 
     fn typed_null(self, _: FixedType) -> Result<OrderStaged, WalkError> {
-        Ok(OrderStaged(None))
+        self.null()
     }
 }
 
@@ -427,6 +441,11 @@ impl<S: OrderScheme, T: OrderValue> TakesNull for OrderSink<S, T> {
 /// declared type. An index of `String` takes a `&str`, and an index of
 /// `u32` takes a `&u32`.
 ///
+/// Each type is the Rust type of its kind ([`AsValueKind`]), and never null.
+/// So a declaration can state it with
+/// [`of`](crate::encrypt::Ciphertext::of): `of::<u32>()`, or
+/// `of::<Option<u32>>()` for a plaintext that can be null.
+///
 /// A uuid is `Orderable` when another crate in the build turns on the
 /// `uuid` feature of vitaminc-ore. It is still not an `OrderValue`, so an
 /// order index over a uuid does not compile in any build.
@@ -440,10 +459,11 @@ impl<S: OrderScheme, T: OrderValue> TakesNull for OrderSink<S, T> {
     note = "an order index is declared over an integer of 16 bits or wider, a float, `String`, `value::Date`, `value::Timestamp`, or `value::Decimal`: `ore::<u32>()`",
     note = "name the owned type, and not a reference: `ore::<String>()` takes a `&str` too",
     note = "a boolean and an 8-bit integer have too few values for an order term, and no ordering compares bytes or a uuid",
-    note = "a null has no order term: name the type of a present value. A field of a record takes a null, and the index writes no term for it"
+    note = "a null has no order term: name the type of a present value. State `Option<T>` with `of` for a plaintext that can be null: `ciphertext().of::<Option<u32>>().index(ore::<u32>())`"
 )]
 pub trait OrderValue:
     Orderable<Target: vitaminc_ore::StaticTarget + EncodingEquality<Equality: EqualityAnswer>>
+    + AsValueKind<Scalar = Self, Null = NeverNull>
     + EncryptRef
     + Zeroize
     + Sized
@@ -483,6 +503,12 @@ order_values!(crate::value::Decimal);
 /// A value that an order index over `T` takes: a `T`, or a reference to
 /// one. An order index over `String` takes a `&str` too.
 ///
+/// `NULLNESS` is the nullness of the plaintext of the declaration. Under a
+/// plaintext that can be null ([`MaybeNull`]), the index takes an `Option`
+/// of such a value too, or a reference to that `Option`. A null has no
+/// order term. Under a plaintext that is never null ([`NeverNull`]), the
+/// index takes no `Option`.
+///
 /// A literal takes the declared type. For an order index over `u32`, `65`
 /// is a `u32`. A pair such as `(18, 65)` is two of them.
 ///
@@ -493,9 +519,10 @@ order_values!(crate::value::Decimal);
     message = "an order index over `{T}` does not take a `{Self}`",
     label = "the order index of this declaration is over `{T}`",
     note = "the terms of two types do not compare: give a `{T}`, or a reference to one",
-    note = "an integer literal with no suffix, such as `65`, takes the type of the order index"
+    note = "an integer literal with no suffix, such as `65`, takes the type of the order index",
+    note = "a null has no order term: an order index takes an `Option` only when the declaration states a plaintext that can be null, such as `ciphertext().of::<Option<{T}>>()`"
 )]
-pub trait OrderValueOf<T>: Encrypt + PrivateTrait<T> {}
+pub trait OrderValueOf<T, NULLNESS = NeverNull>: Encrypt + PrivateTrait<T> {}
 
 // Each impl of `PrivateTrait<T>` is for the type of an impl of
 // `OrderValueOf<T>`. The parameter is the declared type, so an impl here
@@ -506,18 +533,53 @@ impl<T> PrivateTrait<T> for &T where T: OrderValue {}
 
 impl PrivateTrait<String> for &str {}
 
-#[diagnostic::do_not_recommend]
-impl<T> OrderValueOf<T> for T where T: OrderValue {}
+impl<T, V> PrivateTrait<T> for Option<V>
+where
+    T: OrderValue,
+    V: OrderValueOf<T>,
+{
+}
+
+impl<T, V> PrivateTrait<T> for &Option<V>
+where
+    T: OrderValue,
+    V: OrderValueOf<T>,
+{
+}
 
 #[diagnostic::do_not_recommend]
-impl<'a, T> OrderValueOf<T> for &'a T
+impl<T, NULLNESS> OrderValueOf<T, NULLNESS> for T where T: OrderValue {}
+
+#[diagnostic::do_not_recommend]
+impl<'a, T, NULLNESS> OrderValueOf<T, NULLNESS> for &'a T
 where
     T: OrderValue,
     &'a T: Encrypt,
 {
 }
 
-impl OrderValueOf<String> for &str {}
+impl<NULLNESS> OrderValueOf<String, NULLNESS> for &str {}
+
+/// Under a plaintext that can be null, an `Option` of a value that the
+/// index takes. `None` has no order term.
+#[diagnostic::do_not_recommend]
+impl<T, V> OrderValueOf<T, MaybeNull> for Option<V>
+where
+    T: OrderValue,
+    V: OrderValueOf<T>,
+{
+}
+
+/// Under a plaintext that can be null, a reference to an `Option` of a
+/// value that the index takes.
+#[diagnostic::do_not_recommend]
+impl<'a, T, V> OrderValueOf<T, MaybeNull> for &'a Option<V>
+where
+    T: OrderValue,
+    V: OrderValueOf<T>,
+    &'a Option<V>: Encrypt,
+{
+}
 
 /// A value that a query of an order index over `T` takes. The query stores
 /// it as an owned `T`, and wipes it after use. The query takes a `T`, a
@@ -622,9 +684,12 @@ where
     type StagedPlaintext = OrderStaged;
     type Sink<'s> = OrderSink<S, T>;
 
+    /// The sink of the index alone takes a null. A query refuses the null
+    /// later, in [`derive_term`](IndexDeclaration::derive_term).
     fn sink(&self) -> OrderSink<S, T> {
         OrderSink {
             scheme: self.scheme,
+            takes_null: true,
             declared: PhantomData,
         }
     }
@@ -642,21 +707,13 @@ where
         K: 'static,
     {
         let output_key = self.spec().output_key();
-        match (staged.0, outer.checked_term()) {
-            (Some(encoding), Ok(context)) => {
-                // The view of the call shows the term's context beside the
-                // context of the ciphertext that it is stored with.
-                let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
-                let prf_context = context.clone().into_prf_context();
-                cipher
-                    .term(move |prf| self.scheme.derive::<T>(prf, &encoding, prf_context))
-                    .under_context(context, stored)
-                    .map(move |term| outputs::term(output_key, term.into_bytes()))
-            }
-            // A null has no order term, so the store writes none.
-            (None, Ok(_)) => Pending::ready(cipher, Ok(outputs::nothing())),
-            (_, Err(error)) => Pending::failed(cipher, error),
-        }
+        // A null has no order term, so the store writes none.
+        self.derive_term_or_none(staged, cipher, &outer)
+            .map(move |term| {
+                term.map_or_else(outputs::nothing, |term| {
+                    outputs::term(output_key, term.into_bytes())
+                })
+            })
     }
 }
 
@@ -681,6 +738,16 @@ where
     T: OrderValue,
 {
     type Term = S::Term<T>;
+    type OutputTerm<NULLNESS: Nullness> = NULLNESS::Item<S::Term<T>>;
+
+    /// The sink refuses a null when `PLAINTEXT` is never null.
+    fn sink_for<PLAINTEXT: StatedKind>(&self) -> OrderSink<S, T> {
+        OrderSink {
+            scheme: self.scheme,
+            takes_null: PLAINTEXT::NULLABLE,
+            declared: PhantomData,
+        }
+    }
 
     fn spec(&self) -> IndexSpec {
         self.scheme.spec()
@@ -688,7 +755,7 @@ where
 
     /// As [`fold_encrypt`](EncryptFold::fold_encrypt), but a query of a
     /// null is refused with [`TermError::NoOrderTerm`]. No query takes a
-    /// null: an order index takes no `Option`.
+    /// null: a query of an order index takes no `Option`.
     fn derive_term<'a, K>(
         self,
         staged: OrderStaged,
@@ -698,18 +765,129 @@ where
     where
         K: 'static,
     {
+        self.derive_term_or_none(staged, cipher, outer)
+            .try_map(|term| term.ok_or_else(|| TermError::NoOrderTerm.into()))
+    }
+
+    /// The item of a value to store. Under a plaintext that can be null, a
+    /// null gives `None`. No key is requested for it. Under a plaintext
+    /// that is never null, the sink has refused the null already. A null
+    /// there is refused with [`TermError::NoOrderTerm`].
+    fn derive_output_term<'a, NULLNESS, K>(
+        self,
+        staged: OrderStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, NULLNESS::Item<S::Term<T>>, K>
+    where
+        NULLNESS: Nullness,
+        K: 'static,
+    {
+        self.derive_term_or_none(staged, cipher, outer)
+            .try_map(|term| NULLNESS::item(term).ok_or_else(|| TermError::NoOrderTerm.into()))
+    }
+}
+
+impl<S, T> OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    /// The term of what the walk staged, or `None` for a null. No key is
+    /// requested for a null.
+    fn derive_term_or_none<'a, K>(
+        self,
+        staged: OrderStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, Option<S::Term<T>>, K>
+    where
+        K: 'static,
+    {
         match (staged.0, outer.checked_term()) {
             (Some(encoding), Ok(context)) => {
+                // The view of the call shows the term's context beside the
+                // context of the ciphertext that it is stored with.
                 let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
                 let prf_context = context.clone().into_prf_context();
                 cipher
                     .term(move |prf| self.scheme.derive::<T>(prf, &encoding, prf_context))
                     .under_context(context, stored)
+                    .map(Some)
             }
-            (None, Ok(_)) => Pending::failed(cipher, TermError::NoOrderTerm.into()),
+            (None, Ok(_)) => Pending::ready(cipher, Ok(None)),
             (_, Err(error)) => Pending::failed(cipher, error),
         }
     }
+}
+
+impl<S, T> PrivateTrait<IndexPlaintextOf<Unstated>> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+}
+
+/// An order index over `T` states `T` when nothing is stated.
+impl<S, T> IndexPlaintext<Unstated> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    type Plaintext = T;
+}
+
+impl<S, T> PrivateTrait<IndexPlaintextOf<T>> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+}
+
+/// An order index over `T` takes a stated `T`.
+impl<S, T> IndexPlaintext<T> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    type Plaintext = T;
+}
+
+impl<S, T> PrivateTrait<IndexPlaintextOf<Option<T>>> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+}
+
+/// An order index over `T` takes a stated `Option<T>`.
+impl<S, T> IndexPlaintext<Option<T>> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    type Plaintext = Option<T>;
+}
+
+/// An order index over `T` takes a value of `T`, or a reference to one,
+/// under every plaintext. Under a plaintext of `Option<T>`, it takes an
+/// `Option` of such a value too ([`OrderValueOf`]).
+impl<S, T, VALUE, PLAINTEXT> TakesValue<VALUE, PLAINTEXT> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+    PLAINTEXT: AsValueKind,
+    VALUE: OrderValueOf<T, PLAINTEXT::Null>,
+{
+}
+
+impl<S, T, VALUE, PLAINTEXT> PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+    PLAINTEXT: AsValueKind,
+    VALUE: OrderValueOf<T, PLAINTEXT::Null>,
+{
 }
 
 /// An order index answers `op::Eq` when its scheme over `T` does: the
@@ -915,6 +1093,26 @@ mod tests {
             .map(crate::output::Term::into_bytes)
     }
 
+    /// The item of `value` in the terms of a typed output, through `index`,
+    /// in a declaration whose plaintext is `P`, derived under `outer`.
+    async fn derive_output<P, I>(
+        cipher: &StackCipher<FakeDataKeySource>,
+        index: I,
+        value: impl Encrypt,
+        outer: OuterContext,
+    ) -> Result<I::OutputTerm<P::Null>, Error>
+    where
+        P: AsValueKind<Null: Nullness>,
+        I: IndexDeclaration<StagedPlaintext = OrderStaged>,
+    {
+        let staged = value
+            .visit(index.sink_for::<P>().checked())
+            .map_err(|refused| Error::from(StageError::of(refused)))?;
+        index
+            .derive_output_term::<P::Null, _>(staged, &cipher.default_keyset(), &outer)
+            .await
+    }
+
     /// Whether `result` is the refusal of a context with no component.
     fn has_no_component<T>(result: &Result<T, Error>) -> bool {
         matches!(result, Err(Error::Other(error)) if error.is::<EmptyError>())
@@ -991,6 +1189,119 @@ mod tests {
             );
         }
 
+        /// Under a plaintext that can be null, a typed output has `None`
+        /// for a null, through each scheme. The tree of the null has no
+        /// order term either.
+        #[tokio::test]
+        async fn derives_no_output_term_under_a_plaintext_that_can_be_null() {
+            let cipher = cipher().await;
+            let users = || with_paths(["users"]);
+
+            let ore =
+                derive_output::<Option<u32>, _>(&cipher, ore::<u32>(), None::<u32>, users()).await;
+            let ope =
+                derive_output::<Option<u32>, _>(&cipher, ope::<u32>(), None::<u32>, users()).await;
+            let block =
+                derive_output::<Option<u32>, _>(&cipher, ore_block::<u32>(), None::<u32>, users())
+                    .await;
+
+            assert!(
+                matches!(ore, Ok(None)),
+                "a null should have no ORE term, got: {ore:?}"
+            );
+            assert!(
+                matches!(ope, Ok(None)),
+                "a null should have no OPE term, got: {ope:?}"
+            );
+            assert!(
+                matches!(block, Ok(None)),
+                "a null should have no block ORE term, got: {block:?}"
+            );
+        }
+
+        /// A host walks its null as the scalar `(None, Physical::Null)`.
+        /// Under a plaintext that can be null, each scheme stages it as a
+        /// null, with no order term. Under a plaintext that is never null,
+        /// each refuses it.
+        #[test]
+        fn treats_a_null_that_a_host_walks_as_a_null() {
+            fn host_null<S: OrderScheme>(
+                index: OrderIndex<S, u32>,
+            ) -> (Result<Option<OrderPlaintext>, WalkError>, bool) {
+                let taken = index
+                    .sink_for::<Option<u32>>()
+                    .scalar(None, Physical::Null)
+                    .map(|staged| staged.0);
+                let refused = index
+                    .sink_for::<u32>()
+                    .scalar(None, Physical::Null)
+                    .is_err();
+                (taken, refused)
+            }
+
+            for (scheme, (taken, refused)) in [
+                ("ORE", host_null(ore::<u32>())),
+                ("OPE", host_null(ope::<u32>())),
+                ("block ORE", host_null(ore_block::<u32>())),
+            ] {
+                assert!(
+                    matches!(taken, Ok(None)),
+                    "{scheme} should stage a null that a host walks as a null"
+                );
+                assert!(
+                    refused,
+                    "{scheme} under a plaintext that is never null should take no null that a host walks"
+                );
+            }
+        }
+
+        /// Under a plaintext that is never null, the sink refuses a null
+        /// before any key request.
+        #[test]
+        fn refuses_a_null_under_a_plaintext_that_is_never_null() {
+            let refusals = [
+                None::<u32>
+                    .visit(ore::<u32>().sink_for::<u32>().checked())
+                    .err(),
+                None::<u32>
+                    .visit(ope::<u32>().sink_for::<u32>().checked())
+                    .err(),
+                None::<u32>
+                    .visit(ore_block::<u32>().sink_for::<u32>().checked())
+                    .err(),
+            ];
+
+            for refused in refusals {
+                let reason = match refused {
+                    Some(recipher_aead::EncryptError::Shape(refusal)) => Some(refusal.reason()),
+                    _ => None,
+                };
+                assert_eq!(
+                    reason,
+                    Some(recipher_aead::Unencryptable::WrongType),
+                    "a plaintext that is never null should take no null"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn refuses_a_null_for_its_context_first_in_a_typed_output() {
+            let cipher = cipher().await;
+
+            let refused = derive_output::<Option<u32>, _>(
+                &cipher,
+                ore::<u32>(),
+                None::<u32>,
+                OuterContext::empty(),
+            )
+            .await;
+
+            assert!(
+                has_no_component(&refused),
+                "a null should be refused for its context, got: {refused:?}"
+            );
+        }
+
         #[tokio::test]
         async fn writes_no_output() {
             let cipher = cipher().await;
@@ -1005,6 +1316,43 @@ mod tests {
             assert!(
                 matches!(&outputs, Ok(crate::CipherText::Map(nodes)) if nodes.is_empty()),
                 "a null should have no order term, got: {outputs:?}"
+            );
+        }
+    }
+
+    mod given_a_value {
+        use super::*;
+
+        /// The item of a value in a typed output is the term that a query
+        /// of the same value derives.
+        #[tokio::test]
+        async fn derives_the_output_term_of_a_query() {
+            let cipher = cipher().await;
+            let users = || with_paths(["users"]);
+
+            let ore_term = derive_output::<u32, _>(&cipher, ore::<u32>(), 36u32, users()).await;
+            let ope_term =
+                derive_output::<Option<u32>, _>(&cipher, ope::<u32>(), 36u32, users()).await;
+
+            assert_eq!(
+                ore_term
+                    .expect("a value should have an ORE term")
+                    .into_bytes(),
+                derive(&cipher, ore::<u32>(), 36u32, users())
+                    .await
+                    .expect("a query term"),
+                "under a plaintext that is never null, the item should be the ORE term of a query"
+            );
+            assert_eq!(
+                ope_term
+                    .expect("a value should have an OPE term")
+                    .map(crate::output::Term::into_bytes),
+                Some(
+                    derive(&cipher, ope::<u32>(), 36u32, users())
+                        .await
+                        .expect("a query term")
+                ),
+                "under a plaintext that can be null, the item should be `Some` of the OPE term of a query"
             );
         }
     }

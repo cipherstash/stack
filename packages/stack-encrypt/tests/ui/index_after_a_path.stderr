@@ -16,8 +16,8 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`
 
 error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>` takes no index
   --> tests/ui/index_after_a_path.rs:17:10
@@ -37,8 +37,8 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`
 
 error[E0277]: `stack_encrypt::encrypt::Passthrough` takes no index
   --> tests/ui/index_after_a_path.rs:20:27
@@ -58,8 +58,8 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`
 
 error[E0277]: `stack_encrypt::Equality` takes no index
   --> tests/ui/index_after_a_path.rs:23:24
@@ -79,8 +79,8 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`
 
 error[E0277]: `Each<stack_encrypt::encrypt::Ciphertext>` takes no index
   --> tests/ui/index_after_a_path.rs:27:43
@@ -100,5 +100,5 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`

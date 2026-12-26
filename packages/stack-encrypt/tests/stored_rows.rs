@@ -852,7 +852,8 @@ async fn batch_of_ages<I>(
     index: I,
 ) -> Vec<StackCipherText>
 where
-    I: stack_encrypt::encrypt::IndexDeclaration,
+    I: stack_encrypt::encrypt::IndexDeclaration
+        + stack_encrypt::encrypt::IndexPlaintext<stack_encrypt::encrypt::Unstated>,
     stack_encrypt::encrypt::Indexed<stack_encrypt::encrypt::Ciphertext, I>:
         stack_encrypt::encrypt::adapters::OneIndexForEachOperator,
     stack_encrypt::encrypt::Path<

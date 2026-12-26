@@ -132,8 +132,8 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this record
   --> tests/ui/sequence_misuse.rs:43:24

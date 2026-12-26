@@ -22,7 +22,8 @@ fn seal<K: 'static>(keyset: &KeysetCipher<'_, K>) {
     let id = Uuid::new(uuid::Uuid::from_u128(7));
     let _ = ciphertext().index(ore::<Uuid>()).path(segment!("id")).encrypt(id, keyset);
 
-    // A null has no order term. A nullable value goes in a field of a record.
+    // A null has no order term. A plaintext that can be null is stated
+    // with `of`, and the index names the type of a present value.
     let _ = ciphertext()
         .index(ore::<Option<u32>>())
         .path(segment!("age"))

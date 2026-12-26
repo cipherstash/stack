@@ -1165,6 +1165,8 @@ mod given_a_null {
         name: Option<String>,
     }
 
+    /// The declaration of each test states a plaintext that can be null.
+    /// An order index takes a null only then.
     fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
            + Encrypts<User>
            + stack_encrypt::decrypt::DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
@@ -1173,10 +1175,46 @@ mod given_a_null {
         record().path(segment!("users")).field(
             "name",
             ciphertext()
+                .of::<Option<String>>()
                 .index(equality())
                 .index(ore::<String>())
                 .path(segment!("name")),
         )
+    }
+
+    /// Where nothing is stated, the order index states its own type, and
+    /// never a null. So a null in a field is refused before any key
+    /// request, and the error names the field.
+    #[tokio::test]
+    async fn refuses_it_where_the_plaintext_is_never_null() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = record()
+            .path(segment!("users"))
+            .field(
+                "name",
+                ciphertext()
+                    .index(equality())
+                    .index(ore::<String>())
+                    .path(segment!("name")),
+            )
+            .encrypt(User { name: None }, &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert_eq!(
+            place(&refused),
+            (Some("name"), None, vec![Step::Key(String::from("name"))]),
+            "the error should name the field"
+        );
+        assert_eq!(
+            field_type(refused),
+            Some(Reason::FieldType),
+            "a plaintext of `String` takes no null"
+        );
     }
 
     #[tokio::test]
@@ -1246,7 +1284,12 @@ mod given_a_null {
         let cipher = stack_cipher().await;
 
         let encrypted = sequence()
-            .each(ciphertext().index(ope::<u32>()).path(segment!("ages")))
+            .each(
+                ciphertext()
+                    .of::<Option<u32>>()
+                    .index(ope::<u32>())
+                    .path(segment!("ages")),
+            )
             .encrypt(vec![Some(18u32), None], &cipher.default_keyset())
             .await
             .expect("each element should be sealed");
@@ -1287,16 +1330,29 @@ mod given_a_null {
         vec![HostValue::Age(18), HostValue::Null]
     }
 
-    /// Each of the three schemes writes no order term for a null that a
-    /// host walks. The null is still sealed, and opens as a null.
+    /// Under a plaintext that can be null, each of the three schemes writes
+    /// no order term for a null that a host walks. The null is still
+    /// sealed, and opens as a null.
     #[tokio::test]
     async fn writes_no_order_term_for_a_null_that_a_host_walks_as_a_scalar() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
-        let ope_ages = || sequence().each(ciphertext().index(ope::<u32>()).path(segment!("ages")));
+        let ope_ages = || {
+            sequence().each(
+                ciphertext()
+                    .of::<Option<u32>>()
+                    .index(ope::<u32>())
+                    .path(segment!("ages")),
+            )
+        };
 
         let ore = sequence()
-            .each(ciphertext().index(ore::<u32>()).path(segment!("ages")))
+            .each(
+                ciphertext()
+                    .of::<Option<u32>>()
+                    .index(ore::<u32>())
+                    .path(segment!("ages")),
+            )
             .encrypt(ages(), &keyset)
             .await
             .expect("each element should be sealed under ORE");
@@ -1307,6 +1363,7 @@ mod given_a_null {
         let ore_block = sequence()
             .each(
                 ciphertext()
+                    .of::<Option<u32>>()
                     .index(ore_block::<u32>())
                     .path(segment!("ages")),
             )
@@ -1337,6 +1394,56 @@ mod given_a_null {
         );
     }
 
+    /// Where nothing is stated, an order index states its own type, and
+    /// never a null. So each of the three schemes refuses a null that a
+    /// host walks, as it refuses a call to `null()`. The error names the
+    /// row, before any key request.
+    #[tokio::test]
+    async fn refuses_a_null_that_a_host_walks_as_a_scalar_where_the_plaintext_is_never_null() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let ore = sequence()
+            .each(ciphertext().index(ore::<u32>()).path(segment!("ages")))
+            .encrypt(ages(), &keyset)
+            .pending();
+        let ope = sequence()
+            .each(ciphertext().index(ope::<u32>()).path(segment!("ages")))
+            .encrypt(ages(), &keyset)
+            .pending();
+        let ore_block = sequence()
+            .each(
+                ciphertext()
+                    .index(ore_block::<u32>())
+                    .path(segment!("ages")),
+            )
+            .encrypt(ages(), &keyset)
+            .pending();
+        let failed = [
+            ore.context().has_failed(),
+            ope.context().has_failed(),
+            ore_block.context().has_failed(),
+        ];
+        let refused = [ore.await.err(), ope.await.err(), ore_block.await.err()];
+
+        assert_eq!(
+            failed, [true; 3],
+            "each call should fail before any key is requested"
+        );
+        for (scheme, refused) in ["ORE", "OPE", "block ORE"].into_iter().zip(refused) {
+            assert_eq!(
+                place(&refused),
+                (None, Some(1), vec![]),
+                "the error under {scheme} should name the second row"
+            );
+            assert_eq!(
+                field_type(refused),
+                Some(Reason::FieldType),
+                "a plaintext of `u32` under {scheme} takes no null"
+            );
+        }
+    }
+
     /// A user whose nickname can be missing.
     #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
     struct Member {
@@ -1350,6 +1457,7 @@ mod given_a_null {
             record().path(segment!("members")).field(
                 "nickname",
                 ciphertext()
+                    .of::<Option<String>>()
                     .index(ore_block::<String>())
                     .path(segment!("nickname")),
             )

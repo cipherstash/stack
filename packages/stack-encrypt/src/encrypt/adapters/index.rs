@@ -3,7 +3,7 @@
 
 use std::marker::PhantomData;
 
-use recipher_aead::plaintext::Tee;
+use recipher_aead::plaintext::{MaybeNull, NeverNull, Tee};
 use recipher_aead::{Encrypt, Node, Plaintext};
 
 use crate::__private::PrivateTrait;
@@ -12,10 +12,9 @@ use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
 use crate::encrypt::traits::{stage_any_shape, StageError};
-use crate::encrypt::StatedKind;
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, OrderIndex,
-    Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
+    Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling, StatedKind,
 };
 use crate::op::{
     AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes,
@@ -81,6 +80,30 @@ pub trait IndexDeclaration:
     #[doc(hidden)]
     type Term: crate::output::Term;
 
+    /// The item of this index in the terms of a typed output: the term, or
+    /// an `Option` of it. `NULLNESS` is the nullness of the stated
+    /// plaintext.
+    ///
+    /// An order index and the match index derive no term for a null. So
+    /// their item is an `Option` when the plaintext can be null
+    /// ([`MaybeNull`]), and the term when it is never null ([`NeverNull`]).
+    /// The tree of the same value stores no term for that null. The
+    /// equality index derives a term for a null too, so its item is the
+    /// term under both.
+    #[doc(hidden)]
+    type OutputTerm<NULLNESS: Nullness>: crate::output::MaybeTerm;
+
+    /// The sink of this index in a declaration whose plaintext is
+    /// `PLAINTEXT`.
+    ///
+    /// An order index and the match index refuse a null when `PLAINTEXT`
+    /// is never null, as `wrong_type`. A record reports it as `field_type`. The
+    /// other indexes return their [`sink`](EncryptFold::sink).
+    #[doc(hidden)]
+    fn sink_for<PLAINTEXT: StatedKind>(&self) -> Self::Sink<'_> {
+        self.sink()
+    }
+
     /// This index as data. The [`output_key`](IndexSpec::output_key) of the data is the
     /// output key of the term: `eq` for the equality index, and `ore`,
     /// `ope`, or `ore_block` for an order index.
@@ -105,7 +128,108 @@ pub trait IndexDeclaration:
     ) -> Pending<'a, Self::Term, K>
     where
         K: 'static;
+
+    /// The item of what the walk staged in the terms of a typed output,
+    /// under the context of a term in `outer`. As
+    /// [`derive_term`](Self::derive_term), but under a plaintext that can
+    /// be null, a null that has no term gives `None`. The tree of the same
+    /// value stores no term for it.
+    ///
+    /// Under a plaintext that is never null, the sink of
+    /// [`sink_for`](Self::sink_for) has refused the null already.
+    #[doc(hidden)]
+    fn derive_output_term<'a, NULLNESS, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, Self::OutputTerm<NULLNESS>, K>
+    where
+        NULLNESS: Nullness,
+        K: 'static;
 }
+
+/// Whether a plaintext can be null: [`NeverNull`] or [`MaybeNull`]. The
+/// nullness gives the item of an index that derives no term for a null.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+pub trait Nullness: PrivateTrait + 'static {
+    /// The item of a term `TERM` under this nullness: `TERM`, or
+    /// `Option<TERM>`.
+    type Item<TERM: crate::output::Term>: crate::output::MaybeTerm;
+
+    /// `term` as an item, or `None` when a term is missing. A plaintext
+    /// that is never null has no item without its term.
+    fn item<TERM: crate::output::Term>(term: Option<TERM>) -> Option<Self::Item<TERM>>;
+}
+
+impl PrivateTrait for NeverNull {}
+
+impl PrivateTrait for MaybeNull {}
+
+/// A plaintext that is never null: the item is the term.
+impl Nullness for NeverNull {
+    type Item<TERM: crate::output::Term> = TERM;
+
+    fn item<TERM: crate::output::Term>(term: Option<TERM>) -> Option<TERM> {
+        term
+    }
+}
+
+/// A plaintext that can be null: the item is an `Option` of the term.
+impl Nullness for MaybeNull {
+    type Item<TERM: crate::output::Term> = Option<TERM>;
+
+    fn item<TERM: crate::output::Term>(term: Option<TERM>) -> Option<Option<TERM>> {
+        Some(term)
+    }
+}
+
+/// The plaintext of a declaration whose plaintext was `PLAINTEXT`, with
+/// the index `Self` added.
+///
+/// The equality index takes a plaintext of any kind, so the plaintext stays
+/// `PLAINTEXT`. An order index over `T` takes `T` or `Option<T>`, and nothing else.
+/// The match index takes `String` or `Option<String>`. Where nothing is
+/// stated ([`Unstated`]), an order index or the match index states its own
+/// type. So the plaintext of `ciphertext().index(ore::<u32>())` is `u32`,
+/// and never a null.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "the index `{Self}` does not take the stated plaintext `{PLAINTEXT}`",
+    label = "the declaration states `{PLAINTEXT}` as its plaintext",
+    note = "an order index over `T` takes a plaintext of `T` or `Option<T>`: `ciphertext().of::<Option<u32>>().index(ore::<u32>())`",
+    note = "the match index takes a plaintext of `String` or `Option<String>`",
+    note = "the equality index takes a plaintext of any kind"
+)]
+pub trait IndexPlaintext<PLAINTEXT>: PrivateTrait<IndexPlaintextOf<PLAINTEXT>> {
+    /// The plaintext of the declaration with this index.
+    type Plaintext: StatedKind;
+}
+
+/// The index `Self` takes the value `VALUE` in a declaration whose
+/// plaintext is `PLAINTEXT`. A value that `Self` takes alone is taken under
+/// every plaintext. An order index and the match index take an `Option` of
+/// such a value only when `PLAINTEXT` is an `Option`.
+///
+/// Only this crate implements this trait.
+#[doc(hidden)]
+pub trait TakesValue<VALUE, PLAINTEXT>: PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> {}
+
+/// The parameter of [`PrivateTrait`] for [`IndexPlaintext`], over the
+/// parameter `PLAINTEXT` of the trait.
+///
+/// An impl of `IndexPlaintext` can be for every plaintext of some kind. So
+/// the impl of `PrivateTrait` beside it is too. With this parameter, that
+/// impl gives a type nothing that another trait takes.
+pub struct IndexPlaintextOf<PLAINTEXT>(PhantomData<fn() -> PLAINTEXT>);
+
+/// The parameter of [`PrivateTrait`] for [`TakesValue`], over the
+/// parameters of the trait. See [`IndexPlaintextOf`].
+pub struct TakesValueOf<PARAMETERS>(PhantomData<fn() -> PARAMETERS>);
 
 /// A declaration that takes an index, with [`index`](Declaration::index):
 /// [`ciphertext()`](crate::encrypt::ciphertext), or a ciphertext with an
@@ -130,20 +254,30 @@ pub trait TakesAnIndex: Declaration {
     /// trait alone, and no error for each operator.
     #[doc(hidden)]
     type With<I>;
+
+    /// The plaintext that this declaration states. Each index that
+    /// [`index`](Declaration::index) adds takes this plaintext
+    /// ([`IndexPlaintext`]).
+    #[doc(hidden)]
+    type Plaintext: StatedKind;
 }
 
-/// A ciphertext takes an index.
+/// A ciphertext takes an index. Its plaintext is the plaintext that it
+/// states.
 impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
     type With<I> = Indexed<Self, I>;
+    type Plaintext = T;
 }
 
-/// A ciphertext with an index takes another index.
+/// A ciphertext with an index takes another index. Its plaintext is the
+/// plaintext of `A`, with the index `I` ([`IndexPlaintext`]).
 impl<A, I> TakesAnIndex for Indexed<A, I>
 where
     A: TakesAnIndex,
-    I: IndexDeclaration,
+    I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
 {
     type With<J> = Indexed<Self, J>;
+    type Plaintext = I::Plaintext;
 }
 
 /// A ciphertext with an index takes a path, as a ciphertext does.
@@ -185,8 +319,8 @@ where
 /// One walk, two sinks. The outputs of `A` come first, then the term.
 impl<A, I> EncryptFold for Indexed<A, I>
 where
-    A: EncryptFold,
-    I: IndexDeclaration,
+    A: EncryptFold + TakesAnIndex,
+    I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
 {
     type StagedPlaintext = (A::StagedPlaintext, I::StagedPlaintext);
     type Sink<'s>
@@ -194,8 +328,10 @@ where
     where
         Self: 's;
 
+    /// The index refuses a null when the plaintext of the declaration is
+    /// never null ([`IndexDeclaration::sink_for`]).
     fn sink(&self) -> Self::Sink<'_> {
-        Tee(self.0.sink(), self.1.sink())
+        Tee(self.0.sink(), self.1.sink_for::<I::Plaintext>())
     }
 
     fn fold_encrypt<'a, K>(
@@ -219,12 +355,14 @@ where
 
 /// The compiler checks the value against `A` and against the index. A
 /// ciphertext takes one scalar, or an `Option` of one. An index takes the
-/// values that its scheme is defined over. The value is then walked once,
-/// into the sinks of both.
+/// values that its scheme is defined over ([`TakesValue`]). An order index
+/// or the match index takes an `Option` only when the plaintext of the
+/// declaration is an `Option`. The value is then walked once, into the
+/// sinks of both.
 impl<A, I, V> Encrypts<V> for Indexed<A, I>
 where
-    A: Encrypts<V>,
-    I: Encrypts<V> + IndexDeclaration,
+    A: Encrypts<V> + TakesAnIndex,
+    I: IndexDeclaration + IndexPlaintext<A::Plaintext> + TakesValue<V, I::Plaintext>,
     V: Encrypt,
 {
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {

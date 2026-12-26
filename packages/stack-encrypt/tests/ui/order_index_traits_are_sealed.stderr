@@ -1,7 +1,7 @@
 error[E0277]: the trait bound `u32: stack_encrypt::__private::only_this_crate::PrivateTrait<Mine>` is not satisfied
-  --> tests/ui/order_index_traits_are_sealed.rs:14:29
+  --> tests/ui/order_index_traits_are_sealed.rs:15:29
    |
-14 | impl OrderValueOf<Mine> for u32 {}
+15 | impl OrderValueOf<Mine> for u32 {}
    |                             ^^^ the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<Mine>` is not implemented for `u32`
    |
 help: the trait `PrivateTrait<Mine>` is not implemented for `u32`
@@ -17,8 +17,8 @@ help: the trait `PrivateTrait<Mine>` is not implemented for `u32`
 note: required by a bound in `OrderValueOf`
   --> src/encrypt/operations/order.rs
    |
-   | pub trait OrderValueOf<T>: Encrypt + PrivateTrait<T> {}
-   |                                      ^^^^^^^^^^^^^^^ required by this bound in `OrderValueOf`
+   | pub trait OrderValueOf<T, NULLNESS = NeverNull>: Encrypt + PrivateTrait<T> {}
+   |                                                            ^^^^^^^^^^^^^^^ required by this bound in `OrderValueOf`
    = note: `OrderValueOf` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
    = help: the following types implement the trait:
              stack_encrypt::NonEmpty<T>
@@ -33,15 +33,15 @@ note: required by a bound in `OrderValueOf`
    = note: this error originates in the macro `integers` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: a query of an order index over `u32` does not take a `Mine`
-  --> tests/ui/order_index_traits_are_sealed.rs:17:27
+  --> tests/ui/order_index_traits_are_sealed.rs:18:27
    |
-17 | impl TakesQuery<Mine> for OrderIndex<Ore, u32> {
+18 | impl TakesQuery<Mine> for OrderIndex<Ore, u32> {
    |                           ^^^^^^^^^^^^^^^^^^^^ the order index of this declaration is over `u32`
    |
 help: the trait `QueryValueOf<u32>` is not implemented for `Mine`
-  --> tests/ui/order_index_traits_are_sealed.rs:11:1
+  --> tests/ui/order_index_traits_are_sealed.rs:12:1
    |
-11 | struct Mine;
+12 | struct Mine;
    | ^^^^^^^^^^^
    = note: the terms of two types do not compare: give a `u32`
    = note: an integer literal with no suffix, such as `65`, takes the type of the order index
@@ -58,6 +58,117 @@ note: required by a bound in `TakesQuery`
    | pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
    |                                             ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TakesQuery`
    = note: `TakesQuery` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: an order index over `u32` does not take a `Mine`
+  --> tests/ui/order_index_traits_are_sealed.rs:32:32
+   |
+32 | impl TakesValue<Mine, u32> for OrderIndex<Ore, u32> {}
+   |                                ^^^^^^^^^^^^^^^^^^^^ the order index of this declaration is over `u32`
+   |
+help: the trait `OrderValueOf<u32>` is not implemented for `Mine`
+  --> tests/ui/order_index_traits_are_sealed.rs:12:1
+   |
+12 | struct Mine;
+   | ^^^^^^^^^^^
+   = note: the terms of two types do not compare: give a `u32`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a null has no order term: an order index takes an `Option` only when the declaration states a plaintext that can be null, such as `ciphertext().of::<Option<u32>>()`
+help: the following other types implement trait `OrderValueOf<T, NULLNESS>`
+  --> tests/ui/order_index_traits_are_sealed.rs:15:1
+   |
+15 | impl OrderValueOf<Mine> for u32 {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `u32` implements `OrderValueOf<Mine>`
+   |
+  ::: src/encrypt/operations/order.rs
+   |
+   | impl<NULLNESS> OrderValueOf<String, NULLNESS> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&str` implements `OrderValueOf<std::string::String, NULLNESS>`
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::TakesValueOf<(Mine, u32)>>`
+note: required by a bound in `TakesValue`
+  --> src/encrypt/adapters/index.rs
+   |
+   | pub trait TakesValue<VALUE, PLAINTEXT>: PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> {}
+   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TakesValue`
+   = note: `TakesValue` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `OrderIndex<stack_encrypt::Ore, u32>: stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::IndexPlaintextOf<Mine>>` is not satisfied
+  --> tests/ui/order_index_traits_are_sealed.rs:35:31
+   |
+35 | impl IndexPlaintext<Mine> for OrderIndex<Ore, u32> {
+   |                               ^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::IndexPlaintextOf<Mine>>` is not implemented for `OrderIndex<stack_encrypt::Ore, u32>`
+   = help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`:
+             `OrderIndex<S, T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::IndexPlaintextOf<Option<T>>>`
+             `OrderIndex<S, T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::IndexPlaintextOf<T>>`
+             `OrderIndex<S, T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::IndexPlaintextOf<Unstated>>`
+             `OrderIndex<S, T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<adapters::index::TakesValueOf<(VALUE, PLAINTEXT)>>`
+             `OrderIndex<S, T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<operations::query::QueryOf<V>>`
+             `OrderIndex<S, T>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+note: required by a bound in `IndexPlaintext`
+  --> src/encrypt/adapters/index.rs
+   |
+   | pub trait IndexPlaintext<PLAINTEXT>: PrivateTrait<IndexPlaintextOf<PLAINTEXT>> {
+   |                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `IndexPlaintext`
+   = note: `IndexPlaintext` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following types implement the trait:
+             stack_encrypt::NonEmpty<T>
+             u8
+             u16
+             u32
+             u64
+             u128
+             i8
+             i16
+           and $N others
+
+error[E0277]: the trait bound `Mine: stack_encrypt::__private::only_this_crate::PrivateTrait` is not satisfied
+  --> tests/ui/order_index_traits_are_sealed.rs:40:19
+   |
+40 | impl Nullness for Mine {
+   |                   ^^^^ unsatisfied trait bound
+   |
+help: the trait `stack_encrypt::__private::only_this_crate::PrivateTrait` is not implemented for `Mine`
+  --> tests/ui/order_index_traits_are_sealed.rs:12:1
+   |
+12 | struct Mine;
+   | ^^^^^^^^^^^
+   = help: the following other types implement trait `stack_encrypt::__private::only_this_crate::PrivateTrait<For>`:
+             `&Option<V>` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<T>`
+             `&T` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<T>`
+             `&std::string::String` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `&str` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<std::string::String>`
+             `&str` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `()` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `(A, ())` implements `stack_encrypt::__private::only_this_crate::PrivateTrait`
+             `(A, B)` implements `stack_encrypt::__private::only_this_crate::PrivateTrait<(B, (A, ()))>`
+           and $N others
+note: required by a bound in `Nullness`
+  --> src/encrypt/adapters/index.rs
+   |
+   | pub trait Nullness: PrivateTrait + 'static {
+   |                     ^^^^^^^^^^^^ required by this bound in `Nullness`
+   = note: `Nullness` is a "sealed trait", because to implement it you also need to implement `stack_encrypt::__private::only_this_crate::PrivateTrait`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
    = help: the following types implement the trait:
              stack_encrypt::NonEmpty<T>
              u8

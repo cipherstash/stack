@@ -16,8 +16,8 @@ help: the following other types implement trait `TakesAnIndex`
   | / impl<A, I> TakesAnIndex for Indexed<A, I>
   | | where
   | |     A: TakesAnIndex,
-  | |     I: IndexDeclaration,
-  | |________________________^ `Indexed<A, I>`
+  | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+  | |_______________________________________________________^ `Indexed<A, I>`
 
 error[E0277]: `stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>` has no index that answers `stack_encrypt::op::Eq`
   --> tests/ui/json_tree_with_an_index_beside.rs:12:51

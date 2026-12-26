@@ -202,20 +202,35 @@
 //!
 //! The compiler does not take the type of the index from a value, so
 //! `ore()` alone does not compile. The types are listed at
-//! [`OrderValue`]. An index takes no `Option`, because a null has no order
-//! term.
+//! [`OrderValue`].
+//!
+//! A null has no order term. So an order index takes a null only when the
+//! declaration states a plaintext that can be null, with
+//! [`of`](Ciphertext::of): `ciphertext().of::<Option<u32>>().index(ore::<u32>())`.
+//! The match index takes a null in the same way, under
+//! `of::<Option<String>>()`.
+//!
+//! An order index over `T` states `T` when nothing is stated. So the
+//! declaration `ciphertext().index(ore::<u32>())` takes no `Option`, and
+//! refuses a null. A stated plaintext of another type does not compile:
+//! `ciphertext().of::<i64>().index(ore::<u32>())`.
 //!
 //! In a field of a record, or an element of a sequence, the compiler does
 //! not check the value. A frame built at run time can hold `34` as a
-//! `u16` or as a `u64`. The index converts each scalar to its type, as a
-//! record plan converts a value to the type of its field. So both frames
-//! have the term of `34u32`.
+//! `u16` or as a `u64`. Where no plaintext is stated, the index converts
+//! each scalar to its type, as a record plan converts the value of a
+//! field. So both frames have the term of `34u32`.
+//!
+//! A stated plaintext takes a scalar of its own kind only. So under
+//! `of::<Option<u32>>()`, a `u16` is refused. A null is sealed there. No
+//! declaration takes both a `u16` and a null under `ore::<u32>()`.
 //!
 //! A scalar that does not convert is refused before any key is requested,
 //! with [`Reason::FieldType`](crate::error::refusal::Reason::FieldType).
 //! Text for a number is refused, as is a boolean or an integer that does
-//! not fit. A null gets no order term. The ciphertext beside it still
-//! seals the null.
+//! not fit. So is a null, unless the plaintext can be null. Under a
+//! plaintext that can be null, a null gets no order term. The ciphertext
+//! beside it still seals the null.
 //!
 //! The rules come from the [`op`](crate::op) module, and the compiler
 //! checks them:
@@ -837,6 +852,8 @@ pub use adapters::{
     Bind, BindDeclaration, IndexDeclaration, Indexed, Partition, PartitionDeclaration, Path,
     PathDeclaration, PathLabelling, TakesAnIndex,
 };
+#[doc(hidden)]
+pub use adapters::{IndexPlaintext, Nullness, TakesValue};
 pub use call::EncryptCall;
 pub use operations::{
     ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,

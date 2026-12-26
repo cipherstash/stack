@@ -8,7 +8,7 @@ error[E0277]: the match index takes text, not a `u32`
   |
   = help: the trait `MatchText` is not implemented for `u32`
   = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
-  = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+  = note: a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`
 help: the following other types implement trait `MatchText`
  --> src/index/matching/encrypt.rs
   |
@@ -20,8 +20,9 @@ help: the following other types implement trait `MatchText`
 ...
   | impl MatchText for &String {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
-  = note: required for `MatchIndex` to implement `Encrypts<u32>`
-  = note: 2 redundant requirements hidden
+  = note: required for `MatchIndex` to implement `TakesValue<u32, std::string::String>`
+  = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>` to implement `Encrypts<u32>`
+  = note: 1 redundant requirement hidden
   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<u32>`
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
  --> src/encrypt/traits/encryption.rs
@@ -42,7 +43,7 @@ error[E0277]: the match index takes text, not a `bool`
    |
    = help: the trait `MatchText` is not implemented for `bool`
    = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
-   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+   = note: a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`
 help: the following other types implement trait `MatchText`
   --> src/index/matching/encrypt.rs
    |
@@ -54,8 +55,9 @@ help: the following other types implement trait `MatchText`
 ...
    | impl MatchText for &String {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
-   = note: required for `MatchIndex` to implement `Encrypts<bool>`
-   = note: 2 redundant requirements hidden
+   = note: required for `MatchIndex` to implement `TakesValue<bool, std::string::String>`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>` to implement `Encrypts<bool>`
+   = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<bool>`
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -76,7 +78,7 @@ error[E0277]: the match index takes text, not a `Vec<u8>`
    |
    = help: the trait `MatchText` is not implemented for `Vec<u8>`
    = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
-   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+   = note: a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`
 help: the following other types implement trait `MatchText`
   --> src/index/matching/encrypt.rs
    |
@@ -110,7 +112,7 @@ error[E0277]: the match index takes text, not a `Option<std::string::String>`
    |
    = help: the trait `MatchText` is not implemented for `Option<std::string::String>`
    = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
-   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+   = note: a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`
 help: the following other types implement trait `MatchText`
   --> src/index/matching/encrypt.rs
    |
@@ -122,8 +124,9 @@ help: the following other types implement trait `MatchText`
 ...
    | impl MatchText for &String {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
-   = note: required for `MatchIndex` to implement `Encrypts<Option<std::string::String>>`
-   = note: 2 redundant requirements hidden
+   = note: required for `MatchIndex` to implement `TakesValue<Option<std::string::String>, std::string::String>`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>` to implement `Encrypts<Option<std::string::String>>`
+   = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<std::string::String>>`
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -144,7 +147,7 @@ error[E0277]: the match index takes text, not a `u32`
    |
    = help: the trait `MatchText` is not implemented for `u32`
    = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
-   = note: a null has no match terms: a field of a record takes a null, and the index writes no terms for it
+   = note: a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`
 help: the following other types implement trait `MatchText`
   --> src/index/matching/encrypt.rs
    |
