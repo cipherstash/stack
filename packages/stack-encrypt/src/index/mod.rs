@@ -603,6 +603,21 @@ impl From<EqualityTerm> for Vec<u8> {
     }
 }
 
+/// The term of [`equality()`](crate::encrypt::equality()) in a typed
+/// output. The key is `eq`, the key that a stored tree writes it under.
+/// The bytes are the 32 PRF bytes.
+///
+/// A caller of an `EqualityTerm` value gets the inherent
+/// [`into_bytes`](EqualityTerm::into_bytes), an array of 32 bytes, and
+/// not this method.
+impl crate::output::Term for EqualityTerm {
+    const KEY: &'static str = "eq";
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.into()
+    }
+}
+
 /// The frozen byte encoding — the 32 PRF bytes as-is (see the
 /// [module docs](self#byte-encodings)).
 impl AsRef<[u8]> for EqualityTerm {
@@ -831,7 +846,7 @@ index_term!(OpeTerm<T>, T: Orderable);
 index_term!(OreBlockTerm<T>, T: Orderable);
 
 macro_rules! term_wrapper {
-    ($name:ident, $inner:ty, $well_formed:expr) => {
+    ($name:ident, $key:literal, $inner:ty, $well_formed:expr) => {
         impl<T: Orderable> $name<T> {
             /// Wrap an already-generated CLLW ciphertext.
             pub fn new(output: $inner) -> Self {
@@ -907,6 +922,22 @@ macro_rules! term_wrapper {
 
         term_serde!($name);
 
+        /// The term of an order index of `T` in a typed output. The bytes
+        /// are [`as_bytes`](Self::as_bytes).
+        ///
+        #[doc = concat!("The key is `", $key, "`, the key that a stored tree writes it under.")]
+        ///
+        /// A visitor names `T` to get this type with
+        /// [`downcast`](crate::output::Term::downcast). The term of each
+        /// `T` is a kind of its own.
+        impl<T: Orderable + 'static> crate::output::Term for $name<T> {
+            const KEY: &'static str = $key;
+
+            fn into_bytes(self) -> Vec<u8> {
+                self.to_bytes()
+            }
+        }
+
         impl<T: Orderable> fmt::Debug for $name<T> {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.debug_tuple(stringify!($name)).field(&self.0).finish()
@@ -966,10 +997,10 @@ macro_rules! term_serde {
     };
 }
 
-term_wrapper!(OreTerm, OreClww8VariableV1, |_: &[u8]| true);
+term_wrapper!(OreTerm, "ore", OreClww8VariableV1, |_: &[u8]| true);
 // An OPE term leads with the carry out of its top byte, 0 or 1. clww-ore's
 // comparator refuses any other, and its `from_bytes` does not check it.
-term_wrapper!(OpeTerm, OpeClww8VariableV1, |bytes: &[u8]| matches!(
+term_wrapper!(OpeTerm, "ope", OpeClww8VariableV1, |bytes: &[u8]| matches!(
     bytes.first(),
     Some(0 | 1)
 ));
@@ -1025,6 +1056,12 @@ fn ore_block_compare(a: &ore_rs::Term, b: &ore_rs::Term) -> Option<std::cmp::Ord
 }
 
 impl<T: Orderable> OreBlockTerm<T> {
+    /// The term of a ciphertext that [`ore_block`] derived. The scheme
+    /// made it, so it is well formed, and nothing checks it again.
+    pub(crate) fn derived(term: ore_rs::Term) -> Self {
+        Self(term, PhantomData)
+    }
+
     /// Decode a term from its frozen byte encoding, the serialised ore-rs
     /// ciphertext, for terms persisted server-side. Takes the buffer and
     /// keeps it, copying nothing. Structural only: the bytes must be a
@@ -1087,6 +1124,25 @@ impl<T: Orderable> TryFrom<&[u8]> for OreBlockTerm<T> {
 }
 
 term_serde!(OreBlockTerm);
+
+/// The term of a block ORE index of `T` in a typed output. The key is
+/// `ore_block`, the key that a stored tree writes it under. The bytes are
+/// [`as_bytes`](OreBlockTerm::as_bytes).
+///
+/// A visitor names `T` to get this type with
+/// [`downcast`](crate::output::Term::downcast). The term of each `T` is a
+/// kind of its own.
+///
+/// A caller of an `OreBlockTerm` value gets the inherent
+/// [`into_bytes`](OreBlockTerm::into_bytes), with the same bytes, and not
+/// this method.
+impl<T: Orderable + 'static> crate::output::Term for OreBlockTerm<T> {
+    const KEY: &'static str = "ore_block";
+
+    fn into_bytes(self) -> Vec<u8> {
+        OreBlockTerm::into_bytes(self)
+    }
+}
 
 /// The frozen byte encoding — the same bytes as the inherent `as_bytes`.
 impl<T: Orderable> AsRef<[u8]> for OreBlockTerm<T> {
@@ -1368,7 +1424,7 @@ macro_rules! order_term {
 order_term! {
     OreTerm: ore, order_error, OreTerm::new;
     OpeTerm: ope, order_error, OpeTerm::new;
-    OreBlockTerm: ore_block, ore_block_error, |term| OreBlockTerm(term, PhantomData);
+    OreBlockTerm: ore_block, ore_block_error, OreBlockTerm::derived;
 }
 
 // =============================================================================

@@ -18,6 +18,7 @@ use crate::error::refusal;
 use crate::field_reference::QueryInput;
 use crate::index::RangeQuery;
 use crate::op::{Arity, Input, One, Operator, Pair, Supports};
+use crate::output::Term as _;
 use crate::target::Index;
 use crate::{Error, KeysetCipher, Pending, StackCipherText};
 
@@ -221,7 +222,7 @@ impl QueryArity for One {
         let output_key = index.spec().output_key();
         index
             .derive_term(staged, cipher, outer)
-            .map(move |term| outputs::term(output_key, term.into()))
+            .map(move |term| outputs::term(output_key, term.into_bytes()))
     }
 }
 
@@ -250,7 +251,7 @@ impl QueryArity for Pair {
             .clone()
             .derive_term(low, cipher, outer)
             .zip(index.derive_term(high, cipher, outer))
-            .map(move |(low, high)| outputs::range(output_key, low.into(), high.into()))
+            .map(move |(low, high)| outputs::range(output_key, low.into_bytes(), high.into_bytes()))
     }
 }
 

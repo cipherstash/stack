@@ -26,10 +26,12 @@ use crate::encrypt::{
     PathLabelling, WalkError,
 };
 use crate::index::{self, target_of, TermError};
+use crate::kms::MaybeSend;
 use crate::op::{
     Answer, AnswersEachOperator, Between, Eq, Gt, Gte, Input, Lt, Lte, Matches, No, Operator,
     OperatorAnswer, QueryTerm, QueryToken, Supports, Yes,
 };
+use crate::output::Term as _;
 use crate::target::{Encryption, Index, IndexSpec, Ope, Ore, OreBlock, WipeSource};
 use crate::{Encrypt, Error, KeysetCipher, Label, Orderable, Pending, StackCipherText};
 
@@ -192,18 +194,23 @@ pub trait OrderScheme: AnswersEachOperator + Copy + Send + Sync + 'static {
     /// The reason that the scheme has no term for `encoding`.
     fn check(self, encoding: &OrderPlaintext) -> Result<(), TermError>;
 
-    /// The term of `encoding` under the key `prf` and `context`, in its
-    /// frozen encoding.
+    /// The term of this scheme for a value of the type `T`:
+    /// [`OreTerm<T>`](crate::index::OreTerm),
+    /// [`OpeTerm<T>`](crate::index::OpeTerm), or
+    /// [`OreBlockTerm<T>`](crate::index::OreBlockTerm).
+    type Term<T: OrderValue>: crate::output::Term + MaybeSend;
+
+    /// The term of `encoding` under the key `prf` and `context`.
     ///
     /// # Errors
     ///
     /// Why the scheme or the PRF failed.
-    fn derive(
+    fn derive<T: OrderValue>(
         self,
         prf: &HmacSha256Prf,
         encoding: &OrderPlaintext,
         context: Context<'_>,
-    ) -> Result<Vec<u8>, TermError>;
+    ) -> Result<Self::Term<T>, TermError>;
 }
 
 /// A CLLW ORE term is defined for every encoding of an [`Orderable`] type.
@@ -223,13 +230,15 @@ impl OrderScheme for Ore {
         Ok(())
     }
 
-    fn derive(
+    type Term<T: OrderValue> = index::OreTerm<T>;
+
+    fn derive<T: OrderValue>(
         self,
         prf: &HmacSha256Prf,
         encoding: &OrderPlaintext,
         context: Context<'_>,
-    ) -> Result<Vec<u8>, TermError> {
-        index::ore(prf, encoding, context).map(|term| term.as_ref().to_vec())
+    ) -> Result<index::OreTerm<T>, TermError> {
+        index::ore(prf, encoding, context).map(index::OreTerm::new)
     }
 }
 
@@ -250,13 +259,15 @@ impl OrderScheme for Ope {
         Ok(())
     }
 
-    fn derive(
+    type Term<T: OrderValue> = index::OpeTerm<T>;
+
+    fn derive<T: OrderValue>(
         self,
         prf: &HmacSha256Prf,
         encoding: &OrderPlaintext,
         context: Context<'_>,
-    ) -> Result<Vec<u8>, TermError> {
-        index::ope(prf, encoding, context).map(|term| term.as_ref().to_vec())
+    ) -> Result<index::OpeTerm<T>, TermError> {
+        index::ope(prf, encoding, context).map(index::OpeTerm::new)
     }
 }
 
@@ -280,13 +291,15 @@ impl OrderScheme for OreBlock {
         index::ore_block_takes(encoding)
     }
 
-    fn derive(
+    type Term<T: OrderValue> = index::OreBlockTerm<T>;
+
+    fn derive<T: OrderValue>(
         self,
         prf: &HmacSha256Prf,
         encoding: &OrderPlaintext,
         context: Context<'_>,
-    ) -> Result<Vec<u8>, TermError> {
-        index::ore_block(prf, encoding, context).map(ore_rs::Term::into_bytes)
+    ) -> Result<index::OreBlockTerm<T>, TermError> {
+        index::ore_block(prf, encoding, context).map(index::OreBlockTerm::derived)
     }
 }
 
@@ -636,9 +649,9 @@ where
                 let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
                 let prf_context = context.clone().into_prf_context();
                 cipher
-                    .term(move |prf| self.scheme.derive(prf, &encoding, prf_context))
+                    .term(move |prf| self.scheme.derive::<T>(prf, &encoding, prf_context))
                     .under_context(context, stored)
-                    .map(move |term| outputs::term(output_key, term))
+                    .map(move |term| outputs::term(output_key, term.into_bytes()))
             }
             // A null has no order term, so the store writes none.
             (None, Ok(_)) => Pending::ready(cipher, Ok(outputs::nothing())),
@@ -660,14 +673,14 @@ where
     }
 }
 
-/// The term is its frozen encoding: the bytes of the term that the older
-/// index of the same scheme derives.
+/// The term is the term type of the scheme over `T`. Its bytes are the
+/// bytes of the term that the older index of the same scheme derives.
 impl<S, T> IndexDeclaration for OrderIndex<S, T>
 where
     S: OrderScheme,
     T: OrderValue,
 {
-    type Term = Vec<u8>;
+    type Term = S::Term<T>;
 
     fn spec(&self) -> IndexSpec {
         self.scheme.spec()
@@ -681,7 +694,7 @@ where
         staged: OrderStaged,
         cipher: &'a KeysetCipher<'_, K>,
         outer: &OuterContext,
-    ) -> Pending<'a, Vec<u8>, K>
+    ) -> Pending<'a, S::Term<T>, K>
     where
         K: 'static,
     {
@@ -690,7 +703,7 @@ where
                 let stored = outer.ciphertext().unwrap_or_else(|| context.clone());
                 let prf_context = context.clone().into_prf_context();
                 cipher
-                    .term(move |prf| self.scheme.derive(prf, &encoding, prf_context))
+                    .term(move |prf| self.scheme.derive::<T>(prf, &encoding, prf_context))
                     .under_context(context, stored)
             }
             (None, Ok(_)) => Pending::failed(cipher, TermError::NoOrderTerm.into()),
@@ -891,7 +904,7 @@ mod tests {
         outer: OuterContext,
     ) -> Result<Vec<u8>, Error>
     where
-        I: IndexDeclaration<Term = Vec<u8>, StagedPlaintext = OrderStaged>,
+        I: IndexDeclaration<StagedPlaintext = OrderStaged>,
     {
         let staged = value
             .visit(index.sink().checked())
@@ -899,6 +912,7 @@ mod tests {
         index
             .derive_term(staged, &cipher.default_keyset(), &outer)
             .await
+            .map(crate::output::Term::into_bytes)
     }
 
     /// Whether `result` is the refusal of a context with no component.

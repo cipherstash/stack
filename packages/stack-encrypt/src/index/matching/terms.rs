@@ -389,6 +389,22 @@ impl<O> From<MatchTerms<O>> for Vec<u8> {
     }
 }
 
+/// The terms of a match index in a typed output. The key is `match`, the
+/// key that a stored tree writes them under. The bytes are
+/// [`to_bytes`](MatchTerms::to_bytes).
+///
+/// A visitor names `O` to get this type with
+/// [`downcast`](crate::output::Term::downcast). The terms of
+/// [`matching()`](crate::encrypt::matching()) are
+/// `MatchTerms<MatchIndex>`.
+impl<O: 'static> crate::output::Term for MatchTerms<O> {
+    const KEY: &'static str = "match";
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.to_bytes()
+    }
+}
+
 impl<O> fmt::Debug for MatchTerms<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MatchTerms")

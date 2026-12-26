@@ -76,9 +76,10 @@ where
 pub trait IndexDeclaration:
     EncryptFold<GivenPartitions = (), GivenBinds = ()> + AnswersEachOperator + Clone + 'static
 {
-    /// The term that this index derives.
+    /// The term that this index derives, as its own type. A typed output
+    /// lists it, and a stored tree writes its bytes.
     #[doc(hidden)]
-    type Term: Into<Vec<u8>> + 'static;
+    type Term: crate::output::Term;
 
     /// This index as data. The [`output_key`](IndexSpec::output_key) of the data is the
     /// output key of the term: `eq` for the equality index, and `ore`,
