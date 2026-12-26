@@ -522,6 +522,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Reason` implements `From<recipher_aead::Unencryptable>`, with the
     reason that a record as data gives for the same value.
 
+- **The typed output of a declaration (#2207).** A declaration of one
+  value returns an output whose type lists its labels.
+  - The new module `stack_encrypt::output` names the output types and the
+    visitor of `recipher_aead::output`. `output::Encrypted<Terms, Labels>`
+    is one sealed value with its labelled path, its terms, and its labels.
+  - `context::TenantId` and `context::UniqueId` implement
+    `output::Label`. The key of each is its name in the context. The value
+    of an integer is the integer. The value of text is a `str`. The value
+    of bytes is a `serde_bytes::Bytes`, so a visitor serializes it with
+    `serialize_bytes`.
+
 ### Changed
 
 - **Breaking: `IndexSpec::key` is now `IndexSpec::output_key`.** It

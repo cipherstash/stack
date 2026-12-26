@@ -83,7 +83,13 @@ impl PrivateTrait for DynamicValue {}
 /// takes text, bytes, an integer of each width, or a list of those, and
 /// each of them has a form there. So a labelled partition or bind in Rust
 /// takes it.
-impl crate::context::LabelValue for DynamicValue {}
+impl crate::context::LabelValue for DynamicValue {
+    type Form = DynamicValue;
+
+    fn form(&self) -> &DynamicValue {
+        self
+    }
+}
 
 /// The value was checked when it was read. So a partition or a bind in
 /// Rust takes it, as it takes a [`NonEmpty`] value.

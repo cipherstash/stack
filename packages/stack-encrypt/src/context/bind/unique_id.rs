@@ -155,6 +155,20 @@ where
     }
 }
 
+/// A unique ID that is a label, in a typed output. The output has it as
+/// this type. A visitor reads its key and serializes its value.
+impl<T> crate::output::Label for UniqueId<T>
+where
+    T: LabelValue,
+{
+    const KEY: &'static str = UNIQUE_ID;
+    type Value = T::Form;
+
+    fn value(&self) -> &T::Form {
+        self.0.form()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +302,34 @@ mod tests {
                 read.is_err(),
                 "the name of another kind should be refused, got: {read:?}"
             );
+        }
+    }
+
+    mod given_a_unique_id_in_a_typed_output {
+        use super::*;
+        use crate::output::Label as OutputLabel;
+        use crate::NonEmpty;
+
+        #[test]
+        fn has_the_key_of_its_name_in_a_context() {
+            assert_eq!(
+                <UniqueId<u64> as OutputLabel>::KEY,
+                UNIQUE_ID,
+                "the key in a typed output should be the name in a context"
+            );
+        }
+
+        #[test]
+        fn gives_an_integer_as_its_own_width() {
+            let value: &i128 = UniqueId(-7i128).value();
+            assert_eq!(value, &-7, "an integer should be its own form");
+        }
+
+        #[test]
+        fn gives_bytes_in_an_array_as_bytes() {
+            let id = UniqueId(NonEmpty::new([1u8, 2, 3]).expect("the bytes are not empty"));
+            let value: &serde_bytes::Bytes = id.value();
+            assert_eq!(&**value, &[1, 2, 3], "bytes should be `Bytes`");
         }
     }
 }

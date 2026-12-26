@@ -159,6 +159,20 @@ where
     }
 }
 
+/// A tenant that is a label, in a typed output. The output has it as
+/// this type. A visitor reads its key and serializes its value.
+impl<T> crate::output::Label for TenantId<T>
+where
+    T: LabelValue,
+{
+    const KEY: &'static str = TENANT_ID;
+    type Value = T::Form;
+
+    fn value(&self) -> &T::Form {
+        self.0.form()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -296,6 +310,42 @@ mod tests {
                 read.is_err(),
                 "the name of another kind should be refused, got: {read:?}"
             );
+        }
+    }
+
+    mod given_a_tenant_id_in_a_typed_output {
+        use super::*;
+        use crate::output::Label as OutputLabel;
+        use crate::NonEmpty;
+
+        #[test]
+        fn has_the_key_of_its_name_in_a_context() {
+            assert_eq!(
+                <TenantId<u64> as OutputLabel>::KEY,
+                TENANT_ID,
+                "the key in a typed output should be the name in a context"
+            );
+        }
+
+        #[test]
+        fn gives_an_integer_as_its_own_width() {
+            let value: &u32 = TenantId(42u32).value();
+            assert_eq!(value, &42, "an integer should be its own form");
+        }
+
+        #[test]
+        fn gives_text_as_a_str() {
+            let tenant = TenantId(nonempty!("acme"));
+            let value: &str = tenant.value();
+            assert_eq!(value, "acme", "text should be a `str`");
+        }
+
+        #[test]
+        fn gives_bytes_as_bytes() {
+            let tenant =
+                TenantId(NonEmpty::new(b"acme".to_vec()).expect("the bytes are not empty"));
+            let value: &serde_bytes::Bytes = tenant.value();
+            assert_eq!(&**value, b"acme", "bytes should be `Bytes`");
         }
     }
 }

@@ -3712,6 +3712,7 @@ dependencies = [
  "rmp-serde",
  "rust_decimal",
  "serde",
+ "serde_bytes",
  "serde_derive",
  "serde_json",
  "serdect",
