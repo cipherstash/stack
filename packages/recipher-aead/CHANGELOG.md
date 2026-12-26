@@ -76,6 +76,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The module `output`: the output of encryption as types, and a visitor that reads it (#2206). Nothing that existed changes. The tree `CipherText` and the struct `Term` stay as they are.
+  - `Encrypted<Leaf, Terms, Labels>` is one sealed value, with its labelled path segments, its terms, and its labels. `Leaf` is the sealed leaf. The two lists are empty by default.
+  - The trait `output::Label` is a kind of label, with a key and a value that a visitor serializes. The trait `output::Term` is a kind of term, with a key and its bytes. `Term::downcast` gives a visitor the real type of a term when the visitor names the kind. This crate names no kind. The trait `output::Term` is not at the crate root, because the struct `Term` is there.
+  - A list of terms or labels can be a list of types: `HNil` and `HCons`, written with the macros `HList!` and `list!`. A list can also be a `Vec` of an `AnyTerm` or `AnyLabel` type. `Concat` joins two lists. `Get` finds the one item of a type. A list with two items of that type does not compile at the call. A list with no item of that type does not compile either.
+  - A sequence is a `Vec`. A record is a `Map` of `Entry` values. `Under` is what a declaration states on a record or a sequence: its labels and its labelled path segments, stored once around it.
+  - `Reader` and `Visitor` read an output. A visitor is given each value whole, through `OutputVisitor`: the sealed leaf, the full path, each label, and each term. The labels and the path from outside the value come first, outermost first. A visitor has no method for an `Under`. A visitor reads a list of types and a `Vec` with the same calls.
+  - Each method of `Visitor` refuses with `UnsupportedShape` by default. A visitor names its own error type, and the refusal converts to it.
 - `plaintext::IntoSlot` and `plaintext::Slot`. An `IntoSlot` is a sink whose result goes into a `Slot` when the sink finishes. It forwards every call to the sink inside it.
   A container that has a place for each child uses it. A source drops what the sink of a child returns, so the child writes into that place instead. `&mut Option<T>` is a slot.
   A sequence, a map, or a subtree in the clear that an `IntoSlot` opens puts the result when it ends. A sink that fails puts nothing. A hand-written `Encrypt::visit` can still return an error of its own after its sink has put the result.

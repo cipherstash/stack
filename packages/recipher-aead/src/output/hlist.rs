@@ -1,0 +1,143 @@
+//! A list whose items can each have their own type, and the two macros that
+//! write one.
+
+/// The end of a list: a list with no items.
+///
+/// A list is a chain of [`HCons`] cells that ends in `HNil`. Write the type
+/// of a list with [`HList!`](crate::output::HList) and its value with
+/// [`list!`](macro@crate::output::list).
+///
+/// ```
+/// use recipher_aead::output::{list, HList, HNil};
+///
+/// let empty: HList![] = list![];
+/// assert_eq!(empty, HNil, "an empty list should be HNil");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct HNil;
+
+/// One item of a list, and the rest of the list after it.
+///
+/// `HCons(a, HCons(b, HNil))` is a list of two items. The type says the
+/// type of each item, so `a` and `b` can be of different types.
+///
+/// ```
+/// use recipher_aead::output::{list, HCons, HList, HNil};
+///
+/// let items: HList![u64, &str] = list![7, "seven"];
+/// assert_eq!(items, HCons(7, HCons("seven", HNil)), "the macro should write the cells");
+///
+/// let HCons(number, HCons(text, HNil)) = items;
+/// assert_eq!((number, text), (7, "seven"), "a list should take apart as a pattern");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HCons<H, T>(pub H, pub T);
+
+/// The type of a list: `HList![A, B]` is `HCons<A, HCons<B, HNil>>`.
+///
+/// Use it through [`recipher_aead::output::HList`](crate::output::HList).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __recipher_aead_output_list_type {
+    () => { $crate::output::HNil };
+    ($head:ty $(, $tail:ty)* $(,)?) => {
+        $crate::output::HCons<$head, $crate::__recipher_aead_output_list_type![$($tail),*]>
+    };
+}
+
+/// The value of a list: `list![a, b]` is `HCons(a, HCons(b, HNil))`.
+///
+/// Use it through [`recipher_aead::output::list`](macro@crate::output::list).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __recipher_aead_output_list_value {
+    () => { $crate::output::HNil };
+    ($head:expr $(, $tail:expr)* $(,)?) => {
+        $crate::output::HCons($head, $crate::__recipher_aead_output_list_value![$($tail),*])
+    };
+}
+
+/// A list, and then the items of another list after its own.
+///
+/// Each item has its own type in the joined list.
+///
+/// ```
+/// use recipher_aead::output::{list, Concat, HList};
+///
+/// let joined: HList![u64, &str, bool] = list![1].concat(list!["two", true]);
+/// assert_eq!(joined, list![1, "two", true], "the items of this list should come first");
+/// ```
+pub trait Concat<Right> {
+    /// The list of the items of this list, then the items of `Right`.
+    type Output;
+
+    /// Returns the items of this list, then the items of `right`.
+    fn concat(self, right: Right) -> Self::Output;
+}
+
+impl<Right> Concat<Right> for HNil {
+    type Output = Right;
+
+    fn concat(self, right: Right) -> Right {
+        right
+    }
+}
+
+impl<H, T: Concat<Right>, Right> Concat<Right> for HCons<H, T> {
+    type Output = HCons<H, T::Output>;
+
+    fn concat(self, right: Right) -> Self::Output {
+        HCons(self.0, self.1.concat(right))
+    }
+}
+
+/// The one item of the type `X` in a list.
+///
+/// The compiler finds the item: `I` is its place in the list, and a caller
+/// never writes it. A list with no item of the type `X` does not compile at
+/// the call. Nor does a list with two items of the type `X`, because the
+/// compiler cannot choose between them.
+///
+/// ```
+/// use recipher_aead::output::{list, Get};
+///
+/// #[derive(Debug, PartialEq)]
+/// struct Tenant(u64);
+///
+/// let items = list!["users", Tenant(42), true];
+/// let tenant: &Tenant = items.get();
+/// assert_eq!(tenant, &Tenant(42), "the item of the type Tenant should be found");
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "the list has no item of the type `{X}`",
+    label = "no item of the type `{X}` in this list",
+    note = "an item is found by its type, so the list needs one item of the type `{X}`"
+)]
+pub trait Get<X, I> {
+    /// Returns the item of the type `X`.
+    fn get(&self) -> &X;
+}
+
+impl<X, T> Get<X, place::Here> for HCons<X, T> {
+    fn get(&self) -> &X {
+        &self.0
+    }
+}
+
+impl<H, T: Get<X, I>, X, I> Get<X, place::There<I>> for HCons<H, T> {
+    fn get(&self) -> &X {
+        self.1.get()
+    }
+}
+
+/// The place of an item in a list, as types. A caller never names them, so
+/// they are public only in this private module.
+mod place {
+    use std::marker::PhantomData;
+
+    /// The item is the first item of the list.
+    pub struct Here;
+
+    /// The item is at the place `I` in the rest of the list.
+    pub struct There<I>(PhantomData<I>);
+}
