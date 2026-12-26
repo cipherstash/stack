@@ -77,6 +77,10 @@
 //! names no kind writes each term as its key and its bytes, as the example
 //! below does.
 //!
+//! A stored type that implements [`Transcode`] names its visitor, and the
+//! type of the output it is built from: `output.transcode::<T>()`. A
+//! label that a visitor stored is read back with [`DeserializeLabel`].
+//!
 //! Only the ciphertext is authenticated. The terms, the labels, the path,
 //! and the keys of a record are stored in the clear, and nothing here
 //! authenticates them.
@@ -208,9 +212,9 @@
 //! - `shape`: `Encrypted`, `IntoLeaf`, `UnderContext`, `Map`, and `Entry`;
 //! - `path`: `Path`, `PathSegment`, `SegmentError`, and `PathError`;
 //! - `term`: `Term`, `TermList`, and `MaybeTerm`;
-//! - `label`: `Label`, `LabelList`, and `AnyLabel`;
-//! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, and
-//!   `UnsupportedShape`;
+//! - `label`: `Label`, `LabelList`, `AnyLabel`, and `DeserializeLabel`;
+//! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, `Transcode`,
+//!   and `UnsupportedShape`;
 //! - `read`: `Reader`, `OutputsReader`, `SequenceReader`, and `MapReader`,
 //!   with their impls in `read::context`;
 //! - `hlist`: `HNil`, `HCons`, `Concat`, `Push`, `Get`, and the two list
@@ -230,12 +234,12 @@ mod tests;
 
 pub use ciphertext::{Ciphertext, SealedLeaf};
 pub use hlist::{Concat, Get, HCons, HNil, Push};
-pub use label::{AnyLabel, Label, LabelList};
+pub use label::{AnyLabel, DeserializeLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
 pub use shape::{Encrypted, Entry, IntoLeaf, Map, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};
-pub use visitor::{EntryVisitor, OutputVisitor, UnsupportedShape, Visitor};
+pub use visitor::{EntryVisitor, OutputVisitor, Transcode, UnsupportedShape, Visitor};
 
 /// The type of a list: `HList![A, B]` is `HCons<A, HCons<B, HNil>>`.
 ///

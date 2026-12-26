@@ -6,7 +6,7 @@
 //! encrypted value its labels, and an [`OutputVisitor`] is given each label
 //! in turn.
 
-use serde::Serialize;
+use serde::{Deserializer, Serialize};
 
 use super::hlist::{HCons, HNil};
 use super::visitor::OutputVisitor;
@@ -51,6 +51,59 @@ pub trait Label {
 
     /// Returns the value of the label.
     fn value(&self) -> &Self::Value;
+}
+
+/// A kind of label that is read back from the form that a visitor stored
+/// its value in: the way back of [`Label::value`].
+///
+/// A visitor stores a label of an output in a form of its own, such as the
+/// JSON number `42` for the tenant 42. The program that opens the stored
+/// value needs the label back, as its own type. The kind of label
+/// implements this trait, and the stored form calls `deserialize_label`
+/// on the form it wrote. A form of another type is refused, such as text
+/// for a label of a `u64`.
+///
+/// ```
+/// use recipher_aead::output::{DeserializeLabel, Label};
+/// use serde::{Deserialize, Deserializer};
+///
+/// #[derive(Debug, PartialEq)]
+/// struct TenantId(u64);
+///
+/// impl Label for TenantId {
+///     const KEY: &'static str = "tenant_id";
+///     type Value = u64;
+///
+///     fn value(&self) -> &u64 {
+///         &self.0
+///     }
+/// }
+///
+/// impl DeserializeLabel for TenantId {
+///     fn deserialize_label<'de, DESERIALIZER: Deserializer<'de>>(
+///         deserializer: DESERIALIZER,
+///     ) -> Result<Self, DESERIALIZER::Error> {
+///         u64::deserialize(deserializer).map(TenantId)
+///     }
+/// }
+///
+/// let stored = serde_json::to_value(TenantId(42).value()).expect("a number writes as JSON");
+/// let read = TenantId::deserialize_label(&stored).expect("the label should read back");
+/// assert_eq!(read, TenantId(42), "the label should be the one that was stored");
+/// assert!(TenantId::deserialize_label(&serde_json::json!("acme")).is_err(), "text should be refused");
+/// ```
+pub trait DeserializeLabel: Label + Sized {
+    /// Reads the label from the form of its value.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `deserializer` when the form is not a value of
+    /// the type of the label.
+    fn deserialize_label<'de, DESERIALIZER>(
+        deserializer: DESERIALIZER,
+    ) -> Result<Self, DESERIALIZER::Error>
+    where
+        DESERIALIZER: Deserializer<'de>;
 }
 
 /// The labels of one encrypted value, or of one
