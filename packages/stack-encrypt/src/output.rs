@@ -75,6 +75,32 @@ back as another value.
 //! assert_eq!(tenant.value(), &42, "a tenant of an integer should give the integer");
 //! ```
 //!
+//! [`DeserializeLabel`] reads a [`TenantId`](crate::context::TenantId) or
+//! a [`UniqueId`](crate::context::UniqueId) back from the form that a
+//! visitor stored its value in, such as the JSON number `42`. An integer
+//! reads back from any integer of the format in its range. Text reads
+//! back as a `NonEmpty<String>`, and bytes as a `NonEmpty<Vec<u8>>`. A
+//! label of borrowed text, such as a `NonEmpty<&str>`, does not read
+//! back: declare it as a `NonEmpty<String>`.
+//!
+//! ```
+//! use stack_encrypt::context::TenantId;
+//! use stack_encrypt::output::{DeserializeLabel, Label};
+//!
+//! let stored = serde_json::to_value(TenantId(42u64).value())?;
+//! assert_eq!(stored, serde_json::json!(42), "the tenant should be stored as the number");
+//!
+//! let tenant = TenantId::<u64>::deserialize_label(&stored)?;
+//! assert_eq!(tenant, TenantId(42), "the tenant should read back");
+//!
+//! let text = serde_json::json!("acme");
+//! assert!(
+//!     TenantId::<u64>::deserialize_label(&text).is_err(),
+//!     "text should not read back as a tenant of a u64"
+//! );
+//! # Ok::<(), serde_json::Error>(())
+//! ```
+//!
 //! A declaration with two indexes lists two terms. The caller reads each
 //! one by its type. The plaintext can be null, so the order term is an
 //! `Option`:
@@ -182,11 +208,16 @@ back as another value.
 //! ```
 
 pub use recipher_aead::output::{
-    list, AnyLabel, Ciphertext, Concat, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
-    Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError,
-    PathSegment, Push, Reader, SegmentError, SequenceReader, Term, TermList, UnderContext,
-    UnsupportedShape, Visitor,
+    list, AnyLabel, Ciphertext, Concat, DeserializeLabel, Entry, EntryVisitor, Get, HCons, HList,
+    HNil, IntoLeaf, Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader,
+    Path, PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term, TermList,
+    Transcode, UnderContext, UnsupportedShape, Visitor,
 };
+/// The Rust type of one kind of value, such as `i32`, `String`, or an
+/// `Option` of one. A declaration states its plaintext as one:
+/// `ciphertext().of::<i32>()`. [`Ciphertext::try_from_leaf`] takes one as
+/// the type of its plaintext.
+pub use recipher_aead::plaintext::AsValueKind;
 
 use crate::SealedValue;
 

@@ -703,6 +703,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `passthrough()` field and a `json_tree()` field have no typed output,
     so a record or a sequence with either has none.
 
+- **A label is read back as the type of its declaration (#2196).** A
+  visitor that stores a label can give it back to `decrypt_typed`.
+  - `context::TenantId<T>` and `context::UniqueId<T>` implement
+    `output::DeserializeLabel`. The value is an integer, a
+    `NonEmpty<String>`, or a `NonEmpty<Vec<u8>>`.
+  - An integer reads back from any integer of the format in its range.
+    JSON has no width for an integer. So the JSON number `42` reads back
+    as a `TenantId<u32>` and as a `TenantId<u64>`.
+  - A label of borrowed text, such as `TenantId<NonEmpty<&str>>`, does
+    not read back. The compiler says to declare it as a
+    `NonEmpty<String>`.
+  - `output::Transcode` is re-exported from `recipher-aead`.
+  - `output::AsValueKind` is re-exported from `recipher-aead`. It names
+    the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
+    feature.
+
 ### Changed
 
 - **The `Debug` text of a term or a query shows none of its bytes.** No

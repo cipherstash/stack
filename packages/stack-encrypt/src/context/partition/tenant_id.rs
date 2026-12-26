@@ -200,6 +200,23 @@ where
     }
 }
 
+/// A tenant that is a label is read back from the form of its value,
+/// as a visitor stored it. See [`LabelValueFromForm`](crate::context::LabelValueFromForm)
+/// for the values that are read back.
+impl<T> crate::output::DeserializeLabel for TenantId<T>
+where
+    T: crate::context::LabelValueFromForm,
+{
+    fn deserialize_label<'de, DESERIALIZER>(
+        deserializer: DESERIALIZER,
+    ) -> Result<Self, DESERIALIZER::Error>
+    where
+        DESERIALIZER: serde::Deserializer<'de>,
+    {
+        T::deserialize_form(deserializer).map(Self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
