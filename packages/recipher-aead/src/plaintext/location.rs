@@ -32,8 +32,9 @@ pub enum Step {
 /// - which scalar a term belongs to. A term of `recipher-normalize` has
 ///   one.
 ///
-/// A location is not the labelled path of a declaration. That path is
-/// part of the encryption context. A location has positions. Its keys come from
+/// A location is not the labelled path of a declaration, an
+/// [`output::Path`](crate::output::Path). That path is part of the
+/// encryption context. A location has positions. Its keys come from
 /// the caller's data, so they can be user data. It is never stored.
 ///
 /// The `Display` of an error never shows a location, because map keys can

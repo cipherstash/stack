@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a path segment begins or ends with whitespace
+ --> tests/ui/output/path_segment_of_a_literal_that_breaks_the_rule.rs:6:28
+  |
+6 | const EMAIL: PathSegment = PathSegment::from_static("email ");
+  |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `EMAIL` failed here

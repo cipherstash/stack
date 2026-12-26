@@ -1,0 +1,22 @@
+error[E0283]: type annotations needed
+  --> tests/ui/output/label_of_a_type_that_is_twice_in_the_list.rs:20:37
+   |
+20 |     let _tenant: &TenantId = stored.label();
+   |                                     ^^^^^ cannot infer type of the type parameter `PLACE` declared on the method `label`
+   |
+   = note: multiple `impl`s satisfying `HCons<TenantId, HCons<TenantId, HNil>>: Get<TenantId, _>` found in the `recipher_aead` crate:
+           - impl<HEAD, TAIL, ITEM, PLACE> Get<ITEM, output::hlist::place::There<PLACE>> for HCons<HEAD, TAIL>
+             where TAIL: Get<ITEM, PLACE>;
+           - impl<ITEM, TAIL> Get<ITEM, output::hlist::place::Here> for HCons<ITEM, TAIL>;
+note: required by a bound in `Encrypted::<CIPHERTEXT, TERMS, LABELS>::label`
+  --> src/output/shape.rs
+   |
+   |     pub fn label<LABEL, PLACE>(&self) -> &LABEL
+   |            ----- required by a bound in this associated function
+   |     where
+   |         LABELS: Get<LABEL, PLACE>,
+   |                 ^^^^^^^^^^^^^^^^^ required by this bound in `Encrypted::<CIPHERTEXT, TERMS, LABELS>::label`
+help: consider specifying the generic arguments
+   |
+20 |     let _tenant: &TenantId = stored.label::<TenantId, PLACE>();
+   |                                          +++++++++++++++++++
