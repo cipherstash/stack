@@ -1,0 +1,35 @@
+error[E0308]: mismatched types
+  --> tests/ui/typed_output_order_item_follows_the_plaintext.rs:14:65
+   |
+14 |       let _: Encrypted<Option<u32>, HList![OreTerm<u32>], HNil> = ciphertext()
+   |  ____________--------------------------------------------------___^
+   | |            |
+   | |            expected due to this
+15 | |         .of::<Option<u32>>()
+16 | |         .index(ore::<u32>())
+17 | |         .path(segment!("age"))
+...  |
+20 | |         .await
+21 | |         .unwrap();
+   | |_________________^ expected `OreTerm<u32>`, found `Option<OreTerm<u32>>`
+   |
+   = note: expected struct `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<Option<u32>, SealedValue>, HCons<OreTerm<u32>, HNil>>`
+              found struct `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<Option<u32>, SealedValue>, HCons<Option<OreTerm<u32>>, HNil>>`
+
+error[E0308]: mismatched types
+  --> tests/ui/typed_output_order_item_follows_the_plaintext.rs:22:65
+   |
+22 |       let _: Encrypted<u32, HList![Option<OreTerm<u32>>], HNil> = ciphertext()
+   |  ____________--------------------------------------------------___^
+   | |            |
+   | |            expected due to this
+23 | |         .of::<u32>()
+24 | |         .index(ore::<u32>())
+25 | |         .path(segment!("age"))
+...  |
+28 | |         .await
+29 | |         .unwrap();
+   | |_________________^ expected `Option<OreTerm<u32>>`, found `OreTerm<u32>`
+   |
+   = note: expected struct `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<u32, SealedValue>, HCons<Option<OreTerm<u32>>, HNil>>`
+              found struct `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<u32, SealedValue>, HCons<OreTerm<u32>, HNil>>`

@@ -1,0 +1,28 @@
+error[E0277]: the list has no item of the type `OreTerm<std::string::String>`
+ --> tests/ui/typed_output_term_not_in_its_list.rs:8:38
+  |
+8 |     let _: &OreTerm<String> = stored.term();
+  |                                      ^^^^ no item of the type `OreTerm<std::string::String>` in this list
+  |
+  = help: the trait `Get<OreTerm<std::string::String>, _>` is not implemented for `HNil`
+  = note: an item is found by its type, so the list needs one item of the type `OreTerm<std::string::String>`
+help: the following other types implement trait `Get<ITEM, PLACE>`
+ --> $WORKSPACE/packages/recipher-aead/src/output/hlist.rs
+  |
+  |   impl<ITEM, TAIL> Get<ITEM, place::Here> for HCons<ITEM, TAIL> {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `HCons<ITEM, TAIL>` implements `Get<ITEM, recipher_aead::output::hlist::place::Here>`
+...
+  | / impl<HEAD, TAIL: Get<ITEM, PLACE>, ITEM, PLACE> Get<ITEM, place::There<PLACE>>
+  | |     for HCons<HEAD, TAIL>
+  | |_________________________^ `HCons<HEAD, TAIL>` implements `Get<ITEM, recipher_aead::output::hlist::place::There<PLACE>>`
+  = note: required for `HCons<MatchTerms<MatchIndex>, HNil>` to implement `Get<OreTerm<std::string::String>, recipher_aead::output::hlist::place::There<_>>`
+  = note: 1 redundant requirement hidden
+  = note: required for `HCons<EqualityTerm, HCons<MatchTerms<MatchIndex>, HNil>>` to implement `Get<OreTerm<std::string::String>, recipher_aead::output::hlist::place::There<recipher_aead::output::hlist::place::There<_>>>`
+note: required by a bound in `recipher_aead::output::shape::Encrypted::<CIPHERTEXT, TERMS, LABELS>::term`
+ --> $WORKSPACE/packages/recipher-aead/src/output/shape.rs
+  |
+  |     pub fn term<TERM, PLACE>(&self) -> &TERM
+  |            ---- required by a bound in this associated function
+  |     where
+  |         TERMS: Get<TERM, PLACE>,
+  |                ^^^^^^^^^^^^^^^^ required by this bound in `Encrypted::<CIPHERTEXT, TERMS, LABELS>::term`
