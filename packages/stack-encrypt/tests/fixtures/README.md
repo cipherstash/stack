@@ -106,8 +106,9 @@ for a plain label segment, read by the Rust, derive and Go tests.
 
 `path_segments.json` is the rule for a path segment: text that is not
 empty, has no control character, and does not begin or end with
-whitespace. The data form of a declaration and `segment!` each read it in
-their tests.
+whitespace. The test of the data form of a declaration reads it. The data
+form and `segment!` call one function for the rule, `SegmentError::for_text`
+of `recipher-aead`.
 
 # Query fixture: `query_operators.json`
 

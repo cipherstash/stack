@@ -682,7 +682,8 @@ impl FieldAttrs {
 ///
 /// The derive applies the rule to a `scope`, to an `identity`, and to the
 /// name of a field that it takes as a segment. `segment!` does not apply
-/// it: `segment!` applies the rule of a path segment, in `segment.rs`.
+/// it: `segment!` applies the rule of a path segment, the function
+/// `SegmentError::for_text` of `recipher-aead`.
 pub(crate) fn is_plain_segment(text: &str) -> bool {
     const INVISIBLE: &[char] = &[
         '\u{00AD}', '\u{061C}', '\u{180E}', '\u{200B}', '\u{200C}', '\u{200D}', '\u{200E}',

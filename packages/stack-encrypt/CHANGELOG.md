@@ -694,6 +694,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     The new `context::SegmentError` (with the `dynamic` feature) is that
     rule. The new `dynamic::PathError` says why a list of segments is not
     a path: it has no segment, or a segment breaks the rule.
+  - The rule has one copy, `SegmentError::for_text` in
+    `recipher_aead::output`. `context::SegmentError` is a re-export of
+    that type. `segment!` calls the rule in a `const` item, so a refused
+    literal is a compile error with the message of the rule. The data form
+    calls the same function. The derive crate has no copy of the rule.
   - The key descriptor does not change. The descriptor prints some text as
     `b64:` and the base64 of the text, for a segment as for any text piece
     of a context. So the path `users`, then `2fa_secret`, has the
