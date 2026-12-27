@@ -1,7 +1,8 @@
 //! `StoredAs`: the type that a value is stored as.
 //!
-//! A derived newtype is stored as the type inside it. The unit tests of
-//! `plaintext::stored` test the types of this crate.
+//! A derived newtype is stored as the type inside it, and a derived
+//! fieldless enum as a `u32`. The unit tests of `plaintext::stored` test
+//! the types of this crate.
 
 use recipher_aead::plaintext::{AsValueKind, MaybeNull, NeverNull, StoredAs, ValueKind};
 use recipher_aead::{Encrypt, OwnedFrame};
@@ -55,5 +56,61 @@ mod given_a_derived_newtype {
                 "a newtype should encrypt as the kind of the type inside it"
             );
         }
+    }
+}
+
+#[derive(Encrypt)]
+enum Status {
+    Active,
+    Closed,
+}
+
+mod given_a_derived_fieldless_enum {
+    use super::*;
+
+    #[test]
+    fn is_stored_as_a_u32() {
+        stored_as::<Status, u32, NeverNull>();
+        stored_as::<&Status, u32, NeverNull>();
+        stored_as::<Option<Status>, u32, MaybeNull>();
+
+        for (found, stated) in [
+            kinds::<u32, _>(Status::Active),
+            kinds::<u32, _>(&Status::Closed),
+        ] {
+            assert_eq!(
+                found,
+                Some(stated),
+                "a fieldless enum should encrypt as a `u32`"
+            );
+        }
+    }
+}
+
+mod given_a_fieldless_enum_beside_a_local_type_named_u32 {
+    use super::*;
+
+    /// A local type that shadows the name `u32`. The derive names the
+    /// primitive by its full path, so the enum is still stored as a `u32`.
+    #[allow(non_camel_case_types, dead_code)]
+    type u32 = u64;
+
+    #[derive(Encrypt)]
+    enum Shadowed {
+        Active,
+        Closed,
+    }
+
+    #[test]
+    fn is_stored_as_the_primitive_u32() {
+        stored_as::<Shadowed, ::core::primitive::u32, NeverNull>();
+        stored_as::<&Shadowed, ::core::primitive::u32, NeverNull>();
+        let (found, stated) = kinds::<::core::primitive::u32, _>(Shadowed::Closed);
+        assert_eq!(
+            found,
+            Some(stated),
+            "a fieldless enum beside a local `u32` should encrypt as the primitive `u32`"
+        );
+        let _ = Shadowed::Active;
     }
 }

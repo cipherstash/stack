@@ -52,6 +52,10 @@
   `recipher-aead` replaced the constant with `EncryptNull::SEALED_NULL`. Before, the derive wrote `NULL_TYPE` twice, in the impl for the type and in the impl for a borrow of it. It now writes one impl of `EncryptNull`, for the type. A borrow takes the answer of the type from `recipher-aead`. A newtype has its inner type's `SEALED_NULL`, and its impl bounds the inner type on `EncryptNull` and on nothing else. A fieldless enum has the typed null of `ValueKind::UInt32`, the same typed null as before. A struct and a recursive newtype keep the default, `SealedNull::Plain`: the null leaf.
   The ciphertext of a derived type does not change.
 
+### Added
+
+- `#[derive(Encrypt)]` on a fieldless enum also writes `recipher_aead::plaintext::StoredAs<u32>`, for the type and for a borrow of it, with `Null = NeverNull` (#2207). A declaration that states a `u32` plaintext takes the enum, as the enum is sealed as its `u32` discriminant. The impl names the primitive as `::core::primitive::u32`, so a local type named `u32` does not change it.
+
 ### Changed
 
 - `#[derive(Decrypt)]` on a struct gives `None` for a missing field of an `Option` type (#2126). Before, the derived code refused every missing field with `DecodeError::MissingField`, a field of an `Option` type included. A missing field of another type is still refused. The next entry says how a newtype reads one.
