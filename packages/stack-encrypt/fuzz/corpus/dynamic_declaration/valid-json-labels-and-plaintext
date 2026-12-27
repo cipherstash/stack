@@ -1,0 +1,1 @@
+0{"ciphertext":{"path":{"label":["users","email"]},"partition":{"label":{"tenant_id":42}},"bind":{"unique_id":"row-7"},"plaintext":{"kind":"string"}}}

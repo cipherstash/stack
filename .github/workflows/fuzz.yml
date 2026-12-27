@@ -136,6 +136,7 @@ jobs:
           - { task: "fuzz:label-parse", slug: label-parse }
           - { task: "fuzz:ciphertext-decode", slug: ciphertext-decode }
           - { task: "fuzz:label-value", slug: label-value }
+          - { task: "fuzz:dynamic-declaration", slug: dynamic-declaration }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:
@@ -185,6 +186,7 @@ jobs:
           - { task: "fuzz:label-parse", slug: label-parse, dir: packages/stack-encrypt, target: label_parse }
           - { task: "fuzz:ciphertext-decode", slug: ciphertext-decode, dir: packages/stack-encrypt, target: ciphertext_decode }
           - { task: "fuzz:label-value", slug: label-value, dir: packages/stack-encrypt, target: label_value }
+          - { task: "fuzz:dynamic-declaration", slug: dynamic-declaration, dir: packages/stack-encrypt, target: dynamic_declaration }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
         with:

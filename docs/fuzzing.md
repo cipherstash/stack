@@ -32,6 +32,7 @@ Current targets:
 | `fuzz:label-parse`   | `stack-encrypt` | `label_parse`       | `Label::parse` and `Label::new`, which read a binding's names and a context field's value: a label renders back to the text it was read from, and a refusal names a segment that shows its reason |
 | `fuzz:ciphertext-decode` | `stack-encrypt` | `ciphertext_decode` | `recipher_frame::decode_ciphertext`, the transport decoder of a ciphertext tree, with its label nodes: an accepted tree is written back as the same bytes, and the value of each label is read as decryption reads it |
 | `fuzz:label-value` | `stack-encrypt` | `label_value` | the reader of a label's value (`context::fuzz_value_in`, behind the `fuzz` feature): a value it reads is written to a frame and read back as itself |
+| `fuzz:dynamic-declaration` | `stack-encrypt` | `dynamic_declaration` | `dynamic::DynamicDeclaration`, a dynamic declaration that a language SDK sends, as JSON or as a transport frame (the first byte picks the form): what it reads is written to a frame and read back as itself, and to JSON when it was read from JSON |
 
 Each target is a few lines — `libfuzzer-sys` hands a `&str` (or `&[u8]`
 for the byte decoders) to the parser via the `arbitrary` crate:
