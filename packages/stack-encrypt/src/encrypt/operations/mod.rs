@@ -45,6 +45,8 @@ pub use json::{DocumentText, DocumentValue};
 pub use json_query::JsonTreeQuery;
 #[doc(hidden)]
 pub use json_query::{JsonTreeOperator, JsonTreeQueryValue, PathText, QuerySink};
+#[cfg(feature = "dynamic")]
+pub(crate) use order::OrderScheme;
 pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 #[doc(hidden)]
 pub use order::{OrderValueOf, QueryValueOf};

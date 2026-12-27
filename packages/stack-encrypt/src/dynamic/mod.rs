@@ -121,6 +121,7 @@ mod target;
 mod term;
 #[cfg(test)]
 mod test_frame;
+mod typed_output;
 pub mod value;
 
 /// The document a `json` field's value holds, as [`read_json`] returns it:
@@ -128,6 +129,8 @@ pub mod value;
 /// the engine through this module.
 pub use crate::index::json::JsonPlaintext;
 pub use context::{borrowed, context};
+#[doc(hidden)]
+pub use declaration::LabelForm;
 pub use declaration::{DynamicCiphertext, DynamicDeclaration, DynamicValue, NotDynamic, PathError};
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};
@@ -144,6 +147,7 @@ pub use record::planned::{DynamicQuery, FieldHandle, Planned, QueryPlan, QueryVa
 pub use record::{FieldPlan, NullMode, Output, Plan};
 pub use target::{NoTargets, TargetDescriptor, TargetError, TargetOptions, TargetResolver};
 pub use term::{term, TermBytes};
+pub use typed_output::{DynamicLabel, DynamicTerm, OrderTerms};
 
 /// vitaminc's value model, the sinks and scalar types a value describes
 /// itself through. A binding implements [`Encrypt`](crate::Encrypt) for its

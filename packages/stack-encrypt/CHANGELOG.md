@@ -746,6 +746,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
 
+- **A dynamic declaration returns the typed output (#2210).** These items
+  are in the `dynamic` feature.
+  - A term of the dynamic output is a `dynamic::DynamicTerm`, with the
+    real term inside. An order term has an `OrderTerms`, with one variant
+    for each type that an order index takes. A label is a
+    `dynamic::DynamicLabel`: `Tenant` or `Unique`. All three enums are
+    `#[non_exhaustive]`.
+  - The value of a label of the dynamic output serializes as the value of
+    the same label of a static declaration does, in every format. A
+    visitor writes `7` to JSON for the tenant 7, from a `TenantId<u32>`
+    and from a `TenantId<DynamicValue>`.
+
 ### Changed
 
 - **The `Debug` text of a term or a query shows none of its bytes.** No

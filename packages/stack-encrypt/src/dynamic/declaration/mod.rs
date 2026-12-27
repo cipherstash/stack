@@ -25,6 +25,8 @@ pub use ciphertext::DynamicCiphertext;
 pub use path::PathError;
 pub use serialize::NotDynamic;
 pub use value::DynamicValue;
+#[doc(hidden)]
+pub use value::LabelForm;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
