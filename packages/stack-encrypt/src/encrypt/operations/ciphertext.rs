@@ -416,7 +416,6 @@ where
         K: 'static,
         Self::Output: MaybeSend + 'a,
     {
-        let CiphertextStaged(plaintext) = staged;
         let EnclosingContext {
             context,
             path,
@@ -424,26 +423,14 @@ where
             ..
         } = enclosing;
         let path = path.into_stored_path();
-        Under::new(context)
-            .map(|under| {
-                seal_pending(
-                    cipher,
-                    CipherText::Single(plaintext),
-                    under.aad,
-                    under.descriptor,
-                )
-                .under_context(under.context.clone(), under.context)
-                .try_map(move |sealed| match sealed {
-                    // The sink took only a value of `T`, so the leaf of
-                    // the seal has the length of `T`. A refusal here is a
-                    // fault of the engine.
-                    CipherText::Single(scalar) => crate::output::Ciphertext::try_from_leaf(scalar)
-                        .map(|scalar| Encrypted::from_parts(scalar, path, HNil, labels))
-                        .map_err(|_| refusal::Error::Internal.into()),
-                    _ => Err(refusal::Error::Internal.into()),
-                })
+        self.seal_scalar(staged, cipher, context)
+            .try_map(move |scalar| {
+                // The sink took only a value of `T`, so the leaf has the
+                // length of `T`. A refusal here is a fault of the engine.
+                crate::output::Ciphertext::try_from_leaf(scalar)
+                    .map(|scalar| Encrypted::from_parts(scalar, path, HNil, labels))
+                    .map_err(|_| refusal::Error::Internal.into())
             })
-            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -466,11 +453,73 @@ where
         K: 'a,
     {
         let (sealed, path, HNil, labels) = stored.into_parts();
-        Under::new(outer.with_typed_labels_read(path, labels.into_contexts()))
+        self.open_scalar(
+            sealed.into_leaf(),
+            cipher,
+            outer.with_typed_labels_read(path, labels.into_contexts()),
+        )
+    }
+}
+
+/// The steps of the typed route that do not depend on the plaintext. The
+/// typed routes of a static and of a dynamic declaration both call them.
+/// So the two seal under the same descriptor and AAD, and make the same key
+/// requests.
+impl<T> Ciphertext<T> {
+    /// The leaf that `staged` seals into, under the context of `outer`.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of the context, before any key request. See `Under::new`.
+    pub(crate) fn seal_scalar<'a, K>(
+        self,
+        staged: CiphertextStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, SealedValue, K>
+    where
+        K: 'static,
+    {
+        let CiphertextStaged(plaintext) = staged;
+        Under::new(outer)
+            .map(|under| {
+                seal_pending(
+                    cipher,
+                    CipherText::Single(plaintext),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
+                .try_map(|sealed| match sealed {
+                    CipherText::Single(scalar) => Ok(scalar),
+                    // One plaintext seals into one leaf.
+                    _ => Err(refusal::Error::Internal.into()),
+                })
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+
+    /// The plaintext of `sealed`, opened under the context of `outer`.
+    /// `outer` has each label of the typed output read already.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of the context and of each label, before any key
+    /// request. See `Under::new`.
+    pub(crate) fn open_scalar<'a, K>(
+        self,
+        sealed: SealedValue,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        Under::new(outer)
             .map(|under| {
                 open_plaintext_pending(
                     cipher.clone(),
-                    CipherText::Single(sealed.into_leaf()),
+                    CipherText::Single(sealed),
                     under.aad,
                     under.descriptor,
                 )

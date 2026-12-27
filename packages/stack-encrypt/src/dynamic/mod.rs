@@ -147,7 +147,7 @@ pub use record::planned::{DynamicQuery, FieldHandle, Planned, QueryPlan, QueryVa
 pub use record::{FieldPlan, NullMode, Output, Plan};
 pub use target::{NoTargets, TargetDescriptor, TargetError, TargetOptions, TargetResolver};
 pub use term::{term, TermBytes};
-pub use typed_output::{DynamicLabel, DynamicTerm, OrderTerms};
+pub use typed_output::{DynamicEncrypted, DynamicLabel, DynamicOutput, DynamicTerm, OrderTerms};
 
 /// vitaminc's value model, the sinks and scalar types a value describes
 /// itself through. A binding implements [`Encrypt`](crate::Encrypt) for its

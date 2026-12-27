@@ -8,6 +8,7 @@ use crate::context::{
     labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, SegmentError,
     PATH,
 };
+use crate::error::refusal;
 
 /// The paths of a context, as a list of segments: one segment or more,
 /// each of them a segment by the rule of [`PathSegment`](crate::context::PathSegment). `segment!`
@@ -72,6 +73,19 @@ pub enum PathError {
 impl From<Paths> for Vec<String> {
     fn from(paths: Paths) -> Self {
         paths.0
+    }
+}
+
+impl Paths {
+    /// These segments as the path that a typed output stores.
+    ///
+    /// # Errors
+    ///
+    /// [`refusal::Error::Internal`] when a segment breaks the rule of a
+    /// segment. `Paths` checks each segment with the same rule when it is
+    /// made, so this refusal is a fault of this crate.
+    pub(super) fn to_output_path(&self) -> Result<crate::output::Path, refusal::Error> {
+        crate::output::Path::from_texts(self.0.clone()).map_err(|_| refusal::Error::Internal)
     }
 }
 

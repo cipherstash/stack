@@ -34,10 +34,10 @@ mod sequence;
 #[doc(hidden)]
 pub use crate::index::matching::MatchText;
 pub use crate::index::matching::{downcase, matching, short_words, MatchIndex, TokenFilter};
-#[cfg(feature = "dynamic")]
-pub(crate) use ciphertext::CiphertextSink;
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
+#[cfg(feature = "dynamic")]
+pub(crate) use ciphertext::{CiphertextSink, CiphertextStaged};
 pub use equality::equality;
 pub use json::json_tree;
 #[doc(hidden)]

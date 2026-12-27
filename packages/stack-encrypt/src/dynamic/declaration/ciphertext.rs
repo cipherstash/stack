@@ -16,13 +16,15 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
+use crate::dynamic::DynamicLabel;
 use crate::encrypt::operations::CiphertextSink;
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
     EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, StatedPlaintext, Unstated,
 };
-use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
+use crate::error::refusal::{self, Reason};
+use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 
 /// A ciphertext and its context, as data.
 ///
@@ -164,6 +166,51 @@ impl DynamicCiphertext {
             .map_or(StatedPlaintext::of::<Unstated>(), DynamicPlaintext::stated)
     }
 
+    /// The plaintext, the stored path, and the labels of a typed output of
+    /// this data.
+    ///
+    /// The path is stored when it is labelled. The labels are the labelled
+    /// partition, then the labelled bind, in the order of a static
+    /// declaration. For the data
+    /// `{ "path": { "label": ["users", "email"] }, "partition": { "label": { "tenant_id": 42 } } }`,
+    /// the path is `users`, `email`. The one label is `TenantId(42)`.
+    ///
+    /// # Errors
+    ///
+    /// `no_plaintext` when this data states no plaintext. Only a stated
+    /// plaintext gives a typed output.
+    pub(super) fn output_parts(
+        &self,
+    ) -> Result<(DynamicPlaintext, crate::output::Path, Vec<DynamicLabel>), Error> {
+        let plaintext = self.typed_plaintext()?;
+        let path = match &self.path {
+            MaybeLabelled::Label(Labelled(paths)) => paths.to_output_path()?,
+            MaybeLabelled::Plain(_) => crate::output::Path::default(),
+        };
+        let partition = match &self.partition {
+            Some(MaybeLabelled::Label(Labelled(partition))) => {
+                Some(DynamicLabel::Tenant(partition.clone()))
+            }
+            _ => None,
+        };
+        let bind = match &self.bind {
+            Some(MaybeLabelled::Label(Labelled(bind))) => Some(DynamicLabel::Unique(bind.clone())),
+            _ => None,
+        };
+        Ok((plaintext, path, partition.into_iter().chain(bind).collect()))
+    }
+
+    /// The plaintext of a typed output of this data.
+    ///
+    /// # Errors
+    ///
+    /// `no_plaintext` when this data states no plaintext. Only a stated
+    /// plaintext gives a typed output.
+    pub(super) fn typed_plaintext(&self) -> Result<DynamicPlaintext, Error> {
+        self.plaintext
+            .ok_or_else(|| refusal::Error::bad_plan(Reason::NoPlaintext).into())
+    }
+
     /// The ciphertext inside, and `outer` with the context of this data
     /// added.
     ///
@@ -171,7 +218,7 @@ impl DynamicCiphertext {
     /// Rust. The adapters run in the order that Rust allows. The bind is
     /// outside the partition. The partition is outside the paths.
     /// Encryption calls it, and so does the data of a declaration.
-    fn inside(self, outer: OuterContext) -> (Ciphertext, OuterContext) {
+    pub(super) fn inside(self, outer: OuterContext) -> (Ciphertext, OuterContext) {
         let outer = match self.bind {
             Some(bind) => Bind((), bind).inside(outer).1,
             None => outer,

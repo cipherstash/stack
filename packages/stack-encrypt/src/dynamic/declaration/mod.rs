@@ -13,6 +13,7 @@ mod maybe_labelled;
 mod path;
 mod plaintext;
 mod serialize;
+mod typed;
 mod value;
 
 use recipher_aead::decrypt::Either;

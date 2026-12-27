@@ -208,10 +208,10 @@ back as another value.
 //! ```
 
 pub use recipher_aead::output::{
-    list, AnyLabel, Ciphertext, Concat, DeserializeLabel, Entry, EntryVisitor, Get, HCons, HList,
-    HNil, IntoLeaf, Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader,
-    Path, PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term, TermList,
-    Transcode, UnderContext, UnsupportedShape, Visitor,
+    list, AnyLabel, Ciphertext, CiphertextOfKind, Concat, DeserializeLabel, Entry, EntryVisitor,
+    Get, HCons, HList, HNil, IntoLeaf, Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor,
+    OutputsReader, Path, PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term,
+    TermList, Transcode, Tree, UnderContext, UnsupportedShape, Visitor,
 };
 /// The Rust type of one kind of value, such as `i32`, `String`, or an
 /// `Option` of one. A declaration states its plaintext as one:

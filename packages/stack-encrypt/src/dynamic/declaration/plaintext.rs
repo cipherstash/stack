@@ -1,6 +1,7 @@
 //! The plaintext that the ciphertext of a dynamic declaration states:
 //! [`DynamicPlaintext`].
 
+use recipher_aead::output::{CiphertextOfKind, SealedLeaf};
 use recipher_aead::plaintext::ValueKind;
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +40,34 @@ impl DynamicPlaintext {
     /// The plaintext that this data states.
     pub(super) fn stated(self) -> StatedPlaintext {
         StatedPlaintext::of_kind(self.kind, self.nullable)
+    }
+
+    /// `leaf` as a ciphertext of this plaintext, after the check of its
+    /// length. A typed output of the data stores it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of `LEAF` if this plaintext never seals a leaf of
+    /// that length. The sink of the data took a value of this plaintext
+    /// alone, so the error is a fault of the engine.
+    pub(super) fn ciphertext_of<LEAF>(
+        self,
+        leaf: LEAF,
+    ) -> Result<CiphertextOfKind<LEAF>, LEAF::Error>
+    where
+        LEAF: SealedLeaf,
+    {
+        if self.nullable {
+            CiphertextOfKind::try_from_nullable_leaf(leaf, self.kind)
+        } else {
+            CiphertextOfKind::try_from_leaf(leaf, self.kind)
+        }
+    }
+
+    /// Whether `ciphertext` is a ciphertext of this plaintext: the same
+    /// kind, and null or not as this plaintext is.
+    pub(super) fn states<LEAF>(self, ciphertext: &CiphertextOfKind<LEAF>) -> bool {
+        ciphertext.kind() == self.kind && ciphertext.is_nullable() == self.nullable
     }
 }
 
