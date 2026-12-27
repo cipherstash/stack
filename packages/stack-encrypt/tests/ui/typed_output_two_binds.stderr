@@ -1,0 +1,32 @@
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<UniqueId<u64>>>` does not take a bind
+  --> tests/ui/typed_output_two_binds.rs:11:10
+   |
+11 |         .bind(label(UniqueId(8u64)));
+   |          ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<UniqueId<u64>>>`
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
+   = help: the following other types implement trait `BindDeclaration`:
+             Partition<A, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>: BindDeclaration` trivially holds
+   |
+ 9 -         .path(segment!("users"))
+10 -         .bind(label(UniqueId(7u64)))
+ 9 +         .path(segment!("users"))
+   |

@@ -1,0 +1,24 @@
+error[E0277]: `TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u64>, stack_encrypt::context::PathSegment>, Labelled<Given<UniqueId<u64>>>>, FakeDataKeySource, (), NotGiven<(UniqueId<u64>, ())>>` is not a future
+  --> tests/ui/typed_call_needs_its_given_value.rs:16:10
+   |
+16 |         .await;
+   |          ^^^^^ `TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u64>, stack_encrypt::context::PathSegment>, Labelled<Given<UniqueId<u64>>>>, FakeDataKeySource, (), NotGiven<(UniqueId<u64>, ())>>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u64>, stack_encrypt::context::PathSegment>, Labelled<Given<UniqueId<u64>>>>, FakeDataKeySource, (), NotGiven<(UniqueId<u64>, ())>>`
+   = note: TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u64>, stack_encrypt::context::PathSegment>, Labelled<Given<UniqueId<u64>>>>, FakeDataKeySource, (), NotGiven<(UniqueId<u64>, ())>> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedEncryptCall<'_, DECLARATION, K, PARTITIONS, BINDS>`
+  --> src/encrypt/typed/call.rs
+   |
+   | / impl<'a, DECLARATION, K, PARTITIONS, BINDS> IntoFuture
+   | |     for TypedEncryptCall<'a, DECLARATION, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: EncryptOutputFold<HNil, HNil, (PARTITIONS, BINDS)>,
+   | |     DECLARATION::Output: MaybeSend + 'a,
+   | |     K: 'static,
+   | |     Pending<'a, DECLARATION::Output, K>: IntoFuture,
+   | |____________________________________________________^
+help: remove the `.await`
+   |
+16 -         .await;
+16 +         ;
+   |

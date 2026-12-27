@@ -1,0 +1,191 @@
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` has no typed output
+  --> tests/ui/typed_call_of_an_unstated_declaration.rs:11:13
+   |
+11 |       let _ = ciphertext()
+   |  _____________^
+12 | |         .path(segment!("users"))
+13 | |         .encrypt(7u64, &keyset)
+   | |_______________________________^ the declaration has no typed output
+   |
+   = help: the trait `DeclaredOutput<HNil, HNil>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   = note: a ciphertext has a typed output only when it states its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null
+   = note: an index, a record, and a sequence have no typed output
+   = note: `encrypt` and `decrypt` take a declaration with no typed output
+help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`
+  --> src/encrypt/typed/adapters.rs
+   |
+   | / impl<INNER, SEGMENT, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Path<INNER, SEGMENT>
+   | | where
+   | |     SEGMENT: PathLabels,
+   | |     SEGMENT::Segments: Concat<PATH>,
+   | |     INNER: DeclaredOutput<Concatenated<SEGMENT::Segments, PATH>, LABELS>,
+   | |_________________________________________________________________________^ `stack_encrypt::encrypt::Path<INNER, SEGMENT>`
+...
+   | / impl<INNER, PARTITION, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Partition<INNER, PARTITION>
+   | | where
+   | |     PARTITION: OutputLabels,
+   | |     PARTITION::Labels: Concat<LABELS>,
+   | |     INNER: DeclaredOutput<PATH, Concatenated<PARTITION::Labels, LABELS>>,
+   | |_________________________________________________________________________^ `Partition<INNER, PARTITION>`
+...
+   | / impl<INNER, BIND, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Bind<INNER, BIND>
+   | | where
+   | |     BIND: OutputLabels,
+   | |     BIND::Labels: Concat<LABELS>,
+   | |     INNER: DeclaredOutput<PATH, Concatenated<BIND::Labels, LABELS>>,
+   | |____________________________________________________________________^ `stack_encrypt::encrypt::Bind<INNER, BIND>`
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `DeclaredOutput<HNil, HNil>`
+note: required by a bound in `EncryptCall::<'a, D, K, <D as Declaration>::GivenPartitions, <D as Declaration>::GivenBinds>::typed`
+  --> src/encrypt/call.rs
+   |
+   |     pub fn typed(
+   |            ----- required by a bound in this associated function
+...
+   |         D: crate::encrypt::DeclaredOutput<crate::output::HNil, crate::output::HNil>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, <D as Declaration>::GivenPartitions, <D as Declaration>::GivenBinds>::typed`
+
+error[E0277]: `TypedEncryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, FakeDataKeySource, (), ()>` is not a future
+  --> tests/ui/typed_call_of_an_unstated_declaration.rs:15:10
+   |
+15 |         .await;
+   |          ^^^^^ `TypedEncryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, FakeDataKeySource, (), ()>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedEncryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, FakeDataKeySource, (), ()>`
+   = note: TypedEncryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, FakeDataKeySource, (), ()> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedEncryptCall<'_, DECLARATION, K, PARTITIONS, BINDS>`
+  --> src/encrypt/typed/call.rs
+   |
+   | / impl<'a, DECLARATION, K, PARTITIONS, BINDS> IntoFuture
+   | |     for TypedEncryptCall<'a, DECLARATION, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: EncryptOutputFold<HNil, HNil, (PARTITIONS, BINDS)>,
+   | |     DECLARATION::Output: MaybeSend + 'a,
+   | |     K: 'static,
+   | |     Pending<'a, DECLARATION::Output, K>: IntoFuture,
+   | |____________________________________________________^
+help: remove the `.await`
+   |
+15 -         .await;
+15 +         ;
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` has no typed output
+  --> tests/ui/typed_call_of_an_unstated_declaration.rs:21:10
+   |
+21 |         .decrypt_typed(stored, cipher)
+   |          ^^^^^^^^^^^^^ the declaration has no typed output
+   |
+   = help: the trait `DeclaredOutput<HNil, HNil>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   = note: a ciphertext has a typed output only when it states its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null
+   = note: an index, a record, and a sequence have no typed output
+   = note: `encrypt` and `decrypt` take a declaration with no typed output
+help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`
+  --> src/encrypt/typed/adapters.rs
+   |
+   | / impl<INNER, SEGMENT, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Path<INNER, SEGMENT>
+   | | where
+   | |     SEGMENT: PathLabels,
+   | |     SEGMENT::Segments: Concat<PATH>,
+   | |     INNER: DeclaredOutput<Concatenated<SEGMENT::Segments, PATH>, LABELS>,
+   | |_________________________________________________________________________^ `stack_encrypt::encrypt::Path<INNER, SEGMENT>`
+...
+   | / impl<INNER, PARTITION, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Partition<INNER, PARTITION>
+   | | where
+   | |     PARTITION: OutputLabels,
+   | |     PARTITION::Labels: Concat<LABELS>,
+   | |     INNER: DeclaredOutput<PATH, Concatenated<PARTITION::Labels, LABELS>>,
+   | |_________________________________________________________________________^ `Partition<INNER, PARTITION>`
+...
+   | / impl<INNER, BIND, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Bind<INNER, BIND>
+   | | where
+   | |     BIND: OutputLabels,
+   | |     BIND::Labels: Concat<LABELS>,
+   | |     INNER: DeclaredOutput<PATH, Concatenated<BIND::Labels, LABELS>>,
+   | |____________________________________________________________________^ `stack_encrypt::encrypt::Bind<INNER, BIND>`
+
+error[E0308]: mismatched types
+  --> tests/ui/typed_call_of_an_unstated_declaration.rs:21:24
+   |
+21 |         .decrypt_typed(stored, cipher)
+   |          ------------- ^^^^^^ expected `Encrypted<Ciphertext<Unstated, ...>>`, found `Encrypted<Ciphertext<u64, SealedValue>>`
+   |          |
+   |          arguments to this method are incorrect
+   |
+   = note: expected struct `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<Unstated, SealedValue>>`
+              found struct `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<u64, SealedValue>>`
+note: method defined here
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt_typed<'a, T, K>(
+   |        ^^^^^^^^^^^^^
+
+error[E0277]: `stack_encrypt::encrypt::Ciphertext` has no typed output
+  --> tests/ui/typed_call_of_an_unstated_declaration.rs:19:29
+   |
+19 |       let _: Result<u64, _> = ciphertext()
+   |  _____________________________^
+20 | |         .path(segment!("users"))
+21 | |         .decrypt_typed(stored, cipher)
+   | |______________________________________^ the declaration has no typed output
+   |
+   = help: the trait `DeclaredOutput<HNil, HNil>` is not implemented for `stack_encrypt::encrypt::Ciphertext`
+   = note: a ciphertext has a typed output only when it states its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null
+   = note: an index, a record, and a sequence have no typed output
+   = note: `encrypt` and `decrypt` take a declaration with no typed output
+help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`
+  --> src/encrypt/typed/adapters.rs
+   |
+   | / impl<INNER, SEGMENT, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Path<INNER, SEGMENT>
+   | | where
+   | |     SEGMENT: PathLabels,
+   | |     SEGMENT::Segments: Concat<PATH>,
+   | |     INNER: DeclaredOutput<Concatenated<SEGMENT::Segments, PATH>, LABELS>,
+   | |_________________________________________________________________________^ `stack_encrypt::encrypt::Path<INNER, SEGMENT>`
+...
+   | / impl<INNER, PARTITION, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Partition<INNER, PARTITION>
+   | | where
+   | |     PARTITION: OutputLabels,
+   | |     PARTITION::Labels: Concat<LABELS>,
+   | |     INNER: DeclaredOutput<PATH, Concatenated<PARTITION::Labels, LABELS>>,
+   | |_________________________________________________________________________^ `Partition<INNER, PARTITION>`
+...
+   | / impl<INNER, BIND, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Bind<INNER, BIND>
+   | | where
+   | |     BIND: OutputLabels,
+   | |     BIND::Labels: Concat<LABELS>,
+   | |     INNER: DeclaredOutput<PATH, Concatenated<BIND::Labels, LABELS>>,
+   | |____________________________________________________________________^ `stack_encrypt::encrypt::Bind<INNER, BIND>`
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `DeclaredOutput<HNil, HNil>`
+note: required by a bound in `TypedDecryptCall`
+  --> src/decrypt/typed_call.rs
+   |
+   | pub struct TypedDecryptCall<'a, DECLARATION, T, K, PARTITIONS, BINDS, EXPECTED>
+   |            ---------------- required by a bound in this struct
+   | where
+   |     DECLARATION: DeclaredOutput<HNil, HNil>,
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedDecryptCall`
+
+error[E0277]: `TypedDecryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, _, FakeDataKeySource, (), (), HNil>` is not a future
+  --> tests/ui/typed_call_of_an_unstated_declaration.rs:22:10
+   |
+22 |         .await;
+   |          ^^^^^ `TypedDecryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, _, FakeDataKeySource, (), (), HNil>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedDecryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, _, FakeDataKeySource, (), (), HNil>`
+   = note: TypedDecryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, _, FakeDataKeySource, (), (), HNil> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedDecryptCall<'_, DECLARATION, T, K, (), (), EXPECTED>`
+  --> src/decrypt/typed_call.rs
+   |
+   | / impl<'a, DECLARATION, T, K, EXPECTED> IntoFuture
+   | |     for TypedDecryptCall<'a, DECLARATION, T, K, (), (), EXPECTED>
+   | | where
+   | |     EXPECTED: NothingToExpect,
+...  |
+   | |     K: 'a,
+   | |     Pending<'a, T, K>: IntoFuture,
+   | |__________________________________^
+help: remove the `.await`
+   |
+22 -         .await;
+22 +         ;
+   |
