@@ -19,6 +19,8 @@ use super::super::term::TermList;
 use super::super::visitor::{EntryVisitor, OutputVisitor, Visitor};
 use super::{MapReader, OutputsReader, Reader, SequenceReader};
 
+mod tree;
+
 /// The context of every [`UnderContext`] that encloses the shape being read:
 /// their labels and their labelled path segments.
 ///
