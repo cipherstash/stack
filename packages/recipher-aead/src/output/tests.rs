@@ -3,7 +3,7 @@
 use super::{
     list, AnyLabel, Concat, Encrypted, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
     Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError, PathSegment,
-    Reader, SegmentError, SequenceReader, Term, UnderContext, UnsupportedShape, Visitor,
+    Push, Reader, SegmentError, SequenceReader, Term, UnderContext, UnsupportedShape, Visitor,
 };
 use std::marker::PhantomData;
 
@@ -1082,6 +1082,56 @@ impl OutputVisitor<Sealed> for KindParts {
         };
         self.0.push(call);
         Ok(self)
+    }
+}
+
+mod given_a_list_and_an_item_to_push {
+    use super::*;
+
+    #[test]
+    fn push_onto_an_empty_list_gives_a_list_of_the_item() {
+        assert_eq!(
+            HNil.push(TenantId(1)),
+            list![TenantId(1)],
+            "the item should be the only item",
+        );
+    }
+
+    #[test]
+    fn push_onto_a_list_of_one_item_puts_the_item_after_it() {
+        assert_eq!(
+            list![TenantId(1)].push(UniqueId(2)),
+            list![TenantId(1), UniqueId(2)],
+            "the item should come after the first item",
+        );
+    }
+
+    #[test]
+    fn push_onto_a_list_of_two_items_puts_the_item_last() {
+        assert_eq!(
+            list![TenantId(1), Region("eu")].push(UniqueId(2)),
+            list![TenantId(1), Region("eu"), UniqueId(2)],
+            "the item should come after the last item",
+        );
+    }
+
+    #[test]
+    fn pop_gives_the_list_and_the_item_that_was_pushed() {
+        assert_eq!(
+            HNil::pop(HNil.push(UniqueId(2))),
+            (HNil, UniqueId(2)),
+            "an empty list should pop to no items and the item",
+        );
+        assert_eq!(
+            <HList![TenantId]>::pop(list![TenantId(1)].push(UniqueId(2))),
+            (list![TenantId(1)], UniqueId(2)),
+            "a list of one item should pop to that item and the item",
+        );
+        assert_eq!(
+            <HList![TenantId, Region]>::pop(list![TenantId(1), Region("eu")].push(UniqueId(2))),
+            (list![TenantId(1), Region("eu")], UniqueId(2)),
+            "a list of two items should pop to those items and the item",
+        );
     }
 }
 

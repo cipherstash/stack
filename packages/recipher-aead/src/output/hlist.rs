@@ -91,6 +91,62 @@ impl<HEAD, TAIL: Concat<RIGHT>, RIGHT> Concat<RIGHT> for HCons<HEAD, TAIL> {
     }
 }
 
+/// A list, and the same list with one more item at its end.
+///
+/// An engine that builds a list from the inside of a declaration out adds
+/// each item at the end. The innermost item is then the first, so the list
+/// is in the order of the declaration. [`Push::pop`] takes the last item
+/// off again.
+///
+/// ```
+/// use recipher_aead::output::{list, HList, Push};
+///
+/// let pushed: HList![u64, &str, bool] = list![1, "two"].push(true);
+/// assert_eq!(pushed, list![1, "two", true], "the item should come last");
+///
+/// let (items, last) = <HList![u64, &str]>::pop(pushed);
+/// assert_eq!(items, list![1, "two"], "pop should give the items before the last");
+/// assert!(last, "pop should give the last item");
+/// ```
+pub trait Push<ITEM>: Sized {
+    /// The list of the items of this list, then `ITEM`.
+    type Output;
+
+    /// Returns the items of this list, then `item`.
+    fn push(self, item: ITEM) -> Self::Output;
+
+    /// Returns the items of `pushed` before its last item, and its last
+    /// item.
+    fn pop(pushed: Self::Output) -> (Self, ITEM);
+}
+
+impl<ITEM> Push<ITEM> for HNil {
+    type Output = HCons<ITEM, HNil>;
+
+    fn push(self, item: ITEM) -> HCons<ITEM, HNil> {
+        HCons(item, HNil)
+    }
+
+    fn pop(pushed: HCons<ITEM, HNil>) -> (HNil, ITEM) {
+        let HCons(item, HNil) = pushed;
+        (HNil, item)
+    }
+}
+
+impl<HEAD, TAIL: Push<ITEM>, ITEM> Push<ITEM> for HCons<HEAD, TAIL> {
+    type Output = HCons<HEAD, TAIL::Output>;
+
+    fn push(self, item: ITEM) -> Self::Output {
+        HCons(self.0, self.1.push(item))
+    }
+
+    fn pop(pushed: Self::Output) -> (Self, ITEM) {
+        let HCons(head, tail) = pushed;
+        let (tail, item) = TAIL::pop(tail);
+        (HCons(head, tail), item)
+    }
+}
+
 /// The one item of the type `ITEM` in a list.
 ///
 /// The compiler finds the item: `PLACE` is its place in the list, and a
