@@ -14,6 +14,7 @@
 mod adapters;
 mod call;
 mod parts;
+mod sequence;
 
 pub use call::{NotGiven, StartsAs, TypedEncryptCall};
 pub use parts::{IntoStoredPath, LabelContexts, OutputLabels, PathLabels, TakesGiven};
@@ -82,6 +83,9 @@ type InsideBind<BIND, PATH, LABELS, PARTITIONS, BINDS> = EnclosingContext<
 /// lists them too. The name is the one that
 /// `recipher_aead::output` uses for the labels and the path around an
 /// encrypted value when a visitor reads it.
+///
+/// A sequence gives each element a clone of its own enclosing context.
+#[derive(Clone)]
 pub struct EnclosingContext<PATH, LABELS, GIVEN> {
     /// The context, as the tree route builds it.
     pub(crate) context: OuterContext,

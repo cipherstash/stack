@@ -601,7 +601,7 @@ where
 /// When there is no element, the result is the marker of an empty
 /// sequence, with nothing in the marker. The code that builds the caller's
 /// type reads that marker as a sequence with no element.
-fn sequence_of(elements: Vec<Node<Plaintext>>) -> Node<Plaintext> {
+pub(crate) fn sequence_of(elements: Vec<Node<Plaintext>>) -> Node<Plaintext> {
     match elements.is_empty() {
         true => CipherText::EmptySequence(Protected::new(Vec::new())),
         false => CipherText::Sequence(elements),
