@@ -126,6 +126,15 @@ where
     /// declaration. The module [`output`](crate::output) has an example
     /// that reads a term by its type.
     ///
+    /// A [`record()`](crate::encrypt::record()) returns a
+    /// [`Map`](crate::output::Map) of its fields, with what the record
+    /// states stored once in an
+    /// [`UnderContext`](crate::output::UnderContext) around it.
+    /// A [`sequence()`](crate::encrypt::sequence()) returns a `Vec` of its
+    /// elements. See
+    /// [the typed output of a record](crate::encrypt::record()#the-typed-output)
+    /// for an example, and for what it costs.
+    ///
     /// ```
     /// use stack_encrypt::context::{given, label, TenantId, UniqueId};
     /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};

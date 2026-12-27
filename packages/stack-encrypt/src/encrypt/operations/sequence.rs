@@ -200,6 +200,24 @@ pub struct Sequence;
 /// `["tags", 0]`. The position of an element is in the error
 /// only. It is not bound in what is sealed.
 ///
+/// # The typed output
+///
+/// With [`typed()`](crate::encrypt::EncryptCall::typed), a sequence
+/// returns a `Vec` with the typed output of each element, in the order of
+/// the elements. A sequence states nothing, so nothing is stored around
+/// the `Vec`. What the declaration given to `each(..)` states is stored
+/// with each element. In a batch of records, `sequence().each(record()..)`,
+/// each row has the labels of the record once: see
+/// [the typed output of a record](crate::encrypt::record()#the-typed-output).
+///
+/// The declaration given to `each(..)` states its plaintext with
+/// [`of`](crate::encrypt::Ciphertext::of), as one value does. Under
+/// `of::<T>()`, a null element is refused with
+/// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType), before
+/// any key is requested. A sequence of
+/// [`passthrough()`](crate::encrypt::passthrough()) or of
+/// [`json_tree()`](crate::encrypt::json_tree()) has no typed output.
+///
 /// # Where a `sequence()` can be used
 ///
 /// | Location | Example |

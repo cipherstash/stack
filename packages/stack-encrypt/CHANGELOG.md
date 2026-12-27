@@ -663,6 +663,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     again.
   - An index around a record or a sequence still does not compile.
 
+- **A record and a sequence return the typed output (#2209).**
+  - `record().field(..)` returns an `output::Map` with one `output::Entry`
+    for each field, in the order of the declaration, inside an
+    `output::UnderContext`. A labelled path segment or a label that the
+    record states before its first field is stored once, in that
+    `UnderContext`. A field stores only what it states itself. A record
+    that states no labelled segment and no label has an `UnderContext` too,
+    with an empty path and no label.
+  - Each field, and the declaration given to `each(..)`, states its
+    plaintext with `of`, and the type of the output names it. A record
+    with a field that states no plaintext has no typed output.
+  - A field of `of::<Option<T>>()` takes a null. An order index or a match
+    index gives the null no term, so its term in the output is `None`. An
+    equality index gives the null its term. A field of `of::<T>()` refuses
+    a null with `Reason::FieldType`, before any key request. So does an
+    element of a sequence. A null that a host walks as a scalar follows the
+    same rules, and is sealed as the null of the stated kind.
+  - `sequence().each(..)` returns a `Vec` with the output of each element.
+    A sequence states nothing, so nothing is stored around the `Vec`. In
+    `sequence().each(record()..)`, each row has the labels of the record
+    once.
+  - A visitor of the output is given the full path of each value and every
+    label: the labels stored around the value first, then its own.
+  - `decrypt_typed` opens the output of a record or a sequence. A label
+    stored around a record is compared before any key request when its
+    value is in the declaration. Another value is refused with
+    `Error::ContextMismatch`.
+  - A `decrypt_typed` call of a record does not compile until it has
+    `expect(..)` for each label that the caller gives around the record.
+    The same holds for a sequence. The value of `expect(..)` is compared
+    with the label of each row.
+  - Each field seals under the key descriptor and the AAD of the tree
+    route, with the same number of key requests.
+  - The typed output of a record has every field. A value taken out of a
+    record has only what is stated on it. A field moved from the row of
+    another tenant fails with `Error::Aead` after the key request, where
+    the tree route refuses it with `Error::ContextMismatch` before. A
+    `passthrough()` field and a `json_tree()` field have no typed output,
+    so a record or a sequence with either has none.
+
 ### Changed
 
 - **The `Debug` text of a term or a query shows none of its bytes.** No
