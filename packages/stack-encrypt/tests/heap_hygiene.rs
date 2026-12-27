@@ -975,6 +975,76 @@ fn a_typed_declaration_with_an_index_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// The typed route through a sequence of records moves the staged
+/// plaintext of each field of each row into its seal. It opens every row
+/// into the same marked `Pending`. So the typed output of many rows, and
+/// the rows that it opens, leave no plaintext on the heap.
+#[test]
+fn a_typed_sequence_of_records_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::{given, label, TenantId};
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{
+        ciphertext, record, sequence, Declaration as _, EncryptionDeclaration as _,
+        RecordDeclaration as _,
+    };
+    use stack_encrypt::segment;
+
+    #[derive(
+        Debug, PartialEq, stack_encrypt::Encrypt, stack_encrypt::Decrypt, zeroize::Zeroize,
+    )]
+    struct User {
+        email: String,
+        tags: Vec<String>,
+    }
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let users = sequence().each(
+        record()
+            .path(label(segment!("users")))
+            .partition(label(given::<TenantId<u64>>()))
+            .field(
+                "email",
+                ciphertext().of::<String>().path(label(segment!("email"))),
+            )
+            .field(
+                "tags",
+                sequence().each(ciphertext().of::<String>().path(label(segment!("tags")))),
+            ),
+    );
+    let user = |n: u32| User {
+        email: marked(&format!("typed row {n}")),
+        tags: vec![marked(&format!("typed tag {n}"))],
+    };
+
+    let rows = vec![user(0), user(1)];
+    let stored = watched("typed sequence of records (encrypt)", || {
+        rt.block_on(async {
+            users
+                .encrypt(rows, &keyset)
+                .typed()
+                .with_partition(TenantId(42))
+                .await
+                .unwrap()
+        })
+    });
+
+    let opened: Vec<User> = watched("typed sequence of records (decrypt)", || {
+        rt.block_on(async {
+            users
+                .decrypt_typed(stored, &cipher)
+                .expect(TenantId(42u64))
+                .await
+                .unwrap()
+        })
+    });
+    assert_eq!(
+        opened,
+        [user(0), user(1)],
+        "the watched declaration should open the rows that it sealed"
+    );
+}
+
 /// A declaration with an order index walks a value once, into the sink of
 /// its ciphertext and the sink of each term. The order sink keeps the order
 /// encoding of the text in a wrapper that wipes it, until the term is
