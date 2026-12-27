@@ -261,9 +261,10 @@ impl OuterContext {
         self
     }
 
-    /// This outer context with each label read from `labels`: the stored
-    /// copies of the labels of the ciphertext that calls it. A ciphertext
-    /// calls it once, to decrypt.
+    /// This outer context with each label read from `labels`: the labels
+    /// of the ciphertext that calls it. The labels are the stored copies,
+    /// or the labels of a typed output. A ciphertext calls it once, to
+    /// decrypt.
     ///
     /// A label takes the value that was read. The outer context is refused
     /// when:
@@ -272,7 +273,7 @@ impl OuterContext {
     /// - a label differs from the value in the declaration;
     /// - a label differs from what the caller expects;
     /// - the label of the path differs from the path of the declaration.
-    pub(crate) fn with_labels_read(self, labels: StoredLabels) -> Self {
+    pub(crate) fn with_labels_read(self, labels: impl LabelSource) -> Self {
         let path_refusal = self.refusal_of_the_path_label(&labels);
         let (binds, bind_refusal) =
             Component::each_with_its_label_read(self.binds, &labels, &self.expected);
@@ -299,10 +300,10 @@ impl OuterContext {
     /// declaration is a label, it refuses nothing. Otherwise it refuses
     /// when the stored label is missing, is not a list, or has other
     /// segments.
-    fn refusal_of_the_path_label(&self, labels: &StoredLabels) -> Option<Refusal> {
+    fn refusal_of_the_path_label(&self, labels: &impl LabelSource) -> Option<Refusal> {
         let declared = self.path_label();
         (!declared.is_empty())
-            .then(|| read(labels, PATH))
+            .then(|| labels.label_value(PATH))
             .and_then(|found| match found {
                 Ok(ContextPiece::List(found)) if found == declared => None,
                 Ok(found @ ContextPiece::List(_)) => Some(Refusal::LabelDiffers(found)),
@@ -428,7 +429,7 @@ impl Component {
     /// each label to be.
     fn each_with_its_label_read(
         components: Vec<Self>,
-        labels: &StoredLabels,
+        labels: &impl LabelSource,
         expected: &[ContextPiece<'static>],
     ) -> (Vec<Self>, Option<Refusal>) {
         let len = components.len();
@@ -452,10 +453,10 @@ impl Component {
     /// A label that could not be read keeps its value, and refuses.
     fn with_its_label_read(
         self,
-        labels: &StoredLabels,
+        labels: &impl LabelSource,
         expected: &[ContextPiece<'static>],
     ) -> (Self, Option<Refusal>) {
-        match self.label.map(|key| (key, read(labels, key))) {
+        match self.label.map(|key| (key, labels.label_value(key))) {
             None => (self, None),
             Some((key, Ok(value))) => {
                 let found = named::pair(key, value);
@@ -479,11 +480,83 @@ impl Component {
     }
 }
 
-/// The value of the label under `key` in `labels`.
-fn read(labels: &StoredLabels, key: &str) -> Result<ContextPiece<'static>, Reason> {
-    labels
-        .frame(key)
-        .and_then(|frame| value_in(frame).ok_or(Reason::NotLabel))
+/// Where decryption reads the labels of a value from.
+///
+/// The tree route reads them from the stored outputs. The typed route
+/// reads them from the types of its output. Both read the same values, and
+/// refuse with the same reasons.
+pub(crate) trait LabelSource {
+    /// The value of the one label under `key`, as a context.
+    ///
+    /// # Errors
+    ///
+    /// The reason of the refusal:
+    ///
+    /// - `no_label_node` when no label is under `key`;
+    /// - `repeated_key` when more than one is;
+    /// - `not_label` when the stored node under `key` is not a label.
+    fn label_value(&self, key: &str) -> Result<ContextPiece<'static>, Reason>;
+}
+
+/// The stored outputs of the tree route.
+impl LabelSource for StoredLabels {
+    fn label_value(&self, key: &str) -> Result<ContextPiece<'static>, Reason> {
+        self.frame(key)
+            .and_then(|frame| value_in(frame).ok_or(Reason::NotLabel))
+    }
+}
+
+/// The labels of a typed output as context pieces, each under its key. The
+/// stored path is one of them, under `path`, when the output has one.
+///
+/// For the output of the declaration
+/// `ciphertext().of::<String>().path(label(segment!("users"))).partition(label(TenantId(42u64)))`,
+/// the pieces are `("path", ["users"])` and `("tenant_id", 42)`.
+///
+/// The tree route reads its labels as context pieces from the stored
+/// copies. This struct gives decryption of a typed output the same
+/// pieces, so [`with_labels_read`](OuterContext::with_labels_read) makes
+/// the same checks on both. Only decryption uses it. A visitor reads the
+/// labels of an output as their own types, and the path as an
+/// `output::Path`, never as context pieces. This struct goes away when
+/// the typed route and the tree route are one: then decryption checks the
+/// typed labels themselves.
+pub(crate) struct OutputLabelContexts(Vec<(&'static str, ContextPiece<'static>)>);
+
+impl OutputLabelContexts {
+    /// The labels of a typed output: `labels`, and the stored `path` as
+    /// the label `path` when it has a segment. The label of the path is the
+    /// list of its segments, as the tree route stores it.
+    pub(crate) fn new(
+        path: &crate::output::Path,
+        labels: Vec<(&'static str, ContextPiece<'static>)>,
+    ) -> Self {
+        let path = (!path.is_empty()).then(|| {
+            let segments = path
+                .segments()
+                .iter()
+                .map(|segment| ContextPiece::Text(segment.as_str().to_owned().into()));
+            (PATH, ContextPiece::List(segments.collect()))
+        });
+        Self(path.into_iter().chain(labels).collect())
+    }
+}
+
+/// A typed output has no node that is not a label. So it never refuses
+/// with `not_label`.
+impl LabelSource for OutputLabelContexts {
+    fn label_value(&self, key: &str) -> Result<ContextPiece<'static>, Reason> {
+        let mut under_key = self
+            .0
+            .iter()
+            .filter(|(name, _)| *name == key)
+            .map(|(_, value)| value);
+        match (under_key.next(), under_key.next()) {
+            (None, _) => Err(Reason::NoLabelNode),
+            (Some(_), Some(_)) => Err(Reason::RepeatedKey),
+            (Some(value), None) => Ok(value.clone()),
+        }
+    }
 }
 
 /// The components as one context: the first one, and each later one

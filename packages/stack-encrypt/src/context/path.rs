@@ -130,6 +130,13 @@ pub(crate) fn labelled_segment_preceding(
 }
 
 impl PathSegment {
+    /// The segment as the path of a typed output stores it.
+    pub(crate) fn into_output_segment(self) -> recipher_aead::output::PathSegment {
+        // `segment!` checked the text by the same rule, so this does not
+        // panic.
+        recipher_aead::output::PathSegment::from_static(self.0)
+    }
+
     /// `outer` with this segment before everything that it has, when the
     /// segment is a label.
     pub(crate) fn preceding_as_a_label(self, outer: OuterContext) -> OuterContext {

@@ -1,5 +1,6 @@
 //! The [`ciphertext()`] operation.
 
+use recipher_aead::output::{Encrypted, HNil, IntoLeaf};
 use recipher_aead::plaintext::{
     AsValueKind, Checked, FixedType, Location, Logical, Physical, ScalarOrNullOnly, SealedNull,
     Sink, TakesNull, TakesScalar,
@@ -13,17 +14,20 @@ use core::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::OuterContext;
+use crate::context::{OuterContext, OutputLabelContexts};
 use crate::decrypt::{DecryptFold, Decrypts, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, Encrypts, OpensInto, PathDeclaration, PathLabelling,
-    StatedKind, Unstated, ValueOf, WalkError,
+    outputs, Declaration, DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptFold,
+    EncryptOutputFold, Encrypts, IntoStoredPath, LabelContexts, OpensInto, PathDeclaration,
+    PathLabelling, StatedKind, Unstated, ValueOf, WalkError,
 };
+use crate::error::refusal;
+use crate::kms::MaybeSend;
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     CipherText, Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher,
-    Node, PassthroughFrame, Pending, StackCipherText, Unspecified,
+    Node, PassthroughFrame, Pending, SealedValue, StackCipherText, Unspecified,
 };
 
 /// Seal the value. [`ciphertext()`] returns it.
@@ -49,13 +53,16 @@ impl Ciphertext {
     /// `T` is the Rust type of one kind of value ([`AsValueKind`]). A kind with
     /// no Rust type, such as `uint8`, cannot be stated.
     ///
-    /// A stated plaintext changes two things:
+    /// A stated plaintext changes three things:
     ///
     /// - The compiler checks the value given to `encrypt` against `T`. A
     ///   value is taken when it is stored as `T`. A `&str` and a newtype
     ///   over a `String` are stored as a `String`. A literal with no suffix
     ///   takes the type `T`: `of::<i64>()` takes `7`.
     /// - The compiler checks the type that `decrypt` opens into.
+    /// - The declaration has a typed output. Its sealed value is an
+    ///   [`output::Ciphertext<T, SealedValue>`](crate::output::Ciphertext).
+    ///   A declaration that states no plaintext has no typed output.
     ///
     /// The value of a field of a record, or of an element of a sequence,
     /// is checked when the code runs. A value of another kind is refused
@@ -367,6 +374,99 @@ impl<T: StatedKind> DecryptFold for Ciphertext<T> {
             .map(|(sealed, under)| {
                 open_plaintext_pending(cipher.clone(), sealed, under.aad, under.descriptor)
                     .under_context(under.context.clone(), under.context)
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// The typed output of one value: the sealed scalar, with the labelled
+/// path segments and the labels of the enclosing context. A ciphertext has
+/// no term. Only a ciphertext that states its plaintext has a typed output.
+#[diagnostic::do_not_recommend]
+impl<T: AsValueKind, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Ciphertext<T> {
+    type Output = Encrypted<crate::output::Ciphertext<T, SealedValue>, HNil, LABELS>;
+}
+
+/// A ciphertext seals under the same context as on the tree route. Each
+/// adapter has taken its given value, so the lists of the given values are
+/// empty.
+#[diagnostic::do_not_recommend]
+impl<T, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for Ciphertext<T>
+where
+    T: AsValueKind + StatedKind,
+    PATH: IntoStoredPath,
+    LABELS: MaybeSend,
+{
+    fn fold_encrypt_output<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        enclosing: EnclosingContext<PATH, LABELS, ((), ())>,
+    ) -> Pending<'a, Self::Output, K>
+    where
+        K: 'static,
+        Self::Output: MaybeSend + 'a,
+    {
+        let CiphertextStaged(plaintext) = staged;
+        let EnclosingContext {
+            context,
+            path,
+            labels,
+            ..
+        } = enclosing;
+        let path = path.into_stored_path();
+        Under::new(context)
+            .map(|under| {
+                seal_pending(
+                    cipher,
+                    CipherText::Single(plaintext),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
+                .try_map(move |sealed| match sealed {
+                    // The sink took only a value of `T`, so the leaf of
+                    // the seal has the length of `T`. A refusal here is a
+                    // fault of the engine.
+                    CipherText::Single(scalar) => crate::output::Ciphertext::try_from_leaf(scalar)
+                        .map(|scalar| Encrypted::from_parts(scalar, path, HNil, labels))
+                        .map_err(|_| refusal::Error::Internal.into()),
+                    _ => Err(refusal::Error::Internal.into()),
+                })
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// A ciphertext reads its labels from the types of the output, with the
+/// checks that the tree route makes on the stored copies.
+#[diagnostic::do_not_recommend]
+impl<T: AsValueKind, PATH, LABELS> DecryptOutputFold<PATH, LABELS> for Ciphertext<T>
+where
+    LABELS: LabelContexts,
+{
+    type Expected = HNil;
+
+    fn fold_decrypt_output<'a, K>(
+        self,
+        stored: Self::Output,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        let (sealed, path, HNil, labels) = stored.into_parts();
+        let labels = OutputLabelContexts::new(&path, labels.into_contexts());
+        Under::new(outer.with_labels_read(labels))
+            .map(|under| {
+                open_plaintext_pending(
+                    cipher.clone(),
+                    CipherText::Single(sealed.into_leaf()),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }

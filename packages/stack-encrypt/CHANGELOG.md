@@ -558,13 +558,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The typed output of a declaration (#2207).** A declaration of one
   value returns an output whose type lists its labels.
   - The new module `stack_encrypt::output` names the output types and the
-    visitor of `recipher_aead::output`. `output::Encrypted<Terms, Labels>`
+    visitor of `recipher_aead::output`. `output::Encrypted<T, TERMS, LABELS>`
     is one sealed value with its labelled path, its terms, and its labels.
+    `T` is the plaintext that the declaration states. `T` has no default.
+  - The sealed value of an `output::Encrypted<T, ..>` is an
+    `output::Ciphertext<T, SealedValue>`: a `SealedValue` with the type of
+    its plaintext. `output::Ciphertext` is `recipher_aead::output::Ciphertext`.
+    `Ciphertext::try_from(bytes)` reads stored bytes. It refuses bytes that
+    are not a sealed value this build can read. It also refuses a sealed
+    plaintext of a length that no value of `T` has, such as an `i64` read
+    as an `i32`. An `Option` also takes the plain null. Decryption checks
+    the type of the plaintext. `IntoLeaf::into_leaf` gives the
+    `SealedValue` back. The docs of `output` have an example that writes
+    the bytes and reads them back.
+  - A visitor of the output is a `Visitor<SealedValue>`. It is given the
+    `SealedValue`, without the type of the plaintext, so one visitor reads
+    the output of any declaration. `output` re-exports `IntoLeaf`.
+  - `SealedValue` implements `recipher_aead::output::SealedLeaf`. It reads
+    the length of its leaf before it was sealed from its local ciphertext,
+    without the key. The length is exact, because AES-256-GCM adds no
+    padding.
+  - `SealedValueError` has two new variants. `UnknownCiphertextVersion`
+    (`stack_encrypt::sealed_ciphertext_version`) is a local ciphertext of
+    an unknown version. `PlaintextLength`
+    (`stack_encrypt::sealed_plaintext_length`) is a sealed plaintext of a
+    length that no value of the kind has. `SealedValue::from_bytes` returns
+    neither, because it does not read the local ciphertext.
   - `context::TenantId` and `context::UniqueId` implement
     `output::Label`. The key of each is its name in the context. The value
     of an integer is the integer. The value of text is a `str`. The value
     of bytes is a `serde_bytes::Bytes`, so a visitor serializes it with
     `serialize_bytes`.
+  - `EncryptCall::typed()` returns an `encrypt::TypedEncryptCall`. The
+    caller gives the values of the `given` components to it, with
+    `with_partition` and `with_bind`, and awaits it. The typed call
+    returns an `output::Encrypted` with each label in the order of the
+    declaration, and each labelled path segment. A partition, a bind, or a
+    path segment that is not a label is in the context only. A call that
+    lacks a given value does not compile: its given values are an
+    `encrypt::NotGiven` until the caller gives them.
+  - `DecryptionDeclaration::decrypt_typed` opens that output, and returns a
+    `decrypt::TypedDecryptCall`. A label of another type does not compile.
+    A label whose value is in the declaration is compared with the label
+    of the output. A label of another value is refused with
+    `Error::ContextMismatch` before any key request.
+  - Each label that the caller gives at encryption is checked at
+    decryption. A `decrypt_typed` call does not compile until it has
+    `expect(..)` for each labelled `given` partition or bind.
+    - The error names the label. Pass the caller's own value, such as
+      the tenant of the caller.
+    - A label of another value is refused with `Error::ContextMismatch`
+      before any key request.
+    - A label whose value is in the declaration needs no `expect`.
+    - No method skips the check. `decrypt` does not need `expect`.
+  - The typed route seals under the same key descriptor and the same AAD
+    as `encrypt`. A scalar sealed by one route opens by the other. The
+    typed route takes a declaration of one value with no index.
+  - The typed route takes only a ciphertext that states its plaintext,
+    with `of`. `typed()` and `decrypt_typed` do not compile for a
+    ciphertext that states none, and the error says to state it. They do
+    not compile for an index, a record, or a sequence either, and the error
+    names those.
 
 ### Changed
 

@@ -95,6 +95,11 @@ fn every_variant() -> Vec<Row> {
         SealedValueError::UnknownVersion(_) => SealedValueError::UnknownVersion(9),
         SealedValueError::Truncated => SealedValueError::Truncated,
         SealedValueError::TagTooLong(_) => SealedValueError::TagTooLong(70_000),
+        SealedValueError::UnknownCiphertextVersion(_) => SealedValueError::UnknownCiphertextVersion(9),
+        SealedValueError::PlaintextLength { .. } => SealedValueError::PlaintextLength {
+            kind: recipher_aead::plaintext::ValueKind::Int32,
+            len: 9,
+        },
     ]));
     errors.extend(boxed(variants![
         TermError::Prf(_) => TermError::Prf(cause()),
@@ -509,6 +514,17 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
             json!({ "len": 70_000 }),
         ),
         (Box::new(SealedValueError::Truncated), json!({})),
+        (
+            Box::new(SealedValueError::UnknownCiphertextVersion(9)),
+            json!({ "version": 9 }),
+        ),
+        (
+            Box::new(SealedValueError::PlaintextLength {
+                kind: recipher_aead::plaintext::ValueKind::Int32,
+                len: 9,
+            }),
+            json!({ "kind": "int32", "len": 9 }),
+        ),
         (
             Box::new(TermError::Bytes(TermBytesError::OddMatchTermsLength(3))),
             json!({ "len": 3 }),

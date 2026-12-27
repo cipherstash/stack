@@ -26,7 +26,7 @@ use crate::encrypt::traits::StageError;
 use crate::encrypt::StatedKind;
 use crate::encrypt::{
     Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
+    OutputLabels, Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
 };
 use crate::index::json::JsonTree;
 use crate::{CipherText, ContextPiece, KeysetCipher, Pending, StackCipherText};
@@ -872,28 +872,47 @@ where
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
-pub trait RecordExpectsPartition<V> {}
-
-impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>> where
-    A: RecordBase
-{
+pub trait RecordExpectsPartition<V> {
+    /// The labels that a typed decrypt call must expect for this
+    /// partition, as [`ExpectsPartition::Expected`] says.
+    type Expected;
 }
 
-impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>> where
-    A: RecordBase
+impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>>
+where
+    A: RecordBase,
 {
+    type Expected = <Labelled<TenantId<T>> as OutputLabels>::Expected;
+}
+
+impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>>
+where
+    A: RecordBase,
+{
+    type Expected = <Labelled<Given<TenantId<T>>> as OutputLabels>::Expected;
 }
 
 /// The bind of a record is after its partition.
-impl<A, B, V> RecordExpectsPartition<V> for Bind<A, B> where A: RecordExpectsPartition<V> {}
+impl<A, B, V> RecordExpectsPartition<V> for Bind<A, B>
+where
+    A: RecordExpectsPartition<V>,
+{
+    type Expected = A::Expected;
+}
 
-impl<A, D, V> RecordExpectsPartition<V> for WithField<A, D> where A: RecordExpectsPartition<V> {}
+impl<A, D, V> RecordExpectsPartition<V> for WithField<A, D>
+where
+    A: RecordExpectsPartition<V>,
+{
+    type Expected = A::Expected;
+}
 
 impl<A, D, V> ExpectsPartition<V> for WithField<A, D>
 where
     Self: DecryptFold,
     A: RecordExpectsPartition<V>,
 {
+    type Expected = A::Expected;
 }
 
 /// A record with a labelled bind of the type `V`. See
@@ -901,22 +920,39 @@ where
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
-pub trait RecordExpectsBind<V> {}
-
-impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>> where A: RecordBase {}
-
-impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>> where
-    A: RecordBase
-{
+pub trait RecordExpectsBind<V> {
+    /// The labels that a typed decrypt call must expect for this bind, as
+    /// [`ExpectsBind::Expected`] says.
+    type Expected;
 }
 
-impl<A, D, V> RecordExpectsBind<V> for WithField<A, D> where A: RecordExpectsBind<V> {}
+impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
+where
+    A: RecordBase,
+{
+    type Expected = <Labelled<UniqueId<T>> as OutputLabels>::Expected;
+}
+
+impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>>
+where
+    A: RecordBase,
+{
+    type Expected = <Labelled<Given<UniqueId<T>>> as OutputLabels>::Expected;
+}
+
+impl<A, D, V> RecordExpectsBind<V> for WithField<A, D>
+where
+    A: RecordExpectsBind<V>,
+{
+    type Expected = A::Expected;
+}
 
 impl<A, D, V> ExpectsBind<V> for WithField<A, D>
 where
     Self: DecryptFold,
     A: RecordExpectsBind<V>,
 {
+    type Expected = A::Expected;
 }
 
 #[cfg(test)]

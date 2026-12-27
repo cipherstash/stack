@@ -50,6 +50,31 @@ impl CipherText {
     }
 }
 
+impl CipherText {
+    /// The length of the leaf inside, before it was sealed. The length is
+    /// read without the key: the bytes after the version and the nonce,
+    /// less the tag. AES-256-GCM adds no padding, so the length is exact.
+    ///
+    /// Refuses a version other than [`WIRE_VERSION`], because the layout
+    /// of the rest is unknown then. Refuses bytes shorter than a version,
+    /// a nonce, a tag, and one byte of plaintext. Every plaintext
+    /// leaf has a tag of its own, of one byte at least.
+    pub(crate) fn unsealed_len(&self) -> Result<usize, crate::SealedValueError> {
+        use crate::cipher::aes::{NONCE_LEN, TAG_LEN};
+        let (&version, rest) = self
+            .0
+            .split_first()
+            .ok_or(crate::SealedValueError::Truncated)?;
+        if version != WIRE_VERSION {
+            return Err(crate::SealedValueError::UnknownCiphertextVersion(version));
+        }
+        match rest.len().checked_sub(NONCE_LEN + TAG_LEN) {
+            Some(len) if len > 0 => Ok(len),
+            _ => Err(crate::SealedValueError::Truncated),
+        }
+    }
+}
+
 impl AsRef<[u8]> for CipherText {
     fn as_ref(&self) -> &[u8] {
         self.0.as_ref()

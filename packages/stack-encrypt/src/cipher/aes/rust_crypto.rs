@@ -5,10 +5,7 @@ use aes_gcm::{Aes256Gcm, Key, Nonce};
 use recipher_aead::Unspecified;
 use zeroize::Zeroize;
 
-/// The AES-GCM tag length. This backend splits the tag off the buffer
-/// itself; `aws-lc-rs` handles the tag internally, so only this backend
-/// needs the constant.
-const TAG_LEN: usize = 16;
+use super::TAG_LEN;
 
 pub(crate) struct CipherKey(Aes256Gcm);
 

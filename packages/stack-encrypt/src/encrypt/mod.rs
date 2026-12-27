@@ -831,6 +831,7 @@ pub(crate) mod outputs;
 pub mod record;
 mod stated_plaintext;
 pub mod traits;
+mod typed;
 
 pub use adapters::{
     Bind, BindDeclaration, IndexDeclaration, Indexed, Partition, PartitionDeclaration, Path,
@@ -849,3 +850,9 @@ pub use stated_plaintext::Unstated;
 #[doc(hidden)]
 pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};
 pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Queries, WalkError};
+#[doc(hidden)]
+pub use typed::{
+    DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold, IntoStoredPath,
+    LabelContexts, OutputLabels, PathLabels, StartsAs, TakesGiven,
+};
+pub use typed::{NotGiven, TypedEncryptCall};

@@ -57,9 +57,10 @@ pub trait SealedLeaf {
 /// A `Ciphertext` is one sealed leaf. A [`CipherText`](crate::CipherText)
 /// is a tree of sealed leaves, in the shape of the value that was sealed.
 ///
-/// `stack-encrypt` has the leaf type `SealedValue`. Its `output` module
-/// shows a value encrypted by a declaration, written as bytes, read back
-/// with `Ciphertext::try_from`, and decrypted.
+/// `stack-encrypt` has the leaf type `SealedValue`. Its example is in the
+/// module docs of `stack_encrypt::output`, under "Reading a stored value
+/// back". A value is encrypted, written as bytes, read back with
+/// `Ciphertext::try_from`, and decrypted.
 ///
 /// # What a `Ciphertext` checks
 ///

@@ -704,6 +704,7 @@ where
     D: ExpectsPartition<V>,
     Each<D>: DecryptFold,
 {
+    type Expected = D::Expected;
 }
 
 /// With `expect(..)`, the caller says what the labelled bind must be.
@@ -714,6 +715,7 @@ where
     D: ExpectsBind<V>,
     Each<D>: DecryptFold,
 {
+    type Expected = D::Expected;
 }
 
 #[cfg(test)]

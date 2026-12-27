@@ -140,7 +140,34 @@ where
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
-        Some(named(self.0.into_non_empty().into_context().into_owned()))
+        Some(self.into_component())
+    }
+}
+
+impl<V> TenantId<V> {
+    /// The piece of the context for the label of this tenant ID: its value
+    /// as it is in a context, without its name.
+    ///
+    /// Two places use it. The component of the context is this piece with
+    /// the name of the label ([`into_component`](Self::into_component)).
+    /// To decrypt a typed output, its labels become these pieces, so the
+    /// checks of the tree route run on them. The second use goes away when
+    /// the typed route and the tree route are one.
+    pub(crate) fn into_label_context<'c>(self) -> ContextPiece<'static>
+    where
+        V: IntoNonEmpty,
+        V::Value: IntoContext<'c>,
+    {
+        self.0.into_non_empty().into_context().into_owned()
+    }
+
+    /// The tenant ID as it is in a context: the pair of its name and its value.
+    pub(crate) fn into_component<'c>(self) -> ContextPiece<'static>
+    where
+        V: IntoNonEmpty,
+        V::Value: IntoContext<'c>,
+    {
+        named(self.into_label_context())
     }
 }
 
