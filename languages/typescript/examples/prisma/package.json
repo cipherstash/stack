@@ -25,7 +25,7 @@
     "temporal-polyfill": "^1.0.8"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/pg": "^8.20.0",
     "pathe": "^2.0.3",
     "prisma": "8.0.0-rc.45",
