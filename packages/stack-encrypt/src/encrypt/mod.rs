@@ -869,7 +869,9 @@ pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};
 pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Queries, WalkError};
 #[doc(hidden)]
 pub use typed::{
-    DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold, IntoStoredPath,
-    LabelContexts, OutputLabels, PathLabels, StartsAs, TakesGiven,
+    DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold, FoldedEntries,
+    IntoStoredPath, LabelContexts, OutputLabels, PathLabels, RecordContext,
+    RecordDecryptOutputFold, RecordEncryptContext, RecordEncryptOutputFold, RecordOutput,
+    RecordPathLabels, StartsAs, TakesGiven,
 };
 pub use typed::{NotGiven, TypedEncryptCall};

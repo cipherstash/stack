@@ -1,0 +1,109 @@
+error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` has no typed output
+  --> tests/ui/typed_record_with_a_field_of_no_typed_output.rs:30:10
+   |
+30 |         .typed()
+   |          ^^^^^ the declaration has no typed output
+   |
+   = help: the trait `RecordOutput` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>`
+   = note: each ciphertext in the declaration must state its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null
+   = note: in the type shown, a field or an element with no `of` has a `Ciphertext` with no plaintext: `Ciphertext`, not `Ciphertext<String>`
+   = note: a `passthrough()` or `json_tree()` field or element has no typed output: look for `Passthrough` or `JsonTree` in the type shown
+   = note: `encrypt` and `decrypt` take a declaration with no typed output
+help: the trait `RecordOutput` is implemented for `WithField<RECORD, FIELD>`
+  --> src/encrypt/typed/record.rs
+   |
+   | / impl<RECORD, FIELD> RecordOutput for WithField<RECORD, FIELD>
+   | | where
+   | |     RECORD: RecordOutput,
+   | |     FIELD: DeclaredOutput<HNil, HNil>,
+   | |     RECORD::Entries: Push<Entry<FIELD::Output>>,
+   | |________________________________________________^
+   = note: required for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` to implement `DeclaredOutput<HNil, HNil>`
+note: required by a bound in `EncryptCall::<'a, D, K, <D as Declaration>::GivenPartitions, <D as Declaration>::GivenBinds>::typed`
+  --> src/encrypt/call.rs
+   |
+   |     pub fn typed(
+   |            ----- required by a bound in this associated function
+...
+   |         D: crate::encrypt::DeclaredOutput<crate::output::HNil, crate::output::HNil>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, <D as Declaration>::GivenPartitions, <D as Declaration>::GivenBinds>::typed`
+
+error[E0277]: `TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()>` is not a future
+  --> tests/ui/typed_record_with_a_field_of_no_typed_output.rs:31:10
+   |
+31 |         .await;
+   |          ^^^^^ `TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()>`
+   = note: TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedEncryptCall<'_, DECLARATION, K, PARTITIONS, BINDS>`
+  --> src/encrypt/typed/call.rs
+   |
+   | / impl<'a, DECLARATION, K, PARTITIONS, BINDS> IntoFuture
+   | |     for TypedEncryptCall<'a, DECLARATION, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: EncryptOutputFold<HNil, HNil, (PARTITIONS, BINDS)>,
+   | |     DECLARATION::Output: MaybeSend + 'a,
+   | |     K: 'static,
+   | |     Pending<'a, DECLARATION::Output, K>: IntoFuture,
+   | |____________________________________________________^
+help: remove the `.await`
+   |
+31 -         .await;
+31 +         ;
+   |
+
+error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>` has no typed output
+  --> tests/ui/typed_record_with_a_field_of_no_typed_output.rs:40:10
+   |
+40 |         .typed()
+   |          ^^^^^ the declaration has no typed output
+   |
+   = help: the trait `RecordOutput` is not implemented for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>`
+   = note: each ciphertext in the declaration must state its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null
+   = note: in the type shown, a field or an element with no `of` has a `Ciphertext` with no plaintext: `Ciphertext`, not `Ciphertext<String>`
+   = note: a `passthrough()` or `json_tree()` field or element has no typed output: look for `Passthrough` or `JsonTree` in the type shown
+   = note: `encrypt` and `decrypt` take a declaration with no typed output
+help: the trait `RecordOutput` is implemented for `WithField<RECORD, FIELD>`
+  --> src/encrypt/typed/record.rs
+   |
+   | / impl<RECORD, FIELD> RecordOutput for WithField<RECORD, FIELD>
+   | | where
+   | |     RECORD: RecordOutput,
+   | |     FIELD: DeclaredOutput<HNil, HNil>,
+   | |     RECORD::Entries: Push<Entry<FIELD::Output>>,
+   | |________________________________________________^
+   = note: required for `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>` to implement `DeclaredOutput<HNil, HNil>`
+note: required by a bound in `EncryptCall::<'a, D, K, <D as Declaration>::GivenPartitions, <D as Declaration>::GivenBinds>::typed`
+  --> src/encrypt/call.rs
+   |
+   |     pub fn typed(
+   |            ----- required by a bound in this associated function
+...
+   |         D: crate::encrypt::DeclaredOutput<crate::output::HNil, crate::output::HNil>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `EncryptCall::<'a, D, K, <D as Declaration>::GivenPartitions, <D as Declaration>::GivenBinds>::typed`
+
+error[E0277]: `TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()>` is not a future
+  --> tests/ui/typed_record_with_a_field_of_no_typed_output.rs:41:10
+   |
+41 |         .await;
+   |          ^^^^^ `TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()>`
+   = note: TypedEncryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<JsonTree, stack_encrypt::context::PathSegment>>, FakeDataKeySource, (), ()> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedEncryptCall<'_, DECLARATION, K, PARTITIONS, BINDS>`
+  --> src/encrypt/typed/call.rs
+   |
+   | / impl<'a, DECLARATION, K, PARTITIONS, BINDS> IntoFuture
+   | |     for TypedEncryptCall<'a, DECLARATION, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: EncryptOutputFold<HNil, HNil, (PARTITIONS, BINDS)>,
+   | |     DECLARATION::Output: MaybeSend + 'a,
+   | |     K: 'static,
+   | |     Pending<'a, DECLARATION::Output, K>: IntoFuture,
+   | |____________________________________________________^
+help: remove the `.await`
+   |
+41 -         .await;
+41 +         ;
+   |

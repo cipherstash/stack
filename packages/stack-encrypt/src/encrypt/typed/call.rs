@@ -143,9 +143,12 @@ impl<FIRST, REST> StartsAs for (FIRST, REST) {
 ///    the sealed email, an empty stored path, no term, and the two labels
 ///    in the order of the declaration.
 ///
-/// A record and a sequence have no typed output. A typed call of one of
-/// them does not compile. A ciphertext with indexes has one, with a term
-/// for each index. See [`output`](crate::output).
+/// A record returns an [`UnderContext`](crate::output::UnderContext)
+/// around a [`Map`](crate::output::Map) with an entry for each field. A
+/// sequence returns a `Vec` with the output of each element.
+/// A typed call of a declaration with a ciphertext that states no plaintext
+/// does not compile. A ciphertext with indexes has a term for each index.
+/// See [`output`](crate::output).
 ///
 /// # Given values
 ///

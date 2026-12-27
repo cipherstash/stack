@@ -19,7 +19,9 @@ mod field;
 mod sink;
 
 pub(crate) use declared::DeclaredRecord;
-pub(crate) use field::{FieldContext, UnderAFieldPath};
+pub(crate) use field::{
+    FieldContext, FoldedFields, RecordDecryptFold, RecordEncryptFold, RecordFields, UnderAFieldPath,
+};
 pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;

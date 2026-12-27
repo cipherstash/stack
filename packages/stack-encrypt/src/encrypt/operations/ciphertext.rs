@@ -14,7 +14,7 @@ use core::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{OuterContext, OutputLabelContexts};
+use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, Decrypts, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
@@ -457,8 +457,7 @@ where
         K: 'a,
     {
         let (sealed, path, HNil, labels) = stored.into_parts();
-        let labels = OutputLabelContexts::new(&path, labels.into_contexts());
-        Under::new(outer.with_labels_read(labels))
+        Under::new(outer.with_typed_labels_read(path, labels.into_contexts()))
             .map(|under| {
                 open_plaintext_pending(
                     cipher.clone(),
