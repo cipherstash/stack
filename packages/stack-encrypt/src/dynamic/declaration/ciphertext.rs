@@ -172,7 +172,7 @@ impl EncryptFold for DynamicCiphertext {
     type Sink<'s> = <Ciphertext as EncryptFold>::Sink<'s>;
 
     fn sink(&self) -> Self::Sink<'_> {
-        EncryptFold::sink(&Ciphertext)
+        EncryptFold::sink(&ciphertext())
     }
 
     fn fold_encrypt<'a, K>(

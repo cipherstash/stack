@@ -30,6 +30,7 @@ use crate::encrypt::child_sink::ChildSink;
 use crate::encrypt::operations::OrderIndex;
 use crate::encrypt::record::{FieldContext, Has, TakesTheBind, TakesThePartition};
 use crate::encrypt::traits::StageError;
+use crate::encrypt::StatedKind;
 use crate::encrypt::{
     outputs, Bind, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     FieldDeclaration, IndexDeclaration, Indexed, Partition, Passthrough, Path, PathLabelling,
@@ -300,7 +301,7 @@ pub trait ElementDeclaration: Declaration {}
 // Each operation but the query is the declaration of an element. A record
 // and a sequence are too, with what is inside them.
 
-impl ElementDeclaration for Ciphertext {}
+impl<T: StatedKind> ElementDeclaration for Ciphertext<T> {}
 
 impl ElementDeclaration for Passthrough {}
 

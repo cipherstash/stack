@@ -1,4 +1,4 @@
-error[E0599]: no method named `encrypt` found for struct `stack_encrypt::encrypt::Ciphertext` in the current scope
+error[E0599]: no method named `encrypt` found for struct `stack_encrypt::encrypt::Ciphertext<T>` in the current scope
   --> tests/ui/ciphertext_without_a_context.rs:11:26
    |
 11 |     let _ = ciphertext().encrypt("ada@example.com", keyset);
@@ -16,7 +16,7 @@ help: there is a method `fold_encrypt` with a similar name, but with different a
    | |         K: 'static;
    | |___________________^
 
-error[E0599]: no method named `decrypt` found for struct `stack_encrypt::encrypt::Ciphertext` in the current scope
+error[E0599]: no method named `decrypt` found for struct `stack_encrypt::encrypt::Ciphertext<T>` in the current scope
   --> tests/ui/ciphertext_without_a_context.rs:15:26
    |
 15 |     let _ = ciphertext().decrypt::<String, _>(encrypted, cipher);

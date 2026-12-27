@@ -12,6 +12,7 @@ use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
 use crate::encrypt::traits::{stage_any_shape, StageError};
+use crate::encrypt::StatedKind;
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, OrderIndex,
     Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
@@ -131,7 +132,7 @@ pub trait TakesAnIndex: Declaration {
 }
 
 /// A ciphertext takes an index.
-impl TakesAnIndex for Ciphertext {
+impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
     type With<I> = Indexed<Self, I>;
 }
 
@@ -397,7 +398,7 @@ impl<Op, F, G, I> AddIndex<Op, I> for FoundTwice<F, G> {
 pub trait LastIndexAlone<Op>: PrivateTrait {}
 
 /// A ciphertext has no index.
-impl<Op> LastIndexAlone<Op> for Ciphertext {}
+impl<T: StatedKind, Op> LastIndexAlone<Op> for Ciphertext<T> {}
 
 /// What `A` found for `Op` takes the answer of `I`.
 impl<Op, A, I> LastIndexAlone<Op> for Indexed<A, I>
@@ -503,7 +504,7 @@ impl<Op, I> FoundIndex<Op> for Found<I> {
 }
 
 /// A ciphertext has no index.
-impl<Op> IndexAnswering<Op> for Ciphertext {
+impl<T: StatedKind, Op> IndexAnswering<Op> for Ciphertext<T> {
     type Found = NoIndex;
     fn found(self) -> NoIndex {
         NoIndex

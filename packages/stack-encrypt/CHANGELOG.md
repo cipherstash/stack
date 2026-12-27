@@ -522,6 +522,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Reason` implements `From<recipher_aead::Unencryptable>`, with the
     reason that a record as data gives for the same value.
 
+- **A ciphertext can state its plaintext: `ciphertext().of::<u32>()`
+  (#2207).**
+  - `Ciphertext::of::<T>()` states the plaintext `T`. `T` is the Rust type
+    of one kind of value, `recipher_aead::plaintext::AsValueKind`, such as
+    `u32` or `String`. `of::<Option<u32>>()` states a plaintext that can
+    be null. A kind with no Rust type, such as `uint8`, cannot be stated.
+  - The compiler checks the value given to `encrypt`, and the type that
+    `decrypt` opens into. A value is taken when it is stored as `T`
+    (`recipher_aead::plaintext::StoredAs`). A `&str` is stored as a
+    `String`, a derived newtype as the type inside it, and a derived
+    fieldless enum as a `u32`. A plaintext that is not an `Option` takes
+    no `Option`. A plaintext that can be null opens only into an
+    `Option`. A literal with no suffix takes the stated type:
+    `of::<i64>()` takes `7`, and `of::<f32>()` takes `1.5`.
+  - The value of a field of a record, or of an element of a sequence, is
+    checked when the code runs. Three values are refused with the reason
+    `field_type`, before any key request:
+    - a value of another kind;
+    - a null for a plaintext that is not an `Option`;
+    - the typed null of another type.
+  - A plaintext that can be null seals a null with no type of its own as
+    the null of the stated kind. Such a null is a call to `null`, or the
+    scalar `(None, Physical::Null)` that a host walks. The null of a
+    fixed-width kind is a typed null, as long as a value. The null of
+    text or bytes is the plain null.
+  - `encrypt::Ciphertext` has a type parameter for its plaintext. The
+    default of the parameter is the new `encrypt::Unstated`, the plaintext
+    of a ciphertext that states none. `ciphertext()` states none, and
+    takes the same values as before. So does `CiphertextSink`.
+  - A declaration that states its plaintext has no form as data.
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
+
 - **The typed output of a declaration (#2207).** A declaration of one
   value returns an output whose type lists its labels.
   - The new module `stack_encrypt::output` names the output types and the

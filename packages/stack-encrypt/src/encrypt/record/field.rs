@@ -23,6 +23,7 @@ use crate::encrypt::record::{
     DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
 };
 use crate::encrypt::traits::StageError;
+use crate::encrypt::StatedKind;
 use crate::encrypt::{
     Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
@@ -164,7 +165,7 @@ impl FieldContext for Passthrough {
     }
 }
 
-impl FieldContext for Ciphertext {
+impl<T: StatedKind> FieldContext for Ciphertext<T> {
     fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
         outer.ciphertext()
     }
@@ -211,7 +212,7 @@ where
     }
 }
 
-impl<PathLabel> UnderAFieldPath<PathLabel> for Ciphertext {}
+impl<T: StatedKind, PathLabel> UnderAFieldPath<PathLabel> for Ciphertext<T> {}
 
 impl<PathLabel> UnderAFieldPath<PathLabel> for JsonTree {}
 

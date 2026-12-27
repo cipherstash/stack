@@ -829,6 +829,7 @@ mod child_sink;
 pub mod operations;
 pub(crate) mod outputs;
 pub mod record;
+mod stated_plaintext;
 pub mod traits;
 
 pub use adapters::{
@@ -844,4 +845,7 @@ pub use operations::{
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
+pub use stated_plaintext::Unstated;
+#[doc(hidden)]
+pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};
 pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Queries, WalkError};
