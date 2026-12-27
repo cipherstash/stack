@@ -9,6 +9,13 @@ use recipher_aead::plaintext::{
     AsValueKind, FixedType, Logical, MaybeNull, NeverNull, Physical, SealedNull, StoredAs,
     ValueKind,
 };
+#[cfg(feature = "dynamic")]
+use {
+    crate::{CipherText, Error, Node},
+    recipher_aead::leaf::{read_leaf_item, Item},
+    recipher_aead::Plaintext,
+    vitaminc_protected::Controlled as _,
+};
 
 /// The plaintext of a declaration that states no plaintext. A
 /// [`ciphertext()`](crate::encrypt::ciphertext) with no
@@ -19,8 +26,9 @@ use recipher_aead::plaintext::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Unstated {}
 
-/// The checks that a ciphertext makes on its value when the code runs.
-/// [`Unstated`] and each [`AsValueKind`] type implement this trait.
+/// The plaintext that a type states: [`Unstated`], or an [`AsValueKind`]
+/// type. A ciphertext checks a value against it when the code runs, through
+/// [`StatedPlaintext`].
 ///
 /// The compiler checks a value given to `encrypt`. The compiler does not
 /// check the value of a field of a record, or of an element of a sequence. The sink
@@ -36,19 +44,102 @@ pub trait StatedKind: seal::Stated + 'static {
     /// Whether the stated plaintext can be null: `true` for [`Unstated`]
     /// and for an `Option`.
     const NULLABLE: bool;
+}
+
+/// The plaintext that a declaration states, as a value: its kind, or none,
+/// and whether it can be null.
+///
+/// The ciphertext of a static declaration takes it from its type, through
+/// [`StatedKind`]: `of::<Option<u32>>()` states the kind `uint32`, and a
+/// null. The ciphertext of a dynamic declaration takes it from the data. The sink of either
+/// checks each value against it, with the same code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StatedPlaintext {
+    kind: Option<ValueKind>,
+    nullable: bool,
+}
+
+impl StatedPlaintext {
+    /// The plaintext that the type `T` states.
+    pub(crate) const fn of<T>() -> Self
+    where
+        T: StatedKind,
+    {
+        Self {
+            kind: T::KIND,
+            nullable: T::NULLABLE,
+        }
+    }
+
+    /// The plaintext of the kind `kind`. It can be null when `nullable` is
+    /// true. The data of a declaration states a plaintext so.
+    ///
+    /// A caller checks first that a Rust type states `kind`
+    /// ([`is_stated_by_a_type`](Self::is_stated_by_a_type)), as a static
+    /// declaration can state no other kind.
+    #[cfg(feature = "dynamic")]
+    pub(crate) const fn of_kind(kind: ValueKind, nullable: bool) -> Self {
+        Self {
+            kind: Some(kind),
+            nullable,
+        }
+    }
+
+    /// Whether a Rust type of one scalar has `kind` ([`AsValueKind`]).
+    /// `uint8`, `array`, `object`, and `json` have none.
+    ///
+    /// The type of a uuid is `value::Uuid`. It needs the `uuid` feature.
+    /// The kind is taken without the feature too, as the data route seals
+    /// a uuid without it.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn is_stated_by_a_type(kind: ValueKind) -> bool {
+        use ValueKind::*;
+        matches!(
+            kind,
+            Bool | Int8
+                | Int16
+                | Int32
+                | Int64
+                | Int128
+                | UInt16
+                | UInt32
+                | UInt64
+                | UInt128
+                | Float32
+                | Float64
+                | String
+                | Bytes
+                | Date
+                | Timestamp
+                | Decimal
+                | Uuid
+        )
+    }
+
+    /// The kind, or `None` for a plaintext that is not stated.
+    pub(crate) fn kind(self) -> Option<ValueKind> {
+        self.kind
+    }
+
+    /// Whether the plaintext can be null.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn is_nullable(self) -> bool {
+        self.nullable
+    }
 
     /// Whether a ciphertext of this plaintext takes the scalar `value`,
     /// with the logical type `ty`.
-    fn takes(ty: Option<Logical>, value: &Physical<'_>) -> bool {
-        Self::KIND.is_none_or(|kind| kind.holds(ValueKind::of(ty, value)))
+    pub(crate) fn takes(self, ty: Option<Logical>, value: &Physical<'_>) -> bool {
+        self.kind
+            .is_none_or(|kind| kind.holds(ValueKind::of(ty, value)))
     }
 
     /// Whether a ciphertext of this plaintext takes a null that is sealed
     /// as `null`. A plaintext that is never null takes no null. The
     /// plaintext of a fixed-width kind takes only the typed null of its
     /// type. So its null is as long as its value.
-    fn takes_null(null: SealedNull) -> bool {
-        Self::NULLABLE && Self::KIND.is_none_or(|kind| kind.sealed_null() == null)
+    fn takes_null(self, null: SealedNull) -> bool {
+        self.nullable && self.kind.is_none_or(|kind| kind.sealed_null() == null)
     }
 
     /// How a ciphertext of this plaintext seals a null with no type of its
@@ -60,13 +151,51 @@ pub trait StatedKind: seal::Stated + 'static {
     /// kind. So the null of a fixed-width kind is as long as its value.
     /// [`Unstated`] seals the plain null, as before a plaintext could be
     /// stated.
-    fn untyped_null() -> Option<SealedNull> {
-        Self::NULLABLE.then(|| Self::KIND.map_or(SealedNull::Plain, ValueKind::sealed_null))
+    pub(crate) fn untyped_null(self) -> Option<SealedNull> {
+        self.nullable
+            .then(|| self.kind.map_or(SealedNull::Plain, ValueKind::sealed_null))
     }
 
     /// Whether a ciphertext of this plaintext takes the typed null of `ty`.
-    fn takes_typed_null(ty: FixedType) -> bool {
-        Self::takes_null(SealedNull::Typed(ty))
+    pub(crate) fn takes_typed_null(self, ty: FixedType) -> bool {
+        self.takes_null(SealedNull::Typed(ty))
+    }
+
+    /// `opened`, when it is a value that a ciphertext of this plaintext
+    /// takes: one scalar of the stated kind, or a null that it seals.
+    ///
+    /// A static declaration opens into a type that the compiler checks
+    /// against the stated type. A dynamic declaration opens into any type. So its decryption checks the opened value here, after the
+    /// leaf is authenticated. The check reads the leaf in place and copies
+    /// no plaintext.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OpenedType`] when `opened` is of another kind, or is a null
+    /// that this plaintext does not take. The leaf authenticated, so the
+    /// value was sealed as another kind, not altered.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn opened(self, opened: Node<Plaintext>) -> Result<Node<Plaintext>, Error> {
+        match self.takes_opened(&opened) {
+            true => Ok(opened),
+            false => Err(Error::OpenedType {
+                expected: self.kind.map_or("a scalar or a null", ValueKind::name),
+            }),
+        }
+    }
+
+    /// Whether `opened` is one leaf of a value that this plaintext takes.
+    #[cfg(feature = "dynamic")]
+    fn takes_opened(self, opened: &Node<Plaintext>) -> bool {
+        let CipherText::Single(leaf) = opened else {
+            return false;
+        };
+        match read_leaf_item(leaf.risky_ref()) {
+            Ok(Item::Scalar(None, Physical::Null)) => self.takes_null(SealedNull::Plain),
+            Ok(Item::Scalar(ty, value)) => self.takes(ty, &value),
+            Ok(Item::TypedNull(ty)) => self.takes_typed_null(ty),
+            Err(_) => false,
+        }
     }
 }
 
@@ -171,5 +300,63 @@ mod seal {
         X: StoredAs<T::Scalar>,
         <X as StoredAs<T::Scalar>>::Null: TakesNullness<T::Null>,
     {
+    }
+}
+
+// The Rust types of a date, a timestamp and a decimal need two features.
+#[cfg(all(test, feature = "dynamic"))]
+mod tests {
+    use recipher_aead::plaintext::{AsValueKind, ValueKind};
+
+    use super::StatedPlaintext;
+    use crate::value::{Date, Decimal, Timestamp};
+
+    mod given_each_kind {
+        use super::*;
+
+        #[test]
+        fn a_kind_is_stated_by_a_type_exactly_when_a_rust_type_has_it() {
+            let of_a_type = [
+                bool::KIND,
+                i8::KIND,
+                i16::KIND,
+                i32::KIND,
+                i64::KIND,
+                i128::KIND,
+                u16::KIND,
+                u32::KIND,
+                u64::KIND,
+                u128::KIND,
+                f32::KIND,
+                f64::KIND,
+                String::KIND,
+                Vec::<u8>::KIND,
+                Date::KIND,
+                Timestamp::KIND,
+                Decimal::KIND,
+                ValueKind::Uuid,
+            ];
+            for kind in ValueKind::ALL {
+                assert_eq!(
+                    StatedPlaintext::is_stated_by_a_type(kind),
+                    of_a_type.contains(&kind),
+                    "`{kind}` should be stated by a type exactly when a Rust type has it"
+                );
+            }
+        }
+
+        #[test]
+        fn a_plaintext_of_a_kind_is_the_plaintext_of_its_type() {
+            assert_eq!(
+                StatedPlaintext::of_kind(ValueKind::UInt32, true),
+                StatedPlaintext::of::<Option<u32>>(),
+                "a nullable uint32 should be the plaintext of `Option<u32>`"
+            );
+            assert_eq!(
+                StatedPlaintext::of_kind(ValueKind::UInt32, false),
+                StatedPlaintext::of::<u32>(),
+                "a uint32 that is never null should be the plaintext of `u32`"
+            );
+        }
     }
 }

@@ -11,6 +11,7 @@
 mod ciphertext;
 mod maybe_labelled;
 mod path;
+mod plaintext;
 mod serialize;
 mod value;
 

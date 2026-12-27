@@ -7,6 +7,7 @@ use zeroize::Zeroize;
 
 use super::maybe_labelled::MaybeLabelled;
 use super::path::Paths;
+use super::plaintext::DynamicPlaintext;
 use super::{DynamicDeclaration, DynamicValue, NotDynamic};
 
 use crate::__private::PrivateTrait;
@@ -15,17 +16,23 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
+use crate::encrypt::operations::CiphertextSink;
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
-    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling,
+    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, StatedPlaintext, Unstated,
 };
 use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 
 /// A ciphertext and its context, as data.
 ///
 /// ```json
-/// { "path": ["users", "email"], "partition": { "tenant_id": 42 }, "bind": { "unique_id": 9 } }
+/// {
+///   "path": ["users", "email"],
+///   "partition": { "tenant_id": 42 },
+///   "bind": { "unique_id": 9 },
+///   "plaintext": { "kind": "string" }
+/// }
 /// ```
 ///
 /// | Key | Needed | What it is |
@@ -33,6 +40,28 @@ use crate::{ContextPiece, KeysetCipher, Pending, StackCipherText};
 /// | `path` | Yes | One or more segments. A segment is text that is not empty, with no control character, and with no whitespace at its start or end |
 /// | `partition` | No | A [`TenantId`], under its name `tenant_id` |
 /// | `bind` | No | A [`UniqueId`], under its name `unique_id` |
+/// | `plaintext` | No | The kind of the plaintext, and whether it can be null, as [`of`](crate::encrypt::Ciphertext::of) states it. A typed output needs it |
+///
+/// # The plaintext
+///
+/// The plaintext is a kind by its name, such as `uint32`, with
+/// `"nullable": true` when it can be null:
+/// `{ "kind": "uint32", "nullable": true }` is `of::<Option<u32>>()`. A
+/// kind that no Rust type has is refused when the data is read: `uint8`,
+/// `array`, `object`, and `json`.
+///
+/// A ciphertext that states its plaintext checks each value as
+/// `of::<T>()` does, before any key request:
+///
+/// - a value of another kind is refused with the reason `field_type`;
+/// - a null is refused with the same reason when the plaintext is never
+///   null;
+/// - the null of a host, the scalar `(None, Physical::Null)`, is sealed as
+///   the null of the stated kind. For a fixed-width kind that is a typed
+///   null, as long as a value.
+///
+/// Without a plaintext, the ciphertext takes a scalar of any kind, or a
+/// null, as `ciphertext()` does. It has no typed output.
 ///
 /// The partition and the bind are the types that a declaration in Rust
 /// takes. The value of each is a [`DynamicValue`]: text, bytes, an integer
@@ -71,15 +100,22 @@ pub struct DynamicCiphertext {
     #[non_sensitive]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bind: Option<MaybeLabelled<UniqueId<DynamicValue>>>,
+    #[non_sensitive]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    plaintext: Option<DynamicPlaintext>,
 }
 
 impl DynamicCiphertext {
-    /// The data for a ciphertext under the context in `outer`.
+    /// The data for a ciphertext of `plaintext` under the context in
+    /// `outer`.
     ///
     /// `outer` has what the adapters of a declaration added. A path is
     /// text. A partition or a bind is read by the file of its kind. Each
     /// of them is a label when `outer` has a label under its key.
-    pub(crate) fn from_outer(outer: &OuterContext) -> Result<Self, NotDynamic> {
+    pub(crate) fn from_outer(
+        outer: &OuterContext,
+        plaintext: StatedPlaintext,
+    ) -> Result<Self, NotDynamic> {
         if outer.lacks_a_given_value() {
             return Err(NotDynamic::GivenValue);
         }
@@ -117,7 +153,15 @@ impl DynamicCiphertext {
                     is_a_label(<Labelled<UniqueId<DynamicValue>> as Label>::KEY),
                 )
             }),
+            plaintext: DynamicPlaintext::of(plaintext),
         })
+    }
+
+    /// The plaintext that this data states, or the plaintext of
+    /// `ciphertext()` when it states none.
+    pub(super) fn stated_plaintext(&self) -> StatedPlaintext {
+        self.plaintext
+            .map_or(StatedPlaintext::of::<Unstated>(), DynamicPlaintext::stated)
     }
 
     /// The ciphertext inside, and `outer` with the context of this data
@@ -154,15 +198,19 @@ fn value_of(piece: &ContextPiece<'static>) -> Result<DynamicValue, NotDynamic> {
 
 impl PrivateTrait for DynamicCiphertext {}
 
-/// The data has each of its values today. So no call gives a value. The
-/// data has no form yet for a [`given`](crate::context::given()) value.
+/// The data has each of its values. So no call gives a value. The data has
+/// no form for a [`given`](crate::context::given()) value.
+///
+/// The data of the data is the data: the same context, and the same stated
+/// plaintext.
 impl Declaration for DynamicCiphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
 
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
-        let (inside, outer) = self.inside(outer);
-        inside.to_dynamic(outer)
+        let plaintext = self.stated_plaintext();
+        let (_, outer) = self.inside(outer);
+        DynamicCiphertext::from_outer(&outer, plaintext).map(DynamicDeclaration::Ciphertext)
     }
 }
 
@@ -172,7 +220,7 @@ impl EncryptFold for DynamicCiphertext {
     type Sink<'s> = <Ciphertext as EncryptFold>::Sink<'s>;
 
     fn sink(&self) -> Self::Sink<'_> {
-        EncryptFold::sink(&ciphertext())
+        CiphertextSink::of(self.stated_plaintext())
     }
 
     fn fold_encrypt<'a, K>(
@@ -189,6 +237,11 @@ impl EncryptFold for DynamicCiphertext {
     }
 }
 
+/// The data opens a ciphertext as a [`ciphertext()`] does, under the context
+/// in the data. When the data states a plaintext, the opened value must be
+/// of that plaintext. Otherwise decryption fails with
+/// [`Error::OpenedType`], as a static declaration fails to open into a type
+/// of another kind.
 impl DecryptFold for DynamicCiphertext {
     type DecryptPartitions = ();
     type DecryptBinds = ();
@@ -202,8 +255,11 @@ impl DecryptFold for DynamicCiphertext {
     where
         K: 'a,
     {
+        let plaintext = self.stated_plaintext();
         let (inside, outer) = self.inside(outer);
-        inside.fold_decrypt(encrypted, cipher, outer)
+        inside
+            .fold_decrypt(encrypted, cipher, outer)
+            .try_map(move |opened| plaintext.opened(opened))
     }
 }
 
@@ -632,6 +688,24 @@ mod tests {
                 "the data of the data should be the data"
             );
         }
+
+        #[test]
+        fn is_its_own_data_with_its_plaintext() {
+            let data = read(json!({
+                "path": { "label": ["users"] },
+                "partition": { "label": { "tenant_id": 42 } },
+                "plaintext": { "kind": "uint32", "nullable": true },
+            }))
+            .expect("the data is read");
+
+            let again = data.clone().to_dynamic(OuterContext::empty());
+
+            assert_eq!(
+                again.ok(),
+                Some(DynamicDeclaration::Ciphertext(data)),
+                "the data of the data should state the same plaintext"
+            );
+        }
     }
 
     mod given_an_outer_context {
@@ -647,7 +721,7 @@ mod tests {
                 .preceded_by_path(text("users"));
 
             assert_eq!(
-                DynamicCiphertext::from_outer(&outer).ok(),
+                DynamicCiphertext::from_outer(&outer, StatedPlaintext::of::<Unstated>()).ok(),
                 read(json!({
                     "path": ["users"],
                     "partition": { "tenant_id": "acme" },
@@ -667,7 +741,7 @@ mod tests {
                 .with_its_last_path_labelled();
 
             assert_eq!(
-                DynamicCiphertext::from_outer(&outer).ok(),
+                DynamicCiphertext::from_outer(&outer, StatedPlaintext::of::<Unstated>()).ok(),
                 read(json!({ "path": { "label": ["users", "email"] } })).ok(),
                 "a path with a label should be a label as a whole"
             );
@@ -675,7 +749,11 @@ mod tests {
 
         #[test]
         fn reads_each_text_as_a_path() {
-            let data = DynamicCiphertext::from_outer(&with_paths(["users", "email"])).ok();
+            let data = DynamicCiphertext::from_outer(
+                &with_paths(["users", "email"]),
+                StatedPlaintext::of::<Unstated>(),
+            )
+            .ok();
 
             assert_eq!(
                 data,
@@ -692,7 +770,7 @@ mod tests {
                 .preceded_by_path(text("users"));
 
             assert_eq!(
-                DynamicCiphertext::from_outer(&outer).ok(),
+                DynamicCiphertext::from_outer(&outer, StatedPlaintext::of::<Unstated>()).ok(),
                 read(json!({
                     "path": ["users"],
                     "partition": { "tenant_id": "acme" },
@@ -705,7 +783,11 @@ mod tests {
 
         #[test]
         fn has_no_data_with_no_path() {
-            let refused = DynamicCiphertext::from_outer(&OuterContext::empty()).err();
+            let refused = DynamicCiphertext::from_outer(
+                &OuterContext::empty(),
+                StatedPlaintext::of::<Unstated>(),
+            )
+            .err();
 
             assert!(
                 matches!(refused, Some(NotDynamic::Path(PathError::NoSegment))),
@@ -719,7 +801,8 @@ mod tests {
                 .preceded_by_partition(Some(pair(text("region"), text("eu"))), None)
                 .preceded_by_path(text("users"));
 
-            let refused = DynamicCiphertext::from_outer(&outer).err();
+            let refused =
+                DynamicCiphertext::from_outer(&outer, StatedPlaintext::of::<Unstated>()).err();
 
             assert!(
                 matches!(refused, Some(NotDynamic::Kind)),

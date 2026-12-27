@@ -863,6 +863,7 @@ pub use operations::{
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
+pub(crate) use stated_plaintext::StatedPlaintext;
 pub use stated_plaintext::Unstated;
 #[doc(hidden)]
 pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};

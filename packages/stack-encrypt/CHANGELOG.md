@@ -551,9 +551,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     default of the parameter is the new `encrypt::Unstated`, the plaintext
     of a ciphertext that states none. `ciphertext()` states none, and
     takes the same values as before. So does `CiphertextSink`.
-  - A declaration that states its plaintext has no form as data.
-    `DynamicDeclaration::from_declaration` refuses it with
-    `NotDynamic::Kind`.
+  - A dynamic declaration states the plaintext too (#2210), with the
+    `dynamic` feature. The key `plaintext` of its ciphertext names the
+    kind, and whether it can be null:
+    `"plaintext": { "kind": "uint32", "nullable": true }` is
+    `of::<Option<u32>>()`. The key is optional: with no `plaintext`, the
+    data takes a scalar of any kind, as `ciphertext()` does.
+    - `DynamicDeclaration::from_declaration` writes the key for a
+      ciphertext that states its plaintext. It refused such a declaration
+      with `NotDynamic::Kind` before.
+    - The name of the kind is read with `ValueKind`'s `FromStr`. A kind
+      that no Rust type has is refused when the data is read: `uint8`,
+      `array`, `object`, and `json`.
+    - The dynamic declaration checks each value as the static declaration
+      does, before any key request, with the same reasons. A value of
+      another kind, and a null for a plaintext that is never null, are
+      refused with `field_type`. The null of a host is sealed as the null
+      of the stated kind.
+    - Decryption checks the opened value against the stated plaintext,
+      after the leaf is authenticated. It refuses with `Error::OpenedType`
+      a value of another kind, such as an `i32` for the data of a `uint32`.
+      It refuses a null for a plaintext that is never null too. A static
+      declaration refuses them when it compiles, by the type it opens into.
+    - A static declaration written as a dynamic declaration and read back
+      takes and refuses the same values. The data of the data states the
+      same plaintext.
 
 - **The typed output of a declaration (#2207).** A declaration of one
   value returns an output whose type lists its labels.

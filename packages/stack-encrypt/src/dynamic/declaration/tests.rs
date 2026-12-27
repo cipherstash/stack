@@ -914,6 +914,7 @@ mod given_any_paths_partition_and_bind {
         path_is_a_label: bool,
         partition: MaybeLabel,
         bind: MaybeLabel,
+        plaintext: bool,
     ) {
         /// `data` under the key `label` when it is a label.
         fn maybe_label(data: serde_json::Value, is_a_label: bool) -> serde_json::Value {
@@ -967,6 +968,12 @@ mod given_any_paths_partition_and_bind {
                 ),
             ));
         }
+        if plaintext {
+            in_a_frame.push((
+                "plaintext".to_owned(),
+                Tree::Object(vec![("kind".into(), Tree::String("uint64".into()))]),
+            ));
+        }
         let frame = frame_of(&Tree::Object(vec![(
             "ciphertext".into(),
             Tree::Object(in_a_frame),
@@ -997,6 +1004,9 @@ mod given_any_paths_partition_and_bind {
                     maybe_label(json!({ "unique_id": bind }), is_a_label),
                 );
             }
+            if plaintext {
+                ciphertext_data.insert("plaintext".to_owned(), json!({ "kind": "uint64" }));
+            }
             assert_eq!(
                 read(json!({ "ciphertext": ciphertext_data })).ok(),
                 Some(data.clone()),
@@ -1005,38 +1015,45 @@ mod given_any_paths_partition_and_bind {
         }
 
         let segment = |index: usize| segments[index].0;
-        match (chosen.as_slice(), path_is_a_label) {
-            (&[a], false) => {
-                let paths = ciphertext().path(segment(a));
-                with_a_partition_and_a_bind(paths, partition, bind, data).await;
-            }
-            (&[a], true) => {
-                let paths = ciphertext().path(label(segment(a)));
-                with_a_partition_and_a_bind(paths, partition, bind, data).await;
-            }
-            (&[a, b], false) => {
-                let paths = ciphertext().path(segment(a)).path(segment(b));
-                with_a_partition_and_a_bind(paths, partition, bind, data).await;
-            }
-            (&[a, b], true) => {
-                let paths = ciphertext().path(label(segment(a))).path(label(segment(b)));
-                with_a_partition_and_a_bind(paths, partition, bind, data).await;
-            }
-            (&[a, b, c], false) => {
-                let paths = ciphertext()
-                    .path(segment(a))
-                    .path(segment(b))
-                    .path(segment(c));
-                with_a_partition_and_a_bind(paths, partition, bind, data).await;
-            }
-            (&[a, b, c], true) => {
-                let paths = ciphertext()
-                    .path(label(segment(a)))
-                    .path(label(segment(b)))
-                    .path(label(segment(c)));
-                with_a_partition_and_a_bind(paths, partition, bind, data).await;
-            }
-            (other, _) => panic!("expected one to three segments, got: {other:?}"),
+        // Each count of segments, each label, and each stated plaintext is
+        // a type of its own in a static declaration.
+        macro_rules! with_the_paths {
+            ($base:expr) => {
+                match (chosen.as_slice(), path_is_a_label) {
+                    (&[a], false) => {
+                        let paths = $base.path(segment(a));
+                        with_a_partition_and_a_bind(paths, partition, bind, data).await;
+                    }
+                    (&[a], true) => {
+                        let paths = $base.path(label(segment(a)));
+                        with_a_partition_and_a_bind(paths, partition, bind, data).await;
+                    }
+                    (&[a, b], false) => {
+                        let paths = $base.path(segment(a)).path(segment(b));
+                        with_a_partition_and_a_bind(paths, partition, bind, data).await;
+                    }
+                    (&[a, b], true) => {
+                        let paths = $base.path(label(segment(a))).path(label(segment(b)));
+                        with_a_partition_and_a_bind(paths, partition, bind, data).await;
+                    }
+                    (&[a, b, c], false) => {
+                        let paths = $base.path(segment(a)).path(segment(b)).path(segment(c));
+                        with_a_partition_and_a_bind(paths, partition, bind, data).await;
+                    }
+                    (&[a, b, c], true) => {
+                        let paths = $base
+                            .path(label(segment(a)))
+                            .path(label(segment(b)))
+                            .path(label(segment(c)));
+                        with_a_partition_and_a_bind(paths, partition, bind, data).await;
+                    }
+                    (other, _) => panic!("expected one to three segments, got: {other:?}"),
+                }
+            };
+        }
+        match plaintext {
+            false => with_the_paths!(ciphertext()),
+            true => with_the_paths!(ciphertext().of::<u64>()),
         }
     }
 
@@ -1046,21 +1063,24 @@ mod given_any_paths_partition_and_bind {
         /// For any paths, partition and bind, each with or without a
         /// label, the data in a frame is the declaration that Rust writes
         /// with the same values. The value of a partition or a bind is
-        /// text, bytes, or an integer of any width. Each side decrypts
-        /// what the other encrypted. When JSON has each value, the JSON is
-        /// the same data.
+        /// text, bytes, or an integer of any width. The data states the
+        /// plaintext `uint64` when the declaration states `u64`, and no
+        /// plaintext when it states none. Each side decrypts what the
+        /// other encrypted. When JSON has each value, the JSON is the same
+        /// data.
         #[test]
         fn the_data_is_the_declaration_in_rust(
             chosen in proptest::collection::vec(0..9usize, 1..=3),
             path_is_a_label in any::<bool>(),
             partition in proptest::option::of((value(), any::<bool>())),
             bind in proptest::option::of((value(), any::<bool>())),
+            plaintext in any::<bool>(),
         ) {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .expect("the runtime should start")
-                .block_on(case(chosen, path_is_a_label, partition, bind));
+                .block_on(case(chosen, path_is_a_label, partition, bind, plaintext));
         }
     }
 }

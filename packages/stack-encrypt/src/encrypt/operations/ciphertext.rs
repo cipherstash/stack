@@ -20,7 +20,7 @@ use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptFold,
     EncryptOutputFold, Encrypts, IntoStoredPath, LabelContexts, OpensInto, PathDeclaration,
-    PathLabelling, StatedKind, Unstated, ValueOf, WalkError,
+    PathLabelling, StatedKind, StatedPlaintext, Unstated, ValueOf, WalkError,
 };
 use crate::error::refusal;
 use crate::kms::MaybeSend;
@@ -69,9 +69,9 @@ impl Ciphertext {
     /// with the reason `field_type`, before any key request. So is a null
     /// for a `T` that is not an `Option`.
     ///
-    /// A declaration that states its plaintext has no form as data. With
-    /// the `dynamic` feature, `DynamicDeclaration::from_declaration`
-    /// refuses it with `NotDynamic::Kind`.
+    /// The data of the declaration states the plaintext too, with the
+    /// `dynamic` feature. The data of `of::<Option<u32>>()` has
+    /// `"plaintext": { "kind": "uint32", "nullable": true }`.
     pub fn of<T: AsValueKind>(self) -> Ciphertext<T> {
         Ciphertext(PhantomData)
     }
@@ -126,9 +126,9 @@ pub fn ciphertext() -> Ciphertext {
 
 impl<T> PrivateTrait for Ciphertext<T> {}
 
-/// A ciphertext that states its plaintext has no form as data. The data
-/// has no place for the plaintext, and a declaration read back from it
-/// would take a value of any kind.
+/// The data of a ciphertext states its plaintext, when the ciphertext
+/// states one. A declaration read back from the data takes the same
+/// values.
 impl<T: StatedKind> Declaration for Ciphertext<T> {
     type GivenPartitions = ();
     type GivenBinds = ();
@@ -138,10 +138,7 @@ impl<T: StatedKind> Declaration for Ciphertext<T> {
         self,
         outer: OuterContext,
     ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
-        if T::KIND.is_some() {
-            return Err(crate::dynamic::NotDynamic::Kind);
-        }
-        crate::dynamic::DynamicCiphertext::from_outer(&outer)
+        crate::dynamic::DynamicCiphertext::from_outer(&outer, StatedPlaintext::of::<T>())
             .map(crate::dynamic::DynamicDeclaration::Ciphertext)
     }
 }
@@ -156,7 +153,19 @@ impl<T: StatedKind> Declaration for Ciphertext<T> {
 /// To encrypt a sequence, use [`sequence()`](crate::encrypt::sequence()).
 /// To encrypt a value with named fields, use
 /// [`record()`](crate::encrypt::record()).
-pub struct CiphertextSink<T = Unstated>(PhantomData<fn() -> T>);
+///
+/// The sink checks each value against the plaintext that the declaration
+/// states. A static declaration states it in its type. A dynamic
+/// declaration states it in its data.
+pub struct CiphertextSink(StatedPlaintext);
+
+#[cfg(feature = "dynamic")]
+impl CiphertextSink {
+    /// The sink of a ciphertext of `plaintext`.
+    pub(crate) fn of(plaintext: StatedPlaintext) -> Self {
+        Self(plaintext)
+    }
+}
 
 /// What a ciphertext keeps from the walk of its value, until it seals it.
 ///
@@ -202,7 +211,7 @@ pub(crate) fn wrong_type() -> WalkError {
 /// A ciphertext takes a scalar or a null. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a scalar.
-impl<T: StatedKind> Sink for CiphertextSink<T> {
+impl Sink for CiphertextSink {
     type Ok = CiphertextStaged;
     type Error = WalkError;
     type Checked = Checked<Self, ScalarOrNullOnly>;
@@ -218,16 +227,16 @@ impl<T: StatedKind> Sink for CiphertextSink<T> {
 ///
 /// A host walks its null as the scalar `(None, Physical::Null)`. A
 /// ciphertext of a stated type takes it as a call to `null`.
-impl<T: StatedKind> TakesScalar for CiphertextSink<T> {
+impl TakesScalar for CiphertextSink {
     fn scalar(
         self,
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<CiphertextStaged, WalkError> {
-        if T::KIND.is_some() && ty.is_none() && matches!(value, Physical::Null) {
+        if self.0.kind().is_some() && ty.is_none() && matches!(value, Physical::Null) {
             return self.null();
         }
-        if !T::takes(ty, &value) {
+        if !self.0.takes(ty, &value) {
             return Err(wrong_type());
         }
         EncryptSink::<Unspecified>::new()
@@ -241,10 +250,10 @@ impl<T: StatedKind> TakesScalar for CiphertextSink<T> {
 /// with no type of its own as the null of the stated kind. So the null of
 /// a fixed-width kind is as long as its value. The typed null of another
 /// type is refused.
-impl<T: StatedKind> TakesNull for CiphertextSink<T> {
+impl TakesNull for CiphertextSink {
     fn null(self) -> Result<CiphertextStaged, WalkError> {
         let sink = EncryptSink::<Unspecified>::new();
-        match T::untyped_null() {
+        match self.0.untyped_null() {
             Some(SealedNull::Plain) => sink.null(),
             Some(SealedNull::Typed(ty)) => sink.typed_null(ty),
             None => return Err(wrong_type()),
@@ -253,7 +262,7 @@ impl<T: StatedKind> TakesNull for CiphertextSink<T> {
     }
 
     fn typed_null(self, ty: FixedType) -> Result<CiphertextStaged, WalkError> {
-        if !T::takes_typed_null(ty) {
+        if !self.0.takes_typed_null(ty) {
             return Err(wrong_type());
         }
         EncryptSink::<Unspecified>::new()
@@ -265,10 +274,10 @@ impl<T: StatedKind> TakesNull for CiphertextSink<T> {
 impl<T: StatedKind> EncryptFold for Ciphertext<T> {
     /// The plaintext of the one scalar or null.
     type StagedPlaintext = CiphertextStaged;
-    type Sink<'s> = CiphertextSink<T>;
+    type Sink<'s> = CiphertextSink;
 
-    fn sink(&self) -> CiphertextSink<T> {
-        CiphertextSink(PhantomData)
+    fn sink(&self) -> CiphertextSink {
+        CiphertextSink(StatedPlaintext::of::<T>())
     }
 
     fn fold_encrypt<'a, K>(
