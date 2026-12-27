@@ -95,7 +95,7 @@ var ErrStorageVersion = frame.ErrUnsupportedVersion
 //   - ExpectedKeyset and FoundKeyset, on an [ErrForeignKeyset]. Each is the
 //     bytes of a [KeysetID].
 //   - Field and Reason, on a refused plan, record, or value.
-//   - Place, on a refused record or value: the steps from the root to the
+//   - Location, on a refused record or value: the steps from the root to the
 //     refused value. Each [Step] is a field or an element.
 //   - Row and Found, on a plan, a record, or a row that is not an object.
 //     Row is the position of the row in a batch, counted from 0. Found is
@@ -123,14 +123,14 @@ var ErrStorageVersion = frame.ErrUnsupportedVersion
 // It is the same type as auth.Diagnostic, by identity.
 type Diagnostic = guest.Diagnostic
 
-// Step is one step of a [Diagnostic]'s place: a field, by its name, or an
-// element, by its position counted from 0. [Diagnostic.Place] returns the
+// Step is one step of a [Diagnostic]'s location: a field, by its name, or an
+// element, by its position counted from 0. [Diagnostic.Location] returns the
 // steps. Read a step with its Field and Element methods. The zero Step is
 // neither a field nor an element.
 type Step = guest.Step
 
 // FieldStep returns the [Step] to the field called name. A test uses it to
-// compare a place: []encrypt.Step{encrypt.FieldStep("email")}.
+// compare a location: []encrypt.Step{encrypt.FieldStep("email")}.
 func FieldStep(name string) Step { return guest.FieldStep(name) }
 
 // ElementStep returns the [Step] to the element at position, counted

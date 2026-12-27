@@ -198,7 +198,7 @@ fn admits_equality_exactly_where_vitaminc_gives_a_domain() {
     for kind in value_kinds() {
         let has_domain = matches!(
             recipher_normalize::terms(sample(kind)).as_deref(),
-            Ok([term]) if term.path.steps().is_empty()
+            Ok([term]) if term.location.steps().is_empty()
         );
         assert_eq!(
             admits(kind, &IndexSpec::Equality),

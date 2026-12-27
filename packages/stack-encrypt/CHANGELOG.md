@@ -94,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     element is in. The docs of `sequence()` say what follows from that.
   - When a `sequence()` refuses a row for its shape, the error names the
     row. `row()` returns the position of the row, counted from 0. The
-    error names the place inside the row too, such as the field and the
+    error names the location inside the row too, such as the field and the
     element of a sequence field. An error that a value in the row returns
     itself names no row.
   - A `sequence()` takes no index. The index goes on the ciphertext inside
@@ -215,7 +215,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     type, as a record plan converts a value to the type of its field. A
     frame of `34u16` and one of `34u64` both have the term of `34u32`. A
     scalar that does not convert is refused with `Reason::FieldType`,
-    before any key is requested. The error names the place of the scalar,
+    before any key is requested. The error names the location of the scalar,
     and the row of a batch. A float is not converted to an integer.
     A null gets no order term, and the ciphertext beside it still seals
     the null. Block ORE refuses text that it cannot take before any key is
@@ -277,9 +277,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The index takes text: a `String`, a `&str`, or a `&String`. Another
     type does not compile, and the error says that the index takes
     text. In a field of a record, or an element of a sequence, a scalar
-    that is not text is refused with `Reason::FieldType`, at its place.
+    that is not text is refused with `Reason::FieldType`, at its location.
     Text with no normal form, and options that the index cannot use, are
-    refused too, as `refusal::Error::IndexRefused` at the place of the
+    refused too, as `refusal::Error::IndexRefused` at the location of the
     value. For options, its term error is `TermError::InvalidOptions`.
     Each refusal is before any key is requested.
   - A null gets no match terms, as for an order index. The ciphertext
@@ -352,7 +352,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     string. At the root of a field or of an element it is refused with
     `Reason::FieldType`: give a `JsonPlaintext` instead.
   - A scalar that JSON has no kind for is refused with
-    `Reason::FieldType`, at the place of the field. Examples are a date,
+    `Reason::FieldType`, at the location of the field. Examples are a date,
     bytes, a float that is not finite, and an integer outside the range of
     64 bits. `recipher_aead::Unencryptable::WrongType` is the reason that
     the sink gives.
@@ -364,7 +364,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       root of the call.
     - A `JsonPlaintext` of more than 127 levels anywhere else, such as a
       field or an element: `Reason::SourceFailed`. The `JsonPlaintext`
-      refuses itself before the sink reads it. So the error names no place
+      refuses itself before the sink reads it. So the error names no location
       and no row.
     - A struct, a map, or a map of frames, with any shorter
       `JsonPlaintext` inside it: `Reason::Unframeable`, at the field and
@@ -375,14 +375,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A hand-written walk that drops the sink of a member or an element is
     refused with `Reason::Unframeable`.
   - Each refusal is before any key is requested. Each refusal but
-    `Reason::SourceFailed` names the place of the field or the row.
+    `Reason::SourceFailed` names the location of the field or the row.
   - The root of the document refuses three more cases, with the errors of
     the older code. A `serde_json::Value` or a `JsonPlaintext` given to
     the call that nests too deep is refused with `TermError::JsonTooDeep`,
     as above. A leaf at an ordered path that has no order is refused with
     `TermError::Normalize`. An ordered path that names an array position
     is refused with `TermError::JsonOrderingAtPosition`.
-    - Each is a `refusal::Error::IndexRefused` that names the place of the
+    - Each is a `refusal::Error::IndexRefused` that names the location of the
       document: the field, and the row of a batch. It is before any key is
       requested, even on a keyset that is not loaded yet.
     - An absent value is refused for such options too.
@@ -486,37 +486,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resolver's own failure, are `Error::Other`. Every other refusal is
   `Error::Input`.
 
-- **A refusal of a value names its place** (#2157). The place has each
+- **A refusal of a value names its location** (#2157). The location has each
   field and each element on the way to the refused value, from the root.
-  A step is a field's declared name or an element's position. The place
+  A step is a field's declared name or an element's position. The location
   is for a refusal in the walk of a declaration.
-  - `refusal::Error::place()` returns the place of a `Source`, a
-    `SourceFailed`, or an `IndexRefused` error, as a `refusal::Path` of
-    `refusal::Step`s. These are `recipher-aead`'s `Path` and `Step`,
-    re-exported. For every other error, `place()` returns `None`.
-  - The payload has the new field `place` for those three variants, when
-    the place has a step. A field is a JSON string. An element is a JSON
-    integer: `"place": ["tags", 0]`. The fields `field` and `row` stay.
+  - `refusal::Error::location()` returns the location of a `Source`, a
+    `SourceFailed`, or an `IndexRefused` error, as a `refusal::Location`
+    of `refusal::Step`s. These are `recipher-aead`'s `Location` and
+    `Step`, re-exported. For every other error, `location()` returns `None`.
+  - The payload has the new field `location` for those three variants, when
+    the location has a step. A field is a JSON string. An element is a JSON
+    integer: `"location": ["tags", 0]`. The fields `field` and `row` stay.
   - For example, a record has the field `tags`, a sequence of
     ciphertexts. It refuses `{"tags": [["admin"]]}` with the reason
-    `not_a_scalar` at the place `["tags", 0]`. Before, the error named no
-    field. In a batch, `row()` names the row, and the place starts inside
+    `not_a_scalar` at the location `["tags", 0]`. Before, the error named no
+    field. In a batch, `row()` names the row, and the location starts inside
     the row.
   - A dropped element is placed at the element. A scalar that is not valid
     for its type is placed at its field.
   - An order index refuses a scalar that does not convert to its declared
-    type at the place of the scalar, as `["ages", 1]`. The reason is
+    type at the location of the scalar, as `["ages", 1]`. The reason is
     `field_type`, as before.
   - The new variant `refusal::Error::IndexRefused` is a value that an
     index of a declaration refused. Text with no normal form is one. It
-    has the index's `TermError` as its cause, with the place and the row.
+    has the index's `TermError` as its cause, with the location and the row.
     A declaration returns it as `Error::Input`, at the root too. Before,
-    the error was an `Error::Term` with no place.
+    the error was an `Error::Term` with no location.
   - The payload of `IndexRefused` has the code of the cause as `cause`,
     and the payload fields of the cause. The cause is the miette
     `diagnostic_source` too, so a report shows its code and its help.
   - `recipher_aead::Unencryptable::WrongType` gives `Reason::FieldType`.
-  - A plan as data names only the field, as a place of one step.
+  - A plan as data names only the field, as a location of one step.
   - The error names the position of an element. That position is not bound
     in what is sealed: a `sequence()` binds no position.
   - `Reason` implements `From<recipher_aead::Unencryptable>`, with the
@@ -531,19 +531,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as one. The names that it returns are the same.
 
 - **Breaking: `Error::Source` and `Error::SourceFailed` of
-  `error::refusal` have `place` in the place of `field`** (#2157). The
-  type of `place` is `refusal::Path`. Code that builds or matches either
+  `error::refusal` have `location` in place of `field`** (#2157). The
+  type of `location` is `refusal::Location`. Code that builds or matches either
   variant by `field` no longer compiles. Read the field with `field()`,
-  as before, and the place with `place()`.
-  - `field()` of either variant is the first step of the place, when that
+  as before, and the location with `location()`.
+  - `field()` of either variant is the first step of the location, when that
     step is a field.
-  - `in_field(name)` makes the field the place, when the place has no
+  - `in_field(name)` makes the field the location, when the location has no
     steps yet.
-  - The message names each step of the place after the field:
-    `(row 3, field "tags"[0])`. A place of one field reads as before:
+  - The message names each step of the location after the field:
+    `(row 3, field "tags"[0])`. A location of one field reads as before:
     `(field "email")`.
-  - `Debug` of either variant shows the place with each key masked, as
-    `Path`'s `Debug` does. Before, it showed the name of the field.
+  - `Debug` of either variant shows the location with each key masked, as
+    `Location`'s `Debug` does. Before, it showed the name of the field.
 
 - **Breaking: the sink of a declaration returns what it staged.**
   `EncryptFold::sink` takes only the declaration, and its `Ok` is the

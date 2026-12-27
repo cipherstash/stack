@@ -1,6 +1,6 @@
 //! The sink of the walk of a record: [`RecordSink`].
 
-use recipher_aead::plaintext::{Checked, MapOnly, MapSink, Path, Sink, Step, TakesMap};
+use recipher_aead::plaintext::{Checked, Location, MapOnly, MapSink, Sink, Step, TakesMap};
 use recipher_aead::{EncryptError, Refusal, Unencryptable};
 
 use crate::encrypt::record::field::{FieldNotStaged, RecordEncryptFold};
@@ -10,7 +10,10 @@ use crate::encrypt::WalkError;
 /// key of the entry that the reason is about.
 fn refused(reason: Unencryptable, key: Option<&str>) -> WalkError {
     let steps = key.map(|key| Step::Key(key.to_owned()));
-    EncryptError::Shape(Refusal::new(reason, Path::new(steps.into_iter().collect())))
+    EncryptError::Shape(Refusal::new(
+        reason,
+        Location::new(steps.into_iter().collect()),
+    ))
 }
 
 /// The sink of a record. The value must be a map. Each entry of the map
@@ -165,7 +168,7 @@ mod tests {
             .field("tags", sequence().each(ciphertext().path(segment!("tags"))));
         match value.visit(EncryptFold::sink(&user).checked()) {
             Err(EncryptError::Shape(refusal)) => {
-                Some((refusal.reason(), refusal.path().steps().to_vec()))
+                Some((refusal.reason(), refusal.location().steps().to_vec()))
             }
             _ => None,
         }
@@ -179,7 +182,7 @@ mod tests {
             .field("email", ciphertext().path(segment!("email")));
         match value.visit(EncryptFold::sink(&user).checked()) {
             Err(EncryptError::Shape(refusal)) => {
-                Some((refusal.reason(), refusal.path().steps().to_vec()))
+                Some((refusal.reason(), refusal.location().steps().to_vec()))
             }
             _ => None,
         }
@@ -366,7 +369,7 @@ mod tests {
 
             let refused = match value.visit(EncryptFold::sink(&user).checked()) {
                 Err(EncryptError::Shape(refusal)) => {
-                    Some((refusal.reason(), refusal.path().steps().to_vec()))
+                    Some((refusal.reason(), refusal.location().steps().to_vec()))
                 }
                 _ => None,
             };

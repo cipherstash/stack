@@ -128,13 +128,13 @@ func (d *Diagnostic) Field() string {
 	return field
 }
 
-// Step is one step of a [Diagnostic.Place]: a field, by its name, or an
+// Step is one step of a [Diagnostic.Location]: a field, by its name, or an
 // element, by its position counted from 0. Read it with [Step.Field] and
-// [Step.Element]. For each step that Place returns, exactly one of them
+// [Step.Element]. For each step that Location returns, exactly one of them
 // returns ok as true.
 //
 // The zero Step is neither a field nor an element, so it cannot be read as
-// a field named "". Steps compare with ==, so a test can compare a place
+// a field named "". Steps compare with ==, so a test can compare a location
 // with one built from [FieldStep] and [ElementStep].
 type Step struct {
 	name     string
@@ -175,7 +175,7 @@ func (s Step) Element() (position int, ok bool) {
 
 // String returns the name of a field in quotes, such as "tags", or the
 // position of an element in brackets, such as [0]. It returns "" for the
-// zero Step. So a place prints as ["tags" [0]].
+// zero Step. So a location prints as ["tags" [0]].
 func (s Step) String() string {
 	switch s.kind {
 	case fieldStep:
@@ -186,12 +186,12 @@ func (s Step) String() string {
 	return ""
 }
 
-// Place is the place of the refused value, as steps from the root: each
-// field and each element on the way to it. In a batch, [Diagnostic.Row]
-// names the row, and the place starts inside the row.
+// Location is the location of the refused value, as steps from the root:
+// each field and each element on the way to it. In a batch,
+// [Diagnostic.Row] names the row, and the location starts inside the row.
 //
-// An error from this SDK names no place inside a field, such as an element
-// of a sequence. So its place has one step: the field that
+// An error from this SDK names no location inside a field, such as an
+// element of a sequence. So its location has one step: the field that
 // [Diagnostic.Field] names. Code that reads every step still works when an
 // error names more.
 //
@@ -200,10 +200,10 @@ func (s Step) String() string {
 // The caller gave that key. The position of an element is in the error
 // only: a sequence binds no position in what is sealed.
 //
-// Place is nil when the error names no place. It is nil too when a step is
-// neither a field nor a position that fits an int.
-func (d *Diagnostic) Place() []Step {
-	raw, _ := d.Fields["place"].([]any)
+// Location is nil when the error names no location. It is nil too when a
+// step is neither a field nor a position that fits an int.
+func (d *Diagnostic) Location() []Step {
+	raw, _ := d.Fields["location"].([]any)
 	if len(raw) == 0 {
 		return nil
 	}

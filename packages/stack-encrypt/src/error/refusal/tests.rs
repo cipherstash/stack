@@ -1,7 +1,7 @@
 //! How a refusal becomes the crate's error through `From`, and how its message
-//! names a place.
+//! names a location.
 
-use super::{Error, Path, Reason, Step};
+use super::{Error, Location, Reason, Step};
 
 /// The refusal inside the crate's error, for an error that keeps one.
 fn refusal_in(error: &crate::Error) -> Option<&Error> {
@@ -66,10 +66,10 @@ fn a_target_that_the_plan_names_wrongly_is_input() {
     assert!(matches!(error, crate::Error::Input(_)), "{error:?}");
 }
 
-/// A refusal of a source, at `place`, for a value that is not a scalar.
-fn not_a_scalar_at(place: Vec<Step>) -> Error {
+/// A refusal of a source, at `location`, for a value that is not a scalar.
+fn not_a_scalar_at(location: Vec<Step>) -> Error {
     Error::Source {
-        place: Path::new(place),
+        location: Location::new(location),
         row: None,
         reason: Reason::NotAScalar,
         found: None,

@@ -149,8 +149,8 @@ func TestSealReadsATypedNilAsANull(t *testing.T) {
 		if !errors.Is(err, encrypt.ErrEncoding) || !errors.As(err, &d) || d.Field() != "every" || d.Reason() != "field_type" {
 			t.Fatalf("%s on a field every row has: %v; want ErrEncoding naming \"every\" with reason field_type", name, err)
 		}
-		if place := d.Place(); !slices.Equal(place, []encrypt.Step{encrypt.FieldStep("every")}) {
-			t.Fatalf("%s on a field every row has: Place() = %v; want the field alone", name, place)
+		if location := d.Location(); !slices.Equal(location, []encrypt.Step{encrypt.FieldStep("every")}) {
+			t.Fatalf("%s on a field every row has: Location() = %v; want the field alone", name, location)
 		}
 	}
 }

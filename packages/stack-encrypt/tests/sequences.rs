@@ -1001,7 +1001,7 @@ mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
                 refusal.reason(),
                 refusal.field().map(str::to_owned),
                 refusal
-                    .place()
+                    .location()
                     .map(|place| place.steps().to_vec())
                     .unwrap_or_default(),
             ),
@@ -1064,7 +1064,7 @@ mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
                     "the record to encrypt does not match the plan: the value is not a scalar, \
                      and one ciphertext contains one scalar (field \"tags\"[0])"
                 ),
-                serde_json::json!({ "field": "tags", "place": ["tags", 0], "reason": "not_a_scalar" })
+                serde_json::json!({ "field": "tags", "location": ["tags", 0], "reason": "not_a_scalar" })
             )),
             "the message and the payload should name the field and the element"
         );
@@ -1096,7 +1096,7 @@ mod given_a_refusal_in_a_record_with_a_sequence_as_a_field {
                 ),
                 serde_json::json!({
                     "field": "tags",
-                    "place": ["tags", 0],
+                    "location": ["tags", 0],
                     "reason": "not_a_scalar",
                     "row": 1
                 })

@@ -285,10 +285,10 @@
 //! The index tokenizes text, so it takes text: a `String`, a
 //! `&str`, or a `&String`. A value of another type does not compile. In a
 //! field of a record, or an element of a sequence, a scalar that is not
-//! text is refused at its place, with
+//! text is refused at its location, with
 //! [`Reason::FieldType`](crate::error::refusal::Reason::FieldType). Text
 //! that has no normal form, and options that the index cannot use, are
-//! refused too, at the place of the value. Each refusal is before any key
+//! refused too, at the location of the value. Each refusal is before any key
 //! is requested.
 //!
 //! A null gets no match terms, as for an order index. The ciphertext
@@ -465,7 +465,7 @@
 //! - the value has an entry that no field takes, or one entry twice;
 //! - the value of a field has a shape that the field's declaration does
 //!   not take, such as a sequence in a field with a [`ciphertext()`]. The
-//!   error names the place of the value: the field, and each element on
+//!   error names the location of the value: the field, and each element on
 //!   the way to the value;
 //! - two fields of the record have one name.
 //!

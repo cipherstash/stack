@@ -53,14 +53,17 @@ fn profile() -> Value {
     })
 }
 
-/// The place, the row, and the cause of `refused`, when the document was
+/// The location, the row, and the cause of `refused`, when the document was
 /// refused in the walk. `None` for every other error.
 fn index_refused(refused: Option<Error>) -> Option<(Vec<Step>, Option<usize>, TermError)> {
     match refused {
         Some(Error::Input(refusal)) => match *refusal {
             refusal::Error::IndexRefused {
-                place, row, cause, ..
-            } => Some((place.steps().to_vec(), row, cause)),
+                location,
+                row,
+                cause,
+                ..
+            } => Some((location.steps().to_vec(), row, cause)),
             _ => None,
         },
         _ => None,
@@ -114,7 +117,7 @@ fn keys_requested(sent: &std::sync::Mutex<common::SentDescriptors>) -> usize {
     sent.lock().expect("lock").generated().len()
 }
 
-/// The reason and the place of a refused input, or `None` when there was
+/// The reason and the location of a refused input, or `None` when there was
 /// no error.
 ///
 /// # Panics
@@ -129,9 +132,9 @@ fn refusal(refused: Option<Error>) -> Option<(Reason, Vec<String>)> {
                 .reason()
                 .expect("a refused input should have a reason"),
             refusal
-                .place()
-                .map(|place| {
-                    place
+                .location()
+                .map(|location| {
+                    location
                         .steps()
                         .iter()
                         .map(|step| format!("{step:?}"))
@@ -481,7 +484,7 @@ mod given_a_document_at_the_top_of_a_call {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, None, TermError::JsonOrderingAtPosition)) if place.is_empty()
+                Some((location, None, TermError::JsonOrderingAtPosition)) if location.is_empty()
             ),
             "`None` should be refused for options that order a position"
         );
@@ -905,7 +908,7 @@ mod given_a_field_of_a_record {
                 Some((Reason::FieldType, vec![format!("{:?}", step("profile"))])),
                 0
             ),
-            "a date should be refused at the place of the field, before any key"
+            "a date should be refused at the location of the field, before any key"
         );
     }
 
@@ -1128,7 +1131,7 @@ mod given_a_field_of_a_record {
         let refused = users().encrypt(user, &cipher.default_keyset()).await.err();
 
         // The `JsonPlaintext` checks its own depth before the sink reads it.
-        // An error of the value does not pass the sinks that name a place,
+        // An error of the value does not pass the sinks that name a location,
         // so the error names none.
         assert_eq!(
             (refusal(refused), keys_requested(&sent)),
@@ -1245,12 +1248,12 @@ mod given_a_field_of_a_record {
                 Some((Reason::Undefined, vec![format!("{:?}", step("profile"))])),
                 0
             ),
-            "`undefined` should be refused for itself, at the place of the field"
+            "`undefined` should be refused for itself, at the location of the field"
         );
     }
 }
 
-/// The places where a parsed document can be in a value: each is the
+/// The locations where a parsed document can be in a value: each is the
 /// document that it contains, nested where it is.
 mod given_a_parsed_document_inside_a_value {
     use super::*;
@@ -1588,7 +1591,7 @@ mod given_a_keyset_that_no_call_has_loaded {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, None, TermError::JsonTooDeep)) if place.is_empty()
+                Some((location, None, TermError::JsonTooDeep)) if location.is_empty()
             ),
             "the document should be refused as too deep, at the root"
         );
@@ -1609,7 +1612,7 @@ mod given_a_keyset_that_no_call_has_loaded {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, None, TermError::Normalize(_))) if place.is_empty()
+                Some((location, None, TermError::Normalize(_))) if location.is_empty()
             ),
             "the ordered leaf should be refused, at the root of the document"
         );
@@ -1632,7 +1635,7 @@ mod given_a_keyset_that_no_call_has_loaded {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, None, TermError::JsonOrderingAtPosition)) if place.is_empty()
+                Some((location, None, TermError::JsonOrderingAtPosition)) if location.is_empty()
             ),
             "options that order a position should be refused, before the walk"
         );
@@ -1643,7 +1646,7 @@ mod given_a_keyset_that_no_call_has_loaded {
         );
     }
 
-    /// In a record, the refusal of the document names its field. The place
+    /// In a record, the refusal of the document names its field. The location
     /// stops at the field: a key in the document is part of the value.
     #[tokio::test]
     async fn names_the_field_of_a_document_in_a_record() {
@@ -1663,8 +1666,8 @@ mod given_a_keyset_that_no_call_has_loaded {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, None, TermError::Normalize(_)))
-                    if place == [Step::Key(String::from("profile"))]
+                Some((location, None, TermError::Normalize(_)))
+                    if location == [Step::Key(String::from("profile"))]
             ),
             "the refusal should name the field, and no key in the document"
         );
@@ -1695,8 +1698,8 @@ mod given_a_keyset_that_no_call_has_loaded {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, Some(1), TermError::Normalize(_)))
-                    if place == [Step::Key(String::from("profile"))]
+                Some((location, Some(1), TermError::Normalize(_)))
+                    if location == [Step::Key(String::from("profile"))]
             ),
             "the refusal should name the second row, then the field"
         );
@@ -1720,8 +1723,8 @@ mod given_a_keyset_that_no_call_has_loaded {
         assert!(
             matches!(
                 index_refused(refused),
-                Some((place, None, TermError::JsonOrderingAtPosition))
-                    if place == [Step::Key(String::from("profile"))]
+                Some((location, None, TermError::JsonOrderingAtPosition))
+                    if location == [Step::Key(String::from("profile"))]
             ),
             "the null should be refused at the field"
         );
@@ -1783,7 +1786,7 @@ mod given_a_document_nested_far_past_any_stack {
             assert!(
                 matches!(
                     index_refused(refused),
-                    Some((place, None, TermError::JsonTooDeep)) if place.is_empty()
+                    Some((location, None, TermError::JsonTooDeep)) if location.is_empty()
                 ),
                 "the document should be refused as too deep, at the root"
             );
@@ -1911,7 +1914,7 @@ mod given_a_sequence {
             .await
             .err();
 
-        // An error of the value does not pass the sinks that name a place
+        // An error of the value does not pass the sinks that name a location
         // or a row, so the error names neither.
         let row = match &refused {
             Some(Error::Input(refusal)) => refusal.row(),

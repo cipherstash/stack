@@ -5,7 +5,7 @@
 //! value. A sink that walks a value without encrypting it, such as the
 //! terms sink in recipher-normalize, keeps the same ones through this
 //! module, so it refuses exactly the values encryption refuses, for the
-//! same [`Unencryptable`] reason and at the same [`Path`]:
+//! same [`Unencryptable`] reason and at the same [`Location`]:
 //!
 //! - nothing may sit deeper than [`MAX_DEPTH`] ([`scalar`], [`container`],
 //!   [`frame_passthrough`]);
@@ -18,16 +18,17 @@
 //!   passthrough authenticates nothing and an all-passthrough container
 //!   would decrypt under any AAD ([`SeqRules::end`], [`MapRules::end`]).
 //!
-//! A node's place is a chain of [`Locate`] links to its parents, so a walk
-//! carries no path. A [`Refusal`]'s path is built from the chain only when
-//! a value is refused.
+//! The location of each part of a value is a chain of [`Locate`] links to the
+//! sequences and maps around it, so a walk builds no [`Location`]. The
+//! location of a [`Refusal`] is built from the chain only when a value is
+//! refused.
 
 use std::collections::HashMap;
 
 use vitaminc_protected::{Controlled, OpaqueDebug, Protected};
 
 use crate::frame::{to_frame_at, FrameWriteError, MAX_DEPTH};
-use crate::plaintext::{Encrypt, Error, Logical, Path, Physical, Step};
+use crate::plaintext::{Encrypt, Error, Location, Logical, Physical, Step};
 
 /// Why a value cannot be encrypted as given.
 ///
@@ -93,27 +94,27 @@ pub enum Unencryptable {
 
 /// A value refused for its shape: the rule it broke, and where.
 ///
-/// `Display` shows only the reason, because the path can hold map keys and
-/// map keys can be user data. `Debug` shows the reason and the path's
-/// shape, with every key masked. Read the path with
-/// [`path`](Refusal::path).
+/// `Display` shows only the reason, because the location can have map keys.
+/// A map key can be user data. `Debug` shows the reason and the shape
+/// of the location, with every key masked. Read the location with
+/// [`location`](Refusal::location).
 #[derive(Clone, OpaqueDebug, thiserror::Error)]
 #[error("{reason}")]
 pub struct Refusal {
     #[non_sensitive]
     reason: Unencryptable,
     #[non_sensitive]
-    path: Path,
+    location: Location,
 }
 
 impl Refusal {
-    /// A refusal for `reason`, at `path` in the value.
+    /// A refusal for `reason`, at `location` in the value.
     ///
     /// The sinks of this crate make their own refusals. This is for a sink
     /// in another crate that refuses a value for its shape. A sink that
     /// takes a fixed set of keys is one.
-    pub fn new(reason: Unencryptable, path: Path) -> Self {
-        Self { reason, path }
+    pub fn new(reason: Unencryptable, location: Location) -> Self {
+        Self { reason, location }
     }
 
     /// The rule the value broke.
@@ -121,22 +122,23 @@ impl Refusal {
         self.reason
     }
 
-    /// Where the value was refused, from the root: the scalar or container
-    /// that broke the rule, or for [`Unencryptable::DuplicateKey`] the
-    /// entry under the repeated key. For a passthrough subtree that cannot
-    /// be framed, the passthrough itself.
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Where the value was refused, from the top: the scalar, sequence, or
+    /// map that broke the rule. For [`Unencryptable::DuplicateKey`], the
+    /// entry at the repeated key. For a passthrough subtree that cannot be
+    /// framed, the passthrough itself.
+    pub fn location(&self) -> &Location {
+        &self.location
     }
 
-    /// The path of this refusal, moved out: [`path`](Refusal::path) without
-    /// a copy. Read the reason first, with [`reason`](Refusal::reason).
-    pub fn into_path(self) -> Path {
-        self.path
+    /// The location of this refusal, moved out: [`location`](Refusal::location)
+    /// without a copy. Read the reason first, with
+    /// [`reason`](Refusal::reason).
+    pub fn into_location(self) -> Location {
+        self.location
     }
 
     /// This refusal, made in the child at `step` of a container. The
-    /// reason is the same, and the path starts at the container.
+    /// reason is the same. The location starts at the container.
     ///
     /// For a sink in another crate that hands out the sinks of a
     /// container's children. Such a sink puts the step of each child in
@@ -144,46 +146,48 @@ impl Refusal {
     pub fn under(self, step: Step) -> Self {
         Self {
             reason: self.reason,
-            path: self.path.under(step),
+            location: self.location.under(step),
         }
     }
 }
 
-/// A node's place in the value, as a chain of links to its parents.
+/// The location of one part of a value, as a chain of links to the sequences
+/// and maps around it.
 ///
-/// Each child sink holds a borrow of its parent container's place and its
-/// own step, so the walk carries no path. One is built only when it is
-/// needed, by following the links up to the root.
+/// Each child sink holds a borrow of its parent container's location and its
+/// own step, so the walk builds no [`Location`]. One is built only when
+/// it is needed, by following the links up to the top.
 pub trait Locate {
-    /// Append the steps from the root to this node.
+    /// Append the steps from the top of the value to this part.
     fn locate(&self, steps: &mut Vec<Step>);
 }
 
-/// The place of the value's root, which has no steps.
+/// The location of the whole value. It has no steps.
 pub struct Root;
 
 impl Locate for Root {
     fn locate(&self, _: &mut Vec<Step>) {}
 }
 
-/// Refuse the node at `at` for `reason`.
+/// Refuse the part of the value at `at` for `reason`.
 pub(crate) fn refuse(at: &dyn Locate, reason: Unencryptable) -> Refusal {
     refuse_under(at, None, reason)
 }
 
-/// Refuse the node at `at`, or its child at `step`, for `reason`.
+/// Refuse the part of the value at `at`, or its child at `step`, for
+/// `reason`.
 fn refuse_under(at: &dyn Locate, step: Option<Step>, reason: Unencryptable) -> Refusal {
     let mut steps = Vec::new();
     at.locate(&mut steps);
     steps.extend(step);
     Refusal {
         reason,
-        path: Path::new(steps),
+        location: Location::new(steps),
     }
 }
 
-/// Refuse a node more than [`MAX_DEPTH`] below the root, as the transport
-/// decoder refuses it.
+/// Refuse a part of the value more than [`MAX_DEPTH`] below the top, as
+/// the transport decoder refuses it.
 fn depth(depth: usize, at: &dyn Locate) -> Result<(), Refusal> {
     if depth > MAX_DEPTH {
         return Err(refuse(at, Unencryptable::TooDeep));
@@ -436,7 +440,7 @@ impl Settle<'_> {
     }
 
     /// Append the steps to this child from the root, given its container's
-    /// place.
+    /// location.
     pub(crate) fn locate_under(&self, parent: &dyn Locate, steps: &mut Vec<Step>) {
         parent.locate(steps);
         match self.step {
@@ -456,7 +460,7 @@ mod tests {
         fn unknown_key() -> Refusal {
             Refusal::new(
                 Unencryptable::UnknownKey,
-                Path::new(vec![Step::Key(String::from("name"))]),
+                Location::new(vec![Step::Key(String::from("name"))]),
             )
         }
 
@@ -470,20 +474,20 @@ mod tests {
         }
 
         #[test]
-        fn keeps_the_path() {
+        fn keeps_the_place() {
             assert_eq!(
-                unknown_key().path().steps(),
+                unknown_key().location().steps(),
                 [Step::Key(String::from("name"))],
-                "the refusal should have the path that it was made with"
+                "the refusal should have the location that it was made with"
             );
         }
 
         #[test]
-        fn gives_up_its_path() {
+        fn gives_up_its_place() {
             assert_eq!(
-                unknown_key().into_path().steps(),
+                unknown_key().into_location().steps(),
                 [Step::Key(String::from("name"))],
-                "the path that moves out should be the path that the refusal was made with"
+                "the location that moves out should be the location that the refusal was made with"
             );
         }
 
@@ -492,12 +496,12 @@ mod tests {
             let refused = unknown_key().under(Step::Index(3));
 
             assert_eq!(
-                (refused.reason(), refused.path().steps()),
+                (refused.reason(), refused.location().steps()),
                 (
                     Unencryptable::UnknownKey,
                     &[Step::Index(3), Step::Key(String::from("name"))][..]
                 ),
-                "the reason should stay, and the step should come before the path"
+                "the reason should stay, and the step should come before the location"
             );
         }
 

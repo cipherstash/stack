@@ -82,7 +82,7 @@ fn a_source_error_keeps_its_cause() {
 }
 
 /// `downcast` gives the wrapped error, owned, when it is of the type asked
-/// for. The path of the source error comes with it.
+/// for. The location of the source error comes with it.
 #[test]
 fn a_source_error_gives_back_an_error_of_its_type() {
     let err = SourceError::new(Getter(std::io::Error::other("disk gone")))
@@ -91,17 +91,17 @@ fn a_source_error_gives_back_an_error_of_its_type() {
     let owned = err.downcast::<Getter>().ok();
 
     assert_eq!(
-        owned.map(|(getter, path)| (getter.0.to_string(), path.steps().to_vec())),
+        owned.map(|(getter, location)| (getter.0.to_string(), location.steps().to_vec())),
         Some((
             String::from("disk gone"),
             vec![Step::Key(String::from("email"))]
         )),
-        "the owned error should be the error that the source error wraps, at its path"
+        "the owned error should be the error that the source error wraps, at its location"
     );
 }
 
 /// `downcast` to another type gives the source error back, unchanged: its
-/// error and its path.
+/// error and its location.
 #[test]
 fn a_source_error_of_another_type_comes_back_unchanged() {
     let err = SourceError::new(Getter(std::io::Error::other("disk gone"))).under(Step::Index(2));
@@ -112,7 +112,7 @@ fn a_source_error_of_another_type_comes_back_unchanged() {
         back.map(|err| (
             err.to_string(),
             err.inner().is::<Getter>(),
-            err.path().steps().to_vec(),
+            err.location().steps().to_vec(),
             format!("{err:?}")
         )),
         Some((
@@ -121,23 +121,26 @@ fn a_source_error_of_another_type_comes_back_unchanged() {
             vec![Step::Index(2)],
             String::from("SourceError(..)")
         )),
-        "the source error should come back with its error and its path, and Debug should print no error"
+        "the source error should come back with its error and its location, and Debug should print no error"
     );
 }
 
-/// A source error starts at the root. Each step goes in front of its path,
+/// A source error starts with no steps. Each step goes in front of its location,
 /// and the text of the error does not change.
 #[test]
 fn a_source_error_takes_the_steps_of_its_place() {
     let err = SourceError::msg("refused");
-    assert!(err.path().steps().is_empty(), "a new error is at the root");
+    assert!(
+        err.location().steps().is_empty(),
+        "a new error should have no steps"
+    );
 
     let placed = err
         .under(Step::Index(3))
         .under(Step::Key(String::from("tags")));
 
     assert_eq!(
-        (placed.to_string(), placed.path().steps().to_vec()),
+        (placed.to_string(), placed.location().steps().to_vec()),
         (
             String::from("refused"),
             vec![Step::Key(String::from("tags")), Step::Index(3)]
@@ -147,14 +150,14 @@ fn a_source_error_takes_the_steps_of_its_place() {
     assert_eq!(
         format!("{placed:?}"),
         "SourceError(..)",
-        "`Debug` should print neither the error nor the path"
+        "`Debug` should print neither the error nor the location"
     );
 }
 
 /// `Debug` prints a placeholder and none of the wrapped error's text, in
 /// the plain form and the pretty form. A type that contains a
 /// `SourceError` and derives `Debug` prints the placeholder in the same
-/// place.
+/// location.
 #[test]
 fn a_source_error_prints_no_text_in_debug() {
     #[derive(Debug)]
@@ -1416,7 +1419,7 @@ impl MapSink for MapFailsAt {
 ///
 /// The values of one map share a count of the walks that started. The
 /// walk with the index `failing` walks its count into a discarding sink,
-/// then fails. So the value that fails is the one walked at that place,
+/// then fails. So the value that fails is the one walked at that location,
 /// whatever order the map gives its entries in.
 struct Value {
     wipes: Counted,

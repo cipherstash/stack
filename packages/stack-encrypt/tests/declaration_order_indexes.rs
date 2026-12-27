@@ -104,7 +104,7 @@ fn place(refused: &Option<Error>) -> (Option<&str>, Option<usize>, Vec<Step>) {
             refusal.field(),
             refusal.row(),
             refusal
-                .place()
+                .location()
                 .map(|place| place.steps().to_vec())
                 .unwrap_or_default(),
         ),
@@ -112,14 +112,17 @@ fn place(refused: &Option<Error>) -> (Option<&str>, Option<usize>, Vec<Step>) {
     }
 }
 
-/// The place, the row, and the cause of `refused`, when an index refused
+/// The location, the row, and the cause of `refused`, when an index refused
 /// a value in the walk. `None` for every other error.
 fn index_refused(refused: Option<Error>) -> Option<(Vec<Step>, Option<usize>, TermError)> {
     match refused {
         Some(Error::Input(refusal)) => match *refusal {
             refusal::Error::IndexRefused {
-                place, row, cause, ..
-            } => Some((place.steps().to_vec(), row, cause)),
+                location,
+                row,
+                cause,
+                ..
+            } => Some((location.steps().to_vec(), row, cause)),
             _ => None,
         },
         _ => None,
@@ -2513,7 +2516,7 @@ mod given_a_value_whose_type_is_known_at_run_time {
                     refusal.field().map(str::to_owned),
                     refusal.row(),
                     refusal
-                        .place()
+                        .location()
                         .map(|place| place.steps().to_vec())
                         .unwrap_or_default(),
                 ),

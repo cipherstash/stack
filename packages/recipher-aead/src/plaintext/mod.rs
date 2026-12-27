@@ -34,7 +34,7 @@ pub mod depth;
 #[cfg(test)]
 mod encrypt_ref_tests;
 pub mod kinds;
-mod path;
+mod location;
 pub(crate) mod sources;
 mod value_kind;
 
@@ -44,8 +44,8 @@ pub use kinds::{
 };
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
-pub use path::render;
-pub use path::{Path, Step};
+pub use location::render;
+pub use location::{Location, Step};
 pub use sources::{Bytes, Discard, Raw, Seq};
 
 /// What `#[derive(Encrypt)]`'s expansion needs by path. Not an API.
@@ -860,12 +860,13 @@ pub trait Error: Sized {
 /// wrapped error's, so a reporter that walks the chain sees what lies behind
 /// a failed getter.
 ///
-/// It has a place in the value too: its [`path`](Self::path). A sink teed
-/// beside another, such as an index that refuses a value, returns its own
-/// error in a `SourceError`. A container puts the step of each child in
-/// front of the path of an error from that child ([`under`](Self::under)).
-/// So the path says where the sink refused the value. An error that no
-/// container placed has the root as its path.
+/// It has a location in the value too: its [`location`](Self::location). A sink
+/// teed beside another, such as an index that refuses a value, returns its
+/// own error in a `SourceError`. A sequence or a map puts the step of each
+/// part in front of the location of an error from that part
+/// ([`under`](Self::under)). So the location says where the sink refused the
+/// value. An error that no sequence or map placed is in the whole value,
+/// with no steps.
 ///
 /// `Debug` prints `SourceError(..)` and none of the wrapped error. The
 /// wrapped error comes from the caller's code, and its text can include the
@@ -883,7 +884,7 @@ pub trait Error: Sized {
 /// ```
 pub struct SourceError {
     error: Box<dyn core::error::Error + Send + Sync>,
-    path: Path,
+    location: Location,
 }
 
 /// The wrapped error's text.
@@ -909,19 +910,19 @@ impl core::fmt::Debug for SourceError {
 }
 
 impl SourceError {
-    /// A source error from any error type, at the root.
+    /// A source error from any error type, in the whole value.
     pub fn new(error: impl core::error::Error + Send + Sync + 'static) -> Self {
         Self {
             error: Box::new(error),
-            path: Path::default(),
+            location: Location::default(),
         }
     }
 
-    /// A source error from a message, at the root.
+    /// A source error from a message, in the whole value.
     pub fn msg(msg: impl Into<String>) -> Self {
         Self {
             error: msg.into().into(),
-            path: Path::default(),
+            location: Location::default(),
         }
     }
 
@@ -930,31 +931,32 @@ impl SourceError {
         &*self.error
     }
 
-    /// The wrapped error as a `T`, owned, with its [`path`](Self::path).
+    /// The wrapped error as a `T`, owned, with its [`location`](Self::location).
     /// When the wrapped error is of another type, the `Err` is this
-    /// `SourceError`, unchanged: its path too.
-    pub fn downcast<T: core::error::Error + 'static>(self) -> Result<(T, Path), Self> {
+    /// `SourceError`, unchanged: its location too.
+    pub fn downcast<T: core::error::Error + 'static>(self) -> Result<(T, Location), Self> {
         match self.error.downcast::<T>() {
-            Ok(error) => Ok((*error, self.path)),
+            Ok(error) => Ok((*error, self.location)),
             Err(error) => Err(Self {
                 error,
-                path: self.path,
+                location: self.location,
             }),
         }
     }
 
     /// Where in the value the error happened: each field and each element
-    /// from the root. The root when no container put its step in front.
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// from the top. No steps when no sequence or map put its step in
+    /// front.
+    pub fn location(&self) -> &Location {
+        &self.location
     }
 
-    /// This error, from the child at `step` of a container: `step` goes in
-    /// front of its path.
+    /// This error, from the part at `step` of a sequence or a map: `step`
+    /// goes in front of its location.
     pub fn under(self, step: Step) -> Self {
         Self {
             error: self.error,
-            path: self.path.under(step),
+            location: self.location.under(step),
         }
     }
 }

@@ -51,7 +51,7 @@ use super::{absence, take, Absent, FieldPlan, NullMode, Output, Plan};
 use crate::dynamic::kind::convert;
 use crate::dynamic::one_or_many::OneOrMany;
 use crate::dynamic::{Error, Reason, TargetError};
-use crate::error::refusal::{Found, Path, Step};
+use crate::error::refusal::{Found, Location, Step};
 use recipher_aead::plaintext::SealedNull;
 
 // =============================================================================
@@ -87,7 +87,7 @@ pub(super) fn into_source_records(
     let row = |at: Option<usize>, record: RawRecord| match record {
         Ok(fields) => source_record(fields, plan),
         Err(NotARecord(found)) => Err(Error::Source {
-            place: Path::default(),
+            location: Location::default(),
             row: at,
             reason: Reason::NotAnObject,
             found: Some(found),
@@ -106,7 +106,7 @@ pub(super) fn into_source_records(
 
 /// Converts the error from `into_raw_fields` into the [`Error`] that the
 /// caller gets. The result keeps the field and the row that the split
-/// names. The field is the place, as one step: the split names no place
+/// names. The field is the location, as one step: the split names no location
 /// inside a field.
 ///
 /// An error that the source returned becomes [`Error::SourceFailed`], with
@@ -132,9 +132,15 @@ pub(super) fn into_source_records(
 impl From<SourceRecordError> for Error {
     fn from(SourceRecordError { row, field, error }: SourceRecordError) -> Self {
         let named = field.is_some();
-        let place = Path::new(field.map(Step::Key).into_iter().collect());
+        let location = Location::new(field.map(Step::Key).into_iter().collect());
         let error = match error {
-            FrameWriteError::Source(cause) => return Error::SourceFailed { place, row, cause },
+            FrameWriteError::Source(cause) => {
+                return Error::SourceFailed {
+                    location,
+                    row,
+                    cause,
+                }
+            }
             error => error,
         };
         let reason = match (error, named) {
@@ -143,7 +149,7 @@ impl From<SourceRecordError> for Error {
             _ => Reason::Unframeable,
         };
         Error::Source {
-            place,
+            location,
             row,
             reason,
             found: None,

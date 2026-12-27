@@ -3,7 +3,7 @@
 
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
-use recipher_aead::plaintext::{AnySink, IntoSlot, Path as PlacePath, Sink, Slot, Step, TakesMap};
+use recipher_aead::plaintext::{AnySink, IntoSlot, Location, Sink, Slot, Step, TakesMap};
 use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable};
 use zeroize::Zeroize;
 
@@ -470,10 +470,10 @@ pub struct FieldNotStaged(&'static str);
 
 impl FieldNotStaged {
     /// The refusal of the walk: `MissingKey`, with the name of the field
-    /// as its place.
+    /// as its location.
     pub(crate) fn into_walk_error(self) -> WalkError {
-        let place = PlacePath::new(vec![Step::Key(self.0.to_owned())]);
-        EncryptError::Shape(Refusal::new(Unencryptable::MissingKey, place))
+        let location = Location::new(vec![Step::Key(self.0.to_owned())]);
+        EncryptError::Shape(Refusal::new(Unencryptable::MissingKey, location))
     }
 }
 
@@ -534,7 +534,7 @@ where
         // field's declaration checks the value when the code runs. A
         // ciphertext field refuses a value that is not a scalar or a null.
         // A passthrough field takes every shape. `ChildSink` puts the
-        // field's name in front of the place of each refusal from the
+        // field's name in front of the location of each refusal from the
         // field's value.
         Ok(Either::Right(ChildSink::of_field(
             self.1,
@@ -1874,7 +1874,7 @@ mod tests {
 
         impl crate::EncryptNull for DropsATag {}
 
-        /// The steps of the place of the first tag.
+        /// The steps of the location of the first tag.
         fn first_tag() -> Vec<Step> {
             vec![Step::Key(String::from("tags")), Step::Index(0)]
         }
@@ -1894,7 +1894,7 @@ mod tests {
                     Err(Error::Input(refusal))
                         if refusal.reason() == Some(Reason::Unframeable)
                             && refusal.field() == Some("tags")
-                            && refusal.place().map(PlacePath::steps) == Some(&first_tag()[..])
+                            && refusal.location().map(Location::steps) == Some(&first_tag()[..])
                             && refusal.row().is_none()
                 ),
                 "the refusal should name the field and the element, got: {encrypted:?}"
@@ -1940,7 +1940,7 @@ mod tests {
                     refusal.reason(),
                     refusal.row(),
                     refusal.field().map(str::to_owned),
-                    refusal.place().map(|place| place.steps().to_vec()),
+                    refusal.location().map(|location| location.steps().to_vec()),
                 )),
                 _ => None,
             };

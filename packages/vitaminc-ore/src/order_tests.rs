@@ -1144,7 +1144,7 @@ fn the_order_normalizer_with_a_policy_gives_every_null_the_sentinel_at_its_path(
     assert_eq!(Order::new(T::I32).null_order(), None);
     let placed = terms_by(order, &ages).expect("terms");
     assert_eq!(placed.len(), 2, "the null has a term");
-    assert_eq!(placed[1].path.steps(), [Step::Index(1)]);
+    assert_eq!(placed[1].location.steps(), [Step::Index(1)]);
     assert_eq!(placed[1].normalized.domain(), domain::INT32_NULLS_FIRST);
     assert_eq!(placed[1].normalized.bytes().risky_ref(), &[0; 4]);
     assert_eq!(

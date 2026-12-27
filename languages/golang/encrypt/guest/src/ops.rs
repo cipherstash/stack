@@ -426,7 +426,7 @@ fn parse_query<'f>(
         .ok_or_else(|| {
             fail_dynamic(
                 &dynamic::Error::Source {
-                    place: Default::default(),
+                    location: Default::default(),
                     row: None,
                     reason: dynamic::Reason::UnknownOperator,
                     found: None,

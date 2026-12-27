@@ -1,15 +1,15 @@
 //! The sink of one child of a container: [`ChildSink`] puts the step to
-//! the child in front of the place of each refusal from it.
+//! the child in front of the location of each refusal from it.
 //!
 //! A record makes a sink for each field, and a sequence a sink for each
 //! element. Neither sink knows where it is in the value. So each
 //! container wraps the sink of a child in a `ChildSink`, with the step to
 //! that child. A refusal from the child, or from any sink below it, gets
 //! one step at each `ChildSink` on its way out. The innermost step is added
-//! first, so the place names each step from the root.
+//! first, so the location names each step from the root.
 //!
 //! A step is a field's declared name or an element's position. A step has
-//! no part of the value. The place of an element is in the error only: a
+//! no part of the value. The location of an element is in the error only: a
 //! sequence binds no position in what it seals.
 //!
 //! The step is added only when a refusal comes back. A field's name stays
@@ -20,7 +20,7 @@
 //! of ciphertexts. A list in a tag is not a scalar, so it is refused. The
 //! row, the field, and the element each add a step. The first step of a
 //! batch is the row, so the error names it as the row, apart from the
-//! place:
+//! location:
 //!
 //! ```
 //! use std::collections::BTreeMap;
@@ -56,15 +56,15 @@
 //!
 //! assert_eq!(refusal.row(), Some(1));
 //! assert_eq!(
-//!     refusal.place().map(|place| place.steps()),
+//!     refusal.location().map(|location| location.steps()),
 //!     Some(&[Step::Key(String::from("tags")), Step::Index(0)][..])
 //! );
 //! # Ok::<(), stack_encrypt::Error>(())
 //! # }).unwrap();
 //! ```
 //!
-//! [`Error::place`](crate::error::refusal::Error::place) has an example of
-//! one record, and the message that names the place.
+//! [`Error::location`](crate::error::refusal::Error::location) has an example of
+//! one record, and the message that names the location.
 
 use recipher_aead::plaintext::{
     AnySink, FixedType, Logical, MapSink, Physical, SeqSink, Sink, Step, TakesMap, TakesNull,
@@ -95,14 +95,14 @@ impl From<ChildStep> for Step {
 /// The sink of one child of a container, and the step to that child.
 ///
 /// Each refusal from this sink, or from a sink below it, comes back with
-/// the step in front of its place. A sequence or a map that this sink
+/// the step in front of its location. A sequence or a map that this sink
 /// opens is a `ChildSink` too, with the same step. So a refusal of an
 /// element or an entry of the child gets the step on its way out.
 ///
 /// A refusal of a sink is a refusal for a reason, or the error of an index
 /// in a [`SourceError`](recipher_aead::plaintext::SourceError). Each gets
 /// the step ([`EncryptError::under`](recipher_aead::EncryptError::under)).
-/// A value's own error does not pass this sink, so it names no place. The
+/// A value's own error does not pass this sink, so it names no location. The
 /// sink stores no part of the value.
 pub struct ChildSink<S> {
     step: ChildStep,
@@ -126,7 +126,7 @@ impl<S> ChildSink<S> {
         }
     }
 
-    /// `result`, with `step` in front of the place of its refusal.
+    /// `result`, with `step` in front of the location of its refusal.
     fn placed<T>(step: ChildStep, result: Result<T, WalkError>) -> Result<T, WalkError> {
         result.map_err(|error| error.under(step.into()))
     }
@@ -260,7 +260,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use recipher_aead::plaintext::{Path, SourceError};
+    use recipher_aead::plaintext::{Location, SourceError};
     use recipher_aead::{EncryptError, Refusal, Unencryptable};
 
     use super::*;
@@ -271,7 +271,7 @@ mod tests {
     fn refusal_in<T>(result: Result<T, WalkError>) -> Option<(Unencryptable, Vec<Step>)> {
         match result {
             Err(EncryptError::Shape(refusal)) => {
-                Some((refusal.reason(), refusal.path().steps().to_vec()))
+                Some((refusal.reason(), refusal.location().steps().to_vec()))
             }
             _ => None,
         }
@@ -365,7 +365,7 @@ mod tests {
 
             let message = match placed {
                 Err(EncryptError::Source(cause)) => {
-                    Some((cause.to_string(), cause.path().steps().to_vec()))
+                    Some((cause.to_string(), cause.location().steps().to_vec()))
                 }
                 _ => None,
             };
@@ -389,7 +389,7 @@ mod tests {
         #[test]
         fn adds_one_step_to_a_refusal_that_has_a_place() {
             let refused: WalkError =
-                Refusal::new(Unencryptable::MissingKey, Path::new(vec![tags()])).into();
+                Refusal::new(Unencryptable::MissingKey, Location::new(vec![tags()])).into();
 
             assert_eq!(
                 refusal_in(ChildSink::<()>::placed::<()>(
@@ -400,7 +400,7 @@ mod tests {
                     Unencryptable::MissingKey,
                     vec![Step::Key(String::from("profile")), tags()]
                 )),
-                "the step should go in front of the place that the refusal has"
+                "the step should go in front of the location that the refusal has"
             );
         }
     }

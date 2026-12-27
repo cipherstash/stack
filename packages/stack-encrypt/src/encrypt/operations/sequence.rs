@@ -15,7 +15,7 @@
 //!   an adapter, as [`path`](crate::encrypt::Declaration::path) is.
 
 use recipher_aead::plaintext::{
-    Checked, IntoSlot, Path as PlacePath, SeqOnly, SeqSink, Sink, Step, TakesSeq,
+    Checked, IntoSlot, Location, SeqOnly, SeqSink, Sink, Step, TakesSeq,
 };
 use recipher_aead::{Decrypt, EncryptError, EncryptSeq, Node, Plaintext, Refusal, Unencryptable};
 use zeroize::Zeroize;
@@ -191,17 +191,17 @@ pub struct Sequence;
 /// for its shape, the error names the row.
 /// [`row`](crate::error::refusal::Error::row) returns the position of the
 /// element, counted from 0.
-/// [`place`](crate::error::refusal::Error::place) returns the place inside
+/// [`location`](crate::error::refusal::Error::location) returns the location inside
 /// the row, such as the field of a record and an element of that field.
 ///
 /// When a `sequence()` is a field, or an element of another sequence, the
-/// place names the element. The first element of the field `tags` is at
+/// location names the element. The first element of the field `tags` is at
 /// `["tags", 0]`. The position of an element is in the error
 /// only. It is not bound in what is sealed.
 ///
 /// # Where a `sequence()` can be used
 ///
-/// | Place | Example |
+/// | Location | Example |
 /// |---|---|
 /// | The whole value: many values of one kind | `sequence().each(ciphertext().path(segment!("tags")))` |
 /// | A batch of records: many rows | `sequence().each(record().path(..).field(..))` |
@@ -395,11 +395,11 @@ impl<D, Segment> PathLabelling<Segment> for Each<D> where D: Declaration {}
 
 /// The error for a value that a `sequence()` refuses for `reason`.
 fn refused(reason: Unencryptable) -> WalkError {
-    EncryptError::Shape(Refusal::new(reason, PlacePath::new(Vec::new())))
+    EncryptError::Shape(Refusal::new(reason, Location::new(Vec::new())))
 }
 
 /// The error for the element at `position`, whose sink the source dropped
-/// before the sink finished. The place is that element.
+/// before the sink finished. The location is that element.
 fn dropped(position: usize) -> WalkError {
     refused(Unencryptable::DroppedChild).under(Step::Index(position))
 }
@@ -480,7 +480,7 @@ where
     /// The sink of the element writes into the element's slot. A source
     /// drops what the sink of an element returns, so the slot takes it.
     /// Each refusal from the element comes back with the element's
-    /// position in front of its place.
+    /// position in front of its location.
     type Element<'e>
         = ChildSink<IntoSlot<<D::Sink<'e> as Sink>::Checked, &'e mut Option<D::StagedPlaintext>>>
     where
@@ -495,7 +495,7 @@ where
     /// # Errors
     ///
     /// [`Unencryptable::DroppedChild`] when the source dropped the sink of
-    /// the element before. The place is that element.
+    /// the element before. The location is that element.
     fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
         if self.dropped_the_last() {
             return Err(dropped(self.slots.len() - 1));
@@ -513,7 +513,7 @@ where
     /// # Errors
     ///
     /// [`Unencryptable::DroppedChild`] when the source dropped the sink of
-    /// the last element before the sink finished. The place is that
+    /// the last element before the sink finished. The location is that
     /// element.
     fn end(self) -> Result<Vec<D::StagedPlaintext>, WalkError> {
         match self.slots.iter().position(Option::is_none) {
@@ -588,7 +588,7 @@ where
     /// Walk each row, and return what each row staged.
     ///
     /// The walk reads one element at a time, and stops at the first element
-    /// that it refuses. The place of a refusal starts at that element. So
+    /// that it refuses. The location of a refusal starts at that element. So
     /// the refusal names the element as its row.
     fn stage(&self, value: V) -> Result<Vec<D::StagedPlaintext>, StageError> {
         value.visit_seq(self.sink()).map_err(StageError::of_batch)
@@ -737,13 +737,13 @@ mod tests {
     impl EncryptNull for InTheClear {}
 
     /// Why the `sequence()` refuses `value`, if it does: the reason, and
-    /// the place in the value. Each element of the sequence is one
+    /// the location in the value. Each element of the sequence is one
     /// ciphertext.
     fn refusal_of(value: impl Encrypt) -> Option<(Unencryptable, Vec<Step>)> {
         let tags = sequence().each(ciphertext().path(segment!("tags")));
         match value.visit(EncryptFold::sink(&tags).checked()) {
             Err(EncryptError::Shape(refusal)) => {
-                Some((refusal.reason(), refusal.path().steps().to_vec()))
+                Some((refusal.reason(), refusal.location().steps().to_vec()))
             }
             _ => None,
         }
@@ -905,7 +905,7 @@ mod tests {
                 Err(Error::Input(refusal)) => Some((
                     refusal.reason(),
                     refusal.row(),
-                    refusal.place().map(|place| place.steps().to_vec()),
+                    refusal.location().map(|location| location.steps().to_vec()),
                 )),
                 _ => None,
             };
@@ -917,7 +917,7 @@ mod tests {
                     Some(1),
                     Some(vec![Step::Index(2)])
                 )),
-                "the second sequence dropped its third element: the row is the second, and the place the third"
+                "the second sequence dropped its third element: the row is the second, and the location the third"
             );
         }
     }

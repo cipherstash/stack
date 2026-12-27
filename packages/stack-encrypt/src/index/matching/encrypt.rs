@@ -3,8 +3,7 @@
 
 use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::plaintext::{
-    Checked, FixedType, Logical, Path as PlacePath, Physical, ScalarOrNullOnly, Sink, TakesNull,
-    TakesScalar,
+    Checked, FixedType, Location, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
 };
 use vitaminc_prf::IntoPrfContext as _;
 
@@ -140,7 +139,7 @@ impl MatchStaged {
 ///
 /// Every value that the index refuses stops the walk, before any key is
 /// requested. On its way out, each field and each element puts its step
-/// in front of the place. So the error names where the value is.
+/// in front of the location. So the error names where the value is.
 pub struct MatchSink(MatchOptions);
 
 /// The match index takes a scalar or a null. `checked()` returns a sink
@@ -291,7 +290,7 @@ impl<V: MatchText> Encrypts<V> for MatchIndex {
             Err(refused) => {
                 discard_one(value);
                 Err(StageError::of_declaration(refusal::Error::IndexRefused {
-                    place: PlacePath::default(),
+                    location: Location::default(),
                     row: None,
                     cause: refused,
                 }))
@@ -370,10 +369,10 @@ mod tests {
         match result {
             Err(Error::Input(refusal)) => match &**refusal {
                 refusal::Error::IndexRefused {
-                    place,
+                    location,
                     row: None,
                     cause,
-                } if place.steps().is_empty() => Some(cause),
+                } if location.steps().is_empty() => Some(cause),
                 _ => None,
             },
             _ => None,

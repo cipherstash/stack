@@ -16,7 +16,7 @@
 use core::marker::PhantomData;
 
 use recipher_aead::plaintext::{
-    Discard, Error, Path, Step, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    Discard, Error, Location, Step, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::seal::Cipher;
 use recipher_aead::shape::{self, Locate, MapRules, PassthroughSink, SeqRules, Settle, Slot};
@@ -84,13 +84,14 @@ impl Normalize for Equality {
 /// made of it. An equality term, a [`Normalized`], unless [`Terms::by`]
 /// was given another normalizer.
 ///
-/// `Debug` shows the path's shape, with its map keys masked as [`Step`]
+/// `Debug` shows the shape of the location, with its map keys masked as [`Step`]
 /// masks them, and masks the term.
 #[derive(OpaqueDebug)]
 pub struct Term<T = Normalized> {
-    /// The path from the root, empty for a scalar at the root.
+    /// The location of the scalar in the value: empty for a scalar at the
+    /// top.
     #[non_sensitive]
-    pub path: Path,
+    pub location: Location,
     /// The term itself: for equality, the frozen domain label and the
     /// normalized bytes.
     pub normalized: T,
@@ -102,17 +103,17 @@ pub struct Term<T = Normalized> {
 /// [`source`](core::error::Error::source) is the [`NormalizeError`], so a
 /// reporter that walks the error chain reaches the reason too.
 ///
-/// `Display` shows only the reason, because the path can hold map keys and
-/// map keys can be user data. `Debug` shows the reason and the path's
-/// shape, with every key masked. Read the path with
-/// [`path`](TermError::path).
+/// `Display` shows only the reason, because the location can have map keys.
+/// A map key can be user data. `Debug` shows the reason and the shape
+/// of the location, with every key masked. Read the location with
+/// [`location`](TermError::location).
 #[derive(Clone, OpaqueDebug, thiserror::Error)]
 #[error("no {index} term: {error}")]
 pub struct TermError {
     #[non_sensitive]
     index: &'static str,
     #[non_sensitive]
-    path: Path,
+    location: Location,
     #[non_sensitive]
     #[source]
     error: NormalizeError,
@@ -125,9 +126,9 @@ impl TermError {
         self.index
     }
 
-    /// Where the refused scalar sits, from the root.
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Where the refused scalar sits, from the top of the value.
+    pub fn location(&self) -> &Location {
+        &self.location
     }
 
     /// Why the scalar has no term.
@@ -186,14 +187,14 @@ impl Error for TermsError {
 /// index of another kind collects its terms through this same walk.
 ///
 /// Under [`Equality`] every null has a term, typed or plain, at the
-/// null's path and under [`domain::NULL`](crate::domain::NULL), so an
+/// null's location and under [`domain::NULL`](crate::domain::NULL), so an
 /// absent value is indexed like any other. A layer that must keep a SQL
 /// `NULL` for some column drops that term; its domain says it is a null.
 ///
 /// A scalar whose *kind* has no domain (a boolean, an `undefined`, or a
 /// null under a normalizer that gives nulls none) produces no term and
 /// does not stop the walk: an unindexable value is an ordinary thing to
-/// find in a document, and the caller has the paths to see which fields
+/// find in a document, and the caller has the locations to see which fields
 /// were indexed. A scalar whose *logical
 /// type* has no domain ([`Logical::Unknown`], or a type this crate does
 /// not know) stops the walk instead: it came from a newer client and
@@ -245,7 +246,7 @@ impl Error for TermsError {
 /// # Cost
 ///
 /// A path costs nothing until a term is pushed or a refusal is built. Each
-/// child sink holds a link to its container's place and its own index, or
+/// child sink holds a link to its container's location and its own index, or
 /// the position of its key in one buffer of the keys on the path being
 /// walked, which the whole walk shares and reuses. So the walk allocates
 /// that buffer, as long as the keys on the longest path, and otherwise
@@ -259,7 +260,7 @@ impl Error for TermsError {
 pub struct Terms<'t, E, N: Normalize = Equality> {
     out: &'t mut Vec<Term<N::Term>>,
     keys: Keys<'t>,
-    at: Place<'t>,
+    at: Link<'t>,
     /// `None` beside an [`EncryptSink`] that keeps the rules itself.
     rules: Option<NodeRules<'t>>,
     by: N,
@@ -314,32 +315,32 @@ impl Keys<'_> {
     }
 }
 
-/// Where a node sits: a link to its container's place and its own step.
+/// Where a node sits: a link to its container's location and its own step.
 /// A key is named by its position in [`Keys`].
 #[derive(Clone, Copy)]
-enum Place<'t> {
+enum Link<'t> {
     Root,
     Element {
-        parent: &'t Place<'t>,
+        parent: &'t Link<'t>,
         index: usize,
     },
     Entry {
-        parent: &'t Place<'t>,
+        parent: &'t Link<'t>,
         key: (usize, usize),
     },
 }
 
-impl Place<'_> {
+impl Link<'_> {
     /// Append the steps from the root to this node, reading keys from
     /// `keys`.
     fn locate(&self, keys: &str, steps: &mut Vec<Step>) {
         match *self {
-            Place::Root => {}
-            Place::Element { parent, index } => {
+            Link::Root => {}
+            Link::Element { parent, index } => {
                 parent.locate(keys, steps);
                 steps.push(Step::Index(index));
             }
-            Place::Entry {
+            Link::Entry {
                 parent,
                 key: (start, end),
             } => {
@@ -350,23 +351,23 @@ impl Place<'_> {
     }
 
     /// The path from the root to this node.
-    fn path(&self, keys: &str) -> Path {
+    fn location(&self, keys: &str) -> Location {
         let mut steps = Vec::new();
         self.locate(keys, &mut steps);
-        Path::new(steps)
+        Location::new(steps)
     }
 }
 
-/// A place with the keys it names: what the shape rules locate a refusal
+/// A location with the keys it names: what the shape rules locate a refusal
 /// with.
 struct At<'a> {
-    place: &'a Place<'a>,
+    link: &'a Link<'a>,
     keys: &'a str,
 }
 
 impl Locate for At<'_> {
     fn locate(&self, steps: &mut Vec<Step>) {
-        self.place.locate(self.keys, steps);
+        self.link.locate(self.keys, steps);
     }
 }
 
@@ -403,7 +404,7 @@ impl<'t, E, N: Normalize> Terms<'t, E, N> {
         Self {
             out,
             keys: Keys::Own(String::new()),
-            at: Place::Root,
+            at: Link::Root,
             rules: Some(NodeRules {
                 depth: 0,
                 settle: None,
@@ -415,7 +416,7 @@ impl<'t, E, N: Normalize> Terms<'t, E, N> {
 
     fn at(&self) -> At<'_> {
         At {
-            place: &self.at,
+            link: &self.at,
             keys: self.keys.as_str(),
         }
     }
@@ -439,8 +440,11 @@ impl<E: Error, N: Normalize> TakesScalar for Terms<'_, E, N> {
         }
         match self.by.normalize(ty, value) {
             Ok(normalized) => {
-                let path = self.at.path(self.keys.as_str());
-                self.out.push(Term { path, normalized });
+                let location = self.at.location(self.keys.as_str());
+                self.out.push(Term {
+                    location,
+                    normalized,
+                });
             }
             // No domain for the kind: nothing to index, carry on. No domain
             // for a logical type: refuse, see the type's docs.
@@ -448,7 +452,7 @@ impl<E: Error, N: Normalize> TakesScalar for Terms<'_, E, N> {
             Err(error) => {
                 return Err(E::source(SourceError::new(TermError {
                     index: N::INDEX,
-                    path: self.at.path(self.keys.as_str()),
+                    location: self.at.location(self.keys.as_str()),
                     error,
                 })))
             }
@@ -482,7 +486,7 @@ impl<'t, E: Error, N: Normalize> TakesSeq for Terms<'t, E, N> {
                 shape::container(
                     node.depth,
                     &At {
-                        place: &self.at,
+                        link: &self.at,
                         keys: self.keys.as_str(),
                     },
                 )
@@ -516,7 +520,7 @@ impl<'t, E: Error, N: Normalize> TakesMap for Terms<'t, E, N> {
                 shape::container(
                     node.depth,
                     &At {
-                        place: &self.at,
+                        link: &self.at,
                         keys: self.keys.as_str(),
                     },
                 )
@@ -547,12 +551,12 @@ impl<'t, E: Error, N: Normalize> TakesMap for Terms<'t, E, N> {
 /// that keeps the rules, it keeps nothing.
 type TermsPassthrough<'t, E> = Forward<Either<PassthroughSink<E, Passed<'t>>, Discard<E>>, Dropped>;
 
-/// The place of a passthrough subtree, for [`Terms`]. The frame of the
+/// The location of a passthrough subtree, for [`Terms`]. The frame of the
 /// subtree is dropped here, and the container is told that the node was a
 /// passthrough.
 pub struct Passed<'t> {
     keys: Keys<'t>,
-    at: Place<'t>,
+    at: Link<'t>,
     settle: Option<Settle<'t>>,
 }
 
@@ -609,7 +613,7 @@ pub struct TermsSeq<'t, E, N: Normalize = Equality> {
     /// Where this sequence's own keys would begin: the length of `keys`
     /// at its start.
     mark: usize,
-    at: Place<'t>,
+    at: Link<'t>,
     next: usize,
     rules: Option<Held<'t, SeqRules>>,
     by: N,
@@ -641,7 +645,7 @@ impl<E: Error, N: Normalize> SeqSink for TermsSeq<'_, E, N> {
                 depth: held.node.depth + 1,
                 settle: Some(
                     held.rules
-                        .element(&At { place: at, keys })
+                        .element(&At { link: at, keys })
                         .map_err(refused)?,
                 ),
             }),
@@ -653,7 +657,7 @@ impl<E: Error, N: Normalize> SeqSink for TermsSeq<'_, E, N> {
         Ok(Terms {
             out,
             keys: Keys::Lent(keys),
-            at: Place::Element { parent: at, index },
+            at: Link::Element { parent: at, index },
             rules,
             by: *by,
             _error: PhantomData,
@@ -663,7 +667,7 @@ impl<E: Error, N: Normalize> SeqSink for TermsSeq<'_, E, N> {
     fn end(self) -> Result<(), E> {
         if let Some(held) = self.rules {
             let at = At {
-                place: &self.at,
+                link: &self.at,
                 keys: self.keys.as_str(),
             };
             held.rules.end(&at).map_err(refused)?;
@@ -681,7 +685,7 @@ pub struct TermsMap<'t, E, N: Normalize = Equality> {
     /// Where this map's keys begin in `keys`: its length at the map's
     /// start. Each entry's key replaces the last one there.
     mark: usize,
-    at: Place<'t>,
+    at: Link<'t>,
     rules: Option<Held<'t, MapRules>>,
     by: N,
     _error: PhantomData<E>,
@@ -711,7 +715,7 @@ impl<E: Error, N: Normalize> MapSink for TermsMap<'_, E, N> {
                 depth: held.node.depth + 1,
                 settle: Some(
                     held.rules
-                        .entry(key, &At { place: at, keys })
+                        .entry(key, &At { link: at, keys })
                         .map_err(refused)?,
                 ),
             }),
@@ -723,7 +727,7 @@ impl<E: Error, N: Normalize> MapSink for TermsMap<'_, E, N> {
         Ok(Terms {
             out,
             keys: Keys::Lent(keys),
-            at: Place::Entry { parent: at, key },
+            at: Link::Entry { parent: at, key },
             rules,
             by: *by,
             _error: PhantomData,
@@ -733,7 +737,7 @@ impl<E: Error, N: Normalize> MapSink for TermsMap<'_, E, N> {
     fn end(self) -> Result<(), E> {
         if let Some(held) = self.rules {
             let at = At {
-                place: &self.at,
+                link: &self.at,
                 keys: self.keys.as_str(),
             };
             held.rules.end(&at).map_err(refused)?;
@@ -758,7 +762,7 @@ impl<E: Error, N: Normalize> MapSink for TermsMap<'_, E, N> {
 /// let mut user = BTreeMap::new();
 /// user.insert("name", "Ada");
 /// let found = terms(&user)?;
-/// assert_eq!(found[0].path.steps(), [Step::Key("name".into())]);
+/// assert_eq!(found[0].location.steps(), [Step::Key("name".into())]);
 /// assert_eq!(found[0].normalized.domain, domain::TEXT);
 ///
 /// // U+0378 is unassigned in Unicode 16, so the name has no term.
@@ -766,7 +770,7 @@ impl<E: Error, N: Normalize> MapSink for TermsMap<'_, E, N> {
 /// let refused = terms(&user).unwrap_err();
 /// let term = refused.term().expect("refused by Terms");
 /// assert_eq!(term.error(), NormalizeError::UnassignedCodePoint);
-/// assert_eq!(term.path().steps(), [Step::Key("name".into())]);
+/// assert_eq!(term.location().steps(), [Step::Key("name".into())]);
 /// // The message names neither the field nor its value.
 /// assert_eq!(
 ///     refused.to_string(),

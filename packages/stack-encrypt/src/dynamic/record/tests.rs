@@ -2730,7 +2730,7 @@ mod given_a_context_field {
     }
 
     /// A batch whose rows leave a `"null": "sql"` field out in different
-    /// places, under a context field: each group is composed without
+    /// locations, under a context field: each group is composed without
     /// its absent fields, every row's stored context is checked against
     /// the expected one, and one row stored under another tenant
     /// refuses the batch before any key is retrieved.
@@ -3199,7 +3199,7 @@ mod given_a_field_that_stores_a_null {
         for (field, op) in [("rank", Op::Eq), ("rank", Op::Lt)] {
             let refused = query(field, op).err();
             assert!(
-                matches!(&refused, Some(Error::Source { place, reason: Reason::NullQuery, .. }) if place.steps() == [Step::Key(field.to_owned())]),
+                matches!(&refused, Some(Error::Source { location, reason: Reason::NullQuery, .. }) if location.steps() == [Step::Key(field.to_owned())]),
                 "{field} {op}: {refused:?}"
             );
         }
@@ -3418,7 +3418,7 @@ mod given_a_typed_field {
         ] {
             let result = encrypt(&keyset, obj(vec![("age", value)]), &u64_plan).err();
             assert!(
-                matches!(&result, Some(Error::Source { place, reason: Reason::FieldType, .. }) if place.steps() == [Step::Key("age".to_owned())]),
+                matches!(&result, Some(Error::Source { location, reason: Reason::FieldType, .. }) if location.steps() == [Step::Key("age".to_owned())]),
                 "{label_}: {result:?}"
             );
         }
@@ -4104,7 +4104,7 @@ mod given_a_value_of_another_type {
             let plan = plan_of(ty, &["c"]);
             let result = encrypt(&keyset, obj(vec![("v", sent.clone())]), &plan).err();
             assert!(
-                matches!(&result, Some(Error::Source { place, reason: Reason::FieldType, .. }) if place.steps() == [Step::Key("v".to_owned())]),
+                matches!(&result, Some(Error::Source { location, reason: Reason::FieldType, .. }) if location.steps() == [Step::Key("v".to_owned())]),
                 "{ty} from {sent:?}: {result:?}"
             );
             let checked = check_source(obj(vec![("v", sent.clone())]), &plan);
@@ -4159,7 +4159,7 @@ mod given_a_value_of_another_type {
             let plan = plan_of(kind.name(), &["c"]);
             let result = encrypt(&keyset, obj(vec![("v", Tree::Undefined)]), &plan).err();
             assert!(
-                matches!(&result, Some(Error::Source { place, reason: Reason::Undefined, .. }) if place.steps() == [Step::Key("v".to_owned())]),
+                matches!(&result, Some(Error::Source { location, reason: Reason::Undefined, .. }) if location.steps() == [Step::Key("v".to_owned())]),
                 "{kind}: {result:?}"
             );
             let checked = check_source(obj(vec![("v", Tree::Undefined)]), &plan);
@@ -5073,7 +5073,7 @@ mod given_a_target_field {
         let null_query = |plan: &Plan, index: IndexSpec| {
             query(&keyset, plan, "f", &index, &Tree::Null, &FakeEql).err()
         };
-        let refused = |error: &Option<Error>| matches!(error, Some(Error::Source { place, reason: Reason::NullQuery, .. }) if place.steps() == [Step::Key("f".to_owned())]);
+        let refused = |error: &Option<Error>| matches!(error, Some(Error::Source { location, reason: Reason::NullQuery, .. }) if location.steps() == [Step::Key("f".to_owned())]);
         let through = null_query(&sealed, IndexSpec::Equality);
         assert!(
             !refused(&through),
@@ -5122,7 +5122,7 @@ mod given_a_target_field {
         ] {
             for error in [queried(value.clone()), written(value.clone())] {
                 assert!(
-                    matches!(&error, Some(Error::Source { place, reason: r, .. }) if place.steps() == [Step::Key("f".to_owned())] && *r == reason),
+                    matches!(&error, Some(Error::Source { location, reason: r, .. }) if location.steps() == [Step::Key("f".to_owned())] && *r == reason),
                     "{value:?}: {error:?}"
                 );
             }
@@ -6522,7 +6522,7 @@ mod every_refusal_names_its_field_and_reason {
             serde_json::Value::Object(fields.clone()),
             serde_json::json!({
                 "field": "email",
-                "place": ["email"],
+                "location": ["email"],
                 "row": 1,
                 "reason": "source_failed"
             }),
@@ -6531,8 +6531,8 @@ mod every_refusal_names_its_field_and_reason {
         let shown = format!("{message} {fields:?}");
         assert!(!shown.contains("marker-value"), "no cause text: {shown}");
         // The plain form and the pretty form of `Debug` both print the
-        // shape of the place and the row. The place masks the name of the
-        // field, as every key of a place is masked. Neither form prints the
+        // shape of the location and the row. The location masks the name of the
+        // field, as every key of a location is masked. Neither form prints the
         // text of the cause. So a log line or a panic message does not leak
         // that text.
         for debug in [format!("{error:?}"), format!("{error:#?}")] {
@@ -6540,13 +6540,13 @@ mod every_refusal_names_its_field_and_reason {
                 !debug.contains("marker-value"),
                 "no cause text in Debug: {debug}"
             );
-            for part in ["SourceFailed", "place", "SourceError(..)"] {
+            for part in ["SourceFailed", "location", "SourceError(..)"] {
                 assert!(debug.contains(part), "{part} in Debug: {debug}");
             }
         }
         assert_eq!(
             format!("{error:?}"),
-            r#"SourceFailed { place: recipher_aead::plaintext::path::Path([recipher_aead::plaintext::path::Step::Key("***")]), row: Some(1), cause: SourceError(..) }"#,
+            r#"SourceFailed { location: recipher_aead::plaintext::location::Location([recipher_aead::plaintext::location::Step::Key("***")]), row: Some(1), cause: SourceError(..) }"#,
             "Debug"
         );
         assert!(
@@ -6564,7 +6564,7 @@ mod every_refusal_names_its_field_and_reason {
         use miette::Diagnostic;
         use recipher_aead::plaintext::SourceError;
         let failed = |row, field: Option<&str>| Error::SourceFailed {
-            place: Path::new(
+            location: Location::new(
                 field
                     .map(|field| Step::Key(field.to_owned()))
                     .into_iter()
@@ -6968,7 +6968,7 @@ mod every_refusal_names_its_field_and_reason {
                 "{reason:?}"
             );
             let in_a_row = Error::Source {
-                place: Path::new(vec![Step::Key("age".to_owned())]),
+                location: Location::new(vec![Step::Key("age".to_owned())]),
                 row: Some(2),
                 reason,
                 found: None,
@@ -6984,7 +6984,7 @@ mod every_refusal_names_its_field_and_reason {
         // A reason that only a record can cause names the record with or
         // without a row.
         let unwritten = Error::Source {
-            place: Path::default(),
+            location: Location::default(),
             row: Some(1),
             reason: Unframeable,
             found: None,

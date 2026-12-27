@@ -28,6 +28,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - `Encrypt::FIXED`, `EncryptRef::REF_FIXED` and `FromScalar::FIXED` are renamed `NULL_TYPE`, `REF_NULL_TYPE` and `NULL_TYPE`.
   - `plaintext::Error` has `wrong_shape`, with a default. `plaintext::Shape` names a shape.
   - The decrypt sink `Clear` is renamed `Passthrough`.
+
+- **Breaking:** `plaintext::Path` is renamed `plaintext::Location`. A location is a place in a caller's value: the field names and positions from the top of the value to one scalar, such as the second element of the field `tags`. An error names where it happened with one, and a term of `recipher-normalize` names its scalar with one. The name `Path` read as the labelled path of a ciphertext.
+  `Refusal::path` is renamed `Refusal::location`, and `SourceError::path` is renamed `SourceError::location`. Rename the type, and call `location()` where you called `path()`. `Step` and the methods of the type keep their names.
   - The sinks that are built from another sink take the sink as a type parameter: `Forward<S, O>`, `ForwardEnd<Q, O>`, `Optional<T, S>` and `ProtectedOptional<T, S>`. Each takes a shape when the inner sink takes it.
   - `walk` and `decrypt_into` take an `AnySink`. `decrypt` walks into `T::sink().checked()`.
   - No stored byte changes, and no refusal of a decrypt target changes.
@@ -98,17 +101,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Nothing in this crate writes a label or reads its value.
 
 - `Unencryptable` has three more reasons: `UnknownKey`, `MissingKey`, and `NotAMap`. They are for a sink that takes a fixed set of keys, such as the fields of a record. The decode error already refuses the same three things.
-  `Refusal::new(reason, path)` makes a refusal, so that a sink in another crate can give one.
+  `Refusal::new(reason, location)` makes a refusal, so that a sink in another crate can give one.
 - `decrypt::Nothing` and `decrypt::Never` have a type parameter for the error of the walk. Its default is `DecodeError`, so code that names `Nothing` or `Never<T>` does not change. A sink of another walk, such as a sink that encrypts, can now use them: `Nothing<EncryptError<E>>`.
   No sink in this crate gives the new reasons.
 - `Unencryptable` has two more reasons. A sink that takes only a sequence gives `NotASequence` for a value of another shape. A sink that takes only one scalar or a null gives `NotAScalar` for a value of another shape. No sink in this crate gives either reason.
 - `Unencryptable::WrongType` is a new reason. A sink that takes values of some types only gives it for a value of another type. A sink of order terms over integers is one: it takes no text. No sink in this crate gives the reason.
 - `SourceError::downcast` gives the error that a `SourceError` wraps, owned, as the caller's own error type. When the wrapped error is of another type, it gives the `SourceError` back unchanged.
 - `Unencryptable::Undefined` is a new reason. A sink that takes no undefined value gives it for a scalar of the logical type `Undefined`. A sink for a JSON document is one: JSON has no undefined value. No sink in this crate gives the reason.
-- `Path::under`, `Refusal::under`, and `EncryptError::under` put one step in front of a path (#2157). A sink in another crate that hands out the sinks of a container's children uses them. It puts the step of each child in front of each refusal from that child.
+- `Location::under`, `Refusal::under`, and `EncryptError::under` put one step in front of a location (#2157). A sink in another crate that hands out the sinks of a container's children uses them. It puts the step of each child in front of each refusal from that child.
   `EncryptError::under` changes a `Shape` refusal and a `Source` error. It returns a `Cipher` error as it is.
-- `Refusal::into_path` moves the path out of a refusal, and `Vec::<Step>::from(path)` moves the steps out of a path. A sink in another crate uses them to take a refusal's path without a copy.
-- `SourceError` has a place: `SourceError::path` returns it, and `SourceError::under` puts a step in front of it. A sink teed beside another, such as an index that refuses a value, returns its error in a `SourceError`. So a record or a sequence can now say where that sink refused the value. A new `SourceError` is at the root. `SourceError::downcast` gives the path with the error.
+- `Refusal::into_location` moves the location out of a refusal, and `Vec::<Step>::from(location)` moves the steps out of a location. A sink in another crate uses them to take the location of a refusal without a copy.
+- `SourceError` has a location: `SourceError::location` returns it, and `SourceError::under` puts a step in front of it. A sink teed beside another, such as an index that refuses a value, returns its error in a `SourceError`. So a record or a sequence can now say where that sink refused the value. A new `SourceError` has no steps. `SourceError::downcast` gives the location with the error.
 - `TakesScalar::json_text` is new. It gives a sink a JSON document, as its JSON text. A sink that builds a JSON document reads the document, and not a string. The default calls `scalar` with no logical type, and writes the same bytes as before.
   `Either`, `IntoSlot`, `Tee`, and `Checked` pass the call on to the sink inside them.
 
