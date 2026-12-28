@@ -64,6 +64,355 @@
 //! stored identifier matches the expected destination before retrieving keys.
 //! `decrypt_from(stored, &keyset)` instead uses the stored identifier alone.
 //!
+//! # A stored type from a declaration
+//!
+//! A declaration of Stack Encrypt returns a typed output: its sealed value,
+//! labelled path, terms, and labels, each as its own type. These stored
+//! types are built from it, and give it back:
+//!
+//! | Family | Types | Plaintext |
+//! |---|---|---|
+//! | [`text`](crate::v4::text) | `Text`, `TextEq`, `TextOrdOre`, `TextOrd`, `TextOrdOpe` | `String` |
+//! | [`smallint`](crate::v4::smallint) | `Smallint`, `SmallintEq`, `SmallintOrdOre`, `SmallintOrd`, `SmallintOrdOpe` | `i16` |
+//! | [`integer`](crate::v4::integer) | `Integer`, `IntegerEq`, `IntegerOrdOre`, `IntegerOrd`, `IntegerOrdOpe` | `i32` |
+//! | [`bigint`](crate::v4::bigint) | `Bigint`, `BigintEq`, `BigintOrdOre`, `BigintOrd`, `BigintOrdOpe` | `i64` |
+//! | [`real`](crate::v4::real) | `Real`, `RealEq`, `RealOrdOre`, `RealOrd`, `RealOrdOpe` | `f32` |
+//! | [`double`](crate::v4::double) | `Double`, `DoubleEq`, `DoubleOrdOre`, `DoubleOrd`, `DoubleOrdOpe` | `f64` |
+//! | [`numeric`](crate::v4::numeric) | `Numeric`, `NumericEq`, `NumericOrdOre`, `NumericOrd`, `NumericOrdOpe` | [`Decimal`](crate::v4::plaintext::Decimal) |
+//! | [`date`](crate::v4::date) | `Date`, `DateEq`, `DateOrdOre`, `DateOrd`, `DateOrdOpe` | [`Date`](crate::v4::plaintext::Date) |
+//! | [`timestamp`](crate::v4::timestamp) | `Timestamp`, `TimestampEq`, `TimestampOrdOre`, `TimestampOrd`, `TimestampOrdOpe` | [`Timestamp`](crate::v4::plaintext::Timestamp) |
+//!
+//! `eql-codegen` gives each of them the attribute of the typed half of the
+//! `stack-encrypt` derives, `#[stash(error = OutputError)]`. The type of
+//! each field says which encrypted component it stores:
+//!
+//! | Key | Type | Its component |
+//! |---|---|---|
+//! | `v` | [`SchemaVersion`](crate::SchemaVersion) | none: the typed half writes its default |
+//! | `i` | [`Identifier`] | the labelled path: the table, then the column |
+//! | `c` | [`Ciphertext`] | the sealed value |
+//! | `hm` | [`Hmac256`] | the equality term |
+//! | `ob`, `op` | `OreBlockTerm<T>`, `OpeTerm<T>` | an order term |
+//! | `l` | [`Labels`](crate::v4::Labels) | every other label |
+//!
+//! The derive writes the rest:
+//!
+//! - A visitor of the type, named for it, such as `TextEqVisitor<T>`.
+//!   `output.transcode::<TextEq>()` reads an output with it.
+//! - A `Transcode` impl, for each plaintext of the type.
+//! - An [`IntoOutput`] impl, for each plaintext. `stored.into_output()`
+//!   gives the typed output back, for
+//!   [`decrypt_typed`](stack_encrypt::decrypt::DecryptionDeclaration::decrypt_typed).
+//!
+//! `i` is the labelled path, so the caller does not give the table and the
+//! column. Each other label is stored in `l`, as the JSON of its value. An
+//! error of the visitor, or of the way back, is an [`OutputError`].
+//!
+//! The declaration of each type has the indexes of its terms, over its
+//! plaintext:
+//!
+//! | Type | Terms | Indexes of the declaration |
+//! |---|---|---|
+//! | `Text`, `Integer` | none | none |
+//! | `TextEq`, `IntegerEq` | `hm` | `equality()` |
+//! | `TextOrdOre` | `hm`, `ob` | `equality()`, then `ore_block::<String>()` |
+//! | `TextOrd`, `TextOrdOpe` | `hm`, `op` | `equality()`, then `ope::<String>()` |
+//! | `IntegerOrdOre` | `ob` | `ore_block::<i32>()` |
+//! | `IntegerOrd`, `IntegerOrdOpe` | `op` | `ope::<i32>()` |
+//!
+//! A family of numbers, dates, or timestamps is as `integer`, over its
+//! plaintext. Its order types have no `hm`: the order term answers `=`
+//! too.
+//!
+//! A storage type and an equality type, such as `Integer` and
+//! `IntegerEq`, are also built from a declaration of an `Option` of the
+//! plaintext: `of::<Option<i32>>()`. A null has an equality term. With
+//! `transcode`, an order type is built only from a declaration of the
+//! plaintext itself.
+//!
+//! The text types with match terms, the `Boolean` type, and the JSON types
+//! are not built from a declaration. The terms of a match index use options
+//! that are a value, not a type. So a visitor cannot check that they are
+//! the options of EQL. The terms of a stored type are over a plaintext that
+//! can be ordered. A `bool` cannot be ordered.
+//!
+//! The example runs as a doctest of `eql-encryption-tests`. That crate has
+//! the key source and the async runtime that the example needs. They are
+//! not in the test build of this crate.
+//!
+#![cfg_attr(not(doctest), doc = include_str!("encryption/output_example.md"))]
+//!
+//! ## Plaintext
+//!
+//! With `transcode`, a type is built only from the output of a declaration
+//! of its plaintext. A text type is built from
+//! `ciphertext().of::<String>()`. A `TextEq` is built from one value with
+//! one equality term, and any labels:
+//!
+//! ```
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::text::TextEq;
+//! use stack_encrypt::context::TenantId;
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(
+//!     output: Encrypted<String, HList![EqualityTerm], HList![TenantId<u64>]>,
+//! ) -> Result<TextEq, OutputError> {
+//!     output.transcode()
+//! }
+//! # let _ = stored;
+//! ```
+//!
+//! With `transcode`, an output of another plaintext does not compile,
+//! though its terms are the same:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::text::TextEq;
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(output: Encrypted<i64, HList![EqualityTerm]>) -> Result<TextEq, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! A type whose every term has a value for a null is also built from
+//! `of::<Option<String>>()`. Those are `Text` and `TextEq`. A null has an
+//! equality term, but no order term. So a `TextOrdOre` is not built from
+//! the output of an `Option<String>`:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::text::TextOrdOre;
+//! use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(
+//!     output: Encrypted<Option<String>, HList![EqualityTerm, Option<OreBlockTerm<String>>]>,
+//! ) -> Result<TextOrdOre, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! The same holds for every family. An `IntegerEq` is built from a
+//! declaration of an `i32` or an `Option<i32>`, and not from a declaration
+//! of an `i64`:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::integer::IntegerEq;
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(output: Encrypted<i64, HList![EqualityTerm]>) -> Result<IntegerEq, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! Nor is an `IntegerOrd` built from a declaration of an `Option<i32>`:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::integer::IntegerOrd;
+//! use stack_encrypt::index::OpeTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(
+//!     output: Encrypted<Option<i32>, HList![Option<OpeTerm<i32>>]>,
+//! ) -> Result<IntegerOrd, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! ## Terms
+//!
+//! With `transcode`, a type is built from an output whose terms are the
+//! kinds of its keys, in the order of its keys. The order of the indexes of
+//! the declaration is the order of the terms. So `hm` comes first: the
+//! equality index is the first index of the declaration.
+//!
+//! An output with an order term in place of the equality term does not
+//! compile:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::text::TextEq;
+//! use stack_encrypt::index::OreBlockTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(
+//!     output: Encrypted<String, HList![OreBlockTerm<String>]>,
+//! ) -> Result<TextEq, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! Nor does an output with the terms of a `TextOrdOre` in the other order:
+//! the order index, then the equality index.
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::text::TextOrdOre;
+//! use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(
+//!     output: Encrypted<String, HList![OreBlockTerm<String>, EqualityTerm]>,
+//! ) -> Result<TextOrdOre, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! A number order type has no `hm`: its order term answers `=` too. An
+//! `IntegerOrd` is built from one OPE term over an `i32`. An OPE term over
+//! an `i64` does not compile, as the plaintext is not an `i32`:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::integer::IntegerOrd;
+//! use stack_encrypt::index::OpeTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(output: Encrypted<i64, HList![OpeTerm<i64>]>) -> Result<IntegerOrd, OutputError> {
+//!     output.transcode()
+//! }
+//! ```
+//!
+//! An OPE term over an `i32` does:
+//!
+//! ```
+//! use eql_bindings::encryption::OutputError;
+//! use eql_bindings::v4::integer::IntegerOrd;
+//! use stack_encrypt::index::OpeTerm;
+//! use stack_encrypt::output::{Encrypted, HList, Reader as _};
+//!
+//! fn stored(output: Encrypted<i32, HList![OpeTerm<i32>]>) -> Result<IntegerOrd, OutputError> {
+//!     output.transcode()
+//! }
+//! # let _ = stored;
+//! ```
+//!
+//! ## A field of a record
+//!
+//! The compiler checks the plaintext and the terms of an output only when
+//! `transcode` builds the type. A field of a record is read by the visitor
+//! of its type directly, such as `TextEqVisitor::<String>::new()`. The
+//! visitor is given the sealed value, not its plaintext. So a field of an
+//! `i64` with an equality index is built into a `TextEq` or an `IntegerEq`
+//! with no error. These checks refuse a value of another plaintext:
+//!
+//! - The visitor reads each order term as its type. It refuses an OPE term
+//!   over an `i64` for a `TextOrd` or an `IntegerOrd`, with
+//!   [`OutputError::TermNotStored`], when the value is built.
+//! - `into_output` refuses a `c` of another width, before any key request.
+//!   Only a plaintext of a fixed width has this check. The plaintexts of
+//!   the number, date, and timestamp types have a fixed width. Text has no
+//!   fixed width.
+//! - Decryption refuses any other `c` of another plaintext, after a key
+//!   request. Examples are an `f32` in an `Integer`, of the same width, and
+//!   an `i64` in a `TextEq`. So for a text type, decryption is the only
+//!   check of `c`.
+//!
+//! A dynamic declaration returns a `DynamicOutput`, of Stack Encrypt's
+//! `dynamic` feature. The visitor of the EQL type reads it with
+//! `Reader::read`, as it reads the output of a static declaration.
+//!
+//! ## The way back
+//!
+//! `into_output` gives the typed output that the declaration of the value
+//! opens. Write the output as the type that `decrypt_typed` takes:
+//! `email.decrypt_typed(stored.into_output()?, &cipher)`.
+//!
+//! The path of the output is the table and the column of `i`. Each term is
+//! read from its key. Each label is read from `l`, as the type that the
+//! declaration has. A label in `l` that the declaration does not name is
+//! ignored.
+//!
+//! A label of text is read back as owned text. Declare it as
+//! `TenantId<NonEmpty<String>>`, not `TenantId<NonEmpty<&str>>`. A label of
+//! borrowed text does not compile here:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::{IntoOutput as _, OutputError};
+//! use eql_bindings::v4::text::TextEq;
+//! use stack_encrypt::context::TenantId;
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::output::{Encrypted, HList};
+//! use stack_encrypt::NonEmpty;
+//!
+//! type Output =
+//!     Encrypted<String, HList![EqualityTerm], HList![TenantId<NonEmpty<&'static str>>]>;
+//!
+//! fn output(stored: TextEq) -> Result<Output, OutputError> {
+//!     stored.into_output()
+//! }
+//! ```
+//!
+//! The output is of the plaintext of the type. A `TextEq` gives no output
+//! of an `i64`, so a declaration of an `i64` does not open it:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::{IntoOutput as _, OutputError};
+//! use eql_bindings::v4::text::TextEq;
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::output::{Encrypted, HList};
+//!
+//! fn output(stored: TextEq) -> Result<Encrypted<i64, HList![EqualityTerm]>, OutputError> {
+//!     stored.into_output()
+//! }
+//! ```
+//!
+//! `into_output` checks neither `i` nor a label. `decrypt_typed` compares
+//! each of them before any key is requested:
+//!
+//! - `i` is compared with the path segments of the declaration that are
+//!   labels.
+//! - A label whose value is in the declaration, such as
+//!   `label(TenantId(42u64))`, is compared with that value.
+//! - A label that the caller gives, such as
+//!   `label(given::<TenantId<u64>>())`, is compared with the value of
+//!   `.expect(..)`. Pass your own value, such as the tenant of the caller,
+//!   and not the label in `l`.
+//!
+//! A `decrypt_typed` call does not compile until it expects each label that
+//! the caller gives. So the row of tenant 7 is refused for a caller who
+//! expects tenant 42. This call has no `.expect(..)` for its tenant, so it
+//! does not compile:
+//!
+//! ```compile_fail,E0277
+//! use eql_bindings::encryption::{IntoOutput as _, OutputError};
+//! use eql_bindings::v4::text::TextEq;
+//! use stack_encrypt::context::{given, label, TenantId};
+//! use stack_encrypt::decrypt::DecryptionDeclaration as _;
+//! use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
+//! use stack_encrypt::{segment, Pending, StackCipher};
+//!
+//! fn open<SOURCE>(
+//!     stored: TextEq,
+//!     cipher: &StackCipher<SOURCE>,
+//! ) -> Result<Pending<'_, String, SOURCE>, OutputError> {
+//!     Ok(ciphertext()
+//!         .of::<String>()
+//!         .index(equality())
+//!         .path(label(segment!("users")))
+//!         .path(label(segment!("email")))
+//!         .partition(label(given::<TenantId<u64>>()))
+//!         .decrypt_typed(stored.into_output()?, cipher)
+//!         .pending())
+//! }
+//! ```
+//!
+//! `into_output` reads `c` as a sealed value: its prefix, its base64, its
+//! layout, and the version of its local ciphertext. For a plaintext of a
+//! fixed width, such as an `i32`, its length is checked too. So a `c` of
+//! another width is refused before any key request, such as the `c` of a
+//! `BigintEq` in an `IntegerEq`. A `c` of another type of the same width
+//! is not refused here, such as the `c` of a `Real` in an `Integer`.
+//! `decrypt_typed` refuses it with [`Error::OpenedType`], after a key
+//! request.
+//!
 //! # Unsupported conversions
 //!
 //! Query terms cannot recover plaintext:

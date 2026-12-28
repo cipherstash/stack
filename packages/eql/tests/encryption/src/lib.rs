@@ -12,3 +12,11 @@
 // test build. From `packages/eql`:
 //
 //     cargo test -p eql-encryption-tests --doc
+//
+// It also runs the example of a stored type built from a declaration. The
+// docs of `eql_bindings::encryption` include the example from the file
+// below. `eql-bindings` leaves it out of its own doctests.
+#![cfg_attr(
+    doctest,
+    doc = include_str!("../../../crates/eql-bindings/src/encryption/output_example.md")
+)]
