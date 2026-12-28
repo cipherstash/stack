@@ -9,8 +9,18 @@ help: the trait `Declared<std::string::String>` is not implemented for `Email`
    |
 13 | struct Email {
    | ^^^^^^^^^^^^
-   = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`
+   = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`
+   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts, when the struct takes no bind from the caller
    = note: an EQL type alone has no table and no column, so it has no impl
+help: the trait `Declared<Vec<PLAINTEXT>>` is implemented for `Vec<STORED>`
+  --> src/output/stored.rs
+   |
+   | / impl<PLAINTEXT, STORED> Declared<Vec<PLAINTEXT>> for Vec<STORED>
+   | | where
+   | |     STORED: Declared<PLAINTEXT>,
+   | |     STORED::Declaration: ElementDeclaration + Clone,
+   | |     <STORED::Declaration as Declaration>::GivenBinds: NoGivenBind,
+   | |__________________________________________________________________^
 
 error[E0277]: `Email` is not encrypted from a `std::string::String`
   --> tests/ui/derive_declared_no_path.rs:19:13
@@ -23,5 +33,15 @@ help: the trait `Declared<std::string::String>` is not implemented for `Email`
    |
 13 | struct Email {
    | ^^^^^^^^^^^^
-   = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`
+   = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`
+   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts, when the struct takes no bind from the caller
    = note: an EQL type alone has no table and no column, so it has no impl
+help: the trait `Declared<Vec<PLAINTEXT>>` is implemented for `Vec<STORED>`
+  --> src/output/stored.rs
+   |
+   | / impl<PLAINTEXT, STORED> Declared<Vec<PLAINTEXT>> for Vec<STORED>
+   | | where
+   | |     STORED: Declared<PLAINTEXT>,
+   | |     STORED::Declaration: ElementDeclaration + Clone,
+   | |     <STORED::Declaration as Declaration>::GivenBinds: NoGivenBind,
+   | |__________________________________________________________________^

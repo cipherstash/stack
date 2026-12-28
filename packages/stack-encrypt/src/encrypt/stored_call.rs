@@ -23,7 +23,9 @@ impl<K> KeysetCipher<'_, K> {
     /// `#[derive(EncryptTarget)]` writes it as a
     /// [`Declared`] impl. The call folds
     /// that declaration on the typed route, and builds the struct from the
-    /// typed output.
+    /// typed output. A `Vec` of plaintexts encrypts into a `Vec` of stored
+    /// structs. The call makes one request to generate the keys of the
+    /// whole batch.
     ///
     /// The call returns a [`StoredEncryptCall`]. It takes the value of each
     /// partition and bind that the caller gives, with
@@ -128,10 +130,10 @@ impl<K> KeysetCipher<'_, K> {
 /// One call of [`encrypt_stored`](KeysetCipher::encrypt_stored), before
 /// it is awaited.
 ///
-/// `TARGET` is the stored struct. The `let` names it.
-/// `DECLARATION` is its declaration. The call has walked the plaintext into
-/// the declaration already, as a typed call has. Nothing is sent before the
-/// call is awaited, or made a [`Pending`].
+/// `STORED` is the stored struct, or a `Vec` of them. The `let` names it.
+/// `DECLARATION` is its declaration. The call walks the plaintext into the
+/// declaration when the call is made, as a typed call does. Nothing is sent
+/// before the call is awaited, or made a [`Pending`].
 ///
 /// `PARTITIONS` and `BINDS` are the values that the call gives. Each
 /// starts as `()`. [`with_partition`](Self::with_partition) makes

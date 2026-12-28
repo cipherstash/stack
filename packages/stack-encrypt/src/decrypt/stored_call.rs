@@ -21,9 +21,11 @@ impl<K> StackCipher<K> {
     /// Decrypts `stored` into the plaintext that the `let` names.
     ///
     /// `stored` is a stored struct that
-    /// [`encrypt_stored`](KeysetCipher::encrypt_stored) returned. The call
-    /// reads the typed output back from it, and opens that output with the
-    /// declaration of the struct.
+    /// [`encrypt_stored`](KeysetCipher::encrypt_stored) returned, or a
+    /// `Vec` of them. The call reads the typed output back from it, and
+    /// opens that output with the declaration of the struct. A `Vec`
+    /// opens with one key request for each keyset that its values were
+    /// sealed under.
     ///
     /// The call returns a [`StoredDecryptCall`]. The returned call takes
     /// [`expect`](StoredDecryptCall::expect) for each label that the caller
@@ -135,7 +137,7 @@ impl<'k, K> KeysetCipher<'k, K> {
 /// One call of [`decrypt_stored`](StackCipher::decrypt_stored), before it
 /// is awaited.
 ///
-/// `STORED` is the stored struct. `T` is the
+/// `STORED` is the stored struct, or a `Vec` of them. `PLAINTEXT` is the
 /// plaintext. The `let` names it. Nothing is sent before the call is
 /// awaited, or made a [`Pending`].
 ///
