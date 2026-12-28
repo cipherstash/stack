@@ -354,7 +354,7 @@ jobs:
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -458,7 +458,7 @@ jobs:
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -537,7 +537,7 @@ jobs:
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -614,7 +614,7 @@ jobs:
           working_directory: packages/eql
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -674,7 +674,7 @@ jobs:
       # stack-kms, vitaminc), which `build-archive` never builds into the
       # shared `sqlx-tests` entry. Restoring that entry here left every run a
       # cold compile of exactly the crates it needed.
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: rust-crates
@@ -784,7 +784,7 @@ jobs:
           working_directory: packages/eql
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -817,7 +817,7 @@ jobs:
           working_directory: packages/eql
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -854,7 +854,7 @@ jobs:
           working_directory: packages/eql
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -911,7 +911,7 @@ jobs:
       # scripts/__tests__/eql-suite-ci.test.mjs, which finds the cargo by
       # closing over the mise task graph rather than grepping this file — the
       # string `cargo` appears nowhere in it.
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -984,7 +984,7 @@ jobs:
           working_directory: packages/eql
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests
@@ -1111,7 +1111,7 @@ jobs:
           working_directory: packages/eql
           # Must name runs-on's image; see scripts/__tests__/workflow-mise-cache-image.test.mjs
           cache_key_prefix: mise-v1-ubuntu-2204
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: packages/eql
           shared-key: sqlx-tests

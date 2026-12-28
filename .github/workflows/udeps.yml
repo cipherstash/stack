@@ -88,7 +88,7 @@ jobs:
       - name: Install the pinned nightly toolchain
         run: rustup toolchain install "$NIGHTLY_TOOLCHAIN" --profile minimal --no-self-update
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
 
       - name: Check for unused dependencies
         run: cargo "+$NIGHTLY_TOOLCHAIN" udeps --workspace --all-features --all-targets

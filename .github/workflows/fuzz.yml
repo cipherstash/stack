@@ -96,7 +96,7 @@ jobs:
         run: rustup toolchain install nightly --profile minimal
 
       # Each fuzz crate is its own workspace with its own target/.
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: |
             packages/stack-auth/fuzz
@@ -143,7 +143,7 @@ jobs:
       - name: Install the nightly toolchain (cargo-fuzz requires it)
         run: rustup toolchain install nightly --profile minimal
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         with:
           workspaces: ${{ matrix.dir }}/fuzz
           key: ${{ matrix.slug }}
