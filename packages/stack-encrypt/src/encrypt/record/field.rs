@@ -83,7 +83,7 @@ where
 /// |---|---|
 /// | [`passthrough()`](crate::encrypt::passthrough) | Yes |
 /// | [`ciphertext()`](crate::encrypt::ciphertext) or [`json_tree()`](crate::encrypt::json_tree) with no path | No. Two such fields of one record would have one context |
-/// | With a path | When its path is a label and the path of the record is one, or when neither is |
+/// | With a path | When its path is a label and the path of the record is one, or when neither is. In a record with no path, when its own path is a label or not |
 /// | With a partition or a bind | When the value is in the declaration |
 /// | With a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
 /// | A record | No |
@@ -110,6 +110,30 @@ where
 /// let user = record()
 ///     .path(segment!("users"))
 ///     .field("email", ciphertext().path(label(segment!("email"))));
+/// ```
+///
+/// A record with no path takes a field with a labelled path, and a field
+/// with a path that is not labelled. The path of each field is then its
+/// whole path:
+///
+/// ```
+/// use stack_encrypt::context::label;
+/// use stack_encrypt::encrypt::{ciphertext, record};
+/// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+/// use stack_encrypt::segment;
+///
+/// let user = record()
+///     .field(
+///         "email",
+///         ciphertext()
+///             .path(label(segment!("users")))
+///             .path(label(segment!("email"))),
+///     )
+///     .field(
+///         "name",
+///         ciphertext().path(segment!("users")).path(segment!("name")),
+///     );
+/// # let _ = user;
 /// ```
 ///
 /// This trait is a bound of
@@ -786,7 +810,9 @@ where
     }
 }
 
-/// A record has a path. So each ciphertext in it has a context.
+/// Each ciphertext field of a record has a path of its own. So each
+/// ciphertext in a record has a context, whether the record has a path or
+/// not.
 impl<A, D> EncryptionDeclaration for WithField<A, D> where Self: EncryptFold + RecordFields {}
 
 /// A record encrypts a map: a struct with named fields, or a map of names

@@ -433,8 +433,8 @@
 //! # A record
 //!
 //! [`record()`] starts a record: a value with named fields, such as a
-//! struct. A record has a path of its own. Each field has a name and a
-//! declaration:
+//! struct. A record can have a path of its own. Each field has a name and
+//! a declaration:
 //!
 //! ```
 //! use stack_encrypt::context::{given, TenantId};
@@ -452,14 +452,33 @@
 //!
 //! | Call | What it adds |
 //! |---|---|
-//! | [`record.path(path)`](Declaration::path) | The next path of the record |
+//! | [`record.path(path)`](Declaration::path) | The next path of the record. A record with no path is allowed: each field then states its whole path |
 //! | [`record.partition(tenant)`](Declaration::partition) | The partition of every field. A short form of the same partition on each field |
 //! | [`record.bind(id)`](Declaration::bind) | The bind of every field. A short form of the same bind on each field |
 //! | [`record.field(name, a)`](RecordDeclaration::field) | The field `name`. It is encrypted as `a` says |
 //! | [`record.passthrough(name)`](RecordDeclaration::passthrough) | The field `name`. It stays in the clear |
 //!
-//! The calls go in that order. What is before the first field belongs to
-//! the record.
+//! The calls go in that order. Each call before the first field can be
+//! left out. What is before the first field belongs to the record.
+//!
+//! In a record with no path, each field states its whole path. The field
+//! `email` below has the context `(users, email)`. The field
+//! `ciphertext().path(segment!("email"))` of `record().path(segment!("users"))`
+//! has the same context. So the two seal the field under the same key
+//! descriptor and the same AAD:
+//!
+//! ```
+//! use stack_encrypt::encrypt::{ciphertext, record, Declaration as _, RecordDeclaration as _};
+//! use stack_encrypt::segment;
+//!
+//! let user = record()
+//!     .field(
+//!         "email",
+//!         ciphertext().path(segment!("users")).path(segment!("email")),
+//!     )
+//!     .passthrough("id");
+//! # let _ = user;
+//! ```
 //!
 //! The value to encrypt is a map. One walk of it gives each entry to the
 //! declaration of the field of that name. The encrypted value is a map
@@ -467,7 +486,7 @@
 //!
 //! The context of a field has the components in this order:
 //!
-//! 1. the paths of the record;
+//! 1. the paths of the record, if it has any;
 //! 2. the components of the field's own declaration;
 //! 3. the partition of the record, then its bind.
 //!
@@ -647,7 +666,7 @@
 //!
 //! | Record | `.path` | `.partition` | `.bind` | `.field` |
 //! |---|---|---|---|---|
-//! | [`record()`] | Yes | No | No | No |
+//! | [`record()`] | Yes | Yes | Yes | Yes |
 //! | A record with a path | Yes | Yes | Yes | Yes |
 //! | A record with a partition | No | No | Yes | Yes |
 //! | A record with a bind | No | No | No | Yes |
@@ -655,8 +674,8 @@
 //!
 //! | Field | In a record |
 //! |---|---|
-//! | A declaration with a path that is a label | When the path of the record is a label too |
-//! | A declaration with a path that is not a label | When the path of the record is not a label |
+//! | A declaration with a path that is a label | When the path of the record is a label too, or when the record has no path |
+//! | A declaration with a path that is not a label | When the path of the record is not a label, or when the record has no path |
 //! | A declaration with a partition of its own | When the record has no partition |
 //! | A declaration with a bind of its own | When the record has no partition and no bind |
 //! | A declaration with a [`given`](crate::context::given()) partition or bind | No. The record takes the `given` one |
@@ -676,7 +695,7 @@
 //! | [`PartitionDeclaration`] | Takes a partition | A declaration with a path and no later component |
 //! | [`PathLabelling`] | Takes a path that is a label, or one that is not | [`ciphertext()`] and [`json_tree()`] take either. A declaration with a path takes the kind of its last segment |
 //! | [`BindDeclaration`] | Takes a bind | A declaration with a path, or with a path and a partition |
-//! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | A record with a path, with a partition, with a bind, or with a field |
+//! | [`TakesAField`] | Takes a field. [`RecordDeclaration`] has the two methods | [`record()`], and a record with a path, with a partition, with a bind, or with a field |
 //! | [`FieldDeclaration`] | Can be a field of a record | The declarations of the table above |
 //! | [`ElementDeclaration`] | Can be the declaration of each element of a sequence | Every declaration but a [query](Declaration::query) |
 //! | [`TakesAnIndex`] | Takes an index | [`ciphertext()`], and a ciphertext with an index |

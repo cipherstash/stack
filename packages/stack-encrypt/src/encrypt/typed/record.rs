@@ -8,7 +8,9 @@
 //!
 //! A record that states no labelled segment and no label has an
 //! [`UnderContext`] too, with an empty path and an empty list of labels. So
-//! every record has one output shape.
+//! every record has one output shape. A record with no path states no
+//! segment. The value of each of its fields has the whole path, when the
+//! path is a label.
 //!
 //! The adapters of a record take every given value of the call. A field
 //! has no given value of its own, so each field is folded with empty lists

@@ -131,11 +131,12 @@ where
 // path and every partition.
 
 /// A declaration that takes a bind, with [`bind`](Declaration::bind): a
-/// declaration whose last call was a path or a partition.
+/// declaration whose last call was a path or a partition, and
+/// [`record()`](crate::encrypt::record()) with no path.
 ///
 /// A [record](crate::encrypt::record()) takes a bind after its paths and
-/// its partition, and before its fields. It is the bind of every field of
-/// the record.
+/// its partition, if it has them, and before its fields. It is the bind of
+/// every field of the record.
 ///
 /// This trait is the bound of that method. A declaration that does not
 /// have it does not compile with `.bind(..)`, and the text of the trait

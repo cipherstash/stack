@@ -132,11 +132,11 @@ where
 
 /// A declaration that takes a partition, with
 /// [`partition`](Declaration::partition): a declaration whose last call
-/// was a path.
+/// was a path, and [`record()`](crate::encrypt::record()) with no path.
 ///
 /// A [record](crate::encrypt::record()) takes a partition after its
-/// paths, and before its bind and its fields. It is the partition of
-/// every field of the record.
+/// paths, if it has any, and before its bind and its fields. It is the
+/// partition of every field of the record.
 ///
 /// This trait is the bound of that method. A declaration that does not
 /// have it does not compile with `.partition(..)`, and the text of the
