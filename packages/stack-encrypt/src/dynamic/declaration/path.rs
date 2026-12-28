@@ -5,12 +5,12 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, PathSegment,
-    SegmentError, PATH,
+    labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, SegmentError,
+    PATH,
 };
 
 /// The paths of a context, as a list of segments: one segment or more,
-/// each of them a segment by the rule of [`PathSegment`]. `segment!`
+/// each of them a segment by the rule of [`PathSegment`](crate::context::PathSegment). `segment!`
 /// applies the same rule when the program compiles.
 ///
 /// A declaration in Rust has one segment for each call of `path`, and
@@ -32,7 +32,8 @@ impl TryFrom<Vec<String>> for Paths {
             .iter()
             .enumerate()
             .try_for_each(|(index, segment)| {
-                PathSegment::check(segment).map_err(|why| PathError::Segment { index, why })
+                SegmentError::for_text(segment)
+                    .map_or(Ok(()), |why| Err(PathError::Segment { index, why }))
             })?;
         Ok(Self(segments))
     }
@@ -42,7 +43,7 @@ impl TryFrom<Vec<String>> for Paths {
 ///
 /// The data form of a declaration has its path as a list of segments.
 /// The list has one segment or more, and each segment follows the rule of
-/// [`PathSegment`]. This error says which of the two the list breaks:
+/// [`PathSegment`](crate::context::PathSegment). This error says which of the two the list breaks:
 ///
 /// - When the data is read, serde refuses a list that breaks them, and
 ///   gives this message.
@@ -301,11 +302,17 @@ mod tests {
         }
     }
 
-    /// `segment!` copies the rule, because a proc-macro crate cannot
-    /// depend on this crate. The derive's test reads the same file, so the
-    /// rule and its copy cannot drift apart.
+    /// The rule is `SegmentError::for_text` of `recipher-aead`. `segment!`
+    /// calls the same function when the program compiles. The fixture
+    /// checks that the data form reads each segment by that rule.
     mod given_the_shared_fixture {
         use super::*;
+
+        /// The segments of a path of the one segment `text`, as the data
+        /// form reads them.
+        fn paths_of(text: &str) -> Result<Vec<String>, PathError> {
+            Paths::try_from(vec![text.to_owned()]).map(Vec::from)
+        }
 
         fn list(key: &str) -> Vec<String> {
             let fixture: serde_json::Value =
@@ -325,8 +332,8 @@ mod tests {
         fn takes_each_segment() {
             for text in list("segments") {
                 assert_eq!(
-                    PathSegment::check(&text),
-                    Ok(()),
+                    paths_of(&text),
+                    Ok(vec![text.clone()]),
                     "{text:?} should be a segment"
                 );
             }
@@ -336,7 +343,7 @@ mod tests {
         fn refuses_each_text_that_is_not_a_segment() {
             for text in list("not_segments") {
                 assert!(
-                    PathSegment::check(&text).is_err(),
+                    matches!(paths_of(&text), Err(PathError::Segment { index: 0, .. })),
                     "{text:?} should not be a segment"
                 );
             }

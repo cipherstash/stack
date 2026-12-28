@@ -236,12 +236,31 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         Shape::Map(_) | Shape::Empty | Shape::Enum(_) => TokenStream::new(),
     };
 
+    // A fieldless enum is stored as its `u32` discriminant, so a
+    // declaration of a `u32` takes it.
+    let stored_as = match &shape {
+        Shape::Enum(_) => quote! {
+            #[automatically_derived]
+            impl #impl_generics #plaintext::StoredAs<::core::primitive::u32> for #name #ty_generics #where_clause {
+                type Null = #plaintext::NeverNull;
+            }
+
+            #[automatically_derived]
+            impl #ref_impl_generics #plaintext::StoredAs<::core::primitive::u32> for &#r #name #ty_generics #ref_where_clause {
+                type Null = #plaintext::NeverNull;
+            }
+        },
+        Shape::Newtype(_) | Shape::Map(_) | Shape::Empty => TokenStream::new(),
+    };
+
     Ok(quote! {
         #impls
 
         #encrypt_null
 
         #newtype_transparent
+
+        #stored_as
 
         #item_check
     })

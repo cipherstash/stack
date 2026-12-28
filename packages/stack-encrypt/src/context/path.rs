@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use crate::__private::PrivateTrait;
 use crate::context::{Labelled, OuterContext};
-use crate::{ContextPiece, NonEmpty};
+use crate::ContextPiece;
 
 /// What [`path`](crate::encrypt::Declaration::path) takes.
 ///
@@ -22,36 +22,54 @@ pub trait IntoPath: PrivateTrait {
 /// [`segment!`](crate::segment) makes it. That macro checks the text when
 /// the program compiles. The segment is in the context as its text.
 #[derive(Clone, Copy)]
-pub struct PathSegment(NonEmpty<&'static str>);
+pub struct PathSegment(&'static str);
 
 impl PathSegment {
-    /// For the expansion of [`segment!`](crate::segment) only. The macro
-    /// has checked that `text` is a string literal that follows the rule
-    /// of a segment.
+    /// For the expansion of [`segment!`](crate::segment) only.
+    ///
+    /// The macro calls it in a `const` item. There, text that breaks the
+    /// rule of a segment panics, and the panic is a compile error with the
+    /// message of `refusal_message`. The rule is
+    /// [`SegmentError::for_text`](recipher_aead::output::SegmentError::for_text),
+    /// the one copy of the rule. The data form of a declaration reads its
+    /// segments with the same function.
     #[doc(hidden)]
-    pub const fn __checked(text: NonEmpty<&'static str>) -> Self {
-        Self(text)
+    #[track_caller]
+    // A panic in a `const` item is how a `const fn` refuses its input when
+    // the program compiles. The macro calls this only in a `const` item.
+    #[allow(clippy::panic)]
+    pub const fn __from_literal(text: &'static str) -> Self {
+        match recipher_aead::output::SegmentError::for_text(text) {
+            None => Self(text),
+            Some(why) => panic!("{}", refusal_message(why)),
+        }
     }
 
-    /// Whether `text` is a path segment, as the rule that it breaks when it
-    /// is not one.
-    ///
-    /// This is the rule that the data form of a declaration reads its
-    /// segments with. `segment!` applies a copy of it when the program
-    /// compiles, because a proc-macro crate cannot depend on this crate.
-    /// Both read `tests/fixtures/path_segments.json` in their tests, so the
-    /// two cannot drift apart.
-    #[cfg(feature = "dynamic")]
-    pub(crate) fn check(text: &str) -> Result<(), SegmentError> {
-        if text.is_empty() {
-            Err(SegmentError::Empty)
-        } else if text.chars().any(char::is_control) {
-            Err(SegmentError::ControlCharacter)
-        } else if text.starts_with(char::is_whitespace) || text.ends_with(char::is_whitespace) {
-            Err(SegmentError::LeadingOrTrailingWhitespace)
-        } else {
-            Ok(())
+    /// A segment of `text` with no check, so a test can reach the
+    /// refusals of text that `segment!` refuses. Only the tests of the
+    /// data form call it.
+    #[cfg(all(test, feature = "dynamic"))]
+    pub(crate) const fn unchecked(text: &'static str) -> Self {
+        Self(text)
+    }
+}
+
+/// The compile error of [`segment!`](crate::segment) for text that breaks
+/// the rule of a segment for the reason `why`.
+const fn refusal_message(why: recipher_aead::output::SegmentError) -> &'static str {
+    match why {
+        recipher_aead::output::SegmentError::Empty => {
+            "a path segment cannot be empty: name the data, such as `segment!(\"users\")`"
         }
+        recipher_aead::output::SegmentError::ControlCharacter => {
+            "a path segment cannot have a control character, such as a NUL byte, a tab, or a \
+             newline"
+        }
+        recipher_aead::output::SegmentError::LeadingOrTrailingWhitespace => {
+            "a path segment cannot begin or end with whitespace. A space inside it is allowed, \
+             such as `segment!(\"first name\")`"
+        }
+        _ => "the text breaks the rule of a path segment",
     }
 }
 
@@ -70,22 +88,10 @@ impl PathSegment {
 /// A space inside a segment is allowed: `first name` is a segment.
 ///
 /// The message names the rule that the text breaks. It does not quote
-/// the text.
+/// the text. The type is the one of `recipher_aead::output`, where the
+/// rule is.
 #[cfg(feature = "dynamic")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[non_exhaustive]
-pub enum SegmentError {
-    /// The segment is empty.
-    #[error("a path segment is empty")]
-    Empty,
-    /// The segment has a control character, such as a NUL byte, a tab,
-    /// or a newline.
-    #[error("a path segment has a control character, such as a NUL byte, a tab, or a newline")]
-    ControlCharacter,
-    /// The segment begins or ends with whitespace, such as a space.
-    #[error("a path segment begins or ends with whitespace")]
-    LeadingOrTrailingWhitespace,
-}
+pub use recipher_aead::output::SegmentError;
 
 impl PrivateTrait for PathSegment {}
 
@@ -99,7 +105,7 @@ pub(crate) const PATH: &str = "path";
 
 impl IntoPath for PathSegment {
     fn preceding(self, outer: OuterContext) -> OuterContext {
-        segment_preceding(Cow::Borrowed(self.0.into_inner()), outer)
+        segment_preceding(Cow::Borrowed(self.0), outer)
     }
 }
 
@@ -124,10 +130,17 @@ pub(crate) fn labelled_segment_preceding(
 }
 
 impl PathSegment {
+    /// The segment as the path of a typed output stores it.
+    pub(crate) fn into_output_segment(self) -> recipher_aead::output::PathSegment {
+        // `segment!` checked the text by the same rule, so this does not
+        // panic.
+        recipher_aead::output::PathSegment::from_static(self.0)
+    }
+
     /// `outer` with this segment before everything that it has, when the
     /// segment is a label.
     pub(crate) fn preceding_as_a_label(self, outer: OuterContext) -> OuterContext {
-        labelled_segment_preceding(Cow::Borrowed(self.0.into_inner()), outer)
+        labelled_segment_preceding(Cow::Borrowed(self.0), outer)
     }
 }
 
@@ -221,8 +234,15 @@ impl PathSegment {
 /// form checks each segment when it reads the data.
 #[macro_export]
 macro_rules! segment {
+    ($text:literal) => {{
+        // A literal that is not text is refused here, by its type.
+        const TEXT: &str = $text;
+        const SEGMENT: $crate::context::PathSegment =
+            $crate::context::PathSegment::__from_literal(TEXT);
+        SEGMENT
+    }};
     ($($input:tt)*) => {
-        $crate::__private::segment_with_crate!($crate; $($input)*)
+        ::core::compile_error!("`segment!` takes one string literal, such as `segment!(\"users\")`")
     };
 }
 
@@ -285,6 +305,48 @@ mod tests {
             assert!(
                 outer.check().is_err(),
                 "a value with no label of the path should be refused"
+            );
+        }
+    }
+
+    // The macro runs `__from_literal` when the program compiles. These
+    // tests run it when the tests run, so each branch has a test.
+    mod given_the_text_of_a_literal {
+        use super::*;
+
+        #[test]
+        fn takes_text_that_keeps_the_rule() {
+            assert_eq!(
+                PathSegment::__from_literal("first name").0,
+                "first name",
+                "text that keeps the rule should be the segment"
+            );
+        }
+
+        #[test]
+        #[should_panic(expected = "a path segment cannot be empty")]
+        fn refuses_empty_text() {
+            let _ = PathSegment::__from_literal("");
+        }
+
+        #[test]
+        #[should_panic(expected = "a path segment cannot have a control character")]
+        fn refuses_text_with_a_control_character() {
+            let _ = PathSegment::__from_literal("users\0");
+        }
+
+        #[test]
+        #[should_panic(expected = "a path segment cannot begin or end with whitespace")]
+        fn refuses_text_that_ends_with_whitespace() {
+            let _ = PathSegment::__from_literal("users ");
+        }
+
+        #[test]
+        fn names_the_rule_that_the_text_breaks() {
+            assert_eq!(
+                refusal_message(recipher_aead::output::SegmentError::Empty),
+                "a path segment cannot be empty: name the data, such as `segment!(\"users\")`",
+                "the message of empty text should say to name the data"
             );
         }
     }

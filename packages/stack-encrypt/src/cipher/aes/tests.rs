@@ -27,7 +27,7 @@ fn a_sealed_leaf_opens_to_its_plaintext() {
 fn an_empty_plaintext_seals_and_opens() {
     let key = key(1);
     let leaf = sealed(&key, b"", &aad());
-    assert_eq!(leaf.as_ref().len(), 1 + NONCE_LEN + 16);
+    assert_eq!(leaf.as_ref().len(), 1 + NONCE_LEN + TAG_LEN);
     assert!(open(&key, leaf, &aad())
         .expect("opens")
         .risky_ref()
@@ -52,7 +52,10 @@ fn a_leaf_is_the_version_the_nonce_and_the_ciphertext_with_its_tag() {
     let leaf = sealed(&key(5), b"hello", &aad());
     assert_eq!(WIRE_VERSION, 2);
     assert_eq!(leaf.wire_version(), Some(WIRE_VERSION));
-    assert_eq!(leaf.as_ref().len(), 1 + NONCE_LEN + b"hello".len() + 16);
+    assert_eq!(
+        leaf.as_ref().len(),
+        1 + NONCE_LEN + b"hello".len() + TAG_LEN
+    );
 }
 
 #[test]

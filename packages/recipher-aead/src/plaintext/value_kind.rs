@@ -298,6 +298,28 @@ impl ValueKind {
         matches!(self, ValueKind::Bool) || self.fixed_type().is_some()
     }
 
+    /// The length of the leaf that every value of this kind seals, before
+    /// it is encrypted. `None` for a kind of no fixed length, such as text.
+    ///
+    /// The typed null of a fixed-width kind seals to a leaf of the same
+    /// length. A boolean and its null are one byte each. A cipher adds its
+    /// own bytes around the leaf, such as a nonce and a tag. Only the
+    /// cipher can say how many.
+    ///
+    /// ```
+    /// use recipher_aead::plaintext::ValueKind;
+    ///
+    /// assert_eq!(ValueKind::Bool.fixed_leaf_len(), Some(1), "a boolean leaf should be one byte");
+    /// assert_eq!(ValueKind::Int32.fixed_leaf_len(), Some(5), "an int32 leaf should be a tag and four bytes");
+    /// assert_eq!(ValueKind::String.fixed_leaf_len(), None, "text should have no fixed length");
+    /// ```
+    pub fn fixed_leaf_len(self) -> Option<usize> {
+        match self {
+            ValueKind::Bool => Some(1),
+            kind => kind.fixed_type().map(crate::leaf::typed_null_len),
+        }
+    }
+
     /// Whether a value of kind `found` is a value of this declared kind:
     /// the same kind, or for [`Json`](Self::Json), the text or bytes a
     /// document crosses as. `None`, a value with no kind (a null, an

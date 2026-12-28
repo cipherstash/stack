@@ -1,0 +1,8 @@
+error: literal out of range for `u16`
+  --> tests/ui/stated_plaintext_literal_out_of_range.rs:10:26
+   |
+10 |     let _ = port.encrypt(70000, &keyset).await;
+   |                          ^^^^^
+   |
+   = note: the literal `70000` does not fit into the type `u16` whose range is `0..=65535`
+   = note: `#[deny(overflowing_literals)]` on by default

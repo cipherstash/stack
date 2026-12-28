@@ -10,8 +10,8 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, 
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
-   |   impl TakesAnIndex for Ciphertext {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
 ...
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
@@ -31,8 +31,8 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
-   |   impl TakesAnIndex for Ciphertext {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
 ...
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
@@ -52,8 +52,8 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` takes no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
-   |   impl TakesAnIndex for Ciphertext {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
 ...
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
@@ -73,8 +73,8 @@ error[E0277]: `stack_encrypt::Equality` takes no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
-   |   impl TakesAnIndex for Ciphertext {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
 ...
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
@@ -94,8 +94,8 @@ error[E0277]: `Each<stack_encrypt::encrypt::Ciphertext>` takes no index
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
-   |   impl TakesAnIndex for Ciphertext {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
 ...
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where

@@ -83,6 +83,10 @@ futures = { version = "0.3.25", default-features = false, features = ["std"] }
 #   statistics, options, or a plan.
 recipher-frame = { workspace = true, features = ["serde"] }
 serde = { workspace = true }
+# `serde_bytes::Bytes`: the form of a label of bytes in a typed output.
+# serde writes `&[u8]` as a sequence of integers, and `Bytes` writes it as
+# bytes. The same version vitaminc-protected already builds.
+serde_bytes = "0.11.19"
 # `deserialize_in_place`: `#[derive(Deserialize)]` also writes
 # `Deserialize::deserialize_in_place` for most structs, which reads each field
 # straight into a value the caller already holds. A decrypted

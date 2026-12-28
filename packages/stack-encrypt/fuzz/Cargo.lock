@@ -2238,6 +2238,7 @@ dependencies = [
  "recipher-frame",
  "recipher-normalize",
  "serde",
+ "serde_bytes",
  "serde_derive",
  "serde_json",
  "serdect",

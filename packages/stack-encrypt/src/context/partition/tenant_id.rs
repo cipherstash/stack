@@ -140,7 +140,34 @@ where
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
-        Some(named(self.0.into_non_empty().into_context().into_owned()))
+        Some(self.into_component())
+    }
+}
+
+impl<V> TenantId<V> {
+    /// The piece of the context for the label of this tenant ID: its value
+    /// as it is in a context, without its name.
+    ///
+    /// Two places use it. The component of the context is this piece with
+    /// the name of the label ([`into_component`](Self::into_component)).
+    /// To decrypt a typed output, its labels become these pieces, so the
+    /// checks of the tree route run on them. The second use goes away when
+    /// the typed route and the tree route are one.
+    pub(crate) fn into_label_context<'c>(self) -> ContextPiece<'static>
+    where
+        V: IntoNonEmpty,
+        V::Value: IntoContext<'c>,
+    {
+        self.0.into_non_empty().into_context().into_owned()
+    }
+
+    /// The tenant ID as it is in a context: the pair of its name and its value.
+    pub(crate) fn into_component<'c>(self) -> ContextPiece<'static>
+    where
+        V: IntoNonEmpty,
+        V::Value: IntoContext<'c>,
+    {
+        named(self.into_label_context())
     }
 }
 
@@ -156,6 +183,20 @@ where
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
         None
+    }
+}
+
+/// A tenant that is a label, in a typed output. The output has it as
+/// this type. A visitor reads its key and serializes its value.
+impl<T> crate::output::Label for TenantId<T>
+where
+    T: LabelValue,
+{
+    const KEY: &'static str = TENANT_ID;
+    type Value = T::Form;
+
+    fn value(&self) -> &T::Form {
+        self.0.form()
     }
 }
 
@@ -296,6 +337,42 @@ mod tests {
                 read.is_err(),
                 "the name of another kind should be refused, got: {read:?}"
             );
+        }
+    }
+
+    mod given_a_tenant_id_in_a_typed_output {
+        use super::*;
+        use crate::output::Label as OutputLabel;
+        use crate::NonEmpty;
+
+        #[test]
+        fn has_the_key_of_its_name_in_a_context() {
+            assert_eq!(
+                <TenantId<u64> as OutputLabel>::KEY,
+                TENANT_ID,
+                "the key in a typed output should be the name in a context"
+            );
+        }
+
+        #[test]
+        fn gives_an_integer_as_its_own_width() {
+            let value: &u32 = TenantId(42u32).value();
+            assert_eq!(value, &42, "an integer should be its own form");
+        }
+
+        #[test]
+        fn gives_text_as_a_str() {
+            let tenant = TenantId(nonempty!("acme"));
+            let value: &str = tenant.value();
+            assert_eq!(value, "acme", "text should be a `str`");
+        }
+
+        #[test]
+        fn gives_bytes_as_bytes() {
+            let tenant =
+                TenantId(NonEmpty::new(b"acme".to_vec()).expect("the bytes are not empty"));
+            let value: &serde_bytes::Bytes = tenant.value();
+            assert_eq!(&**value, b"acme", "bytes should be `Bytes`");
         }
     }
 }

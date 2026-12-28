@@ -85,7 +85,7 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` with 
    = help: the following other types implement trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`:
              `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
              `JsonTree` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-             `stack_encrypt::encrypt::Ciphertext` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
+             `stack_encrypt::encrypt::Ciphertext<T>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
              `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<IsALabel>`
              `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>`
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `FieldDeclaration<NotALabel>`
@@ -152,8 +152,8 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
 help: the following other types implement trait `TakesAnIndex`
   --> src/encrypt/adapters/index.rs
    |
-   |   impl TakesAnIndex for Ciphertext {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext`
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
 ...
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where

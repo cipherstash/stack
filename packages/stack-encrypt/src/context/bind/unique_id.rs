@@ -136,7 +136,34 @@ where
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
-        Some(named(self.0.into_non_empty().into_context().into_owned()))
+        Some(self.into_component())
+    }
+}
+
+impl<V> UniqueId<V> {
+    /// The piece of the context for the label of this unique ID: its value
+    /// as it is in a context, without its name.
+    ///
+    /// Two places use it. The component of the context is this piece with
+    /// the name of the label ([`into_component`](Self::into_component)).
+    /// To decrypt a typed output, its labels become these pieces, so the
+    /// checks of the tree route run on them. The second use goes away when
+    /// the typed route and the tree route are one.
+    pub(crate) fn into_label_context<'c>(self) -> ContextPiece<'static>
+    where
+        V: IntoNonEmpty,
+        V::Value: IntoContext<'c>,
+    {
+        self.0.into_non_empty().into_context().into_owned()
+    }
+
+    /// The unique ID as it is in a context: the pair of its name and its value.
+    pub(crate) fn into_component<'c>(self) -> ContextPiece<'static>
+    where
+        V: IntoNonEmpty,
+        V::Value: IntoContext<'c>,
+    {
+        named(self.into_label_context())
     }
 }
 
@@ -152,6 +179,20 @@ where
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
         None
+    }
+}
+
+/// A unique ID that is a label, in a typed output. The output has it as
+/// this type. A visitor reads its key and serializes its value.
+impl<T> crate::output::Label for UniqueId<T>
+where
+    T: LabelValue,
+{
+    const KEY: &'static str = UNIQUE_ID;
+    type Value = T::Form;
+
+    fn value(&self) -> &T::Form {
+        self.0.form()
     }
 }
 
@@ -288,6 +329,34 @@ mod tests {
                 read.is_err(),
                 "the name of another kind should be refused, got: {read:?}"
             );
+        }
+    }
+
+    mod given_a_unique_id_in_a_typed_output {
+        use super::*;
+        use crate::output::Label as OutputLabel;
+        use crate::NonEmpty;
+
+        #[test]
+        fn has_the_key_of_its_name_in_a_context() {
+            assert_eq!(
+                <UniqueId<u64> as OutputLabel>::KEY,
+                UNIQUE_ID,
+                "the key in a typed output should be the name in a context"
+            );
+        }
+
+        #[test]
+        fn gives_an_integer_as_its_own_width() {
+            let value: &i128 = UniqueId(-7i128).value();
+            assert_eq!(value, &-7, "an integer should be its own form");
+        }
+
+        #[test]
+        fn gives_bytes_in_an_array_as_bytes() {
+            let id = UniqueId(NonEmpty::new([1u8, 2, 3]).expect("the bytes are not empty"));
+            let value: &serde_bytes::Bytes = id.value();
+            assert_eq!(&**value, &[1, 2, 3], "bytes should be `Bytes`");
         }
     }
 }

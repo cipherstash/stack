@@ -153,14 +153,35 @@ pub trait Label: PrivateTrait {
     note = "a type of your own does not compile here, even when its context is text, bytes, or an integer: label the value inside it",
     note = "a partition or a bind that is not a label takes a type of your own"
 )]
-pub trait LabelValue: PrivateTrait {}
+pub trait LabelValue: PrivateTrait {
+    /// The form of the value in a typed output. A visitor serializes it.
+    #[doc(hidden)]
+    type Form: serde::Serialize + ?Sized;
+
+    /// The value in its form.
+    #[doc(hidden)]
+    fn form(&self) -> &Self::Form;
+}
 
 /// An integer has a form beside the ciphertext: an integer of the same
 /// width.
 macro_rules! integers_are_label_values {
     ($($integer:ty),*) => {$(
-        impl LabelValue for $integer {}
-        impl in_a_non_empty::HasAForm for $integer {}
+        impl LabelValue for $integer {
+            type Form = $integer;
+
+            fn form(&self) -> &$integer {
+                self
+            }
+        }
+
+        impl in_a_non_empty::HasAForm for $integer {
+            type Form = $integer;
+
+            fn form(&self) -> &$integer {
+                self
+            }
+        }
     )*};
 }
 
@@ -171,25 +192,94 @@ integers_are_label_values!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
 // The compiler reports the message of `LabelValue` for a `NonEmpty` of
 // another type, and not the bound of this impl.
 #[diagnostic::do_not_recommend]
-impl<T> LabelValue for crate::NonEmpty<T> where T: in_a_non_empty::HasAForm {}
+impl<T> LabelValue for crate::NonEmpty<T>
+where
+    T: in_a_non_empty::HasAForm,
+{
+    type Form = T::Form;
+
+    fn form(&self) -> &T::Form {
+        self.get().form()
+    }
+}
 
 /// The types whose every value has a form beside the ciphertext. The
 /// module is private, so no other crate can name the trait.
 mod in_a_non_empty {
     use std::borrow::Cow;
 
+    use serde_bytes::Bytes;
+
     /// A type whose every value has a form beside the ciphertext. Each
     /// type here has `IntoContext`. The context of each is text, bytes, or
     /// an integer.
-    pub trait HasAForm {}
+    pub trait HasAForm {
+        /// The form of the value in a typed output: the value itself for
+        /// an integer, `str` for text, and `Bytes` for bytes.
+        type Form: serde::Serialize + ?Sized;
 
-    impl HasAForm for &str {}
-    impl HasAForm for String {}
-    impl HasAForm for &[u8] {}
-    impl HasAForm for Vec<u8> {}
-    impl HasAForm for Cow<'_, [u8]> {}
-    impl<const N: usize> HasAForm for [u8; N] {}
-    impl<const N: usize> HasAForm for &[u8; N] {}
+        /// The value in its form.
+        fn form(&self) -> &Self::Form;
+    }
+
+    impl HasAForm for &str {
+        type Form = str;
+
+        fn form(&self) -> &str {
+            self
+        }
+    }
+
+    impl HasAForm for String {
+        type Form = str;
+
+        fn form(&self) -> &str {
+            self
+        }
+    }
+
+    // serde writes a byte slice as a sequence of integers. `Bytes` writes
+    // it as bytes, so a binary format stores the bytes as they are.
+
+    impl HasAForm for &[u8] {
+        type Form = Bytes;
+
+        fn form(&self) -> &Bytes {
+            Bytes::new(self)
+        }
+    }
+
+    impl HasAForm for Vec<u8> {
+        type Form = Bytes;
+
+        fn form(&self) -> &Bytes {
+            Bytes::new(self)
+        }
+    }
+
+    impl HasAForm for Cow<'_, [u8]> {
+        type Form = Bytes;
+
+        fn form(&self) -> &Bytes {
+            Bytes::new(self)
+        }
+    }
+
+    impl<const N: usize> HasAForm for [u8; N] {
+        type Form = Bytes;
+
+        fn form(&self) -> &Bytes {
+            Bytes::new(self)
+        }
+    }
+
+    impl<const N: usize> HasAForm for &[u8; N] {
+        type Form = Bytes;
+
+        fn form(&self) -> &Bytes {
+            Bytes::new(*self)
+        }
+    }
 }
 
 /// A value that is also a label. [`label`] returns it.

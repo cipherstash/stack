@@ -7,6 +7,7 @@ use crate::cipher::CipherRef;
 use crate::context::{IntoPath, Labelled, OuterContext, PathSegment};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts};
 use crate::encrypt::traits::StageError;
+use crate::encrypt::StatedKind;
 use crate::encrypt::{
     BindDeclaration, Ciphertext, Declaration, EncryptFold, EncryptionDeclaration, Encrypts,
     PartitionDeclaration,
@@ -195,7 +196,7 @@ impl<A> PathLabelling<NotAPathSegment> for Path<A, PathSegment> where A: Declara
 // that takes one is a path over an operation, and not the operation.
 
 /// A partition can follow the path of a ciphertext.
-impl<P> PartitionDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+impl<T: StatedKind, P> PartitionDeclaration for Path<Ciphertext<T>, P> where P: IntoPath {}
 
 /// A partition can follow a later path too.
 impl<A, Q, P> PartitionDeclaration for Path<Path<A, Q>, P>
@@ -206,7 +207,7 @@ where
 }
 
 /// A bind can follow the path of a ciphertext.
-impl<P> BindDeclaration for Path<Ciphertext, P> where P: IntoPath {}
+impl<T: StatedKind, P> BindDeclaration for Path<Ciphertext<T>, P> where P: IntoPath {}
 
 /// A bind can follow a later path too, when the declaration inside takes
 /// a bind.

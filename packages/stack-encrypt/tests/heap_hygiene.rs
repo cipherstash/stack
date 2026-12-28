@@ -908,6 +908,39 @@ fn a_declaration_with_an_index_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// The typed route moves the staged plaintext of a declaration into the
+/// seal, as the tree route does. It opens the plaintext into the same
+/// marked `Pending`. So its typed output and the value that it opens leave
+/// no plaintext on the heap either.
+#[test]
+fn a_typed_declaration_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::{label, TenantId};
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    use stack_encrypt::segment;
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let email = ciphertext()
+        .of::<String>()
+        .path(label(segment!("users")))
+        .partition(label(TenantId(42u64)));
+
+    let value = marked("typed");
+    let stored = watched("typed declaration (encrypt)", || {
+        rt.block_on(async { email.encrypt(value, &keyset).typed().await.unwrap() })
+    });
+
+    let opened: String = watched("typed declaration (decrypt)", || {
+        rt.block_on(async { email.decrypt_typed(stored, &cipher).await.unwrap() })
+    });
+    assert_eq!(
+        opened,
+        marked("typed"),
+        "the watched declaration should open the value that it sealed"
+    );
+}
+
 /// A declaration with an order index walks a value once, into the sink of
 /// its ciphertext and the sink of each term. The order sink keeps the order
 /// encoding of the text in a wrapper that wipes it, until the term is

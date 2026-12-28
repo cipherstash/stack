@@ -1,4 +1,5 @@
 use super::*;
+use crate::cipher::aes::TAG_LEN;
 
 fn written(nonce: [u8; 12], plaintext: Vec<u8>) -> CipherText {
     CipherTextBuilder::new()
@@ -6,7 +7,7 @@ fn written(nonce: [u8; 12], plaintext: Vec<u8>) -> CipherText {
         .append_target_plaintext(plaintext)
         .accepts_ciphertext_and_tag_ok(|_nonce, mut ciphertext| {
             ciphertext.copy_from_slice(&[2u8; 10]);
-            ciphertext.extend([3u8; 16]);
+            ciphertext.extend([3u8; TAG_LEN]);
             Ok::<_, ()>(ciphertext)
         })
         .build()
@@ -24,7 +25,7 @@ fn a_leaf_is_written_as_version_nonce_ciphertext_and_tag() {
     assert_eq!(leaf.wire_version(), Some(WIRE_VERSION));
     assert_eq!(&bytes[1..13], &[1u8; 12]);
     assert_eq!(&bytes[13..23], &[2u8; 10]);
-    assert_eq!(&bytes[23..], &[3u8; 16]);
+    assert_eq!(&bytes[23..], &[3u8; TAG_LEN]);
 }
 
 #[test]
@@ -41,7 +42,7 @@ fn a_written_leaf_reads_back_in_the_same_order() {
         .accepts_plaintext_ok(|data| {
             assert_eq!(data.len(), 26);
             assert_eq!(&data[..10], [2u8; 10]);
-            assert_eq!(&data[10..], [3u8; 16]);
+            assert_eq!(&data[10..], [3u8; TAG_LEN]);
             // Decrypt in place, as aws-lc-rs does.
             data[..10].copy_from_slice(&[0u8; 10]);
             Ok::<_, ()>(10)

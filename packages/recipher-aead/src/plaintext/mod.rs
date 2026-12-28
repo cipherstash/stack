@@ -36,6 +36,7 @@ mod encrypt_ref_tests;
 pub mod kinds;
 mod location;
 pub(crate) mod sources;
+mod stored;
 mod value_kind;
 
 pub use kinds::{
@@ -55,6 +56,7 @@ pub mod __private {
 }
 pub use adapters::{IntoSlot, Lent, Slot, Tee};
 pub use checked::{Checked, MapOnly, PassthroughOnly, ScalarOnly, ScalarOrNullOnly, SeqOnly};
+pub use stored::{AsValueKind, MaybeNull, NeverNull, StoredAs};
 pub use value_kind::{ParseValueKindError, SealedNull, ValueKind};
 
 /// How a null of a type is sealed. Each type has one answer, and a borrow

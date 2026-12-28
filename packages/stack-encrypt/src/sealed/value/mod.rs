@@ -5,6 +5,8 @@ pub(super) mod visitor;
 
 use crate::sealed::ciphertext::CipherText;
 use crate::Error;
+use recipher_aead::output::SealedLeaf;
+use recipher_aead::plaintext::ValueKind;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vitaminc_protected::OpaqueDebug;
@@ -126,6 +128,31 @@ pub enum SealedValueError {
     #[error("key tag of {0} bytes exceeds the format's u16 length field")]
     #[diagnostic(code(stack_encrypt::sealed_tag_too_long))]
     TagTooLong(usize),
+    /// The version byte of the local ciphertext is not one this build
+    /// knows how to read. [`SealedValue::from_bytes`] does not read this
+    /// byte. A typed [`Ciphertext`](crate::output::Ciphertext) reads it,
+    /// to find the length of the plaintext.
+    #[error("unknown local ciphertext version {0}")]
+    #[diagnostic(
+        code(stack_encrypt::sealed_ciphertext_version),
+        help("The value was sealed by a newer build of stack-encrypt, or the bytes are not a sealed value.")
+    )]
+    UnknownCiphertextVersion(u8),
+    /// The plaintext sealed in the value is `len` bytes long, and no
+    /// value of `kind` seals to a plaintext of that length. So the value
+    /// is not a value of the type that a typed
+    /// [`Ciphertext`](crate::output::Ciphertext) names.
+    #[error("a sealed plaintext of {len} bytes is not a value of the kind {kind}")]
+    #[diagnostic(
+        code(stack_encrypt::sealed_plaintext_length),
+        help("Name the type that the value was sealed as.")
+    )]
+    PlaintextLength {
+        /// The kind of the type that the caller named.
+        kind: ValueKind,
+        /// The length of the sealed plaintext.
+        len: usize,
+    },
 }
 
 impl crate::ErrorPayload for SealedValueError {
@@ -135,6 +162,10 @@ impl crate::ErrorPayload for SealedValueError {
             Self::UnknownVersion(version) => payload([("version", (*version).into())]),
             Self::TagTooLong(len) => payload([("len", (*len).into())]),
             Self::Truncated => serde_json::Map::new(),
+            Self::UnknownCiphertextVersion(version) => payload([("version", (*version).into())]),
+            Self::PlaintextLength { kind, len } => {
+                payload([("kind", kind.name().into()), ("len", (*len).into())])
+            }
         }
     }
 }
@@ -262,6 +293,35 @@ impl recipher_frame::EncodeLeaf for SealedValue {
 
     fn write_leaf(&self, out: &mut recipher_frame::LeafWriter<'_>) {
         canonical_bytes::write_fields(self, |bytes| out.write(bytes));
+    }
+}
+
+/// A sealed value reads the length of its leaf before it was sealed, from
+/// its local ciphertext, without the key. So a typed
+/// [`Ciphertext`](crate::output::Ciphertext) can check that length against
+/// its plaintext type.
+///
+/// The length is exact. The local ciphertext is AES-256-GCM, wire version
+/// 2: a version byte, a nonce, the sealed leaf, and a tag. The cipher adds
+/// no padding, so the sealed leaf is as long as the leaf.
+/// [`unsealed_len`](SealedLeaf::unsealed_len) never returns `None`.
+///
+/// The typed null of a fixed-width kind is part of the leaf before it is
+/// sealed. So the null is as long as a value of the kind. A local
+/// ciphertext of another version is refused with
+/// [`SealedValueError::UnknownCiphertextVersion`].
+///
+/// See the module docs of [`output`](crate::output) for an example that
+/// reads a stored value back as a `Ciphertext`.
+impl SealedLeaf for SealedValue {
+    type Error = SealedValueError;
+
+    fn unsealed_len(&self) -> Result<Option<usize>, SealedValueError> {
+        self.ciphertext.unsealed_len().map(Some)
+    }
+
+    fn length_error(kind: ValueKind, len: usize) -> SealedValueError {
+        SealedValueError::PlaintextLength { kind, len }
     }
 }
 

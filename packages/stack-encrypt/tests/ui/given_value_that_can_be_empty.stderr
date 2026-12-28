@@ -102,13 +102,15 @@ error[E0277]: this declaration has no labelled partition of the type `TenantId<s
 help: the following other types implement trait `ExpectsPartition<V>`
   --> src/decrypt/expect.rs
    |
-   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>> where
-   | |     Partition<A, Labelled<TenantId<T>>>: DecryptFold
-   | |____________________________________________________^ `Partition<A, Labelled<TenantId<T>>>`
+   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>>
+   | | where
+   | |     Partition<A, Labelled<TenantId<T>>>: DecryptFold,
+   | |_____________________________________________________^ `Partition<A, Labelled<TenantId<T>>>`
 ...
-   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>> where
-   | |     Partition<A, Labelled<Given<TenantId<T>>>>: DecryptFold
-   | |___________________________________________________________^ `Partition<A, Labelled<Given<TenantId<T>>>>`
+   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>>
+   | | where
+   | |     Partition<A, Labelled<Given<TenantId<T>>>>: DecryptFold,
+   | |____________________________________________________________^ `Partition<A, Labelled<Given<TenantId<T>>>>`
    = note: required for `TenantId<std::string::String>` to implement `Expectation<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<NonEmpty<std::string::String>>>>>>`
 note: required by a bound in `DecryptCall::<'a, D, T, K, P, B>::expect`
   --> src/decrypt/call.rs

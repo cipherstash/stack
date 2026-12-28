@@ -4,7 +4,7 @@ use std::future::IntoFuture;
 use std::marker::PhantomData;
 
 use crate::context::{GivenValues, OuterContext};
-use crate::encrypt::EncryptFold;
+use crate::encrypt::{EncryptFold, StartsAs, TypedEncryptCall};
 use crate::{Error, KeysetCipher, Pending, StackCipherText};
 
 /// One call of
@@ -110,6 +110,73 @@ where
             outer: OuterContext::empty(),
             needs: PhantomData,
         }
+    }
+
+    /// This call as a [`TypedEncryptCall`]: a call that returns the typed
+    /// output of the declaration, an [`Encrypted`](crate::output::Encrypted)
+    /// whose type lists its labels.
+    ///
+    /// The caller gives the values of the `given` components to the typed
+    /// call, after this method. The output has each label in the order of
+    /// the declaration, and each labelled path segment. A partition, a bind,
+    /// or a path segment that is not a label is in the context only. The
+    /// key descriptor and the AAD are the ones of this call.
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, label, TenantId, UniqueId};
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::output::{Encrypted, HList, HNil};
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    ///
+    /// let encrypted: Encrypted<String, HNil, HList![TenantId<u64>, UniqueId<u64>]> = ciphertext()
+    ///     .of::<String>()
+    ///     .path(segment!("users"))
+    ///     .partition(label(TenantId(42u64)))
+    ///     .bind(label(given::<UniqueId<u64>>()))
+    ///     .encrypt("ada@example.com", &keyset)
+    ///     .typed()
+    ///     .with_bind(UniqueId(7))
+    ///     .await?;
+    ///
+    /// // The caller reads each label by its type.
+    /// let tenant: &TenantId<u64> = encrypted.label();
+    /// let user: &UniqueId<u64> = encrypted.label();
+    /// assert_eq!(tenant, &TenantId(42), "the output should have the tenant of the declaration");
+    /// assert_eq!(user, &UniqueId(7), "the output should have the unique ID that the caller gave");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    pub fn typed(
+        self,
+    ) -> TypedEncryptCall<
+        'a,
+        D,
+        K,
+        <D::GivenPartitions as StartsAs>::Start,
+        <D::GivenBinds as StartsAs>::Start,
+    >
+    where
+        D: crate::encrypt::DeclaredOutput<crate::output::HNil, crate::output::HNil>,
+        D::GivenPartitions: StartsAs,
+        D::GivenBinds: StartsAs,
+    {
+        TypedEncryptCall::new(
+            self.declaration,
+            self.staged,
+            self.cipher,
+            D::GivenPartitions::start(),
+            D::GivenBinds::start(),
+        )
     }
 }
 

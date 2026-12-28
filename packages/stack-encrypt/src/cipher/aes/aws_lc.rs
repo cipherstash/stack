@@ -4,8 +4,7 @@ use aws_lc_rs::aead::{Aad as LcAad, LessSafeKey, Nonce as LcNonce, UnboundKey, A
 use recipher_aead::Unspecified;
 use zeroize::Zeroize;
 
-/// The AES-GCM tag length.
-const TAG_LEN: usize = 16;
+use super::TAG_LEN;
 
 pub(crate) struct CipherKey(LessSafeKey);
 

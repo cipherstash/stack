@@ -217,12 +217,24 @@ pub trait GivenValues<Slots>: PrivateTrait<Slots> {
     /// The values, as components of a context.
     #[doc(hidden)]
     fn into_components(self) -> GivenComponents;
+
+    /// The values as a list of their own types, the one declared last
+    /// first. A typed call keeps each value as its type, and gives it to
+    /// the adapter that declared it.
+    #[doc(hidden)]
+    fn into_typed_list(self) -> Slots;
 }
 
 /// `GivenValues` for a tuple of values. The list of the slots has the component
 /// that was declared last first. Each adapter adds its own slot before the
 /// slots of the declaration inside it.
 macro_rules! given_values {
+    // The list of the values, built from the first value to the last. Each
+    // value goes before the list so far, so the last one is first.
+    (@slots $values:ident; $list:tt; $first:tt $(, $rest:tt)*) => {
+        given_values!(@slots $values; ($values.$first, $list); $($rest),*)
+    };
+    (@slots $values:ident; $list:tt; ) => { $list };
     ($values:ty, $slots:ty, [$($value:ident),+], $($index:tt),+) => {
         impl<$($value),+> PrivateTrait<$slots> for $values
         where
@@ -237,6 +249,10 @@ macro_rules! given_values {
             fn into_components(self) -> GivenComponents {
                 GivenComponents::default()$(.then(self.$index))+
             }
+
+            fn into_typed_list(self) -> $slots {
+                given_values!(@slots self; (); $($index),+)
+            }
         }
     };
 }
@@ -249,6 +265,10 @@ where
 {
     fn into_components(self) -> GivenComponents {
         GivenComponents::default().then(self)
+    }
+
+    fn into_typed_list(self) -> (A, ()) {
+        (self, ())
     }
 }
 

@@ -522,6 +522,104 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `Reason` implements `From<recipher_aead::Unencryptable>`, with the
     reason that a record as data gives for the same value.
 
+- **A ciphertext can state its plaintext: `ciphertext().of::<u32>()`
+  (#2207).**
+  - `Ciphertext::of::<T>()` states the plaintext `T`. `T` is the Rust type
+    of one kind of value, `recipher_aead::plaintext::AsValueKind`, such as
+    `u32` or `String`. `of::<Option<u32>>()` states a plaintext that can
+    be null. A kind with no Rust type, such as `uint8`, cannot be stated.
+  - The compiler checks the value given to `encrypt`, and the type that
+    `decrypt` opens into. A value is taken when it is stored as `T`
+    (`recipher_aead::plaintext::StoredAs`). A `&str` is stored as a
+    `String`, a derived newtype as the type inside it, and a derived
+    fieldless enum as a `u32`. A plaintext that is not an `Option` takes
+    no `Option`. A plaintext that can be null opens only into an
+    `Option`. A literal with no suffix takes the stated type:
+    `of::<i64>()` takes `7`, and `of::<f32>()` takes `1.5`.
+  - The value of a field of a record, or of an element of a sequence, is
+    checked when the code runs. Three values are refused with the reason
+    `field_type`, before any key request:
+    - a value of another kind;
+    - a null for a plaintext that is not an `Option`;
+    - the typed null of another type.
+  - A plaintext that can be null seals a null with no type of its own as
+    the null of the stated kind. Such a null is a call to `null`, or the
+    scalar `(None, Physical::Null)` that a host walks. The null of a
+    fixed-width kind is a typed null, as long as a value. The null of
+    text or bytes is the plain null.
+  - `encrypt::Ciphertext` has a type parameter for its plaintext. The
+    default of the parameter is the new `encrypt::Unstated`, the plaintext
+    of a ciphertext that states none. `ciphertext()` states none, and
+    takes the same values as before. So does `CiphertextSink`.
+  - A declaration that states its plaintext has no form as data.
+    `DynamicDeclaration::from_declaration` refuses it with
+    `NotDynamic::Kind`.
+
+- **The typed output of a declaration (#2207).** A declaration of one
+  value returns an output whose type lists its labels.
+  - The new module `stack_encrypt::output` names the output types and the
+    visitor of `recipher_aead::output`. `output::Encrypted<T, TERMS, LABELS>`
+    is one sealed value with its labelled path, its terms, and its labels.
+    `T` is the plaintext that the declaration states. `T` has no default.
+  - The sealed value of an `output::Encrypted<T, ..>` is an
+    `output::Ciphertext<T, SealedValue>`: a `SealedValue` with the type of
+    its plaintext. `output::Ciphertext` is `recipher_aead::output::Ciphertext`.
+    `Ciphertext::try_from(bytes)` reads stored bytes. It refuses bytes that
+    are not a sealed value this build can read. It also refuses a sealed
+    plaintext of a length that no value of `T` has, such as an `i64` read
+    as an `i32`. An `Option` also takes the plain null. Decryption checks
+    the type of the plaintext. `IntoLeaf::into_leaf` gives the
+    `SealedValue` back. The docs of `output` have an example that writes
+    the bytes and reads them back.
+  - A visitor of the output is a `Visitor<SealedValue>`. It is given the
+    `SealedValue`, without the type of the plaintext, so one visitor reads
+    the output of any declaration. `output` re-exports `IntoLeaf`.
+  - `SealedValue` implements `recipher_aead::output::SealedLeaf`. It reads
+    the length of its leaf before it was sealed from its local ciphertext,
+    without the key. The length is exact, because AES-256-GCM adds no
+    padding.
+  - `SealedValueError` has two new variants. `UnknownCiphertextVersion`
+    (`stack_encrypt::sealed_ciphertext_version`) is a local ciphertext of
+    an unknown version. `PlaintextLength`
+    (`stack_encrypt::sealed_plaintext_length`) is a sealed plaintext of a
+    length that no value of the kind has. `SealedValue::from_bytes` returns
+    neither, because it does not read the local ciphertext.
+  - `context::TenantId` and `context::UniqueId` implement
+    `output::Label`. The key of each is its name in the context. The value
+    of an integer is the integer. The value of text is a `str`. The value
+    of bytes is a `serde_bytes::Bytes`, so a visitor serializes it with
+    `serialize_bytes`.
+  - `EncryptCall::typed()` returns an `encrypt::TypedEncryptCall`. The
+    caller gives the values of the `given` components to it, with
+    `with_partition` and `with_bind`, and awaits it. The typed call
+    returns an `output::Encrypted` with each label in the order of the
+    declaration, and each labelled path segment. A partition, a bind, or a
+    path segment that is not a label is in the context only. A call that
+    lacks a given value does not compile: its given values are an
+    `encrypt::NotGiven` until the caller gives them.
+  - `DecryptionDeclaration::decrypt_typed` opens that output, and returns a
+    `decrypt::TypedDecryptCall`. A label of another type does not compile.
+    A label whose value is in the declaration is compared with the label
+    of the output. A label of another value is refused with
+    `Error::ContextMismatch` before any key request.
+  - Each label that the caller gives at encryption is checked at
+    decryption. A `decrypt_typed` call does not compile until it has
+    `expect(..)` for each labelled `given` partition or bind.
+    - The error names the label. Pass the caller's own value, such as
+      the tenant of the caller.
+    - A label of another value is refused with `Error::ContextMismatch`
+      before any key request.
+    - A label whose value is in the declaration needs no `expect`.
+    - No method skips the check. `decrypt` does not need `expect`.
+  - The typed route seals under the same key descriptor and the same AAD
+    as `encrypt`. A scalar sealed by one route opens by the other. The
+    typed route takes a declaration of one value with no index.
+  - The typed route takes only a ciphertext that states its plaintext,
+    with `of`. `typed()` and `decrypt_typed` do not compile for a
+    ciphertext that states none, and the error says to state it. They do
+    not compile for an index, a record, or a sequence either, and the error
+    names those.
+
 ### Changed
 
 - **Breaking: `IndexSpec::key` is now `IndexSpec::output_key`.** It
@@ -683,6 +781,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     The new `context::SegmentError` (with the `dynamic` feature) is that
     rule. The new `dynamic::PathError` says why a list of segments is not
     a path: it has no segment, or a segment breaks the rule.
+  - The rule has one copy, `SegmentError::for_text` in
+    `recipher_aead::output`. `context::SegmentError` is a re-export of
+    that type. `segment!` calls the rule in a `const` item, so a refused
+    literal is a compile error with the message of the rule. The data form
+    calls the same function. The derive crate has no copy of the rule.
   - The key descriptor does not change. The descriptor prints some text as
     `b64:` and the base64 of the text, for a segment as for any text piece
     of a context. So the path `users`, then `2fa_secret`, has the

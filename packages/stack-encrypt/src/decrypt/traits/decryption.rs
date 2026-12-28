@@ -1,8 +1,15 @@
 //! The [`DecryptionDeclaration`] trait.
 
+use recipher_aead::output::HNil;
+
 use crate::cipher::CipherRef;
-use crate::decrypt::{DecryptCall, DecryptFold, Decrypts};
+use crate::decrypt::{DecryptCall, DecryptFold, Decrypts, TypedDecryptCall};
+use crate::encrypt::{DeclaredOutput, DecryptOutputFold};
 use crate::StackCipherText;
+
+/// The labels that a typed decrypt call of the declaration `D` must expect,
+/// before any `expect`.
+type ExpectedOf<D> = <D as DecryptOutputFold<HNil, HNil>>::Expected;
 
 /// A declaration that can decrypt: it has a value to read back, and each
 /// ciphertext in it has a context.
@@ -146,6 +153,84 @@ pub trait DecryptionDeclaration: DecryptFold {
         K: 'a,
     {
         DecryptCall::new(self, encrypted, cipher.into())
+    }
+
+    /// Opens `stored`, the typed output of this declaration. Returns a
+    /// [`TypedDecryptCall`] that the caller awaits, after it gives what the
+    /// call needs.
+    ///
+    /// No label is read from bytes: the output has each label as its type.
+    /// A label of another type does not compile.
+    ///
+    /// A label whose value is in the declaration is compared with the label
+    /// of the output. A label of another value is refused with
+    /// [`Error::ContextMismatch`](crate::Error::ContextMismatch) before any
+    /// key request. [`decrypt`](Self::decrypt) compares labels in the same
+    /// way.
+    ///
+    /// Each label that the caller gives at encryption, with
+    /// [`given`](crate::context::given()), is checked at decryption. A
+    /// `TenantId` or a `UniqueId` is compared with the value in
+    /// [`expect`](TypedDecryptCall::expect). So the call does not compile
+    /// until it has `expect` for each such label. A value of another tenant
+    /// is refused before any key request.
+    ///
+    /// ```
+    /// use stack_encrypt::context::{given, label, TenantId};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let email = || {
+    ///     ciphertext()
+    ///         .of::<String>()
+    ///         .path(segment!("users"))
+    ///         .partition(label(given::<TenantId<u64>>()))
+    /// };
+    ///
+    /// let encrypted = email()
+    ///     .encrypt("ada@example.com", &cipher.default_keyset())
+    ///     .typed()
+    ///     .with_partition(TenantId(42))
+    ///     .await?;
+    ///
+    /// // The caller is the tenant 42. A value of another tenant is
+    /// // refused.
+    /// let opened: String = email()
+    ///     .decrypt_typed(encrypted, &cipher)
+    ///     .expect(TenantId(42u64))
+    ///     .await?;
+    /// assert_eq!(opened, "ada@example.com", "the output should open to the sealed value");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    fn decrypt_typed<'a, T, K>(
+        self,
+        stored: <Self as DeclaredOutput<HNil, HNil>>::Output,
+        cipher: impl Into<CipherRef<'a, K>>,
+    ) -> TypedDecryptCall<
+        'a,
+        Self,
+        T,
+        K,
+        Self::DecryptPartitions,
+        Self::DecryptBinds,
+        ExpectedOf<Self>,
+    >
+    where
+        Self: Decrypts<T> + DecryptOutputFold<HNil, HNil>,
+        T: 'a,
+        K: 'a,
+    {
+        TypedDecryptCall::new(self, stored, cipher.into())
     }
 }
 

@@ -323,7 +323,7 @@ mod tests {
         fn says_that_a_segment_that_breaks_the_rule_has_none() {
             // `segment!` refuses this text when the program compiles. A
             // segment made without the macro is the only way to get here.
-            let email = crate::context::PathSegment::__checked(crate::nonempty!("email "));
+            let email = crate::context::PathSegment::unchecked("email ");
             let in_rust = ciphertext().path(segment!("users")).path(email);
 
             let refused = DynamicDeclaration::from_declaration(in_rust).err();
@@ -342,7 +342,7 @@ mod tests {
 
         #[test]
         fn names_the_rule_of_the_path_in_the_message() {
-            let email = crate::context::PathSegment::__checked(crate::nonempty!("email "));
+            let email = crate::context::PathSegment::unchecked("email ");
             let in_rust = ciphertext().path(segment!("users")).path(email);
             let refusals = [
                 DynamicDeclaration::from_declaration(ciphertext()).err(),

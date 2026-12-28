@@ -35,6 +35,9 @@ use recipher_aead::{Context, Plaintext, Unspecified};
 /// The length of an AES-256-GCM nonce, in bytes.
 pub(crate) const NONCE_LEN: usize = 12;
 
+/// The length of an AES-256-GCM tag, in bytes.
+pub(crate) const TAG_LEN: usize = 16;
+
 /// Seal one leaf's plaintext under `key` and `aad`, with the next nonce of
 /// `nonces`.
 ///

@@ -12,7 +12,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encry
   = help: the following other types implement trait `BindDeclaration`:
             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
             stack_encrypt::encrypt::Path<JsonTree, P>
-            stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+            stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
@@ -38,7 +38,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encry
    = help: the following other types implement trait `BindDeclaration`:
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
    = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encrypt::context::PathSegment>, TenantId<u64>>` to implement `BindDeclaration`
@@ -65,7 +65,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
    = help: the following other types implement trait `BindDeclaration`:
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`

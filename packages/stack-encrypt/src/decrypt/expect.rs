@@ -1,13 +1,18 @@
 //! What a caller expects a label to be: [`Expectation`].
 
+use recipher_aead::output::{Concat, HCons, HNil};
+
 use crate::__private::PrivateTrait;
 use crate::context::{Given, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::DecryptFold;
-use crate::encrypt::{Bind, Partition};
+use crate::encrypt::{Bind, OutputLabels, Partition};
 use crate::IntoContext;
 
 /// A value that the caller expects a label of the declaration `D` to be.
-/// [`expect`](crate::decrypt::DecryptCall::expect) takes it.
+/// [`DecryptCall::expect`](crate::decrypt::DecryptCall::expect) and
+/// [`TypedDecryptCall::expect`](crate::decrypt::TypedDecryptCall::expect)
+/// take it. A typed call must expect each label that the caller gave at
+/// encryption.
 ///
 /// | Value | The declaration has |
 /// |---|---|
@@ -41,6 +46,16 @@ use crate::IntoContext;
     note = "say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`"
 )]
 pub trait Expectation<D>: PrivateTrait<Expected> {
+    /// The labels of the typed route that this value is the expectation
+    /// of. A typed decrypt call takes them out of the list of the labels
+    /// that it must expect.
+    ///
+    /// For a [`TenantId`] it is `HList![TenantId<T>]` when the caller gives
+    /// the tenant at encryption. It is empty when the declaration has the
+    /// value of the tenant, because the call compares the label with that
+    /// value. A tuple has the labels of each of its two values.
+    type Expected;
+
     /// `outer` with this value as one more that the caller expects.
     #[doc(hidden)]
     fn expected_in(self, outer: OuterContext) -> OuterContext;
@@ -58,7 +73,13 @@ pub struct Expected;
     note = "say the label in the declaration: `.partition(label(given::<TenantId<u64>>()))`",
     note = "the value in `expect` has the type of the label in the declaration"
 )]
-pub trait ExpectsPartition<V>: DecryptFold {}
+pub trait ExpectsPartition<V>: DecryptFold {
+    /// The labels that a typed decrypt call must expect for this
+    /// partition: the
+    /// [`OutputLabels::Expected`]
+    /// of the labelled partition.
+    type Expected;
+}
 
 /// A declaration whose bind is a label with a value of the type `V`. A
 /// decrypt call of it takes a `V` as an [`Expectation`].
@@ -68,18 +89,27 @@ pub trait ExpectsPartition<V>: DecryptFold {}
     note = "say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`",
     note = "the value in `expect` has the type of the label in the declaration"
 )]
-pub trait ExpectsBind<V>: DecryptFold {}
+pub trait ExpectsBind<V>: DecryptFold {
+    /// The labels that a typed decrypt call must expect for this bind: the
+    /// [`OutputLabels::Expected`]
+    /// of the labelled bind.
+    type Expected;
+}
 
 /// A labelled tenant ID with its value in the declaration.
-impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>> where
-    Partition<A, Labelled<TenantId<T>>>: DecryptFold
+impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>>
+where
+    Partition<A, Labelled<TenantId<T>>>: DecryptFold,
 {
+    type Expected = <Labelled<TenantId<T>> as OutputLabels>::Expected;
 }
 
 /// A labelled tenant ID that the caller gives at encryption.
-impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>> where
-    Partition<A, Labelled<Given<TenantId<T>>>>: DecryptFold
+impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>>
+where
+    Partition<A, Labelled<Given<TenantId<T>>>>: DecryptFold,
 {
+    type Expected = <Labelled<Given<TenantId<T>>> as OutputLabels>::Expected;
 }
 
 /// A bind is after the partition. So a declaration with a bind has the
@@ -89,18 +119,23 @@ where
     Bind<A, B>: DecryptFold,
     A: ExpectsPartition<V>,
 {
+    type Expected = A::Expected;
 }
 
 /// A labelled unique ID with its value in the declaration.
-impl<A, T> ExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>> where
-    Bind<A, Labelled<UniqueId<T>>>: DecryptFold
+impl<A, T> ExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
+where
+    Bind<A, Labelled<UniqueId<T>>>: DecryptFold,
 {
+    type Expected = <Labelled<UniqueId<T>> as OutputLabels>::Expected;
 }
 
 /// A labelled unique ID that the caller gives at encryption.
-impl<A, T> ExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>> where
-    Bind<A, Labelled<Given<UniqueId<T>>>>: DecryptFold
+impl<A, T> ExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>>
+where
+    Bind<A, Labelled<Given<UniqueId<T>>>>: DecryptFold,
 {
+    type Expected = <Labelled<Given<UniqueId<T>>> as OutputLabels>::Expected;
 }
 
 impl<T> PrivateTrait<Expected> for TenantId<T> {}
@@ -111,6 +146,8 @@ where
     D: ExpectsPartition<TenantId<T>>,
     T: IntoContext<'static>,
 {
+    type Expected = <D as ExpectsPartition<TenantId<T>>>::Expected;
+
     fn expected_in(self, outer: OuterContext) -> OuterContext {
         outer.expecting(self.into_context())
     }
@@ -124,6 +161,8 @@ where
     D: ExpectsBind<UniqueId<T>>,
     T: IntoContext<'static>,
 {
+    type Expected = <D as ExpectsBind<UniqueId<T>>>::Expected;
+
     fn expected_in(self, outer: OuterContext) -> OuterContext {
         outer.expecting(self.into_context())
     }
@@ -136,11 +175,137 @@ impl<D, First, Second> Expectation<D> for (First, Second)
 where
     First: Expectation<D>,
     Second: Expectation<D>,
+    First::Expected: Concat<Second::Expected>,
 {
+    type Expected = <First::Expected as Concat<Second::Expected>>::Output;
+
     fn expected_in(self, outer: OuterContext) -> OuterContext {
         self.1.expected_in(self.0.expected_in(outer))
     }
 }
+
+impl PrivateTrait<Expected> for HNil {}
+
+impl<LABEL, REST> PrivateTrait<Expected> for HCons<LABEL, REST> {}
+
+/// A list of labels, with the labels `LABELS` taken out.
+///
+/// A typed decrypt call lists the labels that it must expect, as
+/// `HList![TenantId<u64>, UniqueId<u128>]`.
+/// [`expect`](crate::decrypt::TypedDecryptCall::expect) takes the labels of
+/// its value out of that list. `expect(TenantId(42u64))` leaves
+/// `HList![UniqueId<u128>]`.
+///
+/// `PLACES` says where each label is in the list. The compiler finds it,
+/// so a caller never names it. A developer meets this trait only in an
+/// error: a label that the call expects already is not in the list.
+///
+/// Only this crate implements this trait.
+pub trait Without<LABELS, PLACES>: PrivateTrait<Expected> {
+    /// The labels that are left.
+    type Rest;
+}
+
+/// Taking out no label leaves the list as it is.
+impl<LIST> Without<HNil, HNil> for LIST
+where
+    LIST: PrivateTrait<Expected>,
+{
+    type Rest = LIST;
+}
+
+/// Take out the first label, then the others.
+impl<LIST, LABEL, LABELS, PLACE, PLACES> Without<HCons<LABEL, LABELS>, HCons<PLACE, PLACES>>
+    for LIST
+where
+    LIST: WithoutLabel<LABEL, PLACE>,
+    LIST::Rest: Without<LABELS, PLACES>,
+{
+    type Rest = <LIST::Rest as Without<LABELS, PLACES>>::Rest;
+}
+
+/// A list of labels, with the one label `LABEL` taken out. `PLACE` says
+/// where it is, as for [`Without`].
+///
+/// Only this crate implements this trait.
+#[diagnostic::on_unimplemented(
+    message = "the call expects the label `{LABEL}` already",
+    label = "`{LABEL}` is expected already",
+    note = "call `expect` once for each label"
+)]
+pub trait WithoutLabel<LABEL, PLACE>: PrivateTrait<Expected> {
+    /// The labels that are left.
+    type Rest: PrivateTrait<Expected>;
+}
+
+impl<LABEL, TAIL> WithoutLabel<LABEL, place::Here> for HCons<LABEL, TAIL>
+where
+    TAIL: PrivateTrait<Expected>,
+{
+    type Rest = TAIL;
+}
+
+impl<HEAD, TAIL, LABEL, PLACE> WithoutLabel<LABEL, place::There<PLACE>> for HCons<HEAD, TAIL>
+where
+    TAIL: WithoutLabel<LABEL, PLACE>,
+{
+    type Rest = HCons<HEAD, TAIL::Rest>;
+}
+
+/// The place of a label in a list, as types. A caller never names them, so
+/// they are public only in this private module.
+mod place {
+    use std::marker::PhantomData;
+
+    /// The label is the first label of the list.
+    pub struct Here;
+
+    /// The label is at the place `PLACE` in the rest of the list.
+    pub struct There<PLACE>(PhantomData<PLACE>);
+}
+
+/// A list of the labels that a typed decrypt call must expect, with none
+/// left.
+///
+/// A [`TypedDecryptCall`](crate::decrypt::TypedDecryptCall) is awaited, or
+/// made a [`Pending`](crate::Pending), only when its list has this trait.
+/// `HNil` has it. A longer list has it only when each label in it is
+/// [`ExpectedAlready`]. No label is. So a call does not compile until it
+/// has [`expect`](crate::decrypt::TypedDecryptCall::expect) for each label
+/// that the caller gave at encryption.
+///
+/// Only this crate implements this trait.
+#[diagnostic::on_unimplemented(
+    message = "the call does not expect each label that the caller gave at encryption",
+    label = "the call must expect the labels `{Self}`",
+    note = "call `.expect(..)` with the value that you expect for each label"
+)]
+pub trait NothingToExpect: PrivateTrait<Expected> {}
+
+impl NothingToExpect for HNil {}
+
+impl<LABEL, REST> NothingToExpect for HCons<LABEL, REST>
+where
+    LABEL: ExpectedAlready,
+    REST: NothingToExpect,
+{
+}
+
+/// A label that a typed decrypt call has expected already.
+///
+/// No type implements this trait. `expect` takes a label out of the list of
+/// the labels that the call must expect. So a label that is still in the
+/// list is not expected. A developer meets this trait in the error for a
+/// call that lacks an `expect`, such as `.expect(TenantId(42u64))`. The
+/// error names the label.
+#[diagnostic::on_unimplemented(
+    message = "the call does not expect the label `{Self}`",
+    label = "add `.expect(..)` with the `{Self}` that you expect",
+    note = "each label that the caller gives at encryption is checked at decryption",
+    note = "pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row",
+    note = "the label is stored with the sealed value, so the stored label alone does not say who may read the value"
+)]
+pub trait ExpectedAlready: PrivateTrait<Expected> {}
 
 #[cfg(test)]
 mod tests {

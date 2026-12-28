@@ -1,0 +1,635 @@
+//! A ciphertext that states its plaintext with `of`.
+//!
+//! The compiler checks the value given to `encrypt`, and the type that
+//! `decrypt` opens into. The compile-fail cases are in `tests/ui`. This
+//! file tests the values that a stated plaintext takes, and the checks
+//! that the sink makes when the code runs.
+
+mod common;
+
+use std::sync::atomic::Ordering;
+
+use common::counting_cipher;
+use stack_encrypt::decrypt::DecryptionDeclaration as _;
+use stack_encrypt::encrypt::{
+    ciphertext, record, sequence, Declaration as _, EncryptionDeclaration as _,
+    RecordDeclaration as _,
+};
+use stack_encrypt::error::refusal::{Reason, Step};
+use stack_encrypt::{segment, Decrypt, Encrypt, Error, Protected};
+use zeroize::Zeroize;
+
+/// The reason and the location of a refusal of the input.
+fn refusal(refused: Option<Error>) -> Option<(Reason, Vec<Step>)> {
+    match refused {
+        Some(Error::Input(refusal)) => Some((
+            refusal
+                .reason()
+                .expect("a refusal of the input should have a reason"),
+            refusal
+                .location()
+                .map(|location| location.steps().to_vec())
+                .unwrap_or_default(),
+        )),
+        _ => None,
+    }
+}
+
+/// The steps to the field `name` of a record.
+fn at_field(name: &str) -> Vec<Step> {
+    vec![Step::Key(String::from(name))]
+}
+
+mod given_a_ciphertext_of_a_stated_plaintext {
+    use super::*;
+
+    #[tokio::test]
+    async fn seals_each_value_that_is_stored_as_the_plaintext() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let age = || ciphertext().of::<i32>().path(segment!("age"));
+        let name = || ciphertext().of::<String>().path(segment!("name"));
+
+        age()
+            .encrypt(7, &keyset)
+            .await
+            .expect("an integer literal with no suffix should be sealed as an i32");
+        age()
+            .encrypt(&7, &keyset)
+            .await
+            .expect("a borrowed i32 should be sealed");
+        age()
+            .encrypt(Protected::new(7), &keyset)
+            .await
+            .expect("a protected i32 should be sealed");
+        name()
+            .encrypt("ada", &keyset)
+            .await
+            .expect("a &str should be sealed as a String");
+        name()
+            .encrypt(String::from("ada"), &keyset)
+            .await
+            .expect("a String should be sealed");
+    }
+
+    #[tokio::test]
+    async fn opens_into_the_plaintext_or_an_option_of_it() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let age = || ciphertext().of::<i32>().path(segment!("age"));
+
+        let stored = age()
+            .encrypt(7, &keyset)
+            .await
+            .expect("the i32 should be sealed");
+        let opened: i32 = age()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the i32 should open");
+        assert_eq!(opened, 7, "an i32 should open as an i32");
+
+        let stored = age()
+            .encrypt(7, &keyset)
+            .await
+            .expect("the i32 should be sealed");
+        let opened: Option<i32> = age()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the i32 should open");
+        assert_eq!(opened, Some(7), "an i32 should open as an Option<i32>");
+    }
+}
+
+mod given_a_literal_with_no_suffix {
+    use super::*;
+
+    // The sink refuses a scalar of another kind when the code runs. So a
+    // literal that is sealed has the stated type, and not `i32` or `f64`.
+
+    #[tokio::test]
+    async fn seals_an_integer_literal_as_the_stated_integer() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let balance = || ciphertext().of::<i64>().path(segment!("balance"));
+
+        let stored = balance()
+            .encrypt(7, &keyset)
+            .await
+            .expect("an integer literal should be sealed as an i64");
+        let opened: i64 = balance()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the i64 should open");
+        assert_eq!(opened, 7, "the literal should open as an i64");
+
+        balance()
+            .encrypt(&-7, &keyset)
+            .await
+            .expect("a borrowed integer literal should be sealed as an i64");
+        ciphertext()
+            .of::<u16>()
+            .path(segment!("port"))
+            .encrypt(7, &keyset)
+            .await
+            .expect("an integer literal should be sealed as a u16");
+        ciphertext()
+            .of::<u128>()
+            .path(segment!("count"))
+            .encrypt(7, &keyset)
+            .await
+            .expect("an integer literal should be sealed as a u128");
+    }
+
+    #[tokio::test]
+    async fn seals_a_float_literal_as_the_stated_float() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let ratio = || ciphertext().of::<f32>().path(segment!("ratio"));
+
+        let stored = ratio()
+            .encrypt(1.5, &keyset)
+            .await
+            .expect("a float literal should be sealed as an f32");
+        let opened: f32 = ratio()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the f32 should open");
+        assert_eq!(opened, 1.5, "the literal should open as an f32");
+
+        ciphertext()
+            .of::<f64>()
+            .path(segment!("ratio"))
+            .encrypt(1.5, &keyset)
+            .await
+            .expect("a float literal should be sealed as an f64");
+    }
+
+    #[tokio::test]
+    async fn seals_a_literal_and_a_some_of_one_for_a_plaintext_that_can_be_null() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let balance = || ciphertext().of::<Option<i64>>().path(segment!("balance"));
+
+        balance()
+            .encrypt(7, &keyset)
+            .await
+            .expect("an integer literal should be sealed as an i64");
+        let stored = balance()
+            .encrypt(Some(7), &keyset)
+            .await
+            .expect("a Some of an integer literal should be sealed as an i64");
+        let opened: Option<i64> = balance()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the i64 should open");
+        assert_eq!(opened, Some(7), "the literal should open as an i64");
+
+        ciphertext()
+            .of::<Option<f64>>()
+            .path(segment!("ratio"))
+            .encrypt(Some(1.5), &keyset)
+            .await
+            .expect("a Some of a float literal should be sealed as an f64");
+    }
+}
+
+mod given_a_stated_plaintext_that_can_be_null {
+    use super::*;
+
+    #[tokio::test]
+    async fn seals_a_value_or_a_null() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let age = || ciphertext().of::<Option<i32>>().path(segment!("age"));
+
+        age()
+            .encrypt(7, &keyset)
+            .await
+            .expect("an i32 should be sealed");
+        age()
+            .encrypt(Some(&7), &keyset)
+            .await
+            .expect("a borrowed Some should be sealed");
+
+        let stored = age()
+            .encrypt(None::<i32>, &keyset)
+            .await
+            .expect("a null should be sealed");
+        let opened: Option<i32> = age()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the null should open");
+        assert_eq!(opened, None, "a null should open as None");
+    }
+}
+
+mod given_a_null_that_a_host_walks_as_a_scalar {
+    use super::*;
+    use recipher_aead::plaintext::{AnySink, Physical};
+    use stack_encrypt::{CipherText, StackCipherText};
+
+    /// A value as a host walks it. A host walks its null as the scalar
+    /// `(None, Physical::Null)`, and not as a call to `null()`.
+    enum HostValue {
+        Null,
+        Age(u32),
+        Name(&'static str),
+        Wide(Option<i64>),
+    }
+
+    impl recipher_aead::Encrypt for HostValue {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            match self {
+                Self::Null => sink.scalar(None, Physical::Null),
+                Self::Age(age) => age.visit(sink),
+                Self::Name(name) => name.visit(sink),
+                Self::Wide(wide) => wide.visit(sink),
+            }
+        }
+    }
+
+    /// A null of a host is the plain null, as the null of text is.
+    impl recipher_aead::plaintext::EncryptNull for HostValue {}
+
+    /// The length of the stored bytes of each sealed value, in order.
+    fn lengths(encrypted: &StackCipherText) -> Vec<usize> {
+        match encrypted {
+            CipherText::Single(sealed) => vec![sealed.to_bytes().len()],
+            CipherText::Sequence(nodes) => nodes.iter().flat_map(lengths).collect(),
+            CipherText::Map(entries) => {
+                entries.iter().flat_map(|(_, node)| lengths(node)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn seals_the_null_of_a_fixed_width_kind_as_long_as_a_value() {
+        let (cipher, _, _) = counting_cipher().await;
+        let ages = || sequence().each(ciphertext().of::<Option<u32>>().path(segment!("ages")));
+
+        let stored = ages()
+            .encrypt(
+                vec![HostValue::Age(7), HostValue::Null],
+                &cipher.default_keyset(),
+            )
+            .await
+            .expect("a null that a host walks should be sealed under an Option<u32>");
+        let sealed = lengths(&stored);
+        assert_eq!(
+            sealed.len(),
+            2,
+            "the sequence should have two sealed values"
+        );
+        assert_eq!(
+            sealed[0], sealed[1],
+            "the null should be sealed as long as a u32"
+        );
+
+        let opened: Vec<Option<u32>> = ages()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the sequence should open");
+        assert_eq!(opened, [Some(7), None], "the null should open as None");
+    }
+
+    #[tokio::test]
+    async fn seals_the_null_of_text_as_the_plain_null() {
+        let (cipher, _, _) = counting_cipher().await;
+        let names = || sequence().each(ciphertext().of::<Option<String>>().path(segment!("names")));
+
+        let stored = names()
+            .encrypt(
+                vec![HostValue::Name(""), HostValue::Name("ada"), HostValue::Null],
+                &cipher.default_keyset(),
+            )
+            .await
+            .expect("a null that a host walks should be sealed under an Option<String>");
+        let sealed = lengths(&stored);
+        assert_eq!(
+            sealed.len(),
+            3,
+            "the sequence should have three sealed values"
+        );
+        assert_eq!(
+            sealed[2], sealed[0],
+            "the null should be sealed as the plain null, as long as an empty text"
+        );
+
+        let opened: Vec<Option<String>> = names()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the sequence should open");
+        assert_eq!(
+            opened,
+            [Some(String::new()), Some(String::from("ada")), None],
+            "the null should open as None"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_the_null_when_the_plaintext_is_not_an_option() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let ages = sequence().each(ciphertext().of::<u32>().path(segment!("ages")));
+
+        let refused = ages
+            .encrypt(
+                vec![HostValue::Null, HostValue::Age(7)],
+                &cipher.default_keyset(),
+            )
+            .await
+            .err();
+        assert_eq!(
+            refusal(refused).map(|(reason, _)| reason),
+            Some(Reason::FieldType),
+            "a null that a host walks should be refused under a u32"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused null should request no key"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_the_typed_null_of_another_type() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let ages = sequence().each(ciphertext().of::<Option<u32>>().path(segment!("ages")));
+
+        let refused = ages
+            .encrypt(
+                vec![HostValue::Wide(None), HostValue::Age(7)],
+                &cipher.default_keyset(),
+            )
+            .await
+            .err();
+        assert_eq!(
+            refusal(refused).map(|(reason, _)| reason),
+            Some(Reason::FieldType),
+            "the typed null of an i64 should be refused under an Option<u32>"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused null should request no key"
+        );
+    }
+}
+
+mod given_a_field_of_a_stated_plaintext {
+    use super::*;
+
+    #[derive(Encrypt)]
+    struct Wide {
+        age: i64,
+    }
+
+    #[derive(Encrypt)]
+    struct Text {
+        age: String,
+    }
+
+    #[derive(Encrypt)]
+    struct Missing {
+        age: Option<i32>,
+    }
+
+    #[derive(Encrypt)]
+    struct MissingWide {
+        age: Option<i64>,
+    }
+
+    #[tokio::test]
+    async fn refuses_a_value_of_another_kind_before_any_key_request() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let people = || {
+            record()
+                .path(segment!("people"))
+                .field("age", ciphertext().of::<i32>().path(segment!("age")))
+        };
+
+        let refused = people().encrypt(Wide { age: 7 }, &keyset).await.err();
+        assert_eq!(
+            refusal(refused),
+            Some((Reason::FieldType, at_field("age"))),
+            "an i64 should be refused at a field of an i32"
+        );
+        let refused = people()
+            .encrypt(
+                Text {
+                    age: String::from("seven"),
+                },
+                &keyset,
+            )
+            .await
+            .err();
+        assert_eq!(
+            refusal(refused),
+            Some((Reason::FieldType, at_field("age"))),
+            "text should be refused at a field of an i32"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused value should request no key"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_null_when_the_plaintext_is_not_an_option() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let people = || {
+            record()
+                .path(segment!("people"))
+                .field("age", ciphertext().of::<i32>().path(segment!("age")))
+        };
+
+        let refused = people().encrypt(Missing { age: None }, &keyset).await.err();
+        assert_eq!(
+            refusal(refused),
+            Some((Reason::FieldType, at_field("age"))),
+            "a null should be refused at a field of an i32"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused null should request no key"
+        );
+    }
+
+    #[tokio::test]
+    async fn takes_only_the_null_of_its_type_when_the_plaintext_is_an_option() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let people = || {
+            record().path(segment!("people")).field(
+                "age",
+                ciphertext().of::<Option<i32>>().path(segment!("age")),
+            )
+        };
+
+        people()
+            .encrypt(Missing { age: None }, &keyset)
+            .await
+            .expect("the typed null of an i32 should be sealed");
+        let before = generates.load(Ordering::SeqCst);
+
+        let refused = people()
+            .encrypt(MissingWide { age: None }, &keyset)
+            .await
+            .err();
+        assert_eq!(
+            refusal(refused),
+            Some((Reason::FieldType, at_field("age"))),
+            "the typed null of an i64 should be refused at a field of an Option<i32>"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            before,
+            "a refused null should request no key"
+        );
+    }
+}
+
+mod given_an_element_of_a_stated_plaintext {
+    use super::*;
+
+    #[tokio::test]
+    async fn refuses_an_element_of_another_kind_before_any_key_request() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let ages = sequence().each(ciphertext().of::<i32>().path(segment!("ages")));
+
+        let refused = ages.encrypt(vec![7i64, 8], &keyset).await.err();
+        assert_eq!(
+            refusal(refused).map(|(reason, _)| reason),
+            Some(Reason::FieldType),
+            "an i64 element should be refused at a sequence of an i32"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused element should request no key"
+        );
+    }
+}
+
+mod given_a_type_of_the_caller {
+    use super::*;
+
+    #[derive(Encrypt, Decrypt, Debug, PartialEq, Zeroize)]
+    struct Email(String);
+
+    #[derive(Encrypt, Decrypt, Debug, PartialEq, Clone, Copy)]
+    enum Status {
+        Active,
+        Closed,
+    }
+
+    impl Zeroize for Status {
+        fn zeroize(&mut self) {
+            *self = Status::Active;
+        }
+    }
+
+    #[tokio::test]
+    async fn seals_a_newtype_as_the_type_inside_it() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = || ciphertext().of::<String>().path(segment!("email"));
+
+        let stored = email()
+            .encrypt(Email(String::from("ada@example.com")), &keyset)
+            .await
+            .expect("an Email should be sealed as a String");
+        let opened: Email = email()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the Email should open");
+        assert_eq!(
+            opened,
+            Email(String::from("ada@example.com")),
+            "an Email should open as an Email"
+        );
+
+        let stored = email()
+            .encrypt("ada@example.com", &keyset)
+            .await
+            .expect("a &str should be sealed");
+        let opened: Email = email()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the &str should open");
+        assert_eq!(
+            opened,
+            Email(String::from("ada@example.com")),
+            "a sealed String should open as an Email"
+        );
+
+        let maybe = || ciphertext().of::<Option<String>>().path(segment!("email"));
+        let stored = maybe()
+            .encrypt(None::<Email>, &keyset)
+            .await
+            .expect("a null Email should be sealed");
+        let opened: Option<Email> = maybe()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the null should open");
+        assert_eq!(opened, None, "a null Email should open as None");
+    }
+
+    #[tokio::test]
+    async fn seals_a_fieldless_enum_as_a_u32() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let status = || ciphertext().of::<u32>().path(segment!("status"));
+
+        let stored = status()
+            .encrypt(Status::Closed, &keyset)
+            .await
+            .expect("a Status should be sealed as a u32");
+        let opened: Status = status()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the Status should open");
+        assert_eq!(opened, Status::Closed, "a Status should open as a Status");
+
+        let stored = status()
+            .encrypt(Status::Active, &keyset)
+            .await
+            .expect("a Status should be sealed as a u32");
+        let opened: u32 = status()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the Status should open");
+        assert_eq!(opened, 0, "a Status should open as its discriminant");
+    }
+}
+
+#[cfg(feature = "dynamic")]
+mod given_a_declaration_as_data {
+    use super::*;
+    use stack_encrypt::dynamic::{DynamicDeclaration, NotDynamic};
+
+    #[test]
+    fn a_stated_plaintext_has_no_form_as_data() {
+        let refused =
+            DynamicDeclaration::from_declaration(ciphertext().of::<i32>().path(segment!("age")))
+                .err();
+        assert!(
+            matches!(refused, Some(NotDynamic::Kind)),
+            "a ciphertext that states its plaintext should have no form as data"
+        );
+    }
+
+    #[test]
+    fn a_ciphertext_that_states_no_plaintext_has_a_form_as_data() {
+        let data = DynamicDeclaration::from_declaration(ciphertext().path(segment!("age")));
+        assert!(
+            data.is_ok(),
+            "a ciphertext that states no plaintext should have a form as data"
+        );
+    }
+}

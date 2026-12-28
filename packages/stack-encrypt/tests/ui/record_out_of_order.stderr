@@ -48,8 +48,8 @@ error[E0599]: `stack_encrypt::encrypt::Ciphertext` does not take a field
    |
   ::: src/encrypt/operations/ciphertext.rs
    |
-   | pub struct Ciphertext;
-   | --------------------- doesn't satisfy `_: RecordDeclaration` or `stack_encrypt::encrypt::Ciphertext: TakesAField`
+   | pub struct Ciphertext<T = Unstated>(PhantomData<fn() -> T>);
+   | ----------------------------------- doesn't satisfy `_: RecordDeclaration` or `stack_encrypt::encrypt::Ciphertext: TakesAField`
    |
    = note: the following trait bounds were not satisfied:
            `stack_encrypt::encrypt::Ciphertext: TakesAField`
@@ -79,7 +79,7 @@ error[E0277]: `stack_encrypt::encrypt::Record` does not take a partition
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
@@ -109,7 +109,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              MatchIndex
              OrderIndex<S, T>
              stack_encrypt::Equality
-             stack_encrypt::encrypt::Ciphertext
+             stack_encrypt::encrypt::Ciphertext<T>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
@@ -145,7 +145,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
@@ -177,7 +177,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              Partition<A, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
@@ -214,7 +214,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              MatchIndex
              OrderIndex<S, T>
              stack_encrypt::Equality
-             stack_encrypt::encrypt::Ciphertext
+             stack_encrypt::encrypt::Ciphertext<T>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
   --> src/encrypt/traits/declaration.rs
@@ -250,7 +250,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
@@ -286,7 +286,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              stack_encrypt::encrypt::Path<MatchIndex, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
-             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs

@@ -1,30 +1,81 @@
 //! The [`ciphertext()`] operation.
 
+use recipher_aead::output::{Encrypted, HNil, IntoLeaf};
 use recipher_aead::plaintext::{
-    Checked, FixedType, Location, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
+    AsValueKind, Checked, FixedType, Location, Logical, Physical, ScalarOrNullOnly, SealedNull,
+    Sink, TakesNull, TakesScalar,
 };
 use recipher_aead::{
     Decrypt, EncryptError, EncryptSink, Plaintext, Refusal, ScalarOrNull, Unencryptable,
 };
 use zeroize::Zeroize;
 
+use core::marker::PhantomData;
+
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::OuterContext;
+use crate::context::{OuterContext, OutputLabelContexts};
 use crate::decrypt::{DecryptFold, Decrypts, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, Encrypts, PathDeclaration, PathLabelling, WalkError,
+    outputs, Declaration, DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptFold,
+    EncryptOutputFold, Encrypts, IntoStoredPath, LabelContexts, OpensInto, PathDeclaration,
+    PathLabelling, StatedKind, Unstated, ValueOf, WalkError,
 };
+use crate::error::refusal;
+use crate::kms::MaybeSend;
 use crate::target::core::{open_plaintext_pending, seal_pending};
 use crate::{
     CipherText, Context, ContextPiece, Descriptor, EmptyError, Error, IntoAad as _, KeysetCipher,
-    Node, PassthroughFrame, Pending, StackCipherText, Unspecified,
+    Node, PassthroughFrame, Pending, SealedValue, StackCipherText, Unspecified,
 };
 
 /// Seal the value. [`ciphertext()`] returns it.
-#[derive(Clone, Copy)]
-pub struct Ciphertext;
+///
+/// `T` is the plaintext that the declaration states. `ciphertext()` states
+/// none, so its `T` is [`Unstated`]. `ciphertext().of::<u32>()` states a
+/// `u32`.
+pub struct Ciphertext<T = Unstated>(PhantomData<fn() -> T>);
+
+impl<T> Clone for Ciphertext<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Ciphertext<T> {}
+
+impl Ciphertext {
+    /// The same ciphertext, with the plaintext `T`. `of::<u32>()` seals a
+    /// `u32`, and never a null. `of::<Option<u32>>()` seals a `u32` or a
+    /// null.
+    ///
+    /// `T` is the Rust type of one kind of value ([`AsValueKind`]). A kind with
+    /// no Rust type, such as `uint8`, cannot be stated.
+    ///
+    /// A stated plaintext changes three things:
+    ///
+    /// - The compiler checks the value given to `encrypt` against `T`. A
+    ///   value is taken when it is stored as `T`. A `&str` and a newtype
+    ///   over a `String` are stored as a `String`. A literal with no suffix
+    ///   takes the type `T`: `of::<i64>()` takes `7`.
+    /// - The compiler checks the type that `decrypt` opens into.
+    /// - The declaration has a typed output. Its sealed value is an
+    ///   [`output::Ciphertext<T, SealedValue>`](crate::output::Ciphertext).
+    ///   A declaration that states no plaintext has no typed output.
+    ///
+    /// The value of a field of a record, or of an element of a sequence,
+    /// is checked when the code runs. A value of another kind is refused
+    /// with the reason `field_type`, before any key request. So is a null
+    /// for a `T` that is not an `Option`.
+    ///
+    /// A declaration that states its plaintext has no form as data. With
+    /// the `dynamic` feature, `DynamicDeclaration::from_declaration`
+    /// refuses it with `NotDynamic::Kind`.
+    pub fn of<T: AsValueKind>(self) -> Ciphertext<T> {
+        Ciphertext(PhantomData)
+    }
+}
 
 /// Seal the value, under the ciphertext context of the declaration.
 ///
@@ -70,12 +121,15 @@ pub struct Ciphertext;
 /// is written beside `c`, from the same walk of the value. See
 /// [`index`](crate::encrypt::Declaration::index).
 pub fn ciphertext() -> Ciphertext {
-    Ciphertext
+    Ciphertext(PhantomData)
 }
 
-impl PrivateTrait for Ciphertext {}
+impl<T> PrivateTrait for Ciphertext<T> {}
 
-impl Declaration for Ciphertext {
+/// A ciphertext that states its plaintext has no form as data. The data
+/// has no place for the plaintext, and a declaration read back from it
+/// would take a value of any kind.
+impl<T: StatedKind> Declaration for Ciphertext<T> {
     type GivenPartitions = ();
     type GivenBinds = ();
 
@@ -84,6 +138,9 @@ impl Declaration for Ciphertext {
         self,
         outer: OuterContext,
     ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        if T::KIND.is_some() {
+            return Err(crate::dynamic::NotDynamic::Kind);
+        }
         crate::dynamic::DynamicCiphertext::from_outer(&outer)
             .map(crate::dynamic::DynamicDeclaration::Ciphertext)
     }
@@ -99,7 +156,7 @@ impl Declaration for Ciphertext {
 /// To encrypt a sequence, use [`sequence()`](crate::encrypt::sequence()).
 /// To encrypt a value with named fields, use
 /// [`record()`](crate::encrypt::record()).
-pub struct CiphertextSink;
+pub struct CiphertextSink<T = Unstated>(PhantomData<fn() -> T>);
 
 /// What a ciphertext keeps from the walk of its value, until it seals it.
 ///
@@ -145,7 +202,7 @@ pub(crate) fn wrong_type() -> WalkError {
 /// A ciphertext takes a scalar or a null. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a scalar.
-impl Sink for CiphertextSink {
+impl<T: StatedKind> Sink for CiphertextSink<T> {
     type Ok = CiphertextStaged;
     type Error = WalkError;
     type Checked = Checked<Self, ScalarOrNullOnly>;
@@ -155,39 +212,63 @@ impl Sink for CiphertextSink {
     }
 }
 
-impl TakesScalar for CiphertextSink {
+/// A ciphertext of a stated type refuses a scalar of another kind, as
+/// `wrong_type`. The compiler has refused it already, unless the value is
+/// the value of a field or of an element.
+///
+/// A host walks its null as the scalar `(None, Physical::Null)`. A
+/// ciphertext of a stated type takes it as a call to `null`.
+impl<T: StatedKind> TakesScalar for CiphertextSink<T> {
     fn scalar(
         self,
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<CiphertextStaged, WalkError> {
+        if T::KIND.is_some() && ty.is_none() && matches!(value, Physical::Null) {
+            return self.null();
+        }
+        if !T::takes(ty, &value) {
+            return Err(wrong_type());
+        }
         EncryptSink::<Unspecified>::new()
             .scalar(ty, value)
             .and_then(CiphertextStaged::from_leaf)
     }
 }
 
-impl TakesNull for CiphertextSink {
+/// A ciphertext of a plaintext that is never a null refuses every null, as
+/// `wrong_type`. A ciphertext of an `Option` of a stated type seals a null
+/// with no type of its own as the null of the stated kind. So the null of
+/// a fixed-width kind is as long as its value. The typed null of another
+/// type is refused.
+impl<T: StatedKind> TakesNull for CiphertextSink<T> {
     fn null(self) -> Result<CiphertextStaged, WalkError> {
-        EncryptSink::<Unspecified>::new()
-            .null()
-            .and_then(CiphertextStaged::from_leaf)
+        let sink = EncryptSink::<Unspecified>::new();
+        match T::untyped_null() {
+            Some(SealedNull::Plain) => sink.null(),
+            Some(SealedNull::Typed(ty)) => sink.typed_null(ty),
+            None => return Err(wrong_type()),
+        }
+        .and_then(CiphertextStaged::from_leaf)
     }
 
     fn typed_null(self, ty: FixedType) -> Result<CiphertextStaged, WalkError> {
+        if !T::takes_typed_null(ty) {
+            return Err(wrong_type());
+        }
         EncryptSink::<Unspecified>::new()
             .typed_null(ty)
             .and_then(CiphertextStaged::from_leaf)
     }
 }
 
-impl EncryptFold for Ciphertext {
+impl<T: StatedKind> EncryptFold for Ciphertext<T> {
     /// The plaintext of the one scalar or null.
     type StagedPlaintext = CiphertextStaged;
-    type Sink<'s> = CiphertextSink;
+    type Sink<'s> = CiphertextSink<T>;
 
-    fn sink(&self) -> CiphertextSink {
-        CiphertextSink
+    fn sink(&self) -> CiphertextSink<T> {
+        CiphertextSink(PhantomData)
     }
 
     fn fold_encrypt<'a, K>(
@@ -234,6 +315,21 @@ where
     }
 }
 
+/// A ciphertext of a stated type `T` encrypts a value of `T`
+/// ([`ValueOf`]). A ciphertext of `Option<T>` takes an `Option` too. The
+/// type comes from the declaration, and never from the value.
+impl<T, V> Encrypts<V> for Ciphertext<T>
+where
+    T: AsValueKind + StatedKind,
+    V: ScalarOrNull + ValueOf<T>,
+{
+    fn stage(&self, value: V) -> Result<CiphertextStaged, StageError> {
+        value
+            .visit_scalar_or_null(self.sink())
+            .map_err(StageError::of)
+    }
+}
+
 /// A ciphertext decrypts into a type that is built from one scalar, or
 /// into an `Option` of one.
 // The compiler reports this impl's own bound, with the text of the trait,
@@ -247,7 +343,18 @@ where
     type Opened = WalkOpened;
 }
 
-impl DecryptFold for Ciphertext {
+/// A ciphertext of a stated type `T` decrypts into a `T`, or into an
+/// `Option` of its scalar type, and into nothing else ([`OpensInto`]).
+impl<T, X> Decrypts<X> for Ciphertext<T>
+where
+    T: AsValueKind,
+    X: Decrypt + Zeroize + OpensInto<T>,
+    X::Sink: TakesScalar,
+{
+    type Opened = WalkOpened;
+}
+
+impl<T: StatedKind> DecryptFold for Ciphertext<T> {
     type DecryptPartitions = ();
     type DecryptBinds = ();
 
@@ -267,6 +374,99 @@ impl DecryptFold for Ciphertext {
             .map(|(sealed, under)| {
                 open_plaintext_pending(cipher.clone(), sealed, under.aad, under.descriptor)
                     .under_context(under.context.clone(), under.context)
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// The typed output of one value: the sealed scalar, with the labelled
+/// path segments and the labels of the enclosing context. A ciphertext has
+/// no term. Only a ciphertext that states its plaintext has a typed output.
+#[diagnostic::do_not_recommend]
+impl<T: AsValueKind, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Ciphertext<T> {
+    type Output = Encrypted<crate::output::Ciphertext<T, SealedValue>, HNil, LABELS>;
+}
+
+/// A ciphertext seals under the same context as on the tree route. Each
+/// adapter has taken its given value, so the lists of the given values are
+/// empty.
+#[diagnostic::do_not_recommend]
+impl<T, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for Ciphertext<T>
+where
+    T: AsValueKind + StatedKind,
+    PATH: IntoStoredPath,
+    LABELS: MaybeSend,
+{
+    fn fold_encrypt_output<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        enclosing: EnclosingContext<PATH, LABELS, ((), ())>,
+    ) -> Pending<'a, Self::Output, K>
+    where
+        K: 'static,
+        Self::Output: MaybeSend + 'a,
+    {
+        let CiphertextStaged(plaintext) = staged;
+        let EnclosingContext {
+            context,
+            path,
+            labels,
+            ..
+        } = enclosing;
+        let path = path.into_stored_path();
+        Under::new(context)
+            .map(|under| {
+                seal_pending(
+                    cipher,
+                    CipherText::Single(plaintext),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
+                .try_map(move |sealed| match sealed {
+                    // The sink took only a value of `T`, so the leaf of
+                    // the seal has the length of `T`. A refusal here is a
+                    // fault of the engine.
+                    CipherText::Single(scalar) => crate::output::Ciphertext::try_from_leaf(scalar)
+                        .map(|scalar| Encrypted::from_parts(scalar, path, HNil, labels))
+                        .map_err(|_| refusal::Error::Internal.into()),
+                    _ => Err(refusal::Error::Internal.into()),
+                })
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// A ciphertext reads its labels from the types of the output, with the
+/// checks that the tree route makes on the stored copies.
+#[diagnostic::do_not_recommend]
+impl<T: AsValueKind, PATH, LABELS> DecryptOutputFold<PATH, LABELS> for Ciphertext<T>
+where
+    LABELS: LabelContexts,
+{
+    type Expected = HNil;
+
+    fn fold_decrypt_output<'a, K>(
+        self,
+        stored: Self::Output,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        let (sealed, path, HNil, labels) = stored.into_parts();
+        let labels = OutputLabelContexts::new(&path, labels.into_contexts());
+        Under::new(outer.with_labels_read(labels))
+            .map(|under| {
+                open_plaintext_pending(
+                    cipher.clone(),
+                    CipherText::Single(sealed.into_leaf()),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
@@ -319,10 +519,10 @@ impl Under {
 
 /// A ciphertext takes a path. A partition or a bind needs a path before
 /// it, so a ciphertext with no path takes neither.
-impl PathDeclaration for Ciphertext {}
+impl<T: StatedKind> PathDeclaration for Ciphertext<T> {}
 
 /// The first segment of a path can be a label, or not.
-impl<Segment> PathLabelling<Segment> for Ciphertext {}
+impl<T: StatedKind, Segment> PathLabelling<Segment> for Ciphertext<T> {}
 
 #[cfg(test)]
 mod tests {
