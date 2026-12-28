@@ -501,6 +501,69 @@ mod given_a_null {
     }
 }
 
+/// A log of a typed output, with `{:?}` or `tracing`, shows no term bytes.
+/// Each term shows its type and its length only.
+mod given_debug_of_an_output_with_indexes {
+    use super::*;
+
+    /// The output of a declaration of text with an equality index, an
+    /// order index, and the match index.
+    type Indexed =
+        Encrypted<String, HList![EqualityTerm, OreTerm<String>, MatchTerms<MatchIndex>], HNil>;
+
+    /// Asserts that `shown` has neither the hex form nor the list form of
+    /// `bytes`.
+    fn assert_shows_none_of(shown: &str, bytes: &[u8]) {
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert!(
+            !shown.contains(&hex),
+            "Debug should not show the bytes of a term in hex: {shown}"
+        );
+        assert!(
+            !shown.contains(&format!("{bytes:?}")),
+            "Debug should not show the bytes of a term as a list: {shown}"
+        );
+    }
+
+    #[tokio::test]
+    async fn shows_the_length_of_each_term_and_none_of_its_bytes() {
+        let (cipher, _) = recording_cipher().await;
+        let typed: Indexed = ciphertext()
+            .of::<String>()
+            .index(equality())
+            .index(ore::<String>())
+            .index(matching())
+            .path(segment!("users"))
+            .encrypt("ada lovelace", &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the typed call should seal the value");
+
+        let shown = format!("{typed:?}");
+
+        let equality: &EqualityTerm = typed.term();
+        let order: &OreTerm<String> = typed.term();
+        let matching: &MatchTerms<MatchIndex> = typed.term();
+        for expected in [
+            "EqualityTerm { len: 32 }".to_string(),
+            format!("OreTerm {{ len: {} }}", order.as_bytes().len()),
+            format!("MatchTerms {{ len: {} }}", matching.to_bytes().len()),
+        ] {
+            assert!(
+                shown.contains(&expected),
+                "Debug should show `{expected}`: {shown}"
+            );
+        }
+        assert_shows_none_of(&shown, equality.as_bytes());
+        assert_shows_none_of(&shown, order.as_bytes());
+        assert_shows_none_of(&shown, &matching.to_bytes());
+        assert!(
+            !shown.contains(&format!("{:?}", matching.positions())),
+            "Debug should not show the positions of the match terms: {shown}"
+        );
+    }
+}
+
 /// What a visitor stores for each kind of term.
 #[derive(Debug, PartialEq)]
 enum Stored {

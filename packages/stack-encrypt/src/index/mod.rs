@@ -557,7 +557,11 @@ impl TermError {
 ///
 /// Terms are pseudorandom under the index key; they are stored server-side and
 /// are not secret key material.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+///
+/// `Debug` shows the length of the term and none of its bytes. Two equal
+/// values have the same term, so a log of terms would show which values are
+/// equal.
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct EqualityTerm([u8; 32]);
 
 impl EqualityTerm {
@@ -600,6 +604,15 @@ impl TryFrom<&[u8]> for EqualityTerm {
 impl From<EqualityTerm> for Vec<u8> {
     fn from(term: EqualityTerm) -> Self {
         term.0.to_vec()
+    }
+}
+
+/// The length only: a log of terms would show which values are equal.
+impl fmt::Debug for EqualityTerm {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EqualityTerm")
+            .field("len", &self.0.len())
+            .finish()
     }
 }
 
@@ -816,11 +829,17 @@ pub(crate) fn order_error(error: OrderError<clww_ore::Error>) -> TermError {
 /// The type parameter is the *source* type: `OreTerm<u64>` in a record type
 /// declares "this field is the ORE term of a `u64`". Every source type's
 /// term is the same ciphertext type, [`OreClww8VariableV1`].
+///
+/// `Debug` shows the length of the term and none of its bytes. A log of
+/// terms would show the order of their values.
 pub struct OreTerm<T: Orderable>(OreClww8VariableV1, PhantomData<fn() -> T>);
 
 /// An order-preserving (CLLW OPE) index term for a source value of type `T`
 /// (see [`OreTerm`]): [`OpeClww8VariableV1`], which compares with plain
 /// lexicographic byte order.
+///
+/// `Debug` shows the length of the term and none of its bytes. A log of
+/// terms would show the order of their values.
 pub struct OpeTerm<T: Orderable>(OpeClww8VariableV1, PhantomData<fn() -> T>);
 
 /// Index terms are one-way: decryption passes over them. `Decryptable` and
@@ -938,9 +957,13 @@ macro_rules! term_wrapper {
             }
         }
 
+        /// The length only: a log of terms would show the order of their
+        /// values.
         impl<T: Orderable> fmt::Debug for $name<T> {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.debug_tuple(stringify!($name)).field(&self.0).finish()
+                f.debug_struct(stringify!($name))
+                    .field("len", &self.as_bytes().len())
+                    .finish()
             }
         }
 
@@ -1041,6 +1064,9 @@ term_wrapper!(OpeTerm, "ope", OpeClww8VariableV1, |bytes: &[u8]| matches!(
 /// ciphertext carries its deterministic left half, so anyone holding two
 /// stored terms learns their order and, for the chained scheme, the length
 /// of their common prefix in six-bit blocks.
+///
+/// `Debug` shows the length of the term and none of its bytes. A log of
+/// terms would show the order of their values.
 pub struct OreBlockTerm<T: Orderable>(ore_rs::Term, PhantomData<fn() -> T>);
 
 /// The order of two block ORE ciphertexts, by the comparator of the scheme
@@ -1151,7 +1177,7 @@ impl<T: Orderable> AsRef<[u8]> for OreBlockTerm<T> {
     }
 }
 
-/// The length only: a term is not secret, but it is long.
+/// The length only: a log of terms would show the order of their values.
 impl<T: Orderable> fmt::Debug for OreBlockTerm<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OreBlockTerm")

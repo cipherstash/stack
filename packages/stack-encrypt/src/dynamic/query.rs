@@ -76,6 +76,7 @@ use serde::{Serialize, Serializer};
 
 use super::WireBytes;
 use std::fmt;
+use vitaminc_protected::OpaqueDebug;
 
 use super::record::{FieldPlan, Plan};
 use super::term::derive;
@@ -277,16 +278,27 @@ fn target_indexes(target: &TargetDescriptor) -> Vec<IndexSpec> {
 /// is what the server compares. The query's own tokens, which
 /// [`verify`] needs, are plaintext and are not here; [`verify`] cuts them
 /// again from the query's input.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `Debug` ([`OpaqueDebug`]) shows the operator, the index, and the domain,
+/// with the operand masked. A log of operands would show which rows a query
+/// matched.
+#[derive(Clone, OpaqueDebug, PartialEq, Eq)]
 pub struct QueryTerm {
+    #[non_sensitive]
     operator: Op,
+    #[non_sensitive]
     index: IndexSpec,
+    #[non_sensitive]
     domain: Option<String>,
     operand: Operand,
 }
 
 /// What a [`QueryTerm`] binds.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `Debug` shows the variant and the length of each term, but none of the
+/// bytes or text. A log of operands would show which queries asked for the
+/// same value.
+#[derive(Clone, PartialEq, Eq)]
 pub enum Operand {
     /// One term: an index term's frozen bytes ([`TermBytes`](super::TermBytes)), or an EQL
     /// query value's JSON bytes.
@@ -305,6 +317,26 @@ pub enum Operand {
     /// A list of text: the tokens of a subtree read (`subtree`), in the
     /// read's order. Binds as SQL `text[]`.
     TextList(Vec<String>),
+}
+
+/// The lengths only: a log of operands would show which queries asked for
+/// the same value. The `len` of a `TextList` is its number of tokens.
+impl fmt::Debug for Operand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Operand::One(term) => f.debug_struct("One").field("len", &term.len()).finish(),
+            Operand::Range { lo, hi } => f
+                .debug_struct("Range")
+                .field("lo_len", &lo.len())
+                .field("hi_len", &hi.len())
+                .finish(),
+            Operand::Text(text) => f.debug_struct("Text").field("len", &text.len()).finish(),
+            Operand::TextList(texts) => f
+                .debug_struct("TextList")
+                .field("len", &texts.len())
+                .finish(),
+        }
+    }
 }
 
 /// The term in its wire form: an object with every key present, an

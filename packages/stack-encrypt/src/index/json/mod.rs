@@ -129,6 +129,7 @@
 // parent's (`w`) and stores the ordinal (`o`); here tokens chain by selector
 // and both fields go.
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -440,7 +441,11 @@ impl JsonHeader {
 /// chains from its parent (everything below the chain's heads); `op` on a
 /// number or string leaf at a path the index orders
 /// ([`JsonOptions::ordered`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `Debug` shows the length of each field, but none of the bytes. A log of
+/// entries would show which rows have a node at the same path, and the
+/// order of their leaves.
+#[derive(Clone, PartialEq, Eq)]
 pub struct JsonEntry {
     s: Tag,
     c: Vec<u8>,
@@ -470,6 +475,20 @@ impl JsonEntry {
     /// path.
     pub fn ordering_term(&self) -> Option<&[u8]> {
         self.op.as_deref()
+    }
+}
+
+/// The lengths only: a log of entries would show which rows have a node at
+/// the same path, and the order of their leaves.
+impl fmt::Debug for JsonEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JsonEntry")
+            .field("s_len", &self.s.len())
+            .field("c_len", &self.c.len())
+            .field("x_len", &self.x.len())
+            .field("p_len", &self.p.as_ref().map(|p| p.len()))
+            .field("op_len", &self.op.as_ref().map(Vec::len))
+            .finish()
     }
 }
 
@@ -624,8 +643,11 @@ impl JsonNode {
 /// [`Error::JsonWrongEntry`](crate::Error::JsonWrongEntry) before any key
 /// is retrieved.
 ///
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `Debug` ([`OpaqueDebug`]) shows the row, with the selector masked. A log
+/// of selectors would show which reads asked for the same path.
+#[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub struct JsonExtracted {
+    #[non_sensitive]
     node: JsonNode,
     selector: Tag,
 }

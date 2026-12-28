@@ -838,7 +838,12 @@ async fn a_match_query_debugs_without_its_tokens() {
     let shown = format!("{query:?}");
     assert_eq!(
         shown,
-        format!("MatchQuery {{ positions: {:?}, .. }}", query.positions())
+        format!("MatchQuery {{ len: {}, .. }}", query.to_bytes().len()),
+        "Debug should show the length of the encoding only"
+    );
+    assert!(
+        !shown.contains(&format!("{:?}", query.positions())),
+        "Debug should not show the positions: {shown}"
     );
     for token in ["nee", "eed", "edl", "dle", "needle"] {
         assert!(!shown.contains(token), "{shown}");

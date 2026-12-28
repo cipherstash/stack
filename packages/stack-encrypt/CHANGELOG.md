@@ -665,6 +665,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The `Debug` text of a term or a query shows none of its bytes.** No
+  stored byte, no term byte, and no sent byte changes.
+  - The text of `EqualityTerm`, `OreTerm`, `OpeTerm`, `MatchTerms`, and
+    `dynamic::TermBytes` is the name of the type and the length of the
+    term's bytes. An example is `EqualityTerm { len: 32 }`. The length of
+    `MatchTerms` is the length of `to_bytes`.
+  - The text of `MatchQuery` and `index::json::JsonSelector` is the name
+    of the type and the length of the bytes in the same way. An example is
+    `JsonSelector { len: 16 }`. The text of a `MatchQuery` ends in `..`,
+    as before.
+  - The text of `index::json::JsonLeafQuery`, `index::json::JsonEntry`,
+    and `dynamic::Operand` shows the length of each byte field. An example
+    is `Range { lo_len: 40, hi_len: 40 }`. The `len` of an
+    `Operand::TextList` is its number of tokens.
+  - `dynamic::QueryTerm` and `index::json::JsonExtracted` derive
+    `OpaqueDebug`. The text of a `QueryTerm` shows its operator, index,
+    and domain. The operand is masked. An example is
+    `stack_encrypt::dynamic::query::QueryTerm { operator: Eq, index: Equality, domain: None, operand: "***" }`.
+    The text of a `JsonExtracted` shows its row. The selector is masked.
+  - Before, the text of `MatchTerms` and `MatchQuery` showed their
+    positions. The text of `JsonSelector` showed its base64. The text of
+    each other type showed its bytes or its text. A log of terms or
+    queries would show which values are equal, their order, or which rows
+    a query matched.
+  - `OreBlockTerm` showed its length only before this change.
+  - The `Debug` text of a typed output shows each term in the same way.
+    The text of a `JsonDocument`, a `JsonNode`, a `JsonChild`, and a
+    `JsonSubtree` shows each entry in the same way.
+  - The `Debug` text of a `Request` shows the kind of the request, its
+    descriptor, and its keyset. The `iv` and the `tag` of a request to
+    retrieve a data key are masked. Before, the text showed them. With the
+    descriptor, they are what ZeroKMS needs to give the data key.
+  - The `Display` text and the serialized form of a `JsonSelector` do not
+    change.
+
 - **The term type of an index declaration.** These items are hidden from
   the docs.
   - `IndexDeclaration::Term` now has the bound `output::Term`. Before, it
