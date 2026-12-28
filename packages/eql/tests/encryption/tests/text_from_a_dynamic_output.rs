@@ -1,0 +1,256 @@
+//! The visitor of an EQL type reads the typed output of a static
+//! declaration, and the dynamic output.
+//!
+//! The declaration of the column `users`, `email` states a `String`, with a
+//! path of two labels. The tenant is a label too.
+//!
+//! Each test encrypts the value twice. The first encryption is under the
+//! static declaration. The second is under the same declaration as a
+//! `DynamicDeclaration`. The visitor that the derive writes for the EQL
+//! type, such as `TextVisitor`, reads each output with `Reader::read`.
+//!
+//! The two EQL values must be equal, apart from the bytes of `c`. Two
+//! encryptions of one value have other sealed bytes.
+//!
+//! A label of a dynamic declaration has a dynamic value, such as a
+//! `TenantId<DynamicValue>`. The JSON of that label in `l` must be the JSON
+//! of the static value, such as the JSON number `42` of a `u64`.
+//!
+//! A `DynamicDeclaration` states no index. So the tests of a
+//! `DynamicDeclaration` compare `Text`, the EQL type with no terms.
+//!
+//! A host can build a dynamic output itself, from terms that it already
+//! has. The last tests build that output by hand, from the encrypted
+//! components of a static output:
+//!
+//! - its sealed value, as a `CiphertextOfKind`;
+//! - its path;
+//! - its terms, as `DynamicTerm`s;
+//! - its tenant, as a `DynamicLabel`.
+//!
+//! The visitors of `TextEq` and `TextOrdOre` read it. Each EQL value must
+//! equal the one from the static output, `c` included, since both have the
+//! same sealed value.
+
+mod common;
+
+use eql_bindings::v4::text::{Text, TextEqVisitor, TextOrdOreVisitor, TextVisitor};
+use stack_encrypt::context::{label, TenantId};
+use stack_encrypt::dynamic::{
+    DynamicDeclaration, DynamicEncrypted, DynamicLabel, DynamicOutput, DynamicTerm, DynamicValue,
+    OrderTerms,
+};
+use stack_encrypt::encrypt::{
+    ciphertext, equality, ore_block, Declaration as _, EncryptionDeclaration as _,
+};
+use stack_encrypt::output::{CiphertextOfKind, HCons, HNil, Reader as _, Tree};
+use stack_encrypt::{segment, NonEmpty};
+
+/// The value that each test seals.
+const EMAIL: &str = "ada@example.com";
+
+/// The declaration of the column `users`, `email` in the partition of
+/// `$tenant`. Each segment of the path is a label. The tenant is a label
+/// too.
+macro_rules! email {
+    ($tenant:expr) => {
+        ciphertext()
+            .of::<String>()
+            .path(label(segment!("users")))
+            .path(label(segment!("email")))
+            .partition(label(TenantId($tenant)))
+    };
+}
+
+/// The two `Text` values that `TextVisitor` builds: from the output of
+/// [`email!`], and from that declaration as a `DynamicDeclaration`.
+macro_rules! from_each_declaration {
+    ($cipher:expr, $tenant:expr) => {{
+        let keyset = $cipher.default_keyset();
+        let from_static = email!($tenant)
+            .encrypt(EMAIL, &keyset)
+            .typed()
+            .await
+            .expect("the static declaration should seal the value")
+            .read(TextVisitor::<String>::new())
+            .expect("the visitor should build the Text from the static output");
+        let dynamic: DynamicOutput = DynamicDeclaration::from_declaration(email!($tenant))
+            .expect("each label of the declaration should have a dynamic form")
+            .encrypt(EMAIL, &keyset)
+            .typed()
+            .await
+            .expect("the dynamic declaration should seal the value");
+        let from_dynamic = dynamic
+            .read(TextVisitor::<String>::new())
+            .expect("the visitor should build the Text from the dynamic output");
+        (from_static, from_dynamic)
+    }};
+}
+
+/// `text` with the sealed bytes of `c` taken from `other`. Two encryptions
+/// of one value have other sealed bytes, so the tests compare the rest.
+fn with_the_sealed_bytes_of(text: &Text, other: &Text) -> Text {
+    Text {
+        c: other.c.clone(),
+        ..text.clone()
+    }
+}
+
+mod given_a_declaration_with_a_tenant {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_visitor_builds_an_equal_text_from_each_declaration_apart_from_c() {
+        let (cipher, _) = common::cipher().await;
+
+        let (from_static, from_dynamic) = from_each_declaration!(cipher, 42u64);
+
+        assert_eq!(
+            with_the_sealed_bytes_of(&from_dynamic, &from_static),
+            from_static,
+            "the dynamic output should give the Text of the static output, apart from the bytes of c"
+        );
+        assert_eq!(
+            from_dynamic.i, from_static.i,
+            "the dynamic output should give the identifier of the static output"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_json_of_a_label_of_the_dynamic_declaration_is_the_json_of_its_value() {
+        let (cipher, _) = common::cipher().await;
+
+        let (u64_static, u64_dynamic) = from_each_declaration!(cipher, 42u64);
+        let (u128_static, u128_dynamic) = from_each_declaration!(cipher, u128::MAX);
+        let (text_static, text_dynamic) =
+            from_each_declaration!(cipher, NonEmpty::new("acme".to_owned()).expect("text"));
+        let (bytes_static, bytes_dynamic) =
+            from_each_declaration!(cipher, NonEmpty::new(vec![1u8, 2, 255]).expect("bytes"));
+
+        for (from_static, from_dynamic, expected, name) in [
+            (&u64_static, &u64_dynamic, serde_json::json!(42), "a u64"),
+            (
+                &u128_static,
+                &u128_dynamic,
+                serde_json::json!(u128::MAX.to_string()),
+                "a u128",
+            ),
+            (
+                &text_static,
+                &text_dynamic,
+                serde_json::json!("acme"),
+                "text",
+            ),
+            (
+                &bytes_static,
+                &bytes_dynamic,
+                serde_json::json!("AQL/"),
+                "bytes",
+            ),
+        ] {
+            let json = |text: &Text| serde_json::to_value(&text.l).expect("the JSON of l");
+            assert_eq!(
+                json(from_static),
+                serde_json::json!({ "tenant_id": expected }),
+                "the static Text should store the tenant of {name} as plain JSON"
+            );
+            assert_eq!(
+                json(from_dynamic),
+                json(from_static),
+                "the tenant of {name} from the dynamic declaration should have the JSON of the static value"
+            );
+        }
+    }
+}
+
+mod given_terms_that_a_host_puts_in_a_dynamic_output {
+    use super::*;
+
+    /// The declaration of [`email!`] with each `$index`, in the partition of
+    /// the tenant 42.
+    macro_rules! indexed_email {
+        ($($index:expr),+) => {
+            ciphertext()
+                .of::<String>()
+                $(.index($index))+
+                .path(label(segment!("users")))
+                .path(label(segment!("email")))
+                .partition(label(TenantId(42u64)))
+        };
+    }
+
+    /// The tenant 42 as a label of the dynamic output. serde reads the JSON
+    /// number `42` as a `u64`, as [`email!`] states it.
+    fn tenant() -> Vec<DynamicLabel> {
+        let value: DynamicValue =
+            serde_json::from_value(serde_json::json!(42)).expect("a u64 is a dynamic value");
+        vec![DynamicLabel::Tenant(TenantId(value))]
+    }
+
+    #[tokio::test]
+    async fn the_visitor_of_text_eq_builds_the_value_of_the_static_output() {
+        let (cipher, _) = common::cipher().await;
+        let output = indexed_email!(equality())
+            .encrypt(EMAIL, &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the declaration should seal the value");
+        let (sealed, path, HCons(term, HNil), labels) = output.into_parts();
+        let dynamic: DynamicOutput = Tree::Value(DynamicEncrypted::from_parts(
+            CiphertextOfKind::from(sealed.clone()),
+            path.clone(),
+            vec![DynamicTerm::Equality(term.clone())],
+            tenant(),
+        ));
+
+        let from_dynamic = dynamic
+            .read(TextEqVisitor::<String>::new())
+            .expect("the visitor should build the TextEq from the dynamic output");
+        let from_static =
+            stack_encrypt::output::Encrypted::from_parts(sealed, path, HCons(term, HNil), labels)
+                .read(TextEqVisitor::<String>::new())
+                .expect("the visitor should build the TextEq from the static output");
+
+        assert_eq!(
+            from_dynamic, from_static,
+            "the dynamic output should give the TextEq of the static output, c included"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_visitor_of_text_ord_ore_builds_the_value_of_the_static_output() {
+        let (cipher, _) = common::cipher().await;
+        let output = indexed_email!(equality(), ore_block::<String>())
+            .encrypt(EMAIL, &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the declaration should seal the value");
+        let (sealed, path, HCons(equal, HCons(order, HNil)), labels) = output.into_parts();
+        let dynamic: DynamicOutput = Tree::Value(DynamicEncrypted::from_parts(
+            CiphertextOfKind::from(sealed.clone()),
+            path.clone(),
+            vec![
+                DynamicTerm::Equality(equal.clone()),
+                DynamicTerm::OreBlock(OrderTerms::String(order.clone())),
+            ],
+            tenant(),
+        ));
+
+        let from_dynamic = dynamic
+            .read(TextOrdOreVisitor::<String>::new())
+            .expect("the visitor should build the TextOrdOre from the dynamic output");
+        let from_static = stack_encrypt::output::Encrypted::from_parts(
+            sealed,
+            path,
+            HCons(equal, HCons(order, HNil)),
+            labels,
+        )
+        .read(TextOrdOreVisitor::<String>::new())
+        .expect("the visitor should build the TextOrdOre from the static output");
+
+        assert_eq!(
+            from_dynamic, from_static,
+            "the dynamic output should give the TextOrdOre of the static output, c included"
+        );
+    }
+}
