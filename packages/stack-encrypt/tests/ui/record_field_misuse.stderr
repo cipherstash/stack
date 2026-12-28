@@ -275,7 +275,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` cannot be a field of this rec
              `Each<D>` implements `FieldDeclaration<PathLabel>`
              `Partition<A, P>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `FieldDeclaration<PathLabel>`
-             `stack_encrypt::encrypt::Passthrough` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Passthrough<T>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
              `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
 note: required by a bound in `field`
@@ -304,7 +304,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              `Each<D>` implements `FieldDeclaration<PathLabel>`
              `Partition<A, P>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `FieldDeclaration<PathLabel>`
-             `stack_encrypt::encrypt::Passthrough` implements `FieldDeclaration<PathLabel>`
+             `stack_encrypt::encrypt::Passthrough<T>` implements `FieldDeclaration<PathLabel>`
              `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
              `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
 note: the method call chain might not have had the expected associated types

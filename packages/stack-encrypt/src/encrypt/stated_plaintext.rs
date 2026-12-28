@@ -117,6 +117,7 @@ impl StatedPlaintext {
     }
 
     /// The kind, or `None` for a plaintext that is not stated.
+    #[cfg(feature = "dynamic")]
     pub(crate) fn kind(self) -> Option<ValueKind> {
         self.kind
     }
@@ -125,6 +126,13 @@ impl StatedPlaintext {
     #[cfg(feature = "dynamic")]
     pub(crate) fn is_nullable(self) -> bool {
         self.nullable
+    }
+
+    /// Whether the scalar `value`, with the logical type `ty`, is read as a
+    /// null. A host walks its null as the scalar `(None, Physical::Null)`.
+    /// A stated plaintext reads it as a null with no type of its own.
+    pub(crate) fn reads_as_null(self, ty: Option<Logical>, value: &Physical<'_>) -> bool {
+        self.kind.is_some() && ty.is_none() && matches!(value, Physical::Null)
     }
 
     /// Whether a ciphertext of this plaintext takes the scalar `value`,
@@ -219,17 +227,17 @@ impl TakesNullness<NeverNull> for NeverNull {}
 impl TakesNullness<NeverNull> for MaybeNull {}
 impl TakesNullness<MaybeNull> for MaybeNull {}
 
-/// A value that a ciphertext of the stated plaintext `T` takes. The value
-/// is stored as the scalar type of `T` ([`StoredAs`]). A ciphertext of
-/// `Option<T>` takes an `Option` too.
+/// A value that a declaration of the stated plaintext `T` takes. The
+/// value is stored as the scalar type of `T` ([`StoredAs`]). A declaration
+/// of `Option<T>` takes an `Option` too.
 ///
 /// The scalar type of `T` is a parameter of [`StoredAs`], so a literal
-/// with no suffix takes that type. A ciphertext of an `i64` takes `7`.
+/// with no suffix takes that type. A declaration of an `i64` takes `7`.
 ///
 /// Only this crate implements this trait. A private supertrait seals it.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
-    message = "a ciphertext of `{T}` does not take a value of the type `{Self}`",
+    message = "a declaration of `{T}` does not take a value of the type `{Self}`",
     label = "the declaration states `{T}` as its plaintext",
     note = "give a value that is stored as `{T}`: the type itself, a borrow of it, or a newtype over it",
     note = "a plaintext that is not an `Option` takes no `Option`: state `Option<..>` with `of` for a plaintext that can be null"
@@ -245,14 +253,14 @@ where
 {
 }
 
-/// A type that a ciphertext of the stated plaintext `T` opens into. The
+/// A type that a declaration of the stated plaintext `T` opens into. The
 /// type is stored as the scalar type of `T`, or is an `Option` of one. A
 /// plaintext that can be null opens only into an `Option`.
 ///
 /// Only this crate implements this trait. A private supertrait seals it.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
-    message = "a ciphertext of `{T}` does not open into the type `{Self}`",
+    message = "a declaration of `{T}` does not open into the type `{Self}`",
     label = "the declaration states `{T}` as its plaintext",
     note = "open it into `{T}`, into a type that is stored as `{T}`, or into an `Option` of one",
     note = "a plaintext that can be null opens only into an `Option`"

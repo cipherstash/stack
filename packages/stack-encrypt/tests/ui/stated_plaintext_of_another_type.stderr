@@ -1,4 +1,4 @@
-error[E0277]: a ciphertext of `i32` does not take a value of the type `i64`
+error[E0277]: a declaration of `i32` does not take a value of the type `i64`
   --> tests/ui/stated_plaintext_of_another_type.rs:12:27
    |
 12 |     let _ = age().encrypt(7i64, &keyset).await;
@@ -27,7 +27,7 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |         Self: Encrypts<V>,
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
-error[E0277]: a ciphertext of `i32` does not take a value of the type `&str`
+error[E0277]: a declaration of `i32` does not take a value of the type `&str`
   --> tests/ui/stated_plaintext_of_another_type.rs:13:27
    |
 13 |     let _ = age().encrypt("seven", &keyset).await;
@@ -56,7 +56,7 @@ note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::enc
    |         Self: Encrypts<V>,
    |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
 
-error[E0277]: a ciphertext of `i32` does not open into the type `i64`
+error[E0277]: a declaration of `i32` does not open into the type `i64`
   --> tests/ui/stated_plaintext_of_another_type.rs:21:10
    |
 21 |         .await;

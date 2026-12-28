@@ -196,7 +196,8 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 pub enum DynamicDeclaration {
     /// The value is encrypted, under the context in the data.
     Ciphertext(#[non_sensitive] DynamicCiphertext),
-    /// The value is kept in the clear. It has no context.
+    /// The value is kept in the clear. It has no context. It states no
+    /// plaintext, so it takes a value of any kind.
     Passthrough,
 }
 
@@ -234,7 +235,7 @@ impl EncryptFold for DynamicDeclaration {
     fn sink(&self) -> Self::Sink<'_> {
         match self {
             Self::Ciphertext(data) => Either::Left(data.sink()),
-            Self::Passthrough => Either::Right(EncryptFold::sink(&Passthrough)),
+            Self::Passthrough => Either::Right(EncryptFold::sink(&passthrough())),
         }
     }
 

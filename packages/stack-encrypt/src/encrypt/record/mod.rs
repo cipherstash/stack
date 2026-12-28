@@ -29,7 +29,7 @@ use crate::context::{
     AtMostFour, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
 };
 use crate::encrypt::{
-    Bind, BindDeclaration, Declaration, Partition, PartitionDeclaration, Passthrough, Path,
+    passthrough, Bind, BindDeclaration, Declaration, Partition, PartitionDeclaration, Path,
     PathDeclaration, PathLabelling,
 };
 
@@ -172,6 +172,19 @@ pub struct Record;
 /// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType), before
 /// any key is requested. The compiler does not check the value of a field.
 ///
+/// A passthrough field states its plaintext with
+/// [`of`](crate::encrypt::Passthrough::of) too. The field
+/// `passthrough().of::<u64>()` has an
+/// `Entry<output::Passthrough<u64>>`: the value itself, with no encryption
+/// and no frame. A visitor is given the value through
+/// [`Visitor::passthrough`](crate::output::Visitor::passthrough). The short
+/// form [`passthrough`](RecordDeclaration::passthrough) states no
+/// plaintext, so a record with it has no typed output.
+///
+/// The typed output has an entry for every field of the declaration. So a
+/// stored record that lacks a field has no typed output. The tree route
+/// opens such a record, with no entry for the field.
+///
 /// A labelled path segment or a label that the record states before its
 /// first field is stored once, in an
 /// [`UnderContext`](crate::output::UnderContext) around the map. A field stores only what it states itself. A record that
@@ -263,9 +276,9 @@ pub struct Record;
 ///   any key is requested. It does not open: the AAD of the field has the
 ///   tenant, so it fails with [`Error::Aead`](crate::Error::Aead), after
 ///   the key is requested.
-/// - A [`passthrough()`](crate::encrypt::passthrough()) field and a
-///   [`json_tree()`](crate::encrypt::json_tree()) field have no typed
-///   output. So a record with such a field has none.
+/// - A [`passthrough()`](crate::encrypt::passthrough()) field with no
+///   `of`, and a [`json_tree()`](crate::encrypt::json_tree()) field, have
+///   no typed output. So a record with such a field has none.
 pub fn record() -> Record {
     Record
 }
@@ -379,7 +392,7 @@ pub trait RecordDeclaration: TakesAField {
     /// It is a short form of `.field(name, passthrough())`. The field has
     /// no context. Nothing authenticates its value.
     fn passthrough(self, name: &'static str) -> WithPassthrough<Self> {
-        WithField(self, name, Passthrough)
+        WithField(self, name, passthrough())
     }
 }
 

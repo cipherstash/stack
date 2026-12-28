@@ -233,7 +233,7 @@ impl TakesScalar for CiphertextSink {
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<CiphertextStaged, WalkError> {
-        if self.0.kind().is_some() && ty.is_none() && matches!(value, Physical::Null) {
+        if self.0.reads_as_null(ty, &value) {
             return self.null();
         }
         if !self.0.takes(ty, &value) {
