@@ -60,6 +60,10 @@ fn main() {
     // record would have one context.
     let _ = record().path(segment!("users")).field("email", ciphertext());
 
+    // A ciphertext field with no path, in a record with no path. The field
+    // would have no path at all.
+    let _ = record().field("email", ciphertext());
+
     // A record as a field of a record.
     let user = record().path(segment!("users")).field("email", email);
     let _ = record().path(segment!("teams")).field("lead", user);

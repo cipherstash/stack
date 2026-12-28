@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A record can state no path of its own.** `record().field(..)`,
+  `record().partition(..).field(..)`, and `record().bind(..).field(..)`
+  compile. Each field then states its whole path, such as
+  `ciphertext().path(segment!("users")).path(segment!("email"))`. That
+  field has the key context of the field `email` with the path `email` in
+  `record().path(segment!("users"))`. The two have the same key descriptor
+  and the same additional authenticated data (AAD). So on the tree route, a
+  value sealed by one form opens under the other. On the typed route, the
+  record stores an empty path around its map. The value of each field
+  stores its whole path, when the path is a label. So with a labelled
+  path, the typed outputs of the two forms have different shapes. Each
+  form refuses the typed output of the other before any key request. With
+  a path that is not a label, the typed output of one form opens under the
+  other.
+  Each field of a record with no path can label its path, or not. A
+  ciphertext field with no path still does not compile. A record with a
+  path stores the same bytes as before.
+
 - **`stack_encrypt::EncryptNull`.** The crate re-exports the trait of
   `recipher-aead` that says how a null of a type is sealed. A type that
   implements `Encrypt` needs an impl of it. With the re-export, a caller

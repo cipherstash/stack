@@ -20,7 +20,7 @@ use crate::encrypt::child_sink::ChildSink;
 use crate::encrypt::outputs::{StoredFields, StoredRecord};
 use crate::encrypt::record::sink::RecordSink;
 use crate::encrypt::record::{
-    DeclaredRecord, Has, HasNot, IsALabel, NotALabel, RecordBase, RecordPaths, TakesAField,
+    DeclaredRecord, Has, HasNot, IsALabel, NoPath, NotALabel, RecordBase, RecordPaths, TakesAField,
 };
 use crate::encrypt::traits::StageError;
 use crate::encrypt::StatedKind;
@@ -119,7 +119,7 @@ where
 #[diagnostic::on_unimplemented(
     message = "`{Self}` cannot be a field of this record",
     note = "a path is a label as a whole, or not at all",
-    note = "label the path of the field when the path of the record is a label, and only then",
+    note = "in a record with a path, label the path of the field when the path of the record is a label, and only then",
     note = "a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!(\"email\"))`",
     note = "a record is not a field of a record"
 )]
@@ -232,6 +232,17 @@ impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFiel
 
 /// A path that is a label follows a path that is a label.
 impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
+    A: UnderAFieldPath<IsALabel>
+{
+}
+
+/// A field with a path that is not a label goes into a record with no
+/// path. The path of the field is then the whole path.
+impl<A> FieldDeclaration<NoPath> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+
+/// A field with a path that is a label goes into a record with no path.
+/// The path of the field is then the whole path.
+impl<A> FieldDeclaration<NoPath> for Path<A, Labelled<PathSegment>> where
     A: UnderAFieldPath<IsALabel>
 {
 }
@@ -666,10 +677,11 @@ pub trait RecordFields {
 }
 
 /// A path is not a partition or a bind. The label of a path is not the
-/// same for every field, so it is not a label of the record.
-impl<A, P> RecordFields for Path<A, P>
+/// same for every field, so it is not a label of the record. A record with
+/// no path declares nothing before its first field either.
+impl<RECORD> RecordFields for RECORD
 where
-    Self: RecordPaths,
+    RECORD: RecordPaths,
 {
     fn declared(&self) -> DeclaredRecord {
         DeclaredRecord::empty()

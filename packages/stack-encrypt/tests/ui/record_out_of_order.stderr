@@ -1,50 +1,8 @@
-error[E0599]: `stack_encrypt::encrypt::Record` does not take a field
-  --> tests/ui/record_out_of_order.rs:16:22
-   |
-16 |     let _ = record().field("email", email);
-   |                      ^^^^^ this is not a record with a path
-   |
-  ::: src/encrypt/record/mod.rs
-   |
-   | pub struct Record;
-   | ----------------- doesn't satisfy `stack_encrypt::encrypt::Record: RecordDeclaration` or `stack_encrypt::encrypt::Record: TakesAField`
-   |
-   = note: the following trait bounds were not satisfied:
-           `stack_encrypt::encrypt::Record: TakesAField`
-           which is required by `stack_encrypt::encrypt::Record: RecordDeclaration`
-           `&stack_encrypt::encrypt::Record: TakesAField`
-           which is required by `&stack_encrypt::encrypt::Record: RecordDeclaration`
-           `&mut stack_encrypt::encrypt::Record: TakesAField`
-           which is required by `&mut stack_encrypt::encrypt::Record: RecordDeclaration`
-   = note: a record takes a field once it has a path: `record().path(..).field(..)`
-   = note: only a record takes a field
-
-error[E0599]: `stack_encrypt::encrypt::Record` does not take a field
-  --> tests/ui/record_out_of_order.rs:19:22
-   |
-19 |     let _ = record().passthrough("id");
-   |                      ^^^^^^^^^^^ this is not a record with a path
-   |
-  ::: src/encrypt/record/mod.rs
-   |
-   | pub struct Record;
-   | ----------------- doesn't satisfy `stack_encrypt::encrypt::Record: RecordDeclaration` or `stack_encrypt::encrypt::Record: TakesAField`
-   |
-   = note: the following trait bounds were not satisfied:
-           `stack_encrypt::encrypt::Record: TakesAField`
-           which is required by `stack_encrypt::encrypt::Record: RecordDeclaration`
-           `&stack_encrypt::encrypt::Record: TakesAField`
-           which is required by `&stack_encrypt::encrypt::Record: RecordDeclaration`
-           `&mut stack_encrypt::encrypt::Record: TakesAField`
-           which is required by `&mut stack_encrypt::encrypt::Record: RecordDeclaration`
-   = note: a record takes a field once it has a path: `record().path(..).field(..)`
-   = note: only a record takes a field
-
 error[E0599]: `stack_encrypt::encrypt::Ciphertext` does not take a field
-  --> tests/ui/record_out_of_order.rs:22:26
+  --> tests/ui/record_out_of_order.rs:16:26
    |
-22 |     let _ = ciphertext().field("email", email);
-   |                          ^^^^^ this is not a record with a path
+16 |     let _ = ciphertext().field("email", email);
+   |                          ^^^^^ this is not a record
    |
   ::: src/encrypt/operations/ciphertext.rs
    |
@@ -58,14 +16,117 @@ error[E0599]: `stack_encrypt::encrypt::Ciphertext` does not take a field
            which is required by `&stack_encrypt::encrypt::Ciphertext: RecordDeclaration`
            `&mut stack_encrypt::encrypt::Ciphertext: TakesAField`
            which is required by `&mut stack_encrypt::encrypt::Ciphertext: RecordDeclaration`
-   = note: a record takes a field once it has a path: `record().path(..).field(..)`
-   = note: only a record takes a field
+   = note: only a record takes a field: `record().field(..)`
 
-error[E0277]: `stack_encrypt::encrypt::Record` does not take a partition
-  --> tests/ui/record_out_of_order.rs:25:22
+error[E0277]: `Partition<stack_encrypt::encrypt::Record, TenantId<u64>>` does not take a path
+  --> tests/ui/record_out_of_order.rs:21:10
    |
-25 |     let _ = record().partition(TenantId(42u64));
-   |                      ^^^^^^^^^ the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Record`
+21 |         .path(segment!("users"));
+   |          ^^^^ the trait `PathDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Record, TenantId<u64>>`
+   |
+   = note: the paths go first: before the partition and before the bind
+   = note: a value in the clear takes no path
+   = note: a record takes its paths first: before its partition, its bind and its fields
+   = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             JsonTree
+             JsonTreeQuery<Op>
+             MatchIndex
+             OrderIndex<S, T>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext<T>
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Record` and `stack_encrypt::encrypt::Record: PathDeclaration` trivially holds
+   |
+19 -     let _ = record()
+20 -         .partition(TenantId(42u64))
+19 +     let _ = record()
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>` does not take a path
+  --> tests/ui/record_out_of_order.rs:24:43
+   |
+24 |     let _ = record().bind(UniqueId(9u64)).path(segment!("users"));
+   |                                           ^^^^ the trait `PathDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>`
+   |
+   = note: the paths go first: before the partition and before the bind
+   = note: a value in the clear takes no path
+   = note: a record takes its paths first: before its partition, its bind and its fields
+   = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             JsonTree
+             JsonTreeQuery<Op>
+             MatchIndex
+             OrderIndex<S, T>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext<T>
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Record` and `stack_encrypt::encrypt::Record: PathDeclaration` trivially holds
+   |
+24 -     let _ = record().bind(UniqueId(9u64)).path(segment!("users"));
+24 +     let _ = record().path(segment!("users"));
+   |
+
+error[E0277]: `WithField<stack_encrypt::encrypt::Record, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a path
+  --> tests/ui/record_out_of_order.rs:27:44
+   |
+27 |     let _ = record().field("email", email).path(segment!("users"));
+   |                                            ^^^^ unsatisfied trait bound
+   |
+   = help: the trait `PathDeclaration` is not implemented for `WithField<stack_encrypt::encrypt::Record, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
+   = note: the paths go first: before the partition and before the bind
+   = note: a value in the clear takes no path
+   = note: a record takes its paths first: before its partition, its bind and its fields
+   = note: a sequence takes no path: the path goes on the declaration inside `each(..)`
+   = help: the following other types implement trait `PathDeclaration`:
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             JsonTree
+             JsonTreeQuery<Op>
+             MatchIndex
+             OrderIndex<S, T>
+             stack_encrypt::Equality
+             stack_encrypt::encrypt::Ciphertext<T>
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn path<P>(self, path: P) -> Path<Self, P>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: PathDeclaration + PathLabelling<P>,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Record` and `stack_encrypt::encrypt::Record: PathDeclaration` trivially holds
+   |
+27 -     let _ = record().field("email", email).path(segment!("users"));
+27 +     let _ = record().path(segment!("users"));
+   |
+
+error[E0277]: `Partition<stack_encrypt::encrypt::Record, TenantId<u64>>` does not take a partition
+  --> tests/ui/record_out_of_order.rs:32:10
+   |
+32 |         .partition(TenantId(43u64));
+   |          ^^^^^^^^^ the trait `PartitionDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Record, TenantId<u64>>`
    |
    = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
    = note: a declaration takes one partition, and a value in the clear takes none
@@ -89,11 +150,83 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
    |     where
    |         Self: PartitionDeclaration,
    |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Record` and `stack_encrypt::encrypt::Record: PartitionDeclaration` trivially holds
+   |
+30 -     let _ = record()
+31 -         .partition(TenantId(42u64))
+30 +     let _ = record()
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>` does not take a partition
+  --> tests/ui/record_out_of_order.rs:35:43
+   |
+35 |     let _ = record().bind(UniqueId(9u64)).partition(TenantId(42u64));
+   |                                           ^^^^^^^^^ the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>`
+   |
+   = note: a partition goes after a path and before a bind: `ciphertext().path(..).partition(..)`
+   = note: a declaration takes one partition, and a value in the clear takes none
+   = note: a record takes its partition after its paths, and before its bind and its fields
+   = note: a sequence takes no partition: the partition goes on the declaration inside `each(..)`
+   = help: the following other types implement trait `PartitionDeclaration`:
+             stack_encrypt::encrypt::Path<IndexQuery<I, Op>, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
+             stack_encrypt::encrypt::Path<MatchIndex, P>
+             stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
+           and $N others
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+   |     where
+   |         Self: PartitionDeclaration,
+   |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Record` and `stack_encrypt::encrypt::Record: PartitionDeclaration` trivially holds
+   |
+35 -     let _ = record().bind(UniqueId(9u64)).partition(TenantId(42u64));
+35 +     let _ = record().partition(TenantId(42u64));
+   |
+
+error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>` does not take a bind
+  --> tests/ui/record_out_of_order.rs:38:43
+   |
+38 |     let _ = record().bind(UniqueId(9u64)).bind(UniqueId(10u64));
+   |                                           ^^^^ the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>`
+   |
+   = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
+   = note: a declaration takes one bind, and a value in the clear takes none
+   = note: a record takes its bind after its paths and its partition, and before its fields
+   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
+   = help: the following other types implement trait `BindDeclaration`:
+             Partition<A, P>
+             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
+             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
+             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+             stack_encrypt::encrypt::Record
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+   |     where
+   |         Self: BindDeclaration,
+   |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Record` and `stack_encrypt::encrypt::Record: BindDeclaration` trivially holds
+   |
+38 -     let _ = record().bind(UniqueId(9u64)).bind(UniqueId(10u64));
+38 +     let _ = record().bind(UniqueId(10u64));
+   |
 
 error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a path
-  --> tests/ui/record_out_of_order.rs:31:10
+  --> tests/ui/record_out_of_order.rs:44:10
    |
-31 |         .path(segment!("org"));
+44 |         .path(segment!("org"));
    |          ^^^^ unsatisfied trait bound
    |
    = help: the trait `PathDeclaration` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -121,15 +254,15 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: PathDeclaration` trivially holds
    |
-29 -         .path(segment!("users"))
-30 -         .field("email", email)
-29 +         .path(segment!("users"))
+42 -         .path(segment!("users"))
+43 -         .field("email", email)
+42 +         .path(segment!("users"))
    |
 
 error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a partition
-  --> tests/ui/record_out_of_order.rs:37:10
+  --> tests/ui/record_out_of_order.rs:50:10
    |
-37 |         .partition(TenantId(42u64));
+50 |         .partition(TenantId(42u64));
    |          ^^^^^^^^^ unsatisfied trait bound
    |
    = help: the trait `PartitionDeclaration` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -157,15 +290,15 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
    |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
    |
-35 -         .path(segment!("users"))
-36 -         .field("email", email)
-35 +         .path(segment!("users"))
+48 -         .path(segment!("users"))
+49 -         .field("email", email)
+48 +         .path(segment!("users"))
    |
 
 error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` does not take a bind
-  --> tests/ui/record_out_of_order.rs:43:10
+  --> tests/ui/record_out_of_order.rs:56:10
    |
-43 |         .bind(UniqueId(9u64));
+56 |         .bind(UniqueId(9u64));
    |          ^^^^ unsatisfied trait bound
    |
    = help: the trait `BindDeclaration` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
@@ -180,6 +313,7 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -190,15 +324,15 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: BindDeclaration` trivially holds
    |
-41 -         .path(segment!("users"))
-42 -         .field("email", email)
-41 +         .path(segment!("users"))
+54 -         .path(segment!("users"))
+55 -         .field("email", email)
+54 +         .path(segment!("users"))
    |
 
 error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, TenantId<u64>>` does not take a path
-  --> tests/ui/record_out_of_order.rs:49:10
+  --> tests/ui/record_out_of_order.rs:62:10
    |
-49 |         .path(segment!("org"));
+62 |         .path(segment!("org"));
    |          ^^^^ unsatisfied trait bound
    |
    = help: the trait `PathDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, TenantId<u64>>`
@@ -226,15 +360,15 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::path`
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::path`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: PathDeclaration` trivially holds
    |
-47 -         .path(segment!("users"))
-48 -         .partition(TenantId(42u64))
-47 +         .path(segment!("users"))
+60 -         .path(segment!("users"))
+61 -         .partition(TenantId(42u64))
+60 +         .path(segment!("users"))
    |
 
 error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, UniqueId<u64>>` does not take a partition
-  --> tests/ui/record_out_of_order.rs:55:10
+  --> tests/ui/record_out_of_order.rs:68:10
    |
-55 |         .partition(TenantId(42u64));
+68 |         .partition(TenantId(42u64));
    |          ^^^^^^^^^ unsatisfied trait bound
    |
    = help: the trait `PartitionDeclaration` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
@@ -262,15 +396,15 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
    |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
    |
-53 -         .path(segment!("users"))
-54 -         .bind(UniqueId(9u64))
-53 +         .path(segment!("users"))
+66 -         .path(segment!("users"))
+67 -         .bind(UniqueId(9u64))
+66 +         .path(segment!("users"))
    |
 
 error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, TenantId<u64>>` does not take a partition
-  --> tests/ui/record_out_of_order.rs:61:10
+  --> tests/ui/record_out_of_order.rs:74:10
    |
-61 |         .partition(TenantId(43u64));
+74 |         .partition(TenantId(43u64));
    |          ^^^^^^^^^ unsatisfied trait bound
    |
    = help: the trait `PartitionDeclaration` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, TenantId<u64>>`
@@ -298,15 +432,67 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
    |               ^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::partition`
 help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: PartitionDeclaration` trivially holds
    |
-59 -         .path(segment!("users"))
-60 -         .partition(TenantId(42u64))
-59 +         .path(segment!("users"))
+72 -         .path(segment!("users"))
+73 -         .partition(TenantId(42u64))
+72 +         .path(segment!("users"))
    |
 
-error[E0599]: the method `encrypt` exists for struct `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>`, but its trait bounds were not satisfied
-  --> tests/ui/record_out_of_order.rs:69:46
+error[E0599]: no method named `encrypt` found for struct `stack_encrypt::encrypt::Record` in the current scope
+  --> tests/ui/record_out_of_order.rs:82:22
    |
-69 |     let _ = record().path(segment!("users")).encrypt(7u64, keyset);
+82 |     let _ = record().encrypt(7u64, keyset);
+   |                      ^^^^^^^
+   |
+help: there is a method `entry` with a similar name
+   |
+82 -     let _ = record().encrypt(7u64, keyset);
+82 +     let _ = record().entry(7u64, keyset);
+   |
+
+error[E0599]: the method `encrypt` exists for struct `Partition<stack_encrypt::encrypt::Record, TenantId<u64>>`, but its trait bounds were not satisfied
+  --> tests/ui/record_out_of_order.rs:83:49
+   |
+83 |     let _ = record().partition(TenantId(42u64)).encrypt(7u64, keyset);
+   |                                                 ^^^^^^^
+   |
+  ::: src/encrypt/adapters/partition.rs
+   |
+   | pub struct Partition<A, P>(pub(crate) A, pub(crate) P);
+   | -------------------------- doesn't satisfy `_: EncryptionDeclaration`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   | pub struct Record;
+   | ----------------- doesn't satisfy `stack_encrypt::encrypt::Record: EncryptFold`
+   |
+   = note: the following trait bounds were not satisfied:
+           `stack_encrypt::encrypt::Record: EncryptFold`
+           which is required by `Partition<stack_encrypt::encrypt::Record, TenantId<u64>>: EncryptionDeclaration`
+
+error[E0599]: the method `encrypt` exists for struct `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>`, but its trait bounds were not satisfied
+  --> tests/ui/record_out_of_order.rs:84:43
+   |
+84 |     let _ = record().bind(UniqueId(9u64)).encrypt(7u64, keyset);
+   |                                           ^^^^^^^
+   |
+  ::: src/encrypt/adapters/bind.rs
+   |
+   | pub struct Bind<A, B>(pub(crate) A, pub(crate) B);
+   | --------------------- doesn't satisfy `_: EncryptionDeclaration`
+   |
+  ::: src/encrypt/record/mod.rs
+   |
+   | pub struct Record;
+   | ----------------- doesn't satisfy `stack_encrypt::encrypt::Record: EncryptFold`
+   |
+   = note: the following trait bounds were not satisfied:
+           `stack_encrypt::encrypt::Record: EncryptFold`
+           which is required by `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Record, UniqueId<u64>>: EncryptionDeclaration`
+
+error[E0599]: the method `encrypt` exists for struct `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>`, but its trait bounds were not satisfied
+  --> tests/ui/record_out_of_order.rs:85:46
+   |
+85 |     let _ = record().path(segment!("users")).encrypt(7u64, keyset);
    |                                              ^^^^^^^
    |
   ::: src/encrypt/adapters/path.rs
@@ -324,13 +510,13 @@ error[E0599]: the method `encrypt` exists for struct `stack_encrypt::encrypt::Pa
            which is required by `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: EncryptionDeclaration`
 
 error[E0599]: the method `encrypt` exists for struct `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, TenantId<u64>>`, but its trait bounds were not satisfied
-  --> tests/ui/record_out_of_order.rs:73:10
+  --> tests/ui/record_out_of_order.rs:89:10
    |
-70 |       let _ = record()
+86 |       let _ = record()
    |  _____________-
-71 | |         .path(segment!("users"))
-72 | |         .partition(TenantId(42u64))
-73 | |         .encrypt(7u64, keyset);
+87 | |         .path(segment!("users"))
+88 | |         .partition(TenantId(42u64))
+89 | |         .encrypt(7u64, keyset);
    | |_________-^^^^^^^
    |
   ::: src/encrypt/adapters/path.rs

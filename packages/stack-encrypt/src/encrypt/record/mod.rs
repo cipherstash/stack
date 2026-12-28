@@ -283,6 +283,14 @@ impl PathDeclaration for Record {}
 /// The first segment of the path of a record can be a label, or not.
 impl<Segment> PathLabelling<Segment> for Record {}
 
+/// A record with no path takes a partition. Each field has a path of its
+/// own, so the context of each field has a path before the partition.
+impl PartitionDeclaration for Record {}
+
+/// A record with no path takes a bind. Each field has a path of its own,
+/// so the context of each field has a path before the bind.
+impl BindDeclaration for Record {}
+
 /// A record with a path takes a partition.
 impl<P> PartitionDeclaration for Path<Record, P> where P: IntoPath {}
 
@@ -303,9 +311,8 @@ impl<P> BindDeclaration for Path<Record, P> where P: IntoPath {}
 /// them.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` does not take a field",
-    label = "this is not a record with a path",
-    note = "a record takes a field once it has a path: `record().path(..).field(..)`",
-    note = "only a record takes a field"
+    label = "this is not a record",
+    note = "only a record takes a field: `record().field(..)`"
 )]
 pub trait TakesAField: Declaration {
     /// Whether the path of the record is a label: [`IsALabel`] or
@@ -393,6 +400,11 @@ pub enum IsALabel {}
 #[doc(hidden)]
 pub enum NotALabel {}
 
+/// The record has no path. The path of a field can then be a label, or
+/// not.
+#[doc(hidden)]
+pub enum NoPath {}
+
 /// The record has a partition, or a bind.
 #[doc(hidden)]
 pub enum Has {}
@@ -400,6 +412,13 @@ pub enum Has {}
 /// The record has no partition, or no bind.
 #[doc(hidden)]
 pub enum HasNot {}
+
+/// A record with no path takes a field. Each field states its whole path.
+impl TakesAField for Record {
+    type PathLabel = NoPath;
+    type Partition = HasNot;
+    type Bind = HasNot;
+}
 
 /// A record with a path takes a field.
 impl<A> TakesAField for Path<A, PathSegment>
@@ -491,9 +510,11 @@ pub trait RecordBase: Declaration {
     fn for_a_field(self, outer: OuterContext) -> OuterContext;
 }
 
-impl<A, P> RecordBase for Path<A, P>
+/// A record with no path, or with paths: the paths of the record, if it
+/// has any, go before the paths of each field.
+impl<RECORD> RecordBase for RECORD
 where
-    Self: RecordPaths,
+    RECORD: RecordPaths,
 {
     type DecryptPartitions = ();
     type DecryptBinds = ();

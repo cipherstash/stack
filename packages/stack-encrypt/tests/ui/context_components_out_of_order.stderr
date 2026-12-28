@@ -44,6 +44,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a bind
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -107,6 +108,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -305,6 +307,7 @@ error[E0277]: `stack_encrypt::encrypt::Passthrough` does not take a bind
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
+             stack_encrypt::encrypt::Record
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |

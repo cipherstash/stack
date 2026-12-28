@@ -96,11 +96,13 @@ pub trait RecordContext<LABELS>: RecordBase {
     type Labels;
 }
 
-impl<RECORD, PATH, LABELS> RecordContext<LABELS> for Path<RECORD, PATH>
+/// A record with no path, or with paths, ends the walk. A record with no
+/// path states no labelled segment.
+impl<RECORD, LABELS> RecordContext<LABELS> for RECORD
 where
-    Self: RecordBase + RecordPathLabels,
+    RECORD: RecordBase + RecordPathLabels,
 {
-    type Path = <Self as RecordPathLabels>::Segments;
+    type Path = RECORD::Segments;
     type Labels = LABELS;
 }
 
@@ -135,9 +137,11 @@ pub trait RecordExpected: RecordBase {
     type Expected;
 }
 
-impl<RECORD, PATH> RecordExpected for Path<RECORD, PATH>
+/// A path is not a label that the call expects. So a record with no
+/// path, or with paths, starts with an empty list.
+impl<RECORD> RecordExpected for RECORD
 where
-    Self: RecordBase,
+    RECORD: RecordBase + RecordPaths,
 {
     type Expected = HNil;
 }
@@ -178,12 +182,12 @@ pub trait RecordEncryptContext<LABELS, GIVEN>: RecordContext<LABELS> {
     ) -> (Self::Path, Self::Labels, ForAField<Self::Rest>);
 }
 
-/// The paths of a record go before the paths of each field. The context of
-/// a field is the one that [`RecordBase::for_a_field`] builds on the tree
-/// route.
-impl<RECORD, PATH, LABELS, GIVEN> RecordEncryptContext<LABELS, GIVEN> for Path<RECORD, PATH>
+/// The paths of a record, if it has any, go before the paths of each
+/// field. The context of a field is the one that
+/// [`RecordBase::for_a_field`] builds on the tree route.
+impl<RECORD, LABELS, GIVEN> RecordEncryptContext<LABELS, GIVEN> for RECORD
 where
-    Self: RecordBase + RecordPathLabels,
+    RECORD: RecordBase + RecordPathLabels,
 {
     type Rest = GIVEN;
 

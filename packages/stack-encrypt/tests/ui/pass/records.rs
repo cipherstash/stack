@@ -1,7 +1,7 @@
 //! Every record that a declaration allows.
 //!
-//! The calls of a record go in one order: its paths, then its partition,
-//! then its bind, then its fields. `tests/ui/record_out_of_order.rs` and
+//! The calls of a record go in one order: its paths, if it has any, then
+//! its partition, then its bind, then its fields. `tests/ui/record_out_of_order.rs` and
 //! `tests/ui/record_field_misuse.rs` have the records that the compiler
 //! refuses.
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
@@ -163,5 +163,74 @@ fn main() {
             .field("email", ciphertext().path(label(segment!("email")))),
     );
 
+    // A record with no path. The field states the whole path.
+    let users_email = ciphertext().path(segment!("users")).path(segment!("email"));
+    runs(record().field("email", users_email));
+
+    // A record with no path, and a field in the clear only.
+    runs(record().passthrough("id"));
+
+    // A record with no path, with a partition, a bind, and both.
+    runs(record().partition(TenantId(42u64)).field("email", users_email));
+    runs(record().bind(UniqueId(9u64)).field("email", users_email));
+    runs(
+        record()
+            .partition(TenantId(42u64))
+            .bind(UniqueId(9u64))
+            .field("email", users_email)
+            .passthrough("id"),
+    );
+
+    // A record with no path, and a field with a path that is a label.
+    runs(
+        record().field(
+            "email",
+            ciphertext()
+                .path(label(segment!("users")))
+                .path(label(segment!("email"))),
+        ),
+    );
+
+    // A record with no path. One field labels its path, and the other
+    // does not.
+    runs(
+        record()
+            .field(
+                "email",
+                ciphertext()
+                    .path(label(segment!("users")))
+                    .path(label(segment!("email"))),
+            )
+            .field("name", ciphertext().path(segment!("users")).path(segment!("name"))),
+    );
+
     let _ = given_components::<()>;
+    let _ = given_components_of_a_record_with_no_path::<()>;
+}
+
+/// The calls of a record with no path, with components that the caller
+/// gives.
+fn given_components_of_a_record_with_no_path<K>(keyset: &KeysetCipher<'_, K>, cipher: &StackCipher<K>)
+where
+    K: 'static,
+{
+    let user = record()
+        .partition(given::<TenantId<u64>>())
+        .bind(given::<UniqueId<u128>>())
+        .field(
+            "email",
+            ciphertext().path(segment!("users")).path(segment!("email")),
+        )
+        .passthrough("id");
+
+    let _ = user
+        .encrypt(std::collections::BTreeMap::<&str, &str>::new(), keyset)
+        .with_partition(TenantId(42u64))
+        .with_bind(UniqueId(9u128))
+        .pending();
+    let _ = user
+        .decrypt::<User, _>(encrypted_record(), cipher)
+        .with_partition(TenantId(42u64))
+        .with_bind(UniqueId(9u128))
+        .pending();
 }
