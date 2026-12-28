@@ -284,6 +284,127 @@ given_values!(
     3
 );
 
+/// The given partitions of the declaration of a stored struct, against
+/// what one call of
+/// [`encrypt_stored`](crate::KeysetCipher::encrypt_stored) or
+/// [`decrypt_stored`](crate::StackCipher::decrypt_stored) gives.
+///
+/// `Self` is the list of the types that the declaration takes, as
+/// [`GivenValues`] has it. `GIVEN` is what the call gives: `()` before
+/// [`with_partition`](crate::encrypt::StoredEncryptCall::with_partition),
+/// and a tuple of one item, the value of `with_partition`, after it.
+///
+/// | The declaration takes | The call gives | The call compiles |
+/// |---|---|---|
+/// | Nothing | Nothing | Yes |
+/// | One or more values | Nothing | No: the message of this trait |
+/// | Anything | A value | When the value is the [`GivenValues`] of the list |
+///
+/// The stored calls name the declaration only once the `let` names the
+/// stored struct. So the calls check the value at `.await`. The trait is
+/// sealed: only this crate implements it.
+#[diagnostic::on_unimplemented(
+    message = "this call gives no partition, and the stored struct takes the partitions `{Self}`",
+    label = "add `.with_partition(..)` before this",
+    note = "the attribute `partition(..)` with no value says that the caller gives the partition at each call"
+)]
+pub trait TakesPartitions<GIVEN>: PrivateTrait<GIVEN> + Sized {
+    /// The values as a list of their own types, for a typed call.
+    #[doc(hidden)]
+    fn typed_list(given: GIVEN) -> Self;
+
+    /// The values as components of a context.
+    #[doc(hidden)]
+    fn components(given: GIVEN) -> GivenComponents;
+}
+
+/// A declaration that takes no partition, and a call that gives none.
+impl TakesPartitions<()> for () {
+    fn typed_list((): ()) {}
+
+    fn components((): ()) -> GivenComponents {
+        GivenComponents::default()
+    }
+}
+
+/// The value of `with_partition` or `with_bind` fills the list. The
+/// parameter of `PrivateTrait` is the tuple of the value, a parameter of
+/// its own. So the impl gives no type a bound that another trait takes.
+impl<SLOTS, VALUE> PrivateTrait<(VALUE,)> for SLOTS where VALUE: GivenValues<SLOTS> {}
+
+/// The value of `with_partition` fills the list.
+impl<SLOTS, VALUE> TakesPartitions<(VALUE,)> for SLOTS
+where
+    VALUE: GivenValues<SLOTS>,
+{
+    fn typed_list((values,): (VALUE,)) -> SLOTS {
+        values.into_typed_list()
+    }
+
+    fn components((values,): (VALUE,)) -> GivenComponents {
+        values.into_components()
+    }
+}
+
+/// The given binds of the declaration of a stored struct, against what
+/// one call gives.
+///
+/// `TakesBinds` is [`TakesPartitions`], for the binds. The trait is
+/// sealed: only this crate implements it.
+#[diagnostic::on_unimplemented(
+    message = "this call gives no bind, and the stored struct takes the binds `{Self}`",
+    label = "add `.with_bind(..)` before this",
+    note = "the attribute `bind(..)` with no value says that the caller gives the bind at each call"
+)]
+pub trait TakesBinds<GIVEN>: PrivateTrait<GIVEN> + Sized {
+    /// The values as a list of their own types, for a typed call.
+    #[doc(hidden)]
+    fn typed_list(given: GIVEN) -> Self;
+
+    /// The values as components of a context.
+    #[doc(hidden)]
+    fn components(given: GIVEN) -> GivenComponents;
+}
+
+/// A declaration that takes no bind, and a call that gives none.
+impl TakesBinds<()> for () {
+    fn typed_list((): ()) {}
+
+    fn components((): ()) -> GivenComponents {
+        GivenComponents::default()
+    }
+}
+
+/// The value of `with_bind` fills the list.
+impl<SLOTS, VALUE> TakesBinds<(VALUE,)> for SLOTS
+where
+    VALUE: GivenValues<SLOTS>,
+{
+    fn typed_list((values,): (VALUE,)) -> SLOTS {
+        values.into_typed_list()
+    }
+
+    fn components((values,): (VALUE,)) -> GivenComponents {
+        values.into_components()
+    }
+}
+
+/// The values of one kind that a stored call has not given.
+///
+/// A stored call takes its partitions in one
+/// [`with_partition`](crate::encrypt::StoredEncryptCall::with_partition),
+/// and its binds in one `with_bind`. Before that call, the call has `()`
+/// for the kind. Only `()` has this trait. The trait is sealed. So a
+/// second `with_partition` does not compile.
+#[diagnostic::on_unimplemented(
+    message = "this call gives `{Self}` already",
+    label = "a second value of the same kind",
+    note = "call `with_partition` and `with_bind` once each. Give two values of one kind as a tuple, in the order of the declaration"
+)]
+pub trait NothingGiven: PrivateTrait {}
+
+impl NothingGiven for () {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

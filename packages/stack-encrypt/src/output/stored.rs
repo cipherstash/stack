@@ -51,6 +51,9 @@
 //! derive writes it as a [`Declared`] impl, from the attributes on the
 //! struct and from the encrypted components of the fields. Each term field
 //! adds the index of its term.
+//! [`KeysetCipher::encrypt_stored`](crate::KeysetCipher::encrypt_stored)
+//! and [`StackCipher::decrypt_stored`](crate::StackCipher::decrypt_stored)
+//! encrypt and decrypt such a struct in one call.
 //!
 //! Only the sealed value is authenticated. The path, the terms, and the
 //! labels are stored in the clear, beside it.
@@ -179,11 +182,15 @@ pub use components::{
     TermIndex, TermIndexes, TermKind, TermsOf,
 };
 
-use crate::encrypt::{Declaration, DeclaredOutput};
-use crate::output::{DeserializeLabel, HNil, Label, UnsupportedShape};
-use crate::SealedValueError;
+use crate::__private::PrivateTrait;
+use crate::decrypt::DecryptFold;
+use crate::encrypt::{Declaration, DeclaredOutput, DecryptOutputFold};
 #[cfg(doc)]
-use crate::{output::Path, SealedValue};
+use crate::output::Path;
+use crate::output::{
+    DeserializeLabel, HNil, IntoOutput, Label, Transcode, UnsupportedShape, Visitor,
+};
+use crate::{SealedValue, SealedValueError};
 
 /// A field type of a stored struct, and the encrypted component of an
 /// output of the plaintext `PLAINTEXT` that it stores.
@@ -266,6 +273,26 @@ pub trait Stores<PLAINTEXT>: Sized {
 /// A struct with no `path` gets no impl. An EQL type alone is such a
 /// struct: it has no table and no column.
 ///
+/// The derive writes the impls of this trait. `stack_encrypt` has a hidden
+/// impl of this trait for every type. The plaintext of that impl is a type
+/// that has no value. So two forms do not compile:
+///
+/// - a generic impl written by hand, such as
+///   `impl<P> Declared<P> for Note`. The impl overlaps the hidden impl.
+/// - `Note::declaration()`, even for a struct with one plaintext. Two impls
+///   apply to the call, and the call does not name the plaintext.
+///
+/// Two calls use the impl, and name neither the trait nor the declaration:
+///
+/// - [`KeysetCipher::encrypt_stored`](crate::KeysetCipher::encrypt_stored)
+///   encrypts a `PLAINTEXT` into the struct that the `let` names;
+/// - [`StackCipher::decrypt_stored`](crate::StackCipher::decrypt_stored)
+///   decrypts the struct into the `PLAINTEXT` that the `let` names.
+///
+/// Code that composes the declaration with others names the plaintext in
+/// the call: `<Note as Declared<String>>::declaration()`. The two calls
+/// send the same key requests as that declaration on the typed route.
+///
 /// [`EqualityTerm`]: crate::index::EqualityTerm
 ///
 /// # Example
@@ -277,11 +304,9 @@ pub trait Stores<PLAINTEXT>: Sized {
 ///
 /// ```
 /// use stack_encrypt::context::{TenantId, UniqueId};
-/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
-/// use stack_encrypt::encrypt::EncryptionDeclaration as _;
 /// use stack_encrypt::index::EqualityTerm;
-/// use stack_encrypt::output::stored::{Declared, TranscodeError};
-/// use stack_encrypt::output::{IntoOutput as _, Path, Reader as _};
+/// use stack_encrypt::output::stored::TranscodeError;
+/// use stack_encrypt::output::Path;
 /// use stack_encrypt::target::EncryptTarget;
 /// use stack_encrypt::{SealedValue, StackCipher};
 ///
@@ -311,23 +336,22 @@ pub trait Stores<PLAINTEXT>: Sized {
 /// let cipher = StackCipher::with_detected_credentials().await?;
 /// # drop(cipher); Ok(()) }
 /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
-/// // The declaration is the one written by hand as
+/// // The call runs the declaration written by hand as
 /// // `ciphertext().of::<String>().index(equality())`, then
 /// // `.path(label(segment!("notes")))`, then
 /// // `.partition(label(given::<TenantId<u64>>())).bind(given::<UniqueId<u64>>())`.
-/// let note: Note = <Note as Declared<String>>::declaration()
-///     .encrypt("call Ada", &cipher.default_keyset())
-///     .typed()
+/// let note: Note = cipher
+///     .default_keyset()
+///     .encrypt_stored(String::from("call Ada"))
 ///     .with_partition(TenantId(42u64))
 ///     .with_bind(UniqueId(7u64))
-///     .await?
-///     .transcode()?;
+///     .await?;
 /// assert_eq!(note.tenant, TenantId(42), "the note should store the tenant");
 /// assert_eq!(note.path, Path::from_texts(["notes"])?, "the note should store its path");
 ///
 /// // Later, the program reads the note back and opens it.
-/// let text: String = <Note as Declared<String>>::declaration()
-///     .decrypt_typed(note.into_output()?, &cipher)
+/// let text: String = cipher
+///     .decrypt_stored(note)
 ///     .expect(TenantId(42u64))
 ///     .with_bind(UniqueId(7u64))
 ///     .await?;
@@ -338,7 +362,7 @@ pub trait Stores<PLAINTEXT>: Sized {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not encrypted from a `{PLAINTEXT}`",
     label = "`{Self}` is not a stored struct with a path and `#[stash(plaintext = {PLAINTEXT})]`",
-    note = "`#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`",
+    note = "`#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`",
     note = "an EQL type alone has no table and no column, so it has no impl"
 )]
 pub trait Declared<PLAINTEXT>: Sized {
@@ -349,6 +373,84 @@ pub trait Declared<PLAINTEXT>: Sized {
 
     /// The declaration of this struct, for the plaintext `PLAINTEXT`.
     fn declaration() -> Self::Declaration;
+}
+
+// The type aliases of the stored calls. Each name has one meaning.
+
+/// The typed output of `DECLARATION`.
+pub(crate) type TypedOutputOf<DECLARATION> = <DECLARATION as DeclaredOutput<HNil, HNil>>::Output;
+
+/// The typed output of the declaration of `STORED`, as [`Declared`] states
+/// it for the plaintext `PLAINTEXT`.
+pub(crate) type DeclaredOutputOf<STORED, PLAINTEXT> =
+    TypedOutputOf<<STORED as Declared<PLAINTEXT>>::Declaration>;
+
+/// The declaration of the stored value `STORED`, as [`Declared`] states
+/// it for the plaintext `PLAINTEXT`.
+pub(crate) type StoredDeclarationOf<STORED, PLAINTEXT> =
+    <STORED as Declared<PLAINTEXT>>::Declaration;
+
+/// The labels that a decrypt call of `STORED` expects, before any
+/// `expect`.
+pub(crate) type StoredExpectedOf<STORED, PLAINTEXT> =
+    <StoredDeclarationOf<STORED, PLAINTEXT> as DecryptOutputFold<HNil, HNil>>::Expected;
+
+/// The given partitions that decryption of `STORED` takes again: the ones
+/// that are not labels.
+pub(crate) type StoredDecryptPartitionsOf<STORED, PLAINTEXT> =
+    <StoredDeclarationOf<STORED, PLAINTEXT> as DecryptFold>::DecryptPartitions;
+
+/// The given binds that decryption of `STORED` takes again: the ones that
+/// are not labels.
+pub(crate) type StoredDecryptBindsOf<STORED, PLAINTEXT> =
+    <StoredDeclarationOf<STORED, PLAINTEXT> as DecryptFold>::DecryptBinds;
+
+/// The error of the visitor that builds `STORED` from `OUTPUT`.
+pub(crate) type VisitorErrorOf<STORED, OUTPUT> =
+    <<STORED as Transcode<SealedValue, OUTPUT>>::Visitor as Visitor<SealedValue>>::Error;
+
+/// The error of `STORED` when it does not give back `OUTPUT`.
+pub(crate) type IntoOutputErrorOf<STORED, OUTPUT> = <STORED as IntoOutput<OUTPUT>>::Error;
+
+/// The plaintext of a hidden [`Declared`] impl that every type has.
+///
+/// No value has this type. So the impl is never called.
+///
+/// With the impl, the compiler does not infer the plaintext of a call of
+/// [`decrypt_stored`](crate::StackCipher::decrypt_stored) from the struct.
+/// The plaintext type is not inferred until the `let` names it, even for a
+/// struct with one plaintext. So the compiler prints the message of the
+/// bound that a call lacks, such as a missing `expect`. Without the impl,
+/// the compiler prints only that the call is not a future.
+#[doc(hidden)]
+pub enum NoPlaintext {}
+
+/// The declaration of the hidden [`Declared`] impl for [`NoPlaintext`].
+/// Nothing encrypts or decrypts through it.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub struct NoDeclaration;
+
+impl PrivateTrait for NoDeclaration {}
+
+/// The declaration takes nothing from the caller.
+impl Declaration for NoDeclaration {
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
+
+/// The output has no value, as the plaintext has none.
+impl DeclaredOutput<HNil, HNil> for NoDeclaration {
+    type Output = NoPlaintext;
+}
+
+/// Every type is declared for the plaintext that has no value.
+impl<STORED> Declared<NoPlaintext> for STORED {
+    type Declaration = NoDeclaration;
+
+    fn declaration() -> NoDeclaration {
+        NoDeclaration
+    }
 }
 
 /// A field type that stores every label of one encrypted value, of any

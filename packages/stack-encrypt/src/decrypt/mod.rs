@@ -73,6 +73,7 @@
 
 mod call;
 mod expect;
+mod stored_call;
 mod traits;
 mod typed_call;
 
@@ -82,6 +83,7 @@ pub use expect::{
     WithoutLabel,
 };
 
+pub use stored_call::StoredDecryptCall;
 #[doc(hidden)]
 pub use traits::OpenedInto;
 pub(crate) use traits::WalkOpened;

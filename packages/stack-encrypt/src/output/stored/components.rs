@@ -584,15 +584,15 @@
 
 use core::convert::Infallible;
 
-use super::{Declared, StoredLabels, Stores, VisitorError};
+use super::{Declared, DeclaredOutputOf, StoredLabels, Stores, VisitorError};
 use crate::__private::PrivateTrait;
 use crate::context::{label, Labelled, PathSegment, TenantId, UniqueId};
 use crate::decrypt::Decrypts;
 use crate::encrypt::adapters::OneIndexForEachOperator;
 use crate::encrypt::{
-    ciphertext, equality, ope, ore, ore_block, Ciphertext, Declaration, DeclaredOutput,
-    DecryptOutputFold, EncryptionDeclaration, Encrypts, IndexDeclaration, IndexPlaintext, Indexed,
-    OrderIndex, OrderValue, TakesAnIndex,
+    ciphertext, equality, ope, ore, ore_block, Ciphertext, Declaration, DecryptOutputFold,
+    EncryptionDeclaration, Encrypts, IndexDeclaration, IndexPlaintext, Indexed, OrderIndex,
+    OrderValue, TakesAnIndex,
 };
 use crate::index::{EqualityTerm, OpeTerm, OreBlockTerm, OreTerm};
 use crate::output::{
@@ -1572,11 +1572,7 @@ pub type SegmentOf<STORED, PLAINTEXT> =
 /// and a mistake gives one error, not two.
 pub fn check_declared<STORED, PLAINTEXT>()
 where
-    STORED: Declared<PLAINTEXT>
-        + Transcode<
-            SealedValue,
-            <<STORED as Declared<PLAINTEXT>>::Declaration as DeclaredOutput<HNil, HNil>>::Output,
-        >,
+    STORED: Declared<PLAINTEXT> + Transcode<SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>,
     STORED::Declaration: EncryptionDeclaration
         + Encrypts<PLAINTEXT>
         + Decrypts<PLAINTEXT>

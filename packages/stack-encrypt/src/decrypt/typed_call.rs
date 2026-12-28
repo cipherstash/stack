@@ -87,6 +87,31 @@ where
     }
 }
 
+impl<'a, DECLARATION, T, K> TypedDecryptCall<'a, DECLARATION, T, K, (), (), HNil>
+where
+    DECLARATION: DeclaredOutput<HNil, HNil>,
+{
+    /// A call with the values in `outer`, given and expected already. A
+    /// stored decrypt call checks them against the declaration when it is
+    /// awaited, and then makes this call.
+    pub(crate) fn under(
+        declaration: DECLARATION,
+        stored: DECLARATION::Output,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Self {
+        Self {
+            declaration,
+            stored,
+            cipher,
+            outer,
+            into: PhantomData,
+            needs: PhantomData,
+            expected: PhantomData,
+        }
+    }
+}
+
 impl<'a, DECLARATION, T, K, PARTITIONS, BINDS, EXPECTED>
     TypedDecryptCall<'a, DECLARATION, T, K, PARTITIONS, BINDS, EXPECTED>
 where

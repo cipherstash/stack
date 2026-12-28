@@ -177,6 +177,16 @@ pub enum Error {
     /// [`DecryptSource`](crate::target::DecryptSource) implementation failed
     /// for a reason of its own.
     ///
+    /// A stored struct that refuses its output fills this slot too, with
+    /// the error that it names in `#[stash(error = ..)]`.
+    /// [`encrypt_stored`](crate::KeysetCipher::encrypt_stored) returns it
+    /// when the typed output does not build the struct.
+    /// [`decrypt_stored`](crate::StackCipher::decrypt_stored) returns it
+    /// when the struct does not give back its output, before any key
+    /// request. The variant is transparent, so its `source()` is not the
+    /// error of the struct. To read that error, match `Error::Other(boxed)`
+    /// and downcast the box to the type in `error = ..`.
+    ///
     /// Its message is the implementation's, shown as given: an
     /// implementation that fills this slot writes its message under the
     /// rule on [`ErrorPayload`](crate::ErrorPayload), naming what it refused
