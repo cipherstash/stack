@@ -95,6 +95,17 @@
 
 pub mod query;
 
+// The encrypted components of a stored EQL v4 value as the derives of
+// Stack Encrypt store them. Also the error of the visitor that the derive
+// writes. A plain comment: a doc comment here would resolve the module's
+// own links from this scope.
+mod output;
+pub use output::OutputError;
+/// The trait of `into_output`. It gives a stored EQL v4 type back as the
+/// typed output that its declaration opens. It is
+/// `stack_encrypt::output::IntoOutput`.
+pub use stack_encrypt::output::IntoOutput;
+
 // The by-name dispatch over the EQL v4 types (`targets` feature). A plain
 // comment: a doc comment here would resolve the module's own links from
 // this scope.
@@ -325,9 +336,29 @@ pub struct CiphertextVisitor;
 impl Visitor for CiphertextVisitor {
     type Value = Ciphertext;
     fn sealed(self, leaf: SealedValue) -> Result<Self::Value, Error> {
+        Ok(Ciphertext::from_sealed(&leaf))
+    }
+}
+
+/// The one encoding of `c`, for the older target and for a declaration.
+impl Ciphertext {
+    /// The `c` of a sealed leaf: the `stack-encrypt:1:` prefix, then the
+    /// leaf in base64.
+    pub(crate) fn from_sealed(leaf: &SealedValue) -> Self {
         let mut encoded = String::from(CIPHERTEXT_PREFIX);
         STANDARD.encode_string(leaf.to_bytes(), &mut encoded);
-        Ok(Ciphertext(encoded))
+        Ciphertext(encoded)
+    }
+
+    /// The sealed leaf of this `c`. A `c` that starts with `rc:1:` or
+    /// `stack-encrypt:1:` is read. Any other start is refused with the
+    /// error "unsupported EQL ciphertext producer or version", before the
+    /// body is decoded.
+    pub(crate) fn to_sealed(&self) -> Result<SealedValue, Error> {
+        let body = ciphertext_body(&self.0)
+            .ok_or_else(|| Error::Other("unsupported EQL ciphertext producer or version".into()))?;
+        let bytes = STANDARD.decode(body).map_err(codec)?;
+        SealedValue::from_bytes(&bytes).map_err(codec)
     }
 }
 impl Transcode for Ciphertext {
@@ -342,10 +373,7 @@ impl Transcode for Ciphertext {
 /// decoded.
 impl Reader for Ciphertext {
     fn read<V: Visitor>(self, visitor: V) -> Result<V::Value, Error> {
-        let body = ciphertext_body(&self.0)
-            .ok_or_else(|| Error::Other("unsupported EQL ciphertext producer or version".into()))?;
-        let bytes = STANDARD.decode(body).map_err(codec)?;
-        visitor.sealed(SealedValue::from_bytes(&bytes).map_err(codec)?)
+        visitor.sealed(self.to_sealed()?)
     }
 }
 
