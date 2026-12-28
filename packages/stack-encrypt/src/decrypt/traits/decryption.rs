@@ -212,6 +212,35 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
+    ///
+    /// # A stored value of another type
+    ///
+    /// `stored` must have the type of the typed output that this
+    /// declaration returns. A value of another type does not compile. The
+    /// compiler reports "mismatched types".
+    ///
+    /// In this example, the stored value has no label. The record that
+    /// opens it states a `TenantId<u64>`. The note of the message names
+    /// both types:
+    ///
+    /// ```text
+    /// = note: expected struct `UnderContext<HCons<TenantId<u64>, HNil>, stack_encrypt::output::Map<HCons<stack_encrypt::output::Entry<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>>>, HNil>>>`
+    ///            found struct `UnderContext<HNil, stack_encrypt::output::Map<HCons<stack_encrypt::output::Entry<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>>>, HNil>>>`
+    /// ```
+    ///
+    /// The two lines differ where the two declarations differ. Here, the
+    /// first list of labels has the tenant. The second list is empty.
+    ///
+    /// Check that a declaration with the same parts returned the stored
+    /// value. That declaration has the same fields, stated plaintexts, and
+    /// indexes. The labels must be the same too: each
+    /// `partition(label(..))`, each `bind(label(..))`, and each labelled
+    /// path. A type that you write by hand for a stored value must name the
+    /// same lists.
+    ///
+    /// A call with the right stored value can still lack an `expect` for a
+    /// given label. That is another error, described at
+    /// [`expect`](TypedDecryptCall::expect).
     fn decrypt_typed<'a, T, K>(
         self,
         stored: <Self as DeclaredOutput<HNil, HNil>>::Output,

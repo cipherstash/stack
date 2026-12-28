@@ -19,7 +19,9 @@ mod field;
 mod sink;
 
 pub(crate) use declared::DeclaredRecord;
-pub(crate) use field::{FieldContext, UnderAFieldPath};
+pub(crate) use field::{
+    FieldContext, FoldedFields, RecordDecryptFold, RecordEncryptFold, RecordFields, UnderAFieldPath,
+};
 pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;
@@ -152,6 +154,118 @@ pub struct Record;
 ///   [`given`](crate::context::given()) label, only
 ///   [`expect`](crate::decrypt::DecryptCall::expect) refuses that record. A
 ///   label with its value in the declaration refuses it already.
+///
+/// # The typed output
+///
+/// With [`typed()`](crate::encrypt::EncryptCall::typed), a record returns
+/// a [`Map`](crate::output::Map) with one [`Entry`](crate::output::Entry)
+/// for each field, in the order of the declaration. Each entry has the
+/// typed output of its field.
+///
+/// Each field states its plaintext with
+/// [`of`](crate::encrypt::Ciphertext::of), and the type of its entry names
+/// it: the field `ciphertext().of::<String>()` has an
+/// `Entry<Encrypted<String>>`. A record with a field that states no
+/// plaintext has no typed output. A field of `of::<Option<T>>()` takes a
+/// null, and an order index or a match index gives it no term. A field of
+/// `of::<T>()` refuses a null with
+/// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType), before
+/// any key is requested. The compiler does not check the value of a field.
+///
+/// A labelled path segment or a label that the record states before its
+/// first field is stored once, in an
+/// [`UnderContext`](crate::output::UnderContext) around the map. A field stores only what it states itself. A record that
+/// states no labelled segment and no label has an `UnderContext` too, with
+/// an empty path and an empty list of labels.
+///
+/// A visitor of the output is still given the full path of each value. It
+/// is given every label too: the labels stored around the value first,
+/// then its own. The key descriptor and the AAD of each field are the ones
+/// of the tree route.
+///
+/// ```
+/// use stack_encrypt::context::{given, label, TenantId};
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::{
+///     ciphertext, record, sequence, Declaration as _, EncryptionDeclaration as _,
+///     RecordDeclaration as _,
+/// };
+/// use stack_encrypt::output::{Encrypted, Entry, Get as _, HList, Map, UnderContext};
+/// use stack_encrypt::{segment, Decrypt, Encrypt, StackCipher};
+/// use vitaminc_protected::OpaqueDebug;
+/// use zeroize::Zeroize;
+///
+/// #[derive(Encrypt, Decrypt, Zeroize, OpaqueDebug, PartialEq)]
+/// struct User {
+///     email: String,
+///     name: String,
+/// }
+///
+/// // One row: the tenant once, around the map of the two fields.
+/// type Row = UnderContext<
+///     HList![TenantId<u64>],
+///     Map<HList![Entry<Encrypted<String>>, Entry<Encrypted<String>>]>,
+/// >;
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// let users = || {
+///     sequence().each(
+///         record()
+///             .path(segment!("users"))
+///             .partition(label(given::<TenantId<u64>>()))
+///             .field("email", ciphertext().of::<String>().path(segment!("email")))
+///             .field("name", ciphertext().of::<String>().path(segment!("name"))),
+///     )
+/// };
+/// let ada = || User {
+///     email: "ada@example.com".into(),
+///     name: "Ada".into(),
+/// };
+///
+/// let rows: Vec<Row> = users()
+///     .encrypt(vec![ada()], &cipher.default_keyset())
+///     .typed()
+///     .with_partition(TenantId(42))
+///     .await?;
+///
+/// // Each row has the tenant once. Its fields have no copy of it.
+/// let tenant: &TenantId<u64> = rows[0].labels().get();
+/// assert_eq!(tenant, &TenantId(42), "each row should have the tenant of the call");
+///
+/// // The caller gave the tenant, so the call must expect it. The caller
+/// // is the tenant 42. A row of another tenant is refused.
+/// let opened: Vec<User> = users()
+///     .decrypt_typed(rows, &cipher)
+///     .expect(TenantId(42u64))
+///     .await?;
+/// assert!(opened == [ada()], "the rows should open to the values that were sealed");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// The typed output of a record has costs that the tree route does not:
+///
+/// - It has every field. A `Map` cannot lack an entry, so it cannot be a
+///   database row of which a query selected some of the columns.
+/// - A value taken out of a record has only what is stated on it. The path
+///   and the labels of the record are in the `UnderContext` around the map,
+///   not in the value. To open a field, open the record that it is in.
+/// - Each label of the record is stored once, so there are no copies to
+///   compare. A field moved from the row of another tenant is not refused
+///   with [`Error::ContextMismatch`](crate::Error::ContextMismatch) before
+///   any key is requested. It does not open: the AAD of the field has the
+///   tenant, so it fails with [`Error::Aead`](crate::Error::Aead), after
+///   the key is requested.
+/// - A [`passthrough()`](crate::encrypt::passthrough()) field and a
+///   [`json_tree()`](crate::encrypt::json_tree()) field have no typed
+///   output. So a record with such a field has none.
 pub fn record() -> Record {
     Record
 }

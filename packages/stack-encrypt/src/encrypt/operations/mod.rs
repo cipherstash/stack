@@ -51,4 +51,5 @@ pub use query::IndexQuery;
 pub(crate) use query::{PreparesQuery, QueryOf, QueryStaged};
 #[doc(hidden)]
 pub use query::{StagesQuery, TakesQuery};
+pub(crate) use sequence::sequence_of;
 pub use sequence::{sequence, Each, ElementDeclaration, Sequence};

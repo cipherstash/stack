@@ -56,7 +56,6 @@ pub use label::{fuzz_frame_of, fuzz_value_in};
 pub use label::{label, Label, LabelValue, Labelled};
 pub use legacy::*;
 pub use outer::OuterContext;
-pub(crate) use outer::OutputLabelContexts;
 pub use partition::{IntoPartition, TenantId};
 #[cfg(feature = "dynamic")]
 pub use path::SegmentError;

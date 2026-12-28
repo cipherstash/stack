@@ -14,9 +14,15 @@
 mod adapters;
 mod call;
 mod parts;
+mod record;
+mod sequence;
 
 pub use call::{NotGiven, StartsAs, TypedEncryptCall};
 pub use parts::{IntoStoredPath, LabelContexts, OutputLabels, PathLabels, TakesGiven};
+pub use record::{
+    FoldedEntries, RecordContext, RecordDecryptOutputFold, RecordEncryptContext,
+    RecordEncryptOutputFold, RecordOutput, RecordPathLabels,
+};
 
 use recipher_aead::output::{Concat, HNil};
 use recipher_aead::{Node, Plaintext};
@@ -82,6 +88,12 @@ type InsideBind<BIND, PATH, LABELS, PARTITIONS, BINDS> = EnclosingContext<
 /// lists them too. The name is the one that
 /// `recipher_aead::output` uses for the labels and the path around an
 /// encrypted value when a visitor reads it.
+///
+/// A record stores what it states around itself. So each field of a record
+/// is given an enclosing context with the context of the record, and with
+/// empty lists. A sequence gives each element a clone of its own enclosing
+/// context.
+#[derive(Clone)]
 pub struct EnclosingContext<PATH, LABELS, GIVEN> {
     /// The context, as the tree route builds it.
     pub(crate) context: OuterContext,
@@ -189,8 +201,9 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
 #[diagnostic::on_unimplemented(
     message = "`{Self}` has no typed output",
     label = "the declaration has no typed output",
-    note = "a ciphertext has a typed output only when it states its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null",
-    note = "a record and a sequence have no typed output",
+    note = "each ciphertext in the declaration must state its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null",
+    note = "in the type shown, a field or an element with no `of` has a `Ciphertext` with no plaintext: `Ciphertext`, not `Ciphertext<String>`",
+    note = "a `passthrough()` or `json_tree()` field or element has no typed output: look for `Passthrough` or `JsonTree` in the type shown",
     note = "`encrypt` and `decrypt` take a declaration with no typed output"
 )]
 pub trait DeclaredOutput<PATH, LABELS> {

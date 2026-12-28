@@ -338,7 +338,7 @@ impl TakesTheBind<Has> for Passthrough {}
 pub struct FoldedFields<'a, T, K> {
     /// The outer context, with the partition, the bind, and the paths of
     /// the record.
-    outer: OuterContext,
+    pub(crate) outer: OuterContext,
     /// The name of each folded field, in the order of the declaration.
     names: Vec<&'static str>,
     /// What is pending for each folded field, in the same order.
@@ -347,7 +347,7 @@ pub struct FoldedFields<'a, T, K> {
 
 impl<'a, T, K> FoldedFields<'a, T, K> {
     /// No field yet, under `outer`.
-    fn empty(outer: OuterContext) -> Self {
+    pub(crate) fn empty(outer: OuterContext) -> Self {
         Self {
             outer,
             names: Vec::new(),
@@ -356,7 +356,7 @@ impl<'a, T, K> FoldedFields<'a, T, K> {
     }
 
     /// These fields and one more, after the others.
-    fn with_field(mut self, name: &'static str, pending: Pending<'a, T, K>) -> Self {
+    pub(crate) fn with_field(mut self, name: &'static str, pending: Pending<'a, T, K>) -> Self {
         self.names.push(name);
         self.pending.push(pending);
         self
@@ -375,7 +375,10 @@ impl<'a, K> FoldedFields<'a, StackCipherText, K> {
 impl<'a, K> FoldedFields<'a, Node<Plaintext>, K> {
     /// The opened record: each opened field under its name, once every
     /// field is opened. See [`opened_map_of`].
-    fn into_opened(self, cipher: impl Into<CipherRef<'a, K>>) -> Pending<'a, Node<Plaintext>, K> {
+    pub(crate) fn into_opened(
+        self,
+        cipher: impl Into<CipherRef<'a, K>>,
+    ) -> Pending<'a, Node<Plaintext>, K> {
         let Self { names, pending, .. } = self;
         Pending::collect(cipher, pending).map(move |opened| opened_map_of(names, opened))
     }
@@ -746,9 +749,12 @@ where
     ///
     /// The returned `Pending` fails, before any key is requested, with:
     ///
-    /// - `duplicate_field` when two fields have one name;
     /// - `shared_identity` when two ciphertext fields have one context;
     /// - what a field fails with.
+    ///
+    /// Two fields of one name never reach this fold. Staging the value
+    /// refuses them first: a record alone with `duplicate_field`, and each
+    /// row of a sequence because no row can fill both fields.
     fn fold_encrypt<'a, K>(
         self,
         staged: Self::StagedPlaintext,
