@@ -331,7 +331,91 @@ impl<T> Stores<T> for Labels {
 
 #[cfg(test)]
 mod tests {
+    use stack_encrypt::index::{OpeTerm, OreBlockTerm};
+    use stack_encrypt::output::{Encrypted, HCons, HNil, Transcode};
+
     use super::*;
+    use crate::v4::plaintext::{Date, Decimal, Timestamp};
+    use crate::v4::DomainType;
+    use crate::v4::{bigint, date, double, integer, numeric, real, smallint, text, timestamp};
+
+    /// The keys of a list of terms, as the JSON keys of an EQL value.
+    trait JsonKeys {
+        fn json_keys() -> Vec<&'static str>;
+    }
+
+    impl JsonKeys for HNil {
+        fn json_keys() -> Vec<&'static str> {
+            Vec::new()
+        }
+    }
+
+    impl<TERM, REST> JsonKeys for HCons<TERM, REST>
+    where
+        TERM: Term,
+        REST: JsonKeys,
+    {
+        fn json_keys() -> Vec<&'static str> {
+            let key = match TERM::KEY {
+                "eq" => "hm",
+                "ore_block" => "ob",
+                "ope" => "op",
+                other => panic!("an EQL v4 scalar type stores no term of the kind `{other}`"),
+            };
+            [key].into_iter().chain(REST::json_keys()).collect()
+        }
+    }
+
+    /// The terms of `STORED` as the visitor that the derive writes reads
+    /// them for the plaintext `T`, and as the catalog names them.
+    fn terms_of<STORED, T, TERMS>() -> (Vec<&'static str>, Vec<&'static str>)
+    where
+        STORED: Transcode<SealedValue, Encrypted<T, TERMS, HNil>> + DomainType,
+        TERMS: JsonKeys,
+    {
+        (
+            TERMS::json_keys(),
+            STORED::term_json_keys_static()
+                .expect("a scalar type names its terms")
+                .to_vec(),
+        )
+    }
+
+    /// The name and the terms of each stored type that is built from a
+    /// typed output. The visitor reads the first list of terms. The catalog
+    /// names the second.
+    macro_rules! terms_of_each {
+        ($($family:ident($plaintext:ty): [$($type:ident),+]),+ $(,)?) => {
+            [$($((stringify!($type), terms_of::<$family::$type, $plaintext, _>())),+),+]
+        };
+    }
+
+    #[test]
+    fn each_stored_type_reads_the_terms_that_the_catalog_names_in_its_order() {
+        let types = terms_of_each![
+            text(String): [Text, TextEq, TextOrdOre, TextOrd, TextOrdOpe],
+            smallint(i16): [Smallint, SmallintEq, SmallintOrdOre, SmallintOrd, SmallintOrdOpe],
+            integer(i32): [Integer, IntegerEq, IntegerOrdOre, IntegerOrd, IntegerOrdOpe],
+            bigint(i64): [Bigint, BigintEq, BigintOrdOre, BigintOrd, BigintOrdOpe],
+            real(f32): [Real, RealEq, RealOrdOre, RealOrd, RealOrdOpe],
+            double(f64): [Double, DoubleEq, DoubleOrdOre, DoubleOrd, DoubleOrdOpe],
+            numeric(Decimal): [Numeric, NumericEq, NumericOrdOre, NumericOrd, NumericOrdOpe],
+            date(Date): [Date, DateEq, DateOrdOre, DateOrd, DateOrdOpe],
+            timestamp(Timestamp): [Timestamp, TimestampEq, TimestampOrdOre, TimestampOrd, TimestampOrdOpe],
+        ];
+
+        assert_eq!(
+            types.len(),
+            45,
+            "nine families should have five stored types each"
+        );
+        for (name, (read, catalog)) in types {
+            assert_eq!(
+                read, catalog,
+                "{name}: the visitor should read the catalog's terms"
+            );
+        }
+    }
 
     mod given_an_hm_that_is_not_an_equality_term {
         use super::*;
@@ -387,5 +471,17 @@ mod tests {
                 "a path of one segment should be refused, got: {refused:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_order_terms_have_the_keys_that_the_test_maps() {
+        assert_eq!(
+            (
+                <OreBlockTerm<i32> as Term>::KEY,
+                <OpeTerm<i32> as Term>::KEY
+            ),
+            ("ore_block", "ope"),
+            "the test maps these keys to `ob` and `op`"
+        );
     }
 }

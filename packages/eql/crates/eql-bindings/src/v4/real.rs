@@ -25,6 +25,7 @@ use ts_rs::TS;
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = f32)]
 #[stash(plaintext = Option<f32>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Real {
@@ -82,6 +83,7 @@ impl DomainType for Real {
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = f32)]
 #[stash(plaintext = Option<f32>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealEq {
@@ -137,6 +139,7 @@ impl DomainType for RealEq {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = f32)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealOrdOre {
@@ -194,6 +197,7 @@ impl DomainType for RealOrdOre {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = f32)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealOrd {
@@ -251,6 +255,7 @@ impl DomainType for RealOrd {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = f32)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealOrdOpe {

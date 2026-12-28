@@ -25,6 +25,7 @@ use ts_rs::TS;
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
 #[stash(plaintext = Option<crate::v4::plaintext::Decimal>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Numeric {
@@ -82,6 +83,7 @@ impl DomainType for Numeric {
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
 #[stash(plaintext = Option<crate::v4::plaintext::Decimal>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericEq {
@@ -137,6 +139,7 @@ impl DomainType for NumericEq {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericOrdOre {
@@ -194,6 +197,7 @@ impl DomainType for NumericOrdOre {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericOrd {
@@ -251,6 +255,7 @@ impl DomainType for NumericOrd {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericOrdOpe {
