@@ -137,8 +137,37 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
    |     fn index<I>(self, index: I) -> Indexed<Self, I>
    |        ----- required by a bound in this associated function
 ...
-   |         I: IndexDeclaration,
+   |         I: IndexDeclaration + IndexPlaintext<Self::Plaintext>,
    |            ^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
+
+error[E0277]: the index `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` does not take the stated plaintext `Unstated`
+  --> tests/ui/index_query_in_another_declaration.rs:26:32
+   |
+26 |     let _ = ciphertext().index(tag().query::<op::Eq>());
+   |                          ----- ^^^^^^^^^^^^^^^^^^^^^^^ the declaration states `Unstated` as its plaintext
+   |                          |
+   |                          required by a bound introduced by this call
+   |
+   = help: the trait `IndexPlaintext<Unstated>` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
+   = note: an order index over `T` takes a plaintext of `T` or `Option<T>`: `ciphertext().of::<Option<u32>>().index(ore::<u32>())`
+   = note: the match index takes a plaintext of `String` or `Option<String>`
+   = note: the equality index takes a plaintext of any kind
+   = help: the following other types implement trait `IndexPlaintext<PLAINTEXT>`:
+             `MatchIndex` implements `IndexPlaintext<Option<std::string::String>>`
+             `MatchIndex` implements `IndexPlaintext<Unstated>`
+             `MatchIndex` implements `IndexPlaintext<std::string::String>`
+             `OrderIndex<S, T>` implements `IndexPlaintext<Option<T>>`
+             `OrderIndex<S, T>` implements `IndexPlaintext<T>`
+             `OrderIndex<S, T>` implements `IndexPlaintext<Unstated>`
+             `stack_encrypt::Equality` implements `IndexPlaintext<PLAINTEXT>`
+note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn index<I>(self, index: I) -> Indexed<Self, I>
+   |        ----- required by a bound in this associated function
+...
+   |         I: IndexDeclaration + IndexPlaintext<Self::Plaintext>,
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Declaration::index`
 
 error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` takes no index
   --> tests/ui/index_query_in_another_declaration.rs:29:37
@@ -158,5 +187,5 @@ help: the following other types implement trait `TakesAnIndex`
    | / impl<A, I> TakesAnIndex for Indexed<A, I>
    | | where
    | |     A: TakesAnIndex,
-   | |     I: IndexDeclaration,
-   | |________________________^ `Indexed<A, I>`
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`

@@ -612,15 +612,149 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - A label whose value is in the declaration needs no `expect`.
     - No method skips the check. `decrypt` does not need `expect`.
   - The typed route seals under the same key descriptor and the same AAD
-    as `encrypt`. A scalar sealed by one route opens by the other. The
-    typed route takes a declaration of one value with no index.
+    as `encrypt`. A scalar sealed by one route opens by the other.
   - The typed route takes only a ciphertext that states its plaintext,
     with `of`. `typed()` and `decrypt_typed` do not compile for a
     ciphertext that states none, and the error says to state it. They do
     not compile for an index, a record, or a sequence either, and the error
     names those.
 
+- **The terms of a typed output (#2208).** A declaration with indexes
+  returns the typed output. Each index adds its term, as its own type.
+  - The type of the output lists the terms in the order of the indexes.
+    `ciphertext().of::<String>().index(equality()).index(ore::<String>())`
+    returns an
+    `output::Encrypted<String, HList![EqualityTerm, OreTerm<String>], ..>`.
+    `Encrypted::term` reads one term by its type. A kind that the list
+    does not have does not compile.
+  - The stated plaintext says whether a value can be null. An order index
+    or the match index derives no term for a null, as `encrypt` stores
+    none. So under a plaintext that can be null, its item in the list is
+    an `Option`: `of::<Option<u32>>().index(ore::<u32>())` gives
+    `Option<OreTerm<u32>>`, and a null gives `None`. Under a plaintext
+    that is never null, its item is the term: `of::<u32>()` gives
+    `OreTerm<u32>`. The same rule gives `OpeTerm<T>`, `OreBlockTerm<T>`,
+    and `MatchTerms<MatchIndex>`. The equality index derives a term for a
+    null too, so its item is always the term. A query of a null is still
+    refused.
+  - Each index takes the stated plaintext. An order index over `T` takes
+    `of::<T>()` or `of::<Option<T>>()`. The match index takes
+    `of::<String>()` or `of::<Option<String>>()`. The equality index
+    takes a plaintext of any kind. Another plaintext does not compile:
+    `ciphertext().of::<i64>().index(ore::<u32>())` is an error. The error
+    names the index and the plaintext.
+  - Under a stated plaintext of `Option<T>`, an order index takes a
+    `None` as one value, and writes no term for it. Before, an order
+    index took no `Option` as one value. The match index is the same
+    with `Option<String>`.
+  - `index::EqualityTerm`, `index::MatchTerms<O>`, `index::OreTerm<T>`,
+    `index::OpeTerm<T>`, and `index::OreBlockTerm<T>` implement
+    `output::Term`. The key of each is the key that `encrypt` writes it
+    under: `eq`, `match`, `ore`, `ope`, or `ore_block`. The bytes are the
+    bytes that `encrypt` writes.
+  - A visitor gets the real type of a term with `Term::downcast`. The
+    term of an order index has the type of its plaintext, so a visitor
+    names it: `downcast::<OreTerm<u32>>()`. A visitor is given a term only
+    when there is one.
+  - `decrypt_typed` takes the output with its terms, and reads no term,
+    as `decrypt` reads none. No key is requested for a term.
+  - `output::Push` is the trait `recipher_aead::output::Push`. `push`
+    adds an item at the end of a list. `pop` takes the last item off
+    again.
+  - An index around a record or a sequence still does not compile.
+
 ### Changed
+
+- **The `Debug` text of a term or a query shows none of its bytes.** No
+  stored byte, no term byte, and no sent byte changes.
+  - The text of `EqualityTerm`, `OreTerm`, `OpeTerm`, `MatchTerms`, and
+    `dynamic::TermBytes` is the name of the type and the length of the
+    term's bytes. An example is `EqualityTerm { len: 32 }`. The length of
+    `MatchTerms` is the length of `to_bytes`.
+  - The text of `MatchQuery` and `index::json::JsonSelector` is the name
+    of the type and the length of the bytes in the same way. An example is
+    `JsonSelector { len: 16 }`. The text of a `MatchQuery` ends in `..`,
+    as before.
+  - The text of `index::json::JsonLeafQuery`, `index::json::JsonEntry`,
+    and `dynamic::Operand` shows the length of each byte field. An example
+    is `Range { lo_len: 40, hi_len: 40 }`. The `len` of an
+    `Operand::TextList` is its number of tokens.
+  - `dynamic::QueryTerm` and `index::json::JsonExtracted` derive
+    `OpaqueDebug`. The text of a `QueryTerm` shows its operator, index,
+    and domain. The operand is masked. An example is
+    `stack_encrypt::dynamic::query::QueryTerm { operator: Eq, index: Equality, domain: None, operand: "***" }`.
+    The text of a `JsonExtracted` shows its row. The selector is masked.
+  - Before, the text of `MatchTerms` and `MatchQuery` showed their
+    positions. The text of `JsonSelector` showed its base64. The text of
+    each other type showed its bytes or its text. A log of terms or
+    queries would show which values are equal, their order, or which rows
+    a query matched.
+  - `OreBlockTerm` showed its length only before this change.
+  - The `Debug` text of a typed output shows each term in the same way.
+    The text of a `JsonDocument`, a `JsonNode`, a `JsonChild`, and a
+    `JsonSubtree` shows each entry in the same way.
+  - The `Debug` text of a `Request` shows the kind of the request, its
+    descriptor, and its keyset. The `iv` and the `tag` of a request to
+    retrieve a data key are masked. Before, the text showed them. With the
+    descriptor, they are what ZeroKMS needs to give the data key.
+  - The `Display` text and the serialized form of a `JsonSelector` do not
+    change.
+
+- **The term type of an index declaration.** These items are hidden from
+  the docs.
+  - `IndexDeclaration::Term` now has the bound `output::Term`. Before, it
+    had `Into<Vec<u8>> + 'static`. Generic code that called `.into()` on
+    a term to get its bytes calls `output::Term::into_bytes` now.
+  - The term of `OrderIndex<S, T>` is now `OreTerm<T>`, `OpeTerm<T>`, or
+    `OreBlockTerm<T>`. Before, it was `Vec<u8>`. A caller of
+    `IndexDeclaration::derive_term` on an order index gets the term type,
+    and calls `as_bytes` or `into_bytes` for the bytes. The bytes are the
+    same.
+  - `IndexDeclaration` has two new items: the generic type
+    `OutputTerm<NULLNESS>` and the method `derive_output_term`. The two
+    give the item of the index in a typed output. `NULLNESS` is
+    `NeverNull` or `MaybeNull`, from the stated plaintext.
+    `derive_term` is as before: it refuses a null that has no term.
+  - `IndexDeclaration` has a new provided method,
+    `sink_for::<PLAINTEXT>()`. The method gives the sink of the index
+    under the stated plaintext `PLAINTEXT`. The default is `sink()`.
+  - New hidden items. Only this crate implements each of the traits.
+    - the trait `Nullness`: the item of a term under `NeverNull` or
+      `MaybeNull`;
+    - the trait `IndexPlaintext<PLAINTEXT>`: the plaintext that an index
+      takes under the stated plaintext `PLAINTEXT`;
+    - the trait `TakesValue<VALUE, PLAINTEXT>`: the values that an index
+      takes under the plaintext `PLAINTEXT`;
+    - the associated type `TakesAnIndex::Plaintext`.
+  - `OrderValue` has the new supertrait `AsValueKind<Scalar = Self, Null =
+    NeverNull>`. Each type that it names already implemented
+    `AsValueKind`.
+  - `OrderValueOf<T>` is now `OrderValueOf<T, NULLNESS = NeverNull>`.
+    Under `NULLNESS = MaybeNull`, an `Option` of a value is an order value
+    too.
+
+- **Breaking: a null under an order index or the match index needs a
+  plaintext that can be null.** Before,
+  `ciphertext().index(ore::<u32>())` and `ciphertext().index(matching())`
+  sealed a null in a field of a record or in an element of a sequence.
+  The index wrote no term for it. A null that a host walks as the scalar
+  `(None, Physical::Null)` was sealed the same way. Now each of those
+  nulls is refused with `Reason::FieldType` before any key request.
+  Options that the match index cannot use are still refused first, with
+  `TermError::InvalidOptions`. The dynamic route of a plan is not changed.
+  - To seal a null of a field or an element as before, state a plaintext
+    that can be null: `ciphertext().of::<Option<u32>>()` or
+    `ciphertext().of::<Option<String>>()`. The stored bytes are the same.
+  - A stated plaintext takes a scalar of its own kind only. Before,
+    `ciphertext().index(ore::<u32>())` converted a `u16` of a frame to
+    `u32`, and sealed a null beside it. Under `of::<Option<u32>>()`, the
+    null is sealed. The `u16` is refused with `Reason::FieldType`. No
+    declaration takes both. Convert the scalar to the stated kind before
+    the call.
+  - A null that a host walks as a scalar is sealed in the same way, with
+    no term. The stated plaintext seals it as the null of its kind. So
+    under `of::<Option<u32>>()`, it is the typed null of `u32`, and not
+    the plain null that was stored before.
 
 - **Breaking: `IndexSpec::key` is now `IndexSpec::output_key`.** It
   returns the output key of an index, such as `eq` or `ore`. That is the

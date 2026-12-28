@@ -12,10 +12,11 @@ mod path;
 pub use bind::{Bind, BindDeclaration};
 #[doc(hidden)]
 pub use index::{
-    AddIndex, AnswerBeside, Found, FoundIndex, FoundTwice, IndexAnswering, JoinAnswer,
-    LastIndexAlone, NoIndex, OneIndexForEachOperator, OneOrderIndex, TakesEqualityBeside,
-    TakesIndex, TwoIndexes,
+    AddIndex, AnswerBeside, Found, FoundIndex, FoundTwice, IndexAnswering, IndexPlaintext,
+    JoinAnswer, LastIndexAlone, NoIndex, Nullness, OneIndexForEachOperator, OneOrderIndex,
+    TakesEqualityBeside, TakesIndex, TakesValue, TwoIndexes,
 };
 pub use index::{IndexDeclaration, Indexed, TakesAnIndex};
+pub(crate) use index::{IndexPlaintextOf, TakesValueOf};
 pub use partition::{Partition, PartitionDeclaration};
 pub use path::{Path, PathDeclaration, PathLabelling};

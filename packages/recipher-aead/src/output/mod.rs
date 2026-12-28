@@ -213,7 +213,8 @@
 //!   `UnsupportedShape`;
 //! - `read`: `Reader`, `OutputsReader`, `SequenceReader`, and `MapReader`,
 //!   with their impls in `read::context`;
-//! - `hlist`: `HNil`, `HCons`, `Concat`, `Get`, and the two list macros.
+//! - `hlist`: `HNil`, `HCons`, `Concat`, `Push`, `Get`, and the two list
+//!   macros.
 
 mod ciphertext;
 mod hlist;
@@ -228,7 +229,7 @@ mod visitor;
 mod tests;
 
 pub use ciphertext::{Ciphertext, SealedLeaf};
-pub use hlist::{Concat, Get, HCons, HNil};
+pub use hlist::{Concat, Get, HCons, HNil, Push};
 pub use label::{AnyLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};

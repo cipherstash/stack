@@ -397,15 +397,15 @@ async fn match_term_bytes_are_pinned() {
     );
 }
 
-/// `Debug` shows the positions — the stored, queried form — and nothing
-/// else.
+/// `Debug` shows the length of the transport encoding, two bytes for each
+/// position, and none of the positions.
 #[test]
-fn match_term_debug_is_its_positions() {
+fn match_terms_debug_is_their_length() {
     let term = MatchTerms::<DefaultMatch>::from_positions(vec![17, 3]).expect("in range");
     assert_eq!(
         format!("{term:?}"),
-        "MatchTerms { positions: [3, 17] }",
-        "Debug should show only the sorted positions"
+        "MatchTerms { len: 4 }",
+        "Debug should show only the length of the encoding"
     );
 }
 

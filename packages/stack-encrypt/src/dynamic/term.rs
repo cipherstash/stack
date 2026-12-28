@@ -585,7 +585,10 @@ fn prepare_probe<P: Encrypt>(kind: &IndexSpec, value: P) -> Result<(), Error> {
 /// as data, so it is its bytes. Those bytes are exactly the typed term's
 /// (`EqualityTerm::into_bytes`, `OreTerm::to_bytes`, …), which is what
 /// makes a Rust-written term and a binding's probe compare.
-#[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// `Debug` shows the length of the term and none of its bytes. A log of
+/// terms would show which values are equal, or their order.
+#[derive(Clone, PartialEq, Eq)]
 pub struct TermBytes(Vec<u8>);
 
 impl TermBytes {
@@ -603,6 +606,16 @@ impl TermBytes {
 impl AsRef<[u8]> for TermBytes {
     fn as_ref(&self) -> &[u8] {
         &self.0
+    }
+}
+
+/// The length only: a log of terms would show which values are equal, or
+/// their order.
+impl std::fmt::Debug for TermBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TermBytes")
+            .field("len", &self.0.len())
+            .finish()
     }
 }
 

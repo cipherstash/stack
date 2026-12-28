@@ -10,12 +10,15 @@ use vitaminc_prf::IntoPrfContext as _;
 use super::{MatchIndex, MatchOptions, MatchTerms, MatchVerifier, TokenizedText};
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
-use crate::encrypt::adapters::{Found, IndexDeclaration, TakesIndex, TwoIndexes};
+use crate::encrypt::adapters::{
+    Found, IndexDeclaration, IndexPlaintext, IndexPlaintextOf, Nullness, TakesIndex, TakesValue,
+    TakesValueOf, TwoIndexes,
+};
 use crate::encrypt::operations::{not_a_scalar, wrong_type};
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
     outputs, Declaration, ElementDeclaration, EncryptFold, Encrypts, PartitionDeclaration, Path,
-    PathDeclaration, PathLabelling, WalkError,
+    PathDeclaration, PathLabelling, StatedKind, Unstated, WalkError,
 };
 use crate::error::refusal;
 use crate::index::TermError;
@@ -140,7 +143,13 @@ impl MatchStaged {
 /// Every value that the index refuses stops the walk, before any key is
 /// requested. On its way out, each field and each element puts its step
 /// in front of the location. So the error names where the value is.
-pub struct MatchSink(MatchOptions);
+///
+/// The sink of the match index in a declaration whose plaintext is never
+/// null refuses a null. See [`IndexDeclaration::sink_for`].
+pub struct MatchSink {
+    options: MatchOptions,
+    takes_null: bool,
+}
 
 /// The match index takes a scalar or a null. `checked()` returns a sink
 /// that refuses every other shape when the code runs, as the sink of a
@@ -171,7 +180,7 @@ impl Sink for MatchSink {
 impl TakesScalar for MatchSink {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<MatchStaged, WalkError> {
         match (ty, value) {
-            (None, Physical::Text(text)) => TokenizedText::for_storage(text, &self.0)
+            (None, Physical::Text(text)) => TokenizedText::for_storage(text, &self.options)
                 .map(|text| MatchStaged {
                     text: Some(text),
                     expected_tokens: None,
@@ -186,16 +195,22 @@ impl TakesScalar for MatchSink {
 }
 
 /// A null has no match terms. Options that the index cannot use are
-/// refused for a null too.
+/// refused for a null too, first. Then, in a declaration whose plaintext
+/// is never null, the sink refuses the null as `wrong_type`.
 impl TakesNull for MatchSink {
     fn null(self) -> Result<MatchStaged, WalkError> {
-        self.0
+        let _ = self
+            .options
             .validate()
-            .map(|_| MatchStaged {
+            .map_err(TermError::into_walk_error)?;
+        if self.takes_null {
+            Ok(MatchStaged {
                 text: None,
                 expected_tokens: None,
             })
-            .map_err(TermError::into_walk_error)
+        } else {
+            Err(wrong_type())
+        }
     }
 
     fn typed_null(self, _: FixedType) -> Result<MatchStaged, WalkError> {
@@ -209,8 +224,13 @@ impl EncryptFold for MatchIndex {
     type StagedPlaintext = MatchStaged;
     type Sink<'s> = MatchSink;
 
+    /// The sink of the index alone takes a null. A query takes text only,
+    /// so it never stages one.
     fn sink(&self) -> MatchSink {
-        MatchSink(self.options())
+        MatchSink {
+            options: self.options(),
+            takes_null: true,
+        }
     }
 
     fn fold_encrypt<'a, K>(
@@ -244,7 +264,7 @@ impl EncryptFold for MatchIndex {
     message = "the match index takes text, not a `{Self}`",
     label = "the match index of this declaration takes text",
     note = "the match index tokenizes text: give a `String`, a `&str`, or a `&String`",
-    note = "a null has no match terms: a field of a record takes a null, and the index writes no terms for it"
+    note = "a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`"
 )]
 pub trait MatchText: Encrypt + PrivateTrait {
     /// The text, owned.
@@ -300,12 +320,70 @@ impl<V: MatchText> Encrypts<V> for MatchIndex {
     }
 }
 
+/// The match index tokenizes text. So it states `String` when nothing is
+/// stated.
+impl PrivateTrait<IndexPlaintextOf<Unstated>> for MatchIndex {}
+
+impl IndexPlaintext<Unstated> for MatchIndex {
+    type Plaintext = String;
+}
+
+/// The match index takes a stated `String`.
+impl PrivateTrait<IndexPlaintextOf<String>> for MatchIndex {}
+
+impl IndexPlaintext<String> for MatchIndex {
+    type Plaintext = String;
+}
+
+/// The match index takes a stated `Option<String>`.
+impl PrivateTrait<IndexPlaintextOf<Option<String>>> for MatchIndex {}
+
+impl IndexPlaintext<Option<String>> for MatchIndex {
+    type Plaintext = Option<String>;
+}
+
+/// The match index takes text ([`MatchText`]) under every plaintext.
+impl<VALUE: MatchText, PLAINTEXT> TakesValue<VALUE, PLAINTEXT> for MatchIndex {}
+
+impl<VALUE: MatchText, PLAINTEXT> PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> for MatchIndex {}
+
+/// Under a plaintext of `Option<String>`, the match index takes an
+/// `Option` of text.
+impl<VALUE: MatchText> TakesValue<Option<VALUE>, Option<String>> for MatchIndex {}
+
+impl<VALUE: MatchText> PrivateTrait<TakesValueOf<(Option<VALUE>, Option<String>)>> for MatchIndex {}
+
+/// Under a plaintext of `Option<String>`, the match index takes a
+/// reference to an `Option` of text.
+impl<'a, VALUE> TakesValue<&'a Option<VALUE>, Option<String>> for MatchIndex
+where
+    VALUE: MatchText,
+    &'a Option<VALUE>: Encrypt,
+{
+}
+
+impl<'a, VALUE> PrivateTrait<TakesValueOf<(&'a Option<VALUE>, Option<String>)>> for MatchIndex
+where
+    VALUE: MatchText,
+    &'a Option<VALUE>: Encrypt,
+{
+}
+
 /// The terms are the frozen encoding of [`MatchTerms`]: each position as a
 /// little-endian `u16`, sorted. Their options are the options of the
 /// index, a value, so the type of the terms names the index and not a
 /// [`MatchConfig`](crate::index::MatchConfig).
 impl IndexDeclaration for MatchIndex {
     type Term = MatchTerms<MatchIndex>;
+    type OutputTerm<NULLNESS: Nullness> = NULLNESS::Item<MatchTerms<MatchIndex>>;
+
+    /// The sink refuses a null when `PLAINTEXT` is never null.
+    fn sink_for<PLAINTEXT: StatedKind>(&self) -> MatchSink {
+        MatchSink {
+            options: self.options(),
+            takes_null: PLAINTEXT::NULLABLE,
+        }
+    }
 
     fn spec(&self) -> IndexSpec {
         IndexSpec::Match(self.options())
@@ -327,6 +405,26 @@ impl IndexDeclaration for MatchIndex {
             .derive_terms(cipher, outer)
             .try_map(|terms| terms.ok_or_else(|| refusal::Error::Internal.into()))
     }
+
+    /// The item of a value to store. Under a plaintext that can be null, a
+    /// null has no match terms, so it gives `None`. The tree of the same
+    /// value stores no terms either. Under a plaintext that is never null, the
+    /// sink has refused the null already. A null there is refused with an
+    /// internal error.
+    fn derive_output_term<'a, NULLNESS, K>(
+        self,
+        staged: MatchStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, NULLNESS::Item<MatchTerms<MatchIndex>>, K>
+    where
+        NULLNESS: Nullness,
+        K: 'static,
+    {
+        staged
+            .derive_terms(cipher, outer)
+            .try_map(|terms| NULLNESS::item(terms).ok_or_else(|| refusal::Error::Internal.into()))
+    }
 }
 
 #[cfg(test)]
@@ -337,6 +435,7 @@ mod tests {
     use crate::tests::{cipher, with_paths};
     use crate::Error;
     use crate::{EmptyError, StackCipher};
+    use recipher_aead::plaintext::AsValueKind;
     use recipher_aead::{EncryptError, Unencryptable};
 
     // A declaration that can run has a component in its context, so no
@@ -353,6 +452,25 @@ mod tests {
         let staged = walk(&index, value)?;
         index
             .derive_term(staged, &cipher.default_keyset(), &outer)
+            .await
+    }
+
+    /// The item of `value` in the terms of a typed output, through `index`,
+    /// in a declaration whose plaintext is `P`, derived under `outer`.
+    async fn derive_output<P>(
+        cipher: &StackCipher<FakeDataKeySource>,
+        index: MatchIndex,
+        value: impl Encrypt,
+        outer: OuterContext,
+    ) -> Result<<MatchIndex as IndexDeclaration>::OutputTerm<P::Null>, Error>
+    where
+        P: AsValueKind<Null: Nullness>,
+    {
+        let staged = value
+            .visit(index.sink_for::<P>().checked())
+            .map_err(|refused| Error::from(StageError::of(refused)))?;
+        index
+            .derive_output_term::<P::Null, _>(staged, &cipher.default_keyset(), &outer)
             .await
     }
 
@@ -527,6 +645,66 @@ mod tests {
             );
         }
 
+        /// Under a plaintext that can be null, a typed output has `None`
+        /// for a null, as the tree of the null has no match terms.
+        #[tokio::test]
+        async fn derives_no_output_terms_under_a_plaintext_that_can_be_null() {
+            let cipher = cipher().await;
+
+            let terms = derive_output::<Option<String>>(
+                &cipher,
+                matching(),
+                None::<String>,
+                with_paths(["users"]),
+            )
+            .await;
+
+            assert!(
+                matches!(terms, Ok(None)),
+                "a null should have no match terms, got: {terms:?}"
+            );
+        }
+
+        /// A host walks its null as the scalar `(None, Physical::Null)`.
+        /// Under a plaintext that can be null, the sink stages it as a
+        /// null, with no text. Under a plaintext that is never null, the
+        /// sink refuses it.
+        #[test]
+        fn treats_a_null_that_a_host_walks_as_a_null() {
+            let taken = matching()
+                .sink_for::<Option<String>>()
+                .scalar(None, Physical::Null);
+            let refused = matching().sink_for::<String>().scalar(None, Physical::Null);
+
+            assert!(
+                matches!(taken, Ok(MatchStaged { text: None, .. })),
+                "a null that a host walks should be staged as a null"
+            );
+            assert!(
+                refused.is_err(),
+                "a plaintext that is never null should take no null that a host walks"
+            );
+        }
+
+        /// Under a plaintext that is never null, the sink refuses a null
+        /// before any key request.
+        #[test]
+        fn refuses_a_null_under_a_plaintext_that_is_never_null() {
+            let refused = None::<String>
+                .visit(matching().sink_for::<String>().checked())
+                .err();
+
+            let reason = match refused {
+                Some(EncryptError::Shape(refusal)) => Some(refusal.reason()),
+                _ => None,
+            };
+            assert_eq!(
+                reason,
+                Some(Unencryptable::WrongType),
+                "a plaintext that is never null should take no null"
+            );
+        }
+
         #[tokio::test]
         async fn derives_no_terms_for_a_query() {
             let cipher = cipher().await;
@@ -540,6 +718,40 @@ mod tests {
                         if matches!(error.downcast_ref(), Some(refusal::Error::Internal))
                 ),
                 "a query never stages a null, so a null here is a bug, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_text {
+        use super::*;
+
+        /// The item of text in a typed output is the terms that a query of
+        /// the same text derives.
+        #[tokio::test]
+        async fn derives_the_output_terms_of_a_query() {
+            let cipher = cipher().await;
+            let users = || with_paths(["users"]);
+
+            let terms = derive_output::<String>(&cipher, matching(), "ada lovelace", users())
+                .await
+                .expect("the typed output should derive the terms");
+            let optional =
+                derive_output::<Option<String>>(&cipher, matching(), "ada lovelace", users())
+                    .await
+                    .expect("the typed output should derive the terms");
+            let query = derive(&cipher, matching(), "ada lovelace", users())
+                .await
+                .expect("a query should derive the terms");
+
+            assert_eq!(
+                terms.to_bytes(),
+                query.to_bytes(),
+                "under a plaintext that is never null, the item should be the terms of a query"
+            );
+            assert_eq!(
+                optional.map(|terms| terms.to_bytes()),
+                Some(query.to_bytes()),
+                "under a plaintext that can be null, the item should be `Some` of the terms of a query"
             );
         }
     }

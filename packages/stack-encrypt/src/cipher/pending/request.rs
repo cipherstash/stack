@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use stack_kms::{DataKey, DataKeyWithTag, Iv};
 use uuid::Uuid;
+use vitaminc_protected::OpaqueDebug;
 
 use crate::cipher::keyset::KeysetState;
 use crate::{Descriptor, Error};
@@ -24,21 +25,32 @@ use crate::{Descriptor, Error};
 /// constructible, otherwise opaque, so new request kinds (a PRF derivation, a
 /// keyset override, a keyset's index key) can be added without breaking
 /// implementations.
-#[derive(Debug, Clone)]
-pub struct Request(RequestKind);
+///
+/// `Debug` ([`OpaqueDebug`]) shows the kind of the request, its descriptor,
+/// and its keyset. The `iv` and the `tag` of a retrieve request are masked:
+/// with the descriptor, they are what ZeroKMS needs to give the data key.
+#[derive(Clone, OpaqueDebug)]
+pub struct Request(#[non_sensitive] RequestKind);
 
-#[derive(Debug, Clone)]
+/// The kind of a [`Request`], with what each kind needs. `Debug`
+/// ([`OpaqueDebug`]) masks the `iv` and the `tag`.
+#[derive(Clone, OpaqueDebug)]
 pub(super) enum RequestKind {
     /// Generate one fresh data key under the pending's keyset, bound to
     /// `descriptor`.
-    GenerateDataKey { descriptor: Descriptor },
+    GenerateDataKey {
+        #[non_sensitive]
+        descriptor: Descriptor,
+    },
     /// Re-derive the data key identified by `iv` + `tag`, under the
     /// `descriptor` it was generated with, from the keyset it was minted
     /// under.
     RetrieveDataKey {
         iv: Iv,
         tag: Vec<u8>,
+        #[non_sensitive]
         descriptor: Descriptor,
+        #[non_sensitive]
         keyset_id: Uuid,
     },
     /// The loaded state of the keyset `keyset_id`, its index-key PRF: from
@@ -52,7 +64,10 @@ pub(super) enum RequestKind {
     /// no way to await a ZeroKMS round trip of its own. Dispatch is the one
     /// place a pending reaches ZeroKMS, so the keyset is asked for as a
     /// request and answered beside the document's data key.
-    LoadKeyset { keyset_id: Uuid },
+    LoadKeyset {
+        #[non_sensitive]
+        keyset_id: Uuid,
+    },
     /// The loaded state of the keyset the pending works under, asked for
     /// by a pending that was built before the cipher had loaded that
     /// keyset. Settling the pending loads the keyset and replaces this
@@ -482,6 +497,82 @@ mod tests {
                 assert_eq!(descriptor, d());
             }
             _ => panic!("expected a retrieve request"),
+        }
+    }
+
+    mod given_a_retrieve_request {
+        use base64ct::{Base64, Encoding};
+
+        use super::*;
+
+        /// An `iv` with bytes that no other part of the text has.
+        const IV: Iv = [
+            0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae,
+            0xaf, 0xb0,
+        ];
+
+        /// A key `tag` with bytes that no other part of the text has.
+        fn tag() -> Vec<u8> {
+            (0xc1..=0xe0).collect()
+        }
+
+        /// Asserts that `shown` has none of the hex form, the list form,
+        /// and the base64 form of `bytes`.
+        fn assert_shows_none_of(shown: &str, bytes: &[u8], what: &str) {
+            let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            assert!(
+                !shown.contains(&hex),
+                "Debug should not show the {what} in hex: {shown}"
+            );
+            let list = format!("{bytes:?}");
+            assert!(
+                !shown.contains(&list),
+                "Debug should not show the {what} as a list: {shown}"
+            );
+            let base64 = Base64::encode_string(bytes);
+            assert!(
+                !shown.contains(&base64),
+                "Debug should not show the {what} in base64: {shown}"
+            );
+        }
+
+        #[test]
+        fn debug_shows_neither_its_iv_nor_its_tag() {
+            let shown = format!("{:?}", Request::retrieve_under(IV, tag(), d(), ks()));
+
+            assert_shows_none_of(&shown, &IV, "iv");
+            assert_shows_none_of(&shown, &tag(), "tag");
+        }
+
+        #[test]
+        fn debug_shows_its_kind_descriptor_and_keyset() {
+            let shown = format!("{:?}", Request::retrieve_under(IV, tag(), d(), ks()));
+
+            assert_eq!(
+                shown,
+                "stack_encrypt::cipher::pending::request::Request(\
+                 stack_encrypt::cipher::pending::request::RequestKind::RetrieveDataKey { \
+                 iv: \"***\", tag: \"***\", descriptor: Descriptor(\"b64:dGVzdC9maWVsZA==\"), \
+                 keyset_id: 00000000-0000-0000-0000-000000000007 })",
+                "Debug should mask the iv and the tag, and show the rest"
+            );
+        }
+    }
+
+    mod given_a_generate_request {
+        use super::*;
+
+        #[test]
+        fn debug_shows_its_kind_and_descriptor() {
+            let shown = format!("{:?}", Request::generate_under(d()));
+
+            assert_eq!(
+                shown,
+                "stack_encrypt::cipher::pending::request::Request(\
+                 stack_encrypt::cipher::pending::request::RequestKind::GenerateDataKey { \
+                 descriptor: Descriptor(\"b64:dGVzdC9maWVsZA==\") })",
+                "Debug should show the kind and the descriptor"
+            );
         }
     }
 

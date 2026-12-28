@@ -202,6 +202,44 @@ async fn term_bytes_read_as_the_typed_terms_bytes() {
     assert_eq!(through_value.into_bytes(), typed);
 }
 
+/// The `Debug` of a `TermBytes` shows its length, and none of its bytes:
+/// a log of terms would show which values are equal.
+#[tokio::test]
+async fn term_bytes_debug_shows_the_length_only() {
+    let cipher = cipher().await;
+    let keyset = cipher.default_keyset();
+    let term: TermBytes = keyset
+        .run(
+            Index::<OwnedFrame>::operation::<FakeDataKeySource, crate::target::Owned>(
+                &IndexSpec::Equality,
+            ),
+            vf(Tree::UInt32(34)),
+            CallerContext::from(nonempty!("users/age")),
+        )
+        .await
+        .expect("the dynamic index should derive");
+
+    let shown = format!("{term:?}");
+
+    assert_eq!(
+        shown, "TermBytes { len: 32 }",
+        "Debug should show the type and the length"
+    );
+    let hex: String = term
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert!(
+        !shown.contains(&hex),
+        "Debug should not show the bytes in hex: {shown}"
+    );
+    assert!(
+        !shown.contains(&format!("{:?}", term.as_bytes())),
+        "Debug should not show the bytes as a list: {shown}"
+    );
+}
+
 /// A match index under the default options: what a plan's bare
 /// `"match"` names.
 fn default_match() -> IndexSpec {

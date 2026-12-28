@@ -114,13 +114,17 @@ where
 
     /// This call as a [`TypedEncryptCall`]: a call that returns the typed
     /// output of the declaration, an [`Encrypted`](crate::output::Encrypted)
-    /// whose type lists its labels.
+    /// whose type lists its terms and its labels.
     ///
     /// The caller gives the values of the `given` components to the typed
     /// call, after this method. The output has each label in the order of
     /// the declaration, and each labelled path segment. A partition, a bind,
     /// or a path segment that is not a label is in the context only. The
     /// key descriptor and the AAD are the ones of this call.
+    ///
+    /// Each index adds its term, as its own type, in the order of the
+    /// declaration. The module [`output`](crate::output) has an example
+    /// that reads a term by its type.
     ///
     /// ```
     /// use stack_encrypt::context::{given, label, TenantId, UniqueId};

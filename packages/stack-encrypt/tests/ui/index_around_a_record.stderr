@@ -1,0 +1,20 @@
+error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>` takes no index
+  --> tests/ui/index_around_a_record.rs:11:10
+   |
+11 |         .index(equality());
+   |          ^^^^^ this declaration takes no index. An index goes on `ciphertext()`, before `.path(..)`
+   |
+   = help: the trait `TakesAnIndex` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>>`
+   = note: a ciphertext takes the index first: `ciphertext().index(equality()).path(..)`. A path and a partition after the index are components of the ciphertext and of the term. A bind after it is a component of the ciphertext only
+   = note: a value in the clear, a JSON document, a record, a sequence, a term alone, and a query take no index
+help: the following other types implement trait `TakesAnIndex`
+  --> src/encrypt/adapters/index.rs
+   |
+   |   impl<T: StatedKind> TakesAnIndex for Ciphertext<T> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Ciphertext<T>`
+...
+   | / impl<A, I> TakesAnIndex for Indexed<A, I>
+   | | where
+   | |     A: TakesAnIndex,
+   | |     I: IndexDeclaration + IndexPlaintext<A::Plaintext>,
+   | |_______________________________________________________^ `Indexed<A, I>`

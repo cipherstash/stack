@@ -1,0 +1,64 @@
+error[E0277]: an order index over `u32` does not take a `Option<u32>`
+  --> tests/ui/index_takes_no_null_of_a_plaintext_that_is_never_null.rs:16:18
+   |
+16 |         .encrypt(None::<u32>, &keyset)
+   |          ------- ^^^^^^^^^^^ the order index of this declaration is over `u32`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `OrderValueOf<u32>` is not implemented for `Option<u32>`
+   = note: the terms of two types do not compare: give a `u32`, or a reference to one
+   = note: an integer literal with no suffix, such as `65`, takes the type of the order index
+   = note: a null has no order term: an order index takes an `Option` only when the declaration states a plaintext that can be null, such as `ciphertext().of::<Option<u32>>()`
+help: the trait `OrderValueOf<std::string::String, NULLNESS>` is implemented for `&str`
+  --> src/encrypt/operations/order.rs
+   |
+   | impl<NULLNESS> OrderValueOf<String, NULLNESS> for &str {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `TakesValue<Option<u32>, u32>`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>` to implement `Encrypts<Option<u32>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, OrderIndex<stack_encrypt::Ore, u32>>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<u32>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: the match index takes text, not a `Option<std::string::String>`
+  --> tests/ui/index_takes_no_null_of_a_plaintext_that_is_never_null.rs:21:18
+   |
+21 |         .encrypt(None::<String>, &keyset)
+   |          ------- ^^^^^^^^^^^^^^ the match index of this declaration takes text
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `MatchText` is not implemented for `Option<std::string::String>`
+   = note: the match index tokenizes text: give a `String`, a `&str`, or a `&String`
+   = note: a null has no match terms: the match index takes an `Option` only when the declaration states a plaintext that can be null: `ciphertext().of::<Option<String>>().index(matching())`
+help: the following other types implement trait `MatchText`
+  --> src/index/matching/encrypt.rs
+   |
+   | impl MatchText for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^ `std::string::String`
+...
+   | impl MatchText for &str {
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `&str`
+...
+   | impl MatchText for &String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `&std::string::String`
+   = note: required for `MatchIndex` to implement `TakesValue<Option<std::string::String>, std::string::String>`
+   = note: required for `Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>` to implement `Encrypts<Option<std::string::String>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, MatchIndex>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<std::string::String>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`

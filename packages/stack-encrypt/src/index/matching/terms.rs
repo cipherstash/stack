@@ -249,6 +249,10 @@ impl MatchConfig for DefaultMatch {
 /// `k` positions, and a query matches when its positions are a subset of the
 /// stored ones ([`contains`](Self::contains)). An equality or ORE term is one
 /// comparand; this is many. (It was named `MatchTerm` in stack-encrypt 0.2.)
+///
+/// `Debug` shows the length of [`to_bytes`](Self::to_bytes) and none of the
+/// positions. Values with tokens in common have positions in common. A log
+/// of positions would show which values have tokens in common.
 pub struct MatchTerms<O = DefaultMatch> {
     positions: Vec<u16>,
     _config: PhantomData<fn() -> O>,
@@ -389,10 +393,28 @@ impl<O> From<MatchTerms<O>> for Vec<u8> {
     }
 }
 
+/// The terms of a match index in a typed output. The key is `match`, the
+/// key that a stored tree writes them under. The bytes are
+/// [`to_bytes`](MatchTerms::to_bytes).
+///
+/// A visitor names `O` to get this type with
+/// [`downcast`](crate::output::Term::downcast). The terms of
+/// [`matching()`](crate::encrypt::matching()) are
+/// `MatchTerms<MatchIndex>`.
+impl<O: 'static> crate::output::Term for MatchTerms<O> {
+    const KEY: &'static str = "match";
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.to_bytes()
+    }
+}
+
+/// The length of [`to_bytes`](MatchTerms::to_bytes) only: a log of positions
+/// would show which values have tokens in common.
 impl<O> fmt::Debug for MatchTerms<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MatchTerms")
-            .field("positions", &self.positions)
+            .field("len", &(self.positions.len() * size_of::<u16>()))
             .finish()
     }
 }
@@ -429,6 +451,9 @@ impl<O> Eq for MatchTerms<O> {}
 /// checks a decrypted value against them. The tokens are plaintext: they
 /// never leave the process, never appear in `Debug`, and are zeroized when
 /// the query is dropped.
+///
+/// `Debug` shows the length of [`to_bytes`](Self::to_bytes), but none of
+/// the positions. A log of positions would show which rows a query matched.
 pub struct MatchQuery<O = DefaultMatch> {
     terms: MatchTerms<O>,
     tokens: QueryTokens,
@@ -489,11 +514,12 @@ impl<O: MatchConfig> crate::op::Probabilistic for MatchQuery<O> {
     }
 }
 
-/// Positions only: the tokens are plaintext.
+/// The length of the encoding only. The tokens are plaintext. A log of
+/// positions would show which rows a query matched.
 impl<O> fmt::Debug for MatchQuery<O> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("MatchQuery")
-            .field("positions", &self.terms.positions)
+            .field("len", &(self.terms.positions.len() * size_of::<u16>()))
             .finish_non_exhaustive()
     }
 }

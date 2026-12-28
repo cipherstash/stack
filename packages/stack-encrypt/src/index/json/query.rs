@@ -320,7 +320,11 @@ impl<'de> Deserialize<'de> for JsonQuery {
 /// against the stored leaf's: `col -> $1 >= $2`. Serializes to the
 /// `query_json_leaf` operand, `{"s": "…", "op": "…"}`. A field reference's
 /// path's `between(lo, hi)` derives two, low then high.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `Debug` shows the length of the selector and of the ordering term, but
+/// none of their bytes. A log of ordering terms would show the order of
+/// their values.
+#[derive(Clone, PartialEq, Eq)]
 pub struct JsonLeafQuery {
     s: Tag,
     op: Vec<u8>,
@@ -345,6 +349,17 @@ impl JsonLeafQuery {
     /// The leaf's ordering term, as the `op` of a stored leaf is.
     pub fn ordering_term(&self) -> &[u8] {
         &self.op
+    }
+}
+
+/// The lengths only: a log of ordering terms would show the order of their
+/// values.
+impl fmt::Debug for JsonLeafQuery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JsonLeafQuery")
+            .field("s_len", &self.s.len())
+            .field("op_len", &self.op.len())
+            .finish()
     }
 }
 
@@ -438,8 +453,11 @@ impl JsonElementsQuery {
 #[serde(transparent)]
 pub struct JsonPredicateQuery(pub(crate) Value);
 
-/// A path selector: what `->` and the path functions take. Prints and
-/// serializes as the base64 the stored entry carries in `s`.
+/// A path selector: what `->` and the path functions take. `Display` and
+/// `Serialize` write it in base64, the form of `s` in a stored entry.
+///
+/// `Debug` shows the length of the selector, but none of its bytes. A log
+/// of selectors would show which queries asked for the same path.
 ///
 /// It is also what opens the entry `->` returns ([`open`](Self::open)):
 /// the selector the client derived for the path is the one the entry must
@@ -480,9 +498,13 @@ impl fmt::Display for JsonSelector {
     }
 }
 
+/// The length only: a log of selectors would show which queries asked for
+/// the same path.
 impl fmt::Debug for JsonSelector {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "JsonSelector({})", base64(&self.0))
+        f.debug_struct("JsonSelector")
+            .field("len", &self.0.len())
+            .finish()
     }
 }
 
@@ -912,12 +934,17 @@ mod tests {
     }
 
     #[test]
-    fn a_selector_prints_as_its_base64_and_a_subtree_key_hides_its_token() {
+    fn a_selector_displays_as_its_base64_and_a_subtree_key_hides_its_token() {
         let selector = JsonSelector([0xab; 16]);
-        assert_eq!(selector.to_string(), "q6urq6urq6urq6urq6urqw==");
+        assert_eq!(
+            selector.to_string(),
+            "q6urq6urq6urq6urq6urqw==",
+            "Display should write the selector in base64"
+        );
         assert_eq!(
             format!("{selector:?}"),
-            format!("JsonSelector({})", "q6urq6urq6urq6urq6urqw==")
+            "JsonSelector { len: 16 }",
+            "Debug should show the length of the selector only"
         );
         let key = JsonSubtreeKey {
             reads: vec![

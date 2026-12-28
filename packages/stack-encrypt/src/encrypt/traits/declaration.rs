@@ -5,7 +5,8 @@ use crate::__private::PrivateTrait;
 use crate::context::OuterContext;
 use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath};
 use crate::encrypt::adapters::{
-    Bind, IndexDeclaration, Indexed, OneIndexForEachOperator, Partition, Path, TakesAnIndex,
+    Bind, IndexDeclaration, IndexPlaintext, Indexed, OneIndexForEachOperator, Partition, Path,
+    TakesAnIndex,
 };
 use crate::encrypt::{
     BindDeclaration, PartitionDeclaration, PathDeclaration, PathLabelling, Queries,
@@ -449,10 +450,41 @@ pub trait Declaration: Sized + PrivateTrait {
     ///
     /// let name = ciphertext().index(matching()).index(matching());
     /// ```
+    ///
+    /// Each index takes the plaintext that the declaration states with
+    /// [`of`](crate::encrypt::Ciphertext::of). An order index over `T`
+    /// takes `T` or `Option<T>`. The match index takes `String` or
+    /// `Option<String>`. The equality index takes a plaintext of any kind:
+    ///
+    /// ```
+    /// use stack_encrypt::encrypt::{ciphertext, matching, ore, Declaration as _};
+    ///
+    /// let age = ciphertext().of::<Option<u32>>().index(ore::<u32>());
+    /// let notes = ciphertext().of::<String>().index(matching());
+    /// # let _ = (age, notes);
+    /// ```
+    ///
+    /// A null has no order term and no match terms. So an order index or
+    /// the match index takes a null only when the stated plaintext can be
+    /// null, such as `Option<u32>`. Where nothing is stated, the index
+    /// states its own type, and never a null. A null given to such a
+    /// declaration does not compile. A null in a field of a record is
+    /// refused with
+    /// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType),
+    /// before any key request.
+    ///
+    /// An index over another type does not compile, and the error names
+    /// both types:
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{ciphertext, ore, Declaration as _};
+    ///
+    /// let age = ciphertext().of::<i64>().index(ore::<u32>());
+    /// ```
     fn index<I>(self, index: I) -> Indexed<Self, I>
     where
         Self: TakesAnIndex<With<I> = Indexed<Self, I>>,
-        I: IndexDeclaration,
+        I: IndexDeclaration + IndexPlaintext<Self::Plaintext>,
         Self::With<I>: OneIndexForEachOperator,
     {
         Indexed(self, index)

@@ -251,6 +251,49 @@ fn node<'t>(t: &'t JsonTerms, path: &str) -> &'t TermNode {
         .unwrap_or_else(|| panic!("the document has {path}"))
 }
 
+/// The `Debug` of a term node masks its path, its selectors, its token, and
+/// its ordering term. A key name is plaintext. A token is a capability.
+#[test]
+fn a_term_nodes_debug_shows_its_place_and_masks_the_rest() {
+    let options = JsonOptions::default()
+        .ordering(["$.salary"])
+        .expect("the path should order");
+    let t = terms(&json!({"salary": 90000}), &options);
+    let salary = node(&t, "$.salary");
+    let op = salary
+        .op
+        .as_ref()
+        .expect("an ordered leaf should have an ordering term");
+
+    let shown = format!("{salary:?}");
+
+    assert_eq!(
+        shown,
+        format!(
+            "stack_encrypt::index::json::derive::TermNode {{ positional: \"***\", s: \"***\", \
+             vs: \"***\", token: \"***\", op: \"***\", parent: {:?}, ordinal: {:?}, \
+             element: None, container_element: false }}",
+            salary.parent, salary.ordinal
+        ),
+        "Debug should show the parent, the ordinal, and the element, and mask the rest"
+    );
+    assert!(
+        !shown.contains("salary"),
+        "Debug should not show a key name: {shown}"
+    );
+    for bytes in [&salary.s[..], &salary.vs[..], &salary.token[..], &op[..]] {
+        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert!(
+            !shown.contains(&hex),
+            "Debug should not show the bytes in hex: {shown}"
+        );
+        assert!(
+            !shown.contains(&format!("{bytes:?}")),
+            "Debug should not show the bytes as a list: {shown}"
+        );
+    }
+}
+
 mod given_a_path_with_no_wildcard {
     use super::*;
 

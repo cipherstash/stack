@@ -9,12 +9,32 @@
 //!   [`TenantId<u64>`](crate::context::TenantId), in the order of the
 //!   declaration. The method `label` of [`Encrypted`] reads one label by
 //!   its type.
+//! - Each index of the declaration adds its term, as its own type, in the
+//!   order of the declaration: [`EqualityTerm`](crate::index::EqualityTerm),
+//!   [`MatchTerms`](crate::index::MatchTerms),
+//!   [`OreTerm`](crate::index::OreTerm), [`OpeTerm`](crate::index::OpeTerm),
+//!   or [`OreBlockTerm`](crate::index::OreBlockTerm).
+//!   The method `term` of [`Encrypted`] reads one term by its type.
+//! - An order index or the match index derives no term for a null. So its
+//!   item follows the stated plaintext. Under `of::<Option<u32>>()`, the
+//!   item of an order index is `Option<OreTerm<u32>>`, and a null gives
+//!   `None`. The tree of the same value stores no term for it. Under
+//!   `of::<u32>()`, the item is `OreTerm<u32>`, and the declaration takes
+//!   no null. The equality index derives a term for a null too, so its
+//!   item is the term under both.
 //! - A [`Visitor`] reads an output and builds a stored value from it. A
 //!   visitor is given each label whole, with its [`Label::KEY`] and its
 //!   value, and serializes the value itself. A visitor of this crate's
 //!   output is a `Visitor<SealedValue>`. It is given the [`SealedValue`]
 //!   inside the [`Ciphertext`], without the type of the plaintext, so one
 //!   visitor reads the output of any declaration.
+//! - A visitor is given each term with a generic type. A visitor that
+//!   stores a kind it names gets the real type with [`Term::downcast`].
+//!   The term of an order index has the type of its plaintext, such as
+//!   `OreTerm<u32>`, so the visitor names that type too. A visitor that
+//!   names no kind writes the [`Term::KEY`] and the bytes of each term.
+//!   A visitor is given a term only when there is one: `None` gives it
+//!   nothing.
 //!
 //! The value of a label written in Rust has one of three forms: an
 //! integer of its own width, text, or bytes. A visitor serializes bytes
@@ -53,6 +73,54 @@ back as another value.
 //! let tenant = TenantId(42u64);
 //! assert_eq!(TenantId::<u64>::KEY, "tenant_id", "a tenant should have its key");
 //! assert_eq!(tenant.value(), &42, "a tenant of an integer should give the integer");
+//! ```
+//!
+//! A declaration with two indexes lists two terms. The caller reads each
+//! one by its type. The plaintext can be null, so the order term is an
+//! `Option`:
+//!
+//! ```
+//! use stack_encrypt::context::{label, TenantId};
+//! use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::index::{EqualityTerm, OreTerm};
+//! use stack_encrypt::output::{Encrypted, HList};
+//! use stack_encrypt::{segment, StackCipher};
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # #[cfg(feature = "http")]
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+//! let keyset = cipher.default_keyset();
+//!
+//! // The type names the plaintext, then the terms in the order of the
+//! // indexes, then the labels.
+//! type Email = Encrypted<
+//!     Option<String>,
+//!     HList![EqualityTerm, Option<OreTerm<String>>],
+//!     HList![TenantId<u64>],
+//! >;
+//!
+//! let encrypted: Email = ciphertext()
+//!     .of::<Option<String>>()
+//!     .index(equality())
+//!     .index(ore::<String>())
+//!     .path(segment!("users"))
+//!     .path(segment!("email"))
+//!     .partition(label(TenantId(42u64)))
+//!     .encrypt("ada@example.com", &keyset)
+//!     .typed()
+//!     .await?;
+//!
+//! let equality: &EqualityTerm = encrypted.term();
+//! let order: &Option<OreTerm<String>> = encrypted.term();
+//! assert_eq!(equality.as_bytes().len(), 32, "an equality term should be 32 bytes");
+//! assert!(order.is_some(), "text that is present should have an order term");
+//! # Ok::<(), stack_encrypt::Error>(())
+//! # }).unwrap();
 //! ```
 //!
 //! # Reading a stored value back
@@ -116,7 +184,7 @@ back as another value.
 pub use recipher_aead::output::{
     list, AnyLabel, Ciphertext, Concat, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
     Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError,
-    PathSegment, Reader, SegmentError, SequenceReader, Term, TermList, UnderContext,
+    PathSegment, Push, Reader, SegmentError, SequenceReader, Term, TermList, UnderContext,
     UnsupportedShape, Visitor,
 };
 
@@ -130,9 +198,8 @@ use crate::SealedValue;
 /// `Encrypted<i32>`. A declaration that states no plaintext has no typed
 /// output.
 ///
-/// `TERMS` and `LABELS` are [`HList!`] types. A declaration of one value
-/// with no index has no terms. So its output is
-/// `Encrypted<T, HNil, HList![..]>`, with its labels in the order of the
-/// declaration.
+/// `TERMS` and `LABELS` are [`HList!`] types, each in the order of the
+/// declaration. Each index adds its term. A declaration of one value with
+/// no index has no terms. So its output is `Encrypted<T, HNil, HList![..]>`.
 pub type Encrypted<T, TERMS = HNil, LABELS = HNil> =
     recipher_aead::output::Encrypted<Ciphertext<T, SealedValue>, TERMS, LABELS>;

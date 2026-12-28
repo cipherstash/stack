@@ -1,4 +1,5 @@
-//! The typed route through an adapter: a path, a partition, or a bind.
+//! The typed route through an adapter: a path, a partition, a bind, or an
+//! index.
 //!
 //! An adapter adds its part to the enclosing context, and folds the
 //! declaration inside it. The output of the adapter is the output of that
@@ -9,8 +10,14 @@
 //! [`TypedEncryptCall`](crate::encrypt::TypedEncryptCall#a-typed-call-step-by-step),
 //! the bind adds the unique ID first. Then the partition adds the tenant, and
 //! the path adds `users`.
+//!
+//! An index is inside every other adapter, so the enclosing context of an
+//! index is the whole context. The index derives its term under that
+//! context. The term goes after the terms of the declaration inside the
+//! index.
 
-use recipher_aead::output::Concat;
+use recipher_aead::output::{Concat, Encrypted, Push};
+use recipher_aead::plaintext::AsValueKind;
 use recipher_aead::{Node, Plaintext};
 
 use super::{
@@ -20,9 +27,9 @@ use super::{
 use crate::cipher::CipherRef;
 use crate::context::{IntoBind, IntoPartition, OuterContext};
 use crate::decrypt::DecryptFold;
-use crate::encrypt::{Bind, EncryptFold, Partition, Path};
+use crate::encrypt::{Bind, EncryptFold, IndexDeclaration, Indexed, Nullness, Partition, Path};
 use crate::kms::MaybeSend;
-use crate::{KeysetCipher, Pending};
+use crate::{KeysetCipher, Pending, SealedValue};
 
 /// A path adds its labelled segments before the segments so far.
 impl<INNER, SEGMENT, PATH, LABELS> DeclaredOutput<PATH, LABELS> for Path<INNER, SEGMENT>
@@ -192,5 +199,107 @@ where
     {
         let (inside, outer) = self.inside(outer);
         inside.fold_decrypt_output(stored, cipher, outer)
+    }
+}
+
+/// An index adds its term after the terms of the declaration inside it.
+/// The declaration inside is a ciphertext, or a ciphertext with indexes.
+///
+/// The item of the term follows the stated plaintext `T`. Under a `T` that
+/// can be null, the item of an order index or of the match index is an
+/// `Option`. Under a `T` that is never null, it is the term.
+///
+/// A declaration that states no plaintext has no typed output. The
+/// compiler then reports `DeclaredOutput`, and not a bound of this impl.
+#[diagnostic::do_not_recommend]
+impl<INNER, INDEX, T, PATH, LABELS, TERMS> DeclaredOutput<PATH, LABELS> for Indexed<INNER, INDEX>
+where
+    INDEX: IndexDeclaration,
+    T: AsValueKind<Null: Nullness>,
+    INNER: DeclaredOutput<
+        PATH,
+        LABELS,
+        Output = Encrypted<crate::output::Ciphertext<T, SealedValue>, TERMS, LABELS>,
+    >,
+    TERMS: Push<INDEX::OutputTerm<T::Null>>,
+{
+    type Output = Encrypted<crate::output::Ciphertext<T, SealedValue>, TERMS::Output, LABELS>;
+}
+
+/// The term is derived under the same context as on the tree route: the
+/// whole context, less the bind. The declaration inside is folded first
+/// and the term second, as on the tree route. So the call has the same
+/// contexts in the same order.
+impl<INNER, INDEX, T, PATH, LABELS, TERMS, GIVEN> EncryptOutputFold<PATH, LABELS, GIVEN>
+    for Indexed<INNER, INDEX>
+where
+    Indexed<INNER, INDEX>:
+        EncryptFold<StagedPlaintext = (INNER::StagedPlaintext, INDEX::StagedPlaintext)>,
+    INDEX: IndexDeclaration,
+    T: AsValueKind<Null: Nullness>,
+    INNER: EncryptOutputFold<
+        PATH,
+        LABELS,
+        GIVEN,
+        Output = Encrypted<crate::output::Ciphertext<T, SealedValue>, TERMS, LABELS>,
+    >,
+    TERMS: Push<INDEX::OutputTerm<T::Null>> + MaybeSend + 'static,
+    LABELS: MaybeSend,
+{
+    fn fold_encrypt_output<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        enclosing: EnclosingContext<PATH, LABELS, GIVEN>,
+    ) -> Pending<'a, Self::Output, K>
+    where
+        K: 'static,
+        Self::Output: MaybeSend + 'a,
+    {
+        let Indexed(inside, index) = self;
+        let (inside_staged, index_staged) = staged;
+        let context = enclosing.context.clone();
+        inside
+            .fold_encrypt_output(inside_staged, cipher, enclosing)
+            .zip(index.derive_output_term::<T::Null, K>(index_staged, cipher, &context))
+            .map(|(output, term)| {
+                let (sealed, path, terms, labels) = output.into_parts();
+                Encrypted::from_parts(sealed, path, terms.push(term), labels)
+            })
+    }
+}
+
+/// A term opens nothing. The term is taken off the output, and the
+/// declaration inside opens the rest. The tree route does not read a term
+/// either.
+impl<INNER, INDEX, T, PATH, LABELS, TERMS> DecryptOutputFold<PATH, LABELS> for Indexed<INNER, INDEX>
+where
+    INDEX: IndexDeclaration,
+    T: AsValueKind<Null: Nullness>,
+    INNER: DecryptOutputFold<
+        PATH,
+        LABELS,
+        Output = Encrypted<crate::output::Ciphertext<T, SealedValue>, TERMS, LABELS>,
+    >,
+    TERMS: Push<INDEX::OutputTerm<T::Null>>,
+{
+    type Expected = INNER::Expected;
+
+    fn fold_decrypt_output<'a, K>(
+        self,
+        stored: Self::Output,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        let (sealed, path, terms, labels) = stored.into_parts();
+        let (terms, _term) = TERMS::pop(terms);
+        self.0.fold_decrypt_output(
+            Encrypted::from_parts(sealed, path, terms, labels),
+            cipher,
+            outer,
+        )
     }
 }

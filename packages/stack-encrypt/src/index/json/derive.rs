@@ -28,7 +28,7 @@ use crate::cipher::aes::{self, CipherKey, Nonces};
 use crate::sealed::ciphertext::CipherText;
 use vitaminc_ore::OrderPlaintext;
 use vitaminc_prf::{BlockVisitor, IntoPrfContext, PrfValue};
-use vitaminc_protected::{AsProtectedRef, Controlled, Protected};
+use vitaminc_protected::{AsProtectedRef, Controlled, OpaqueDebug, Protected};
 use zeroize::Zeroizing;
 
 use super::cascade::{self, ChildrenDigest};
@@ -196,7 +196,11 @@ enum LabelRef<'a> {
 
 /// One node's one-way terms: what a query is built from, and what sealing
 /// adds the ciphertext and chain fields to.
-#[derive(Clone, Debug)]
+///
+/// `Debug` ([`OpaqueDebug`]) shows the node's parent, ordinal, and element,
+/// with the rest masked. The path can have plaintext key names. The token
+/// is a capability over the node's subtree in every row.
+#[derive(Clone, OpaqueDebug)]
 pub(crate) struct TermNode {
     /// The node's positional path.
     pub(crate) positional: JsonPath,
@@ -207,15 +211,19 @@ pub(crate) struct TermNode {
     pub(crate) token: Tag,
     /// The leaf ordering term, on a number or string.
     pub(crate) op: Option<Vec<u8>>,
+    #[non_sensitive]
     pub(crate) parent: Option<usize>,
     /// The node's ordinal under its parent, when it chains from its parent
     /// (everything below the chain's heads): its index for an array
     /// element; for an object member, its place in a random permutation of
     /// the object's members, drawn for the document ([`member_ordinals`]).
+    #[non_sensitive]
     pub(crate) ordinal: Option<u32>,
     /// The nearest enclosing array element that is a container.
+    #[non_sensitive]
     pub(crate) element: Option<usize>,
     /// Whether this node is an array element that is a container.
+    #[non_sensitive]
     pub(crate) container_element: bool,
 }
 

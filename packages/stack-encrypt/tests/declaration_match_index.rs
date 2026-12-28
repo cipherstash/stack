@@ -850,13 +850,20 @@ mod given_a_null {
     use super::host::HostValue;
     use super::*;
 
-    /// A null that a host walks gets no match terms. The null is still
-    /// sealed, and opens as a null.
+    /// Under a plaintext that can be null, a null that a host walks gets no
+    /// match terms. The null is still sealed, and opens as a null.
     #[tokio::test]
     async fn writes_no_match_terms_for_a_null_that_a_host_walks_as_a_scalar() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
-        let tags = || sequence().each(ciphertext().index(matching()).path(segment!("tags")));
+        let tags = || {
+            sequence().each(
+                ciphertext()
+                    .of::<Option<String>>()
+                    .index(matching())
+                    .path(segment!("tags")),
+            )
+        };
 
         let encrypted = tags()
             .encrypt(vec![HostValue::Text("red wine"), HostValue::Null], &keyset)
@@ -883,12 +890,41 @@ mod given_a_null {
         );
     }
 
+    /// Where nothing is stated, the match index states `String`, and never
+    /// a null. So the match index refuses a null that a host walks, as it
+    /// refuses a call to `null()`. The error names the row, before any key
+    /// request.
+    #[tokio::test]
+    async fn refuses_a_null_that_a_host_walks_as_a_scalar_where_the_plaintext_is_never_null() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = sequence()
+            .each(ciphertext().index(matching()).path(segment!("tags")))
+            .encrypt(vec![HostValue::Text("red wine"), HostValue::Null], &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert!(
+            matches!(
+                &refused,
+                Some(Error::Input(refusal))
+                    if refusal.reason() == Some(Reason::FieldType) && refusal.row() == Some(1)
+            ),
+            "a plaintext of `String` takes no null, got: {refused:?}"
+        );
+    }
+
     /// A user whose name can be missing.
     #[derive(Encrypt, Decrypt, Zeroize, Debug, PartialEq)]
     struct User {
         name: Option<String>,
     }
 
+    /// The declaration of each test states a plaintext that can be null.
+    /// The match index takes a null only then.
     fn users() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
            + Encrypts<User>
            + stack_encrypt::decrypt::DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
@@ -897,10 +933,44 @@ mod given_a_null {
         record().path(segment!("users")).field(
             "name",
             ciphertext()
+                .of::<Option<String>>()
                 .index(equality())
                 .index(matching())
                 .path(segment!("name")),
         )
+    }
+
+    /// Where nothing is stated, the match index states `String`, and never
+    /// a null. So a null in a field is refused before any key request.
+    #[tokio::test]
+    async fn refuses_it_where_the_plaintext_is_never_null() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = record()
+            .path(segment!("users"))
+            .field(
+                "name",
+                ciphertext()
+                    .index(equality())
+                    .index(matching())
+                    .path(segment!("name")),
+            )
+            .encrypt(User { name: None }, &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert!(
+            matches!(
+                &refused,
+                Some(Error::Input(refusal))
+                    if refusal.reason() == Some(Reason::FieldType)
+                        && refusal.field() == Some("name")
+            ),
+            "a plaintext of `String` takes no null, got: {refused:?}"
+        );
     }
 
     /// The keys of the outputs of the field `name`.
@@ -968,7 +1038,12 @@ mod given_a_null {
         let cipher = stack_cipher().await;
 
         let encrypted = sequence()
-            .each(ciphertext().index(matching()).path(segment!("tags")))
+            .each(
+                ciphertext()
+                    .of::<Option<String>>()
+                    .index(matching())
+                    .path(segment!("tags")),
+            )
             .encrypt(
                 vec![Some(String::from("red wine")), None],
                 &cipher.default_keyset(),
