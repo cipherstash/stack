@@ -28,6 +28,8 @@ use crate::frame::PassthroughFrame;
 ///
 /// ```
 /// use recipher_aead::frame::PassthroughFrame;
+/// use recipher_aead::plaintext::Sink as _;
+/// use recipher_aead::{Decrypt as _, Encrypt, OwnedFrame};
 /// use recipher_aead::output::{
 ///     AnyLabel, Encrypted, EntryVisitor, IntoLeaf, Label, MapReader, MaybeTerm, OutputVisitor,
 ///     OutputsReader, Path, PathSegment, Reader, Term, Tree, UnderContext, UnsupportedShape,
@@ -99,8 +101,13 @@ use crate::frame::PassthroughFrame;
 ///         Ok(entries.read_entries(Each(Vec::new()))?.0)
 ///     }
 ///
-///     fn passthrough(self, frame: PassthroughFrame) -> Result<Vec<String>, UnsupportedShape> {
-///         Ok(vec![format!("in the clear {:?}", frame.0)])
+///     /// The tree gives the frame of the value. Its walk reads the `u64`.
+///     fn passthrough<VALUE>(self, value: VALUE) -> Result<Vec<String>, UnsupportedShape>
+///     where
+///         VALUE: Encrypt,
+///     {
+///         let id = value.visit(u64::sink().checked()).map_err(|_| UnsupportedShape)?;
+///         Ok(vec![format!("in the clear {id}")])
 ///     }
 /// }
 ///
@@ -142,6 +149,7 @@ use crate::frame::PassthroughFrame;
 /// }
 ///
 /// let path = |text: &'static str| Path::from_texts([text]).expect("the text should be a segment");
+/// let id = OwnedFrame::of(7u64).expect("a u64 should have a frame");
 ///
 /// // One row of `users`, for tenant 42. The data states the tenant and
 /// // `users` once, over the map. The `id` of the row is in the clear.
@@ -150,14 +158,14 @@ use crate::frame::PassthroughFrame;
 ///     vec![AnyKind::TenantId(TenantId(42))],
 ///     Box::new(Tree::Map(vec![
 ///         ("email".to_owned(), Tree::Value(Encrypted::from_parts(Sealed("ada"), path("email"), Vec::new(), Vec::new()))),
-///         ("id".to_owned(), Tree::Passthrough(PassthroughFrame(vec![7]))),
+///         ("id".to_owned(), Tree::Passthrough(PassthroughFrame(id.frame().as_bytes().to_vec()))),
 ///     ])),
 /// ));
 ///
 /// assert_eq!(
 ///     row.read(Lines),
-///     Ok(vec!["email: ada at users.email tenant_id=42".to_owned(), "id: in the clear [7]".to_owned()]),
-///     "the email should have the tenant and the full path, and the id its frame",
+///     Ok(vec!["email: ada at users.email tenant_id=42".to_owned(), "id: in the clear 7".to_owned()]),
+///     "the email should have the tenant and the full path, and the id its value",
 /// );
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]

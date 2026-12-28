@@ -24,7 +24,9 @@ use super::visitor::{EntryVisitor, OutputVisitor, Transcode, Visitor};
 /// declaration. Every shape of this module is a `Reader`: an
 /// [`Encrypted`](crate::output::Encrypted) value, a `Vec` of shapes, a
 /// [`Map`](crate::output::Map) of shapes, and an
-/// [`UnderContext`](crate::output::UnderContext) around a shape. So is each
+/// [`UnderContext`](crate::output::UnderContext) around a shape. So is a
+/// [`Passthrough`](crate::output::Passthrough) value, the typed output of
+/// a passthrough declaration. So is each
 /// element of a sequence, and each field of a record, that a visitor is
 /// given. The program that stores an output calls [`read`](Reader::read)
 /// with the visitor of its stored type.

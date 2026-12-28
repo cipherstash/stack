@@ -9,7 +9,7 @@ use super::label::Label;
 use super::path::Path;
 use super::read::{MapReader, OutputsReader, Reader, SequenceReader};
 use super::term::Term;
-use crate::frame::PassthroughFrame;
+use crate::Encrypt;
 use core::marker::PhantomData;
 
 /// The refusal of a shape that a visitor does not store.
@@ -177,21 +177,31 @@ pub trait Visitor<LEAF>: Sized {
         Err(UnsupportedShape.into())
     }
 
-    /// A value in the clear, as the frame of the value: a field that a
-    /// declaration stores with no encryption, such as the `id` of a row.
+    /// A value in the clear: a field that a declaration stores with no
+    /// encryption, such as the `id` of a record.
     ///
-    /// The reader of a [`Tree`](crate::output::Tree) calls it for the
-    /// variant [`Tree::Passthrough`](crate::output::Tree::Passthrough). The
-    /// output of a dynamic declaration has that variant for a value in the
-    /// clear. No typed shape gives a frame.
+    /// The value walks itself ([`Encrypt`]). Each reader gives it in its
+    /// own form:
     ///
-    /// The frame is not encrypted, and nothing authenticates it. The reader
-    /// gives it as the tree has it.
+    /// | Reader | `VALUE` |
+    /// |---|---|
+    /// | A typed output, [`Passthrough<T>`](crate::output::Passthrough) | The `T` itself, such as a `u64`. No frame is written |
+    /// | A [`Tree`](crate::output::Tree), [`Tree::Passthrough`](crate::output::Tree::Passthrough) | The [`PassthroughFrame`](crate::frame::PassthroughFrame). Its walk parses the frame |
+    ///
+    /// A visitor that builds a `T` walks the value into the sink of `T`:
+    /// `value.visit(T::sink().checked())`. A visitor that keeps a frame
+    /// walks it into the sink of an [`OwnedFrame`](crate::OwnedFrame).
+    ///
+    /// The value is not encrypted, and nothing authenticates it. The reader
+    /// gives it as the output has it.
     ///
     /// # Errors
     ///
     /// Refuses with [`UnsupportedShape`] unless overridden.
-    fn passthrough(self, _: PassthroughFrame) -> Result<Self::Value, Self::Error> {
+    fn passthrough<VALUE>(self, _: VALUE) -> Result<Self::Value, Self::Error>
+    where
+        VALUE: Encrypt,
+    {
         Err(UnsupportedShape.into())
     }
 }
