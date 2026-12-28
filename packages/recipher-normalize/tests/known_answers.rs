@@ -17,7 +17,7 @@ use recipher_aead::{
     SeqSink, SourceError, TimeUnit, Unencryptable,
 };
 use recipher_normalize::{
-    domain, encrypt_with_terms, normalize, plan_with_terms, terms, NormalizeError, Path, Term,
+    domain, encrypt_with_terms, normalize, plan_with_terms, terms, Location, NormalizeError, Term,
     TermError,
 };
 use vitaminc_protected::{Controlled, Protected};
@@ -1102,8 +1102,8 @@ fn user() -> BTreeMap<&'static str, Vec<Option<u32>>> {
     m
 }
 
-fn paths(terms: &[Term]) -> Vec<String> {
-    terms.iter().map(|t| render(&t.path)).collect()
+fn locations(terms: &[Term]) -> Vec<String> {
+    terms.iter().map(|t| render(&t.location)).collect()
 }
 
 /// What `Terms` refused inside an encryption error, and where.
@@ -1112,7 +1112,7 @@ fn term_error(err: &EncryptError<Refused>) -> Option<(NormalizeError, String)> {
         EncryptError::Source(source) => source
             .inner()
             .downcast_ref::<TermError>()
-            .map(|t| (t.error(), render(t.path()))),
+            .map(|t| (t.error(), render(t.location()))),
         _ => None,
     }
 }
@@ -1124,7 +1124,7 @@ fn refused(error: NormalizeError, at: &str) -> Option<(NormalizeError, String)> 
 #[test]
 fn plan_with_terms_has_every_term_without_a_cipher() {
     let (planned, terms) = plan_with_terms::<_, Refused>(user()).expect("plans");
-    assert_eq!(paths(&terms), [".ages[0]", ".ages[1]", ".ages[2]"]);
+    assert_eq!(locations(&terms), [".ages[0]", ".ages[1]", ".ages[2]"]);
     assert_eq!(terms[0].normalized.domain, domain::INTEGER);
     assert_eq!(
         terms[1].normalized.domain,
@@ -1180,7 +1180,7 @@ fn scalars_without_a_domain_and_passthroughs_get_no_term_and_a_null_gets_one() {
     impl EncryptNull for Doc {}
     let (_, terms) = plan_with_terms::<_, Refused>(Doc).expect("plans");
     assert_eq!(
-        paths(&terms),
+        locations(&terms),
         [".missing", ".name"],
         "a boolean, a passthrough and an undefined get no term; a null does"
     );
@@ -1200,7 +1200,7 @@ fn an_unknown_logical_type_stops_the_walk() {
     assert_eq!(term_error(&err), refused(NormalizeError::NoDomain, "[0]"));
 }
 
-/// Nested paths are the container's path plus the step, at every depth.
+/// Nested locations are the location of the container plus the step, at every depth.
 #[test]
 fn paths_follow_the_nesting() {
     let mut inner = BTreeMap::new();
@@ -1208,12 +1208,12 @@ fn paths_follow_the_nesting() {
     let mut outer = BTreeMap::new();
     outer.insert("m", vec![inner]);
     let (_, terms) = plan_with_terms::<_, Refused>(outer).expect("plans");
-    assert_eq!(paths(&terms), [".m[0].k[0]"]);
+    assert_eq!(locations(&terms), [".m[0].k[0]"]);
     assert_eq!(terms[0].normalized.domain, domain::BYTES);
 }
 
-/// Every container on a path shares one buffer of keys, and each starts
-/// over where its own keys begin, so a path names only its own keys
+/// Every container on the way to a scalar shares one buffer of keys, and each starts
+/// over where its own keys begin, so a location names only its own keys
 /// however many siblings went before it.
 #[test]
 fn sibling_paths_name_only_their_own_keys() {
@@ -1230,7 +1230,7 @@ fn sibling_paths_name_only_their_own_keys() {
         terms(doc).expect("walks"),
     ] {
         assert_eq!(
-            paths(&found),
+            locations(&found),
             [
                 ".a[0].x[0]",
                 ".a[0].x[1]",
@@ -1333,13 +1333,13 @@ fn the_normalize_error_is_on_the_source_chain() {
 #[test]
 fn terms_collects_every_term_without_encrypting() {
     let found = terms(user()).expect("walks");
-    assert_eq!(paths(&found), [".ages[0]", ".ages[1]", ".ages[2]"]);
+    assert_eq!(locations(&found), [".ages[0]", ".ages[1]", ".ages[2]"]);
     assert_eq!(found[1].normalized.domain, domain::NULL);
     assert_eq!(found[2].normalized.domain, domain::INTEGER);
     // A borrowed value walks too, and a scalar at the root has no steps.
     let name = String::from("Ada");
     let found = terms(&name).expect("walks");
-    assert_eq!(paths(&found), [""]);
+    assert_eq!(locations(&found), [""]);
     assert!(terms(Vec::<u32>::new()).expect("walks").is_empty());
 }
 
@@ -1351,7 +1351,7 @@ fn terms_says_which_field_it_refused() {
     let term = err.term().expect("refused by Terms");
     assert!(err.refusal().is_none());
     assert_eq!(term.error(), NormalizeError::UnassignedCodePoint);
-    assert_eq!(render(term.path()), ".x");
+    assert_eq!(render(term.location()), ".x");
     assert_eq!(
         err.to_string(),
         "no equality term: text contains a code point unassigned in Unicode 16"
@@ -1367,7 +1367,7 @@ fn terms_says_which_field_it_refused() {
     assert!(err.term().is_none());
     let refusal = err.refusal().expect("refused for its shape");
     assert_eq!(refusal.reason(), Unencryptable::InvalidValue);
-    assert_eq!(render(refusal.path()), ".x");
+    assert_eq!(render(refusal.location()), ".x");
     assert_eq!(err.to_string(), "value is not valid for its logical type");
 }
 
@@ -1428,7 +1428,7 @@ fn encrypt_with_terms_has_every_term_before_its_first_seal() {
     impl EncryptNull for Source {}
     let cipher = AfterWalk { walked: &WALKED };
     let (sealed, terms) = encrypt_with_terms(Source, &cipher, "ctx").expect("encrypts");
-    assert_eq!(paths(&terms), ["[0]", "[1]"]);
+    assert_eq!(locations(&terms), ["[0]", "[1]"]);
     let back: Vec<u32> = recipher_aead::decrypt(&cipher, sealed, "ctx").expect("decrypts");
     assert_eq!(back, [1, 2]);
 }
@@ -1457,11 +1457,11 @@ fn terms_alone_refuses_a_value_invalid_for_its_logical_type() {
     use recipher_aead::Raw;
     use recipher_normalize::Terms;
 
-    // A scalar at the root has an empty path.
+    // A scalar at the root has an empty location.
     let mut out = Vec::new();
     let sink: Terms<'_, EncryptError<Refused>> = Terms::new(&mut out);
     "Ada".visit(sink).expect("walks");
-    assert_eq!(paths(&out), [""]);
+    assert_eq!(locations(&out), [""]);
 
     let mut out = Vec::new();
     let sink: Terms<'_, EncryptError<Refused>> = Terms::new(&mut out);
@@ -1476,7 +1476,7 @@ fn terms_alone_refuses_a_value_invalid_for_its_logical_type() {
         .downcast_ref::<Refusal>()
         .expect("refused for its shape");
     assert_eq!(refusal.reason(), Unencryptable::InvalidValue);
-    assert_eq!(refusal.path(), &Path::default());
+    assert_eq!(refusal.location(), &Location::default());
     assert!(out.is_empty());
 }
 

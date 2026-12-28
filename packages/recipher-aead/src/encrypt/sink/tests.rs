@@ -43,11 +43,11 @@ fn planned<P: Encrypt>(p: P) -> Result<Node<Plaintext>, EncryptError<Refused>> {
     plan(p)
 }
 
-/// Why a plan was refused and where, the path written out by
+/// Why a plan was refused and where, the location written out by
 /// [`render`], or `None` if it was not refused for its shape.
 fn refusal<T, E>(planned: Result<T, EncryptError<E>>) -> Option<(Unencryptable, String)> {
     match planned {
-        Err(EncryptError::Shape(refusal)) => Some((refusal.reason(), render(refusal.path()))),
+        Err(EncryptError::Shape(refusal)) => Some((refusal.reason(), render(refusal.location()))),
         _ => None,
     }
 }
@@ -139,7 +139,7 @@ fn empty_containers_are_markers() {
 
 #[test]
 fn duplicate_keys_are_refused() {
-    // The path names the entry under the repeated key.
+    // The location names the entry at the repeated key.
     assert_eq!(
         refusal(planned(Dup)),
         refused(Unencryptable::DuplicateKey, ".k")
@@ -492,7 +492,7 @@ fn a_passthrough_that_does_not_frame_is_refused_at_encryption() {
         crate::frame::to_frame(Unclosed),
         Err(FrameWriteError::Unfinished)
     ));
-    // The path names the passthrough, not a node inside it.
+    // The location names the passthrough, not a part inside it.
     assert_eq!(
         refusal(planned(Doc)),
         refused(Unencryptable::UnframablePassthrough, "[1]")
@@ -549,8 +549,8 @@ impl EncryptNull for Nest {}
 
 #[test]
 fn depth_is_bounded_as_the_transport_decoder_bounds_it() {
-    // The path names the node one level too deep; a passthrough that
-    // nests too deep is refused as a whole, at its own place.
+    // The location names the part one level too deep; a passthrough that
+    // nests too deep is refused as a whole, at its own location.
     for (kind, step) in [
         (Kind::Seq, "[0]"),
         (Kind::Map, ".k"),
@@ -639,7 +639,7 @@ impl Encrypt for OnlyPass {
 impl EncryptNull for OnlyPass {}
 
 #[test]
-fn a_refusal_names_the_node_below_the_root() {
+fn a_refusal_names_the_part_below_the_top() {
     let invalid = Raw(Some(Logical::Uuid), Physical::Bytes(&[0; 3]));
     assert_eq!(
         refusal(planned(Users(invalid))),
@@ -670,7 +670,7 @@ fn a_refusal_names_the_node_below_the_root() {
             &format!(".users[1]{}", "[0]".repeat(MAX_DEPTH - 1))
         )
     );
-    // Teed with another sink, the refusal and its path are the same.
+    // Teed with another sink, the refusal and its location are the same.
     let mut scalars = 0;
     let invalid = Raw(Some(Logical::Uuid), Physical::Bytes(&[0; 3]));
     let teed = Users(invalid).visit(Tee(
@@ -684,10 +684,10 @@ fn a_refusal_names_the_node_below_the_root() {
 }
 
 #[test]
-fn a_refusal_shows_its_path_only_on_request() {
+fn a_refusal_shows_its_place_only_on_request() {
     let err = plan::<_, &str>(Users(Dup)).expect_err("refused");
     // Neither the message nor `Debug` names a key; `Debug` keeps the
-    // path's shape.
+    // shape of the location.
     assert_eq!(err.to_string(), "cannot encrypt: duplicate key");
     let debug = format!("{err:?}");
     assert!(!debug.contains("users"), "{debug}");
@@ -698,7 +698,7 @@ fn a_refusal_shows_its_path_only_on_request() {
         panic!("{err:?}")
     };
     assert_eq!(
-        refusal.path().steps(),
+        refusal.location().steps(),
         [
             Step::Key("users".into()),
             Step::Index(1),

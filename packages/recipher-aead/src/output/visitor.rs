@@ -1,0 +1,415 @@
+//! The three visitor traits, and the refusal of a shape that a visitor does
+//! not store.
+//!
+//! A developer implements these traits to build a stored form from an
+//! output. The module docs of [`output`](crate::output) say which trait
+//! does what.
+
+use super::label::Label;
+use super::path::Path;
+use super::read::{MapReader, OutputsReader, Reader, SequenceReader};
+use super::term::Term;
+
+/// The refusal of a shape that a visitor does not store.
+///
+/// Each method of [`Visitor`] returns it by default, through the visitor's
+/// own error type. A visitor that stores one encrypted value refuses a
+/// sequence this way, for example.
+///
+/// ```
+/// use recipher_aead::output::{list, Encrypted, IntoLeaf, OutputsReader, Path, Reader, UnsupportedShape, Visitor};
+///
+/// /// The sealed bytes of one value. It is its own leaf.
+/// #[derive(Debug, PartialEq)]
+/// struct Sealed(&'static str);
+///
+/// impl IntoLeaf for Sealed {
+///     type Leaf = Sealed;
+///
+///     fn into_leaf(self) -> Sealed {
+///         self
+///     }
+/// }
+///
+/// /// Stores one encrypted value. Every other shape is refused by default.
+/// struct OneValue;
+///
+/// impl Visitor<Sealed> for OneValue {
+///     type Value = ();
+///     type Error = UnsupportedShape;
+///
+///     fn encrypted<READER: OutputsReader<Sealed>>(self, _: READER) -> Result<(), UnsupportedShape> {
+///         Ok(())
+///     }
+/// }
+///
+/// let email = || Encrypted::from_parts(Sealed("ciphertext"), Path::empty(), list![], list![]);
+/// assert_eq!(email().read(OneValue), Ok(()), "one encrypted value should be stored");
+/// assert_eq!(vec![email()].read(OneValue), Err(UnsupportedShape), "a sequence should be refused");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[error("destination does not support this encrypted output shape")]
+pub struct UnsupportedShape;
+
+/// Builds the stored form of a whole output, such as a row or an EQL value.
+///
+/// An output is what the engine returns when it encrypts one declaration.
+/// It can be one encrypted value, a sequence, a record, or any nesting of
+/// them. A `Visitor` is given each of these shapes in turn. It is the trait
+/// that a stored type implements.
+///
+/// | Trait | Implement it to | It is given |
+/// |---|---|---|
+/// | `Visitor` | build the stored form of a whole output | each shape: an encrypted value, a sequence, or a record |
+/// | [`OutputVisitor`] | build the stored form of one encrypted value | the parts of that value: the leaf of its ciphertext, its path, its labels, and its terms |
+/// | [`EntryVisitor`] | read the fields of one record | each field: its key and its shape |
+///
+/// A stored type of one encrypted value, such as an EQL `TextEq` value,
+/// implements `Visitor::encrypted`. That method reads the parts of the value
+/// with an `OutputVisitor`.
+///
+/// `LEAF` is the type of the leaf of each ciphertext: the sealed bytes of
+/// one value, without the type of its plaintext. A visitor can be generic
+/// over `LEAF`. Each method has a default that refuses with [`UnsupportedShape`]. So a visitor
+/// implements only the shapes that it stores.
+///
+/// No method is for an [`UnderContext`](crate::output::UnderContext). The
+/// labels and the path of each `UnderContext` reach the `OutputVisitor` of
+/// each encrypted value inside it. A visitor cannot tell where a label is
+/// stored.
+///
+/// ```
+/// use recipher_aead::output::{
+///     list, Encrypted, Entry, EntryVisitor, IntoLeaf, Map, MapReader, OutputsReader, Path, Reader,
+///     SequenceReader, UnsupportedShape, Visitor,
+/// };
+///
+/// /// The sealed bytes of one value. It is its own leaf.
+/// #[derive(Debug, PartialEq)]
+/// struct Sealed(&'static str);
+///
+/// impl IntoLeaf for Sealed {
+///     type Leaf = Sealed;
+///
+///     fn into_leaf(self) -> Sealed {
+///         self
+///     }
+/// }
+///
+/// /// Counts the encrypted values in any shape.
+/// struct Count;
+///
+/// impl Visitor<Sealed> for Count {
+///     type Value = usize;
+///     type Error = UnsupportedShape;
+///
+///     fn encrypted<READER: OutputsReader<Sealed>>(self, _: READER) -> Result<usize, UnsupportedShape> {
+///         Ok(1)
+///     }
+///
+///     fn sequence<READER: SequenceReader<Sealed>>(self, mut elements: READER) -> Result<usize, UnsupportedShape> {
+///         let mut count = 0;
+///         while let Some(element) = elements.next() {
+///             count += element.read(Count)?;
+///         }
+///         Ok(count)
+///     }
+///
+///     fn map<READER: MapReader<Sealed>>(self, record: READER) -> Result<usize, UnsupportedShape> {
+///         Ok(record.read_entries(Sum(0))?.0)
+///     }
+/// }
+///
+/// struct Sum(usize);
+///
+/// impl EntryVisitor<Sealed> for Sum {
+///     type Error = UnsupportedShape;
+///
+///     fn entry<READER: Reader<Sealed>>(self, _: &str, field: READER) -> Result<Self, UnsupportedShape> {
+///         Ok(Sum(self.0 + field.read(Count)?))
+///     }
+/// }
+///
+/// let value = |ciphertext| Encrypted::from_parts(Sealed(ciphertext), Path::empty(), list![], list![]);
+/// let user = Map::new(list![
+///     Entry::new("email", value("ada")),
+///     Entry::new("tags", vec![value("a"), value("b")]),
+/// ]);
+/// assert_eq!(vec![user].read(Count), Ok(3), "every encrypted value should be counted");
+/// ```
+pub trait Visitor<LEAF>: Sized {
+    /// The stored form that this visitor builds, such as a row or an EQL
+    /// value.
+    type Value;
+
+    /// The error of this visitor. A refusal of a shape converts to it.
+    type Error: From<UnsupportedShape>;
+
+    /// One encrypted value. Read its parts with an [`OutputVisitor`],
+    /// through [`OutputsReader::read_outputs`].
+    ///
+    /// # Errors
+    ///
+    /// Refuses with [`UnsupportedShape`] unless overridden.
+    fn encrypted<READER: OutputsReader<LEAF>>(self, _: READER) -> Result<Self::Value, Self::Error> {
+        Err(UnsupportedShape.into())
+    }
+
+    /// A sequence, such as the rows of a table. Read one element at a time
+    /// with [`SequenceReader::next`]. Each element is a shape.
+    ///
+    /// # Errors
+    ///
+    /// Refuses with [`UnsupportedShape`] unless overridden.
+    fn sequence<READER: SequenceReader<LEAF>>(self, _: READER) -> Result<Self::Value, Self::Error> {
+        Err(UnsupportedShape.into())
+    }
+
+    /// A record, such as one row. Read its fields with an [`EntryVisitor`],
+    /// through [`MapReader::read_entries`].
+    ///
+    /// # Errors
+    ///
+    /// Refuses with [`UnsupportedShape`] unless overridden.
+    fn map<READER: MapReader<LEAF>>(self, _: READER) -> Result<Self::Value, Self::Error> {
+        Err(UnsupportedShape.into())
+    }
+}
+
+/// Builds the stored form of one encrypted value from its parts.
+///
+/// One encrypted value is one [`Encrypted`](crate::output::Encrypted): a
+/// sealed email with its equality term and its tenant label, for example.
+/// Its parts are the leaf of its ciphertext, its path, its labels, and its
+/// terms. A [`Visitor`] passes an `OutputVisitor` to
+/// [`OutputsReader::read_outputs`] in [`Visitor::encrypted`]. Each part
+/// then goes to one method, in the order that `read_outputs` gives.
+///
+/// | Trait | Implement it to | It is given |
+/// |---|---|---|
+/// | [`Visitor`] | build the stored form of a whole output | each shape: an encrypted value, a sequence, or a record |
+/// | `OutputVisitor` | build the stored form of one encrypted value | the parts of that value: the leaf of its ciphertext, its path, its labels, and its terms |
+/// | [`EntryVisitor`] | read the fields of one record | each field: its key and its shape |
+///
+/// One generic method takes every kind of label, and one takes every kind
+/// of term. So a new kind needs no change to this trait.
+///
+/// The labels, the terms, and the path are not encrypted, and nothing here
+/// authenticates them. Only the ciphertext is authenticated.
+///
+/// ```
+/// use recipher_aead::output::{
+///     list, Encrypted, HList, IntoLeaf, Label, OutputVisitor, OutputsReader, Path, Reader, Term,
+///     UnsupportedShape, Visitor,
+/// };
+///
+/// /// The sealed bytes of one value. It is its own leaf.
+/// #[derive(Debug, PartialEq)]
+/// struct Sealed(&'static str);
+///
+/// impl IntoLeaf for Sealed {
+///     type Leaf = Sealed;
+///
+///     fn into_leaf(self) -> Sealed {
+///         self
+///     }
+/// }
+///
+/// struct TenantId(u64);
+///
+/// impl Label for TenantId {
+///     const KEY: &'static str = "tenant_id";
+///     type Value = u64;
+///
+///     fn value(&self) -> &u64 {
+///         &self.0
+///     }
+/// }
+///
+/// /// Stores one encrypted value as its labels, each as its key and the JSON
+/// /// of its value.
+/// struct Labels;
+///
+/// impl Visitor<Sealed> for Labels {
+///     type Value = Vec<String>;
+///     type Error = UnsupportedShape;
+///
+///     fn encrypted<READER: OutputsReader<Sealed>>(self, reader: READER) -> Result<Vec<String>, UnsupportedShape> {
+///         Ok(reader.read_outputs(Written(Vec::new()))?.0)
+///     }
+/// }
+///
+/// struct Written(Vec<String>);
+///
+/// impl OutputVisitor<Sealed> for Written {
+///     type Error = UnsupportedShape;
+///
+///     fn ciphertext(self, _: Sealed) -> Result<Self, UnsupportedShape> {
+///         Ok(self)
+///     }
+///     fn path(self, _: Path) -> Result<Self, UnsupportedShape> {
+///         Ok(self)
+///     }
+///     fn label<LABEL: Label>(mut self, label: &LABEL) -> Result<Self, UnsupportedShape> {
+///         let value = serde_json::to_string(label.value()).map_err(|_| UnsupportedShape)?;
+///         self.0.push(format!("{}={value}", LABEL::KEY));
+///         Ok(self)
+///     }
+///     fn term<TERM: Term>(self, _: TERM) -> Result<Self, UnsupportedShape> {
+///         Ok(self)
+///     }
+/// }
+///
+/// let email: Encrypted<Sealed, HList![], HList![TenantId]> =
+///     Encrypted::from_parts(Sealed("ciphertext"), Path::empty(), list![], list![TenantId(42)]);
+/// assert_eq!(email.read(Labels), Ok(vec!["tenant_id=42".to_owned()]), "the label should be written");
+/// ```
+pub trait OutputVisitor<LEAF>: Sized {
+    /// The error of this visitor.
+    type Error;
+
+    /// The ciphertext of the encrypted value as its leaf: the sealed bytes
+    /// of this value, without the type of its plaintext.
+    ///
+    /// # Errors
+    ///
+    /// Returns the visitor's error when it refuses the ciphertext.
+    fn ciphertext(self, ciphertext: LEAF) -> Result<Self, Self::Error>;
+
+    /// The full labelled path of the encrypted value, such as `users`,
+    /// `email`. The segments of each enclosing
+    /// [`UnderContext`](crate::output::UnderContext) come first, outermost
+    /// first, and then the segments of the value itself.
+    ///
+    /// The visitor owns the path, so it can keep the path in the stored
+    /// form with no copy. Each segment follows the rule of a
+    /// [`PathSegment`](crate::output::PathSegment).
+    ///
+    /// Not called when the path has no segment.
+    ///
+    /// # Errors
+    ///
+    /// Returns the visitor's error when it refuses the path.
+    fn path(self, path: Path) -> Result<Self, Self::Error>;
+
+    /// One label, of any kind. Called for each label of each enclosing
+    /// [`UnderContext`](crate::output::UnderContext), outermost first. Then
+    /// called for each label of the encrypted value, in the order of its
+    /// list.
+    ///
+    /// The label is borrowed, because one label of an `UnderContext`
+    /// applies to many encrypted values.
+    ///
+    /// # Errors
+    ///
+    /// Returns the visitor's error when it refuses the label.
+    fn label<LABEL: Label>(self, label: &LABEL) -> Result<Self, Self::Error>;
+
+    /// One term, of any kind. Called for each term of the encrypted value,
+    /// in the order of its list.
+    ///
+    /// Inside this method the only fact about `TERM` is that it is a
+    /// [`Term`]. A visitor that stores a kind it names gets the real type
+    /// with [`Term::downcast`], and refuses or tries another kind when that
+    /// fails. A visitor that names no kind writes the term as `TERM::KEY`
+    /// and [`Term::into_bytes`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the visitor's error when it refuses the term, such as a
+    /// kind of term that it does not store.
+    fn term<TERM: Term>(self, term: TERM) -> Result<Self, Self::Error>;
+}
+
+/// Reads the fields of one record, one field at a time.
+///
+/// A record is a [`Map`](crate::output::Map), such as one row of a table. A
+/// [`Visitor`] passes an `EntryVisitor` to [`MapReader::read_entries`] in
+/// [`Visitor::map`]. Each field then goes to [`entry`](EntryVisitor::entry),
+/// with its key. The shape of the field is read with another visitor.
+///
+/// | Trait | Implement it to | It is given |
+/// |---|---|---|
+/// | [`Visitor`] | build the stored form of a whole output | each shape: an encrypted value, a sequence, or a record |
+/// | [`OutputVisitor`] | build the stored form of one encrypted value | the parts of that value: the leaf of its ciphertext, its path, its labels, and its terms |
+/// | `EntryVisitor` | read the fields of one record | each field: its key and its shape |
+///
+/// ```
+/// use recipher_aead::output::{
+///     list, Encrypted, Entry, EntryVisitor, IntoLeaf, Map, MapReader, OutputsReader, Path, Reader,
+///     SequenceReader, UnsupportedShape, Visitor,
+/// };
+///
+/// /// The sealed bytes of one value. It is its own leaf.
+/// #[derive(Debug, PartialEq)]
+/// struct Sealed(&'static str);
+///
+/// impl IntoLeaf for Sealed {
+///     type Leaf = Sealed;
+///
+///     fn into_leaf(self) -> Sealed {
+///         self
+///     }
+/// }
+///
+/// /// Names the shape of a field.
+/// struct ShapeName;
+///
+/// impl Visitor<Sealed> for ShapeName {
+///     type Value = &'static str;
+///     type Error = UnsupportedShape;
+///
+///     fn encrypted<READER: OutputsReader<Sealed>>(self, _: READER) -> Result<&'static str, UnsupportedShape> {
+///         Ok("encrypted value")
+///     }
+///
+///     fn sequence<READER: SequenceReader<Sealed>>(self, _: READER) -> Result<&'static str, UnsupportedShape> {
+///         Ok("sequence")
+///     }
+/// }
+///
+/// /// Lists the fields of a record, each with the shape of its value.
+/// struct Fields(Vec<(String, &'static str)>);
+///
+/// impl EntryVisitor<Sealed> for Fields {
+///     type Error = UnsupportedShape;
+///
+///     fn entry<READER: Reader<Sealed>>(mut self, key: &str, field: READER) -> Result<Self, UnsupportedShape> {
+///         self.0.push((key.to_owned(), field.read(ShapeName)?));
+///         Ok(self)
+///     }
+/// }
+///
+/// struct Record;
+///
+/// impl Visitor<Sealed> for Record {
+///     type Value = Vec<(String, &'static str)>;
+///     type Error = UnsupportedShape;
+///
+///     fn map<READER: MapReader<Sealed>>(self, record: READER) -> Result<Self::Value, UnsupportedShape> {
+///         Ok(record.read_entries(Fields(Vec::new()))?.0)
+///     }
+/// }
+///
+/// let user = Map::new(list![
+///     Entry::new("email", Encrypted::from_parts(Sealed("ada"), Path::empty(), list![], list![])),
+///     Entry::new("tags", Vec::<Encrypted<Sealed>>::new()),
+/// ]);
+/// assert_eq!(
+///     user.read(Record),
+///     Ok(vec![("email".to_owned(), "encrypted value"), ("tags".to_owned(), "sequence")]),
+///     "each field should be given with its key, in the order of the record",
+/// );
+/// ```
+pub trait EntryVisitor<LEAF>: Sized {
+    /// The error of this visitor.
+    type Error;
+
+    /// One field of the record: its key, and a [`Reader`] of its shape.
+    /// Read the shape with any [`Visitor`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the visitor's error when it refuses the field.
+    fn entry<READER: Reader<LEAF>>(self, key: &str, field: READER) -> Result<Self, Self::Error>;
+}

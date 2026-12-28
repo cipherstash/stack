@@ -15,9 +15,10 @@
 //!   decoder counts it, so every ciphertext planned here can be read back.
 //!
 //! A refusal is a [`Refusal`]: the rule, and the
-//! [`Path`](crate::plaintext::Path) to the node that broke it. Each child
-//! sink holds only a borrow of its parent's place and its own index or
-//! key, so the path is built only when a value is refused.
+//! [`Location`](crate::plaintext::Location) of the part of the value
+//! that broke it. Each child sink holds only a borrow of its parent's location,
+//! and its own index or key. So the location is built only when a value is
+//! refused.
 //!
 //! The sink holds no context and never calls a cipher. It stages the value
 //! as a tree of [`Plaintext`] leaves, and [`Node::seal`] seals them
@@ -82,7 +83,7 @@ fn settle(settle: Settle<'_>, node: &Node<Plaintext>) {
 }
 
 /// An element slot in a parent sequence: the parent's items, this
-/// element's hold on the parent's rules, and the parent's place.
+/// element's hold on the parent's rules, and the parent's location.
 pub struct Push<'s> {
     items: &'s mut Vec<Node<Plaintext>>,
     settle: Settle<'s>,
@@ -105,7 +106,7 @@ impl Slot for Push<'_> {
 
 /// An entry slot in a parent map: the parent's entries, this entry's hold
 /// on the parent's rules, which also lends it the key, and the parent's
-/// place.
+/// location.
 pub struct Entry<'s> {
     entries: &'s mut Vec<(String, Node<Plaintext>)>,
     settle: Settle<'s>,

@@ -423,12 +423,12 @@ mod tests {
                 matches!(
                     refusal_of(&refused),
                     Some(refusal::Error::SourceFailed {
-                        place,
+                        location,
                         row: None,
                         ..
-                    }) if place.steps().is_empty()
+                    }) if location.steps().is_empty()
                 ),
-                "one value has no place and no row, got: {refused:?}"
+                "one value has no location and no row, got: {refused:?}"
             );
         }
 
@@ -658,7 +658,7 @@ mod tests {
     }
 
     mod given_a_value_that_is_not_a_sequence {
-        use recipher_aead::plaintext::Path;
+        use recipher_aead::plaintext::Location;
         use recipher_aead::Refusal;
 
         use super::*;
@@ -667,7 +667,7 @@ mod tests {
         fn is_refused_as_not_an_array() {
             let error = stage_error_of(EncryptError::Shape(Refusal::new(
                 Unencryptable::NotASequence,
-                Path::new(Vec::new()),
+                Location::new(Vec::new()),
             )));
             let refused: Result<(), Error> = Err(error);
 
@@ -680,14 +680,17 @@ mod tests {
     }
 
     mod given_a_refusal_of_the_shape_of_a_value {
-        use recipher_aead::plaintext::Path;
+        use recipher_aead::plaintext::Location;
         use recipher_aead::Refusal;
 
         use super::*;
 
         /// The reason and the field of the error for `reason` at `steps`.
         fn refused(reason: Unencryptable, steps: Vec<Step>) -> (Option<Reason>, Option<String>) {
-            let error = stage_error_of(EncryptError::Shape(Refusal::new(reason, Path::new(steps))));
+            let error = stage_error_of(EncryptError::Shape(Refusal::new(
+                reason,
+                Location::new(steps),
+            )));
             let refused: Result<(), Error> = Err(error);
             let refusal = refusal_of(&refused);
             (
@@ -737,7 +740,7 @@ mod tests {
             assert_eq!(
                 refused(Unencryptable::InvalidValue, in_email()),
                 (Some(Reason::Unframeable), Some(String::from("email"))),
-                "the first step of the place is a field, for every reason"
+                "the first step of the location is a field, for every reason"
             );
         }
 
@@ -751,7 +754,7 @@ mod tests {
             assert_eq!(
                 refused(Unencryptable::MissingKey, in_profile),
                 (Some(Reason::FieldMissing), Some(String::from("profile"))),
-                "the field is the first step of the place"
+                "the field is the first step of the location"
             );
         }
 
@@ -760,27 +763,27 @@ mod tests {
             let steps = vec![Step::Key(String::from("tags")), Step::Index(0)];
             let error = stage_error_of(EncryptError::Shape(Refusal::new(
                 Unencryptable::NotAScalar,
-                Path::new(steps.clone()),
+                Location::new(steps.clone()),
             )));
             let refused: Result<(), Error> = Err(error);
 
             assert_eq!(
                 refusal_of(&refused)
-                    .and_then(refusal::Error::place)
-                    .map(Path::steps),
+                    .and_then(refusal::Error::location)
+                    .map(Location::steps),
                 Some(&steps[..]),
-                "the place should be the path of the refusal"
+                "the location should be the steps of the refusal"
             );
         }
     }
 
     mod given_a_walk_that_stopped_in_a_row {
-        use recipher_aead::plaintext::Path;
+        use recipher_aead::plaintext::Location;
         use recipher_aead::Refusal;
 
         use super::*;
 
-        /// The row, the field, and the steps of the place of the error
+        /// The row, the field, and the steps of the location of the error
         /// for `error`, when `batch` says whether the call read a batch.
         fn placed(error: WalkError, batch: bool) -> (Option<usize>, Option<String>, Vec<Step>) {
             let error = match batch {
@@ -793,14 +796,14 @@ mod tests {
                 refusal.and_then(refusal::Error::row),
                 refusal.and_then(refusal::Error::field).map(str::to_owned),
                 refusal
-                    .and_then(refusal::Error::place)
-                    .map(|place| place.steps().to_vec())
+                    .and_then(refusal::Error::location)
+                    .map(|location| location.steps().to_vec())
                     .unwrap_or_default(),
             )
         }
 
         fn shape(reason: Unencryptable, steps: Vec<Step>) -> WalkError {
-            EncryptError::Shape(Refusal::new(reason, Path::new(steps)))
+            EncryptError::Shape(Refusal::new(reason, Location::new(steps)))
         }
 
         #[test]
@@ -842,7 +845,7 @@ mod tests {
                     Some(String::from("tags")),
                     vec![Step::Key(String::from("tags")), Step::Index(0)]
                 ),
-                "the place should start inside the row"
+                "the location should start inside the row"
             );
         }
 
@@ -865,7 +868,7 @@ mod tests {
                     false
                 ),
                 (None, None, vec![Step::Index(2)]),
-                "a walk of one value has no row to name, so the element stays in the place"
+                "a walk of one value has no row to name, so the element stays in the location"
             );
         }
     }

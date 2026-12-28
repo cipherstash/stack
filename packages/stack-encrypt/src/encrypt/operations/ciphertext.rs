@@ -1,8 +1,7 @@
 //! The [`ciphertext()`] operation.
 
 use recipher_aead::plaintext::{
-    Checked, FixedType, Logical, Path as PlacePath, Physical, ScalarOrNullOnly, Sink, TakesNull,
-    TakesScalar,
+    Checked, FixedType, Location, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
 };
 use recipher_aead::{
     Decrypt, EncryptError, EncryptSink, Plaintext, Refusal, ScalarOrNull, Unencryptable,
@@ -50,7 +49,7 @@ pub struct Ciphertext;
 /// [`sequence()`](crate::encrypt::sequence()). To encrypt a value with
 /// named fields, use [`record()`](crate::encrypt::record()).
 ///
-/// A value of another shape is refused in one of these places:
+/// A value of another shape is refused in one of these locations:
 ///
 /// | Where the value is | When it is refused |
 /// |---|---|
@@ -129,7 +128,7 @@ impl CiphertextStaged {
 pub(crate) fn not_a_scalar() -> WalkError {
     EncryptError::Shape(Refusal::new(
         Unencryptable::NotAScalar,
-        PlacePath::new(Vec::new()),
+        Location::new(Vec::new()),
     ))
 }
 
@@ -139,7 +138,7 @@ pub(crate) fn not_a_scalar() -> WalkError {
 pub(crate) fn wrong_type() -> WalkError {
     EncryptError::Shape(Refusal::new(
         Unencryptable::WrongType,
-        PlacePath::new(Vec::new()),
+        Location::new(Vec::new()),
     ))
 }
 

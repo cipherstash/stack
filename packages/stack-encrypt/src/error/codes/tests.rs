@@ -200,7 +200,7 @@ fn every_variant() -> Vec<Row> {
 #[cfg(feature = "dynamic")]
 fn dynamic_variants() -> Vec<Row> {
     use crate::dynamic::{Error, Found, Reason, TargetError, ValueKind};
-    use crate::error::refusal::{Path, Step};
+    use crate::error::refusal::{Location, Step};
     use crate::target::IndexSpec;
     let name = || "email".to_string();
     let target = || "TextEq".to_string();
@@ -216,12 +216,12 @@ fn dynamic_variants() -> Vec<Row> {
         Error::Source { .. } => Error::bad_source(Reason::FieldMissing),
         Error::Value { .. } => Error::bad_value(Reason::NotAScalar, Found::Null),
         Error::SourceFailed { .. } => Error::SourceFailed {
-            place: Path::new(vec![Step::Key(name())]),
+            location: Location::new(vec![Step::Key(name())]),
             row: None,
             cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
         },
         Error::IndexRefused { .. } => Error::IndexRefused {
-            place: Path::new(vec![Step::Key(name())]),
+            location: Location::new(vec![Step::Key(name())]),
             row: None,
             cause: TermError::OreBlockTooLong,
         },
@@ -377,10 +377,10 @@ fn code_and_help(error: &dyn Diagnostic) -> (Option<String>, Option<String>) {
 /// same, through `Input`.
 #[test]
 fn an_index_refusal_reports_the_code_and_help_of_its_cause() {
-    use crate::error::refusal::{self, Path, Step};
+    use crate::error::refusal::{self, Location, Step};
 
     let refused = refusal::Error::IndexRefused {
-        place: Path::new(vec![Step::Key(String::from("tags")), Step::Index(1)]),
+        location: Location::new(vec![Step::Key(String::from("tags")), Step::Index(1)]),
         row: None,
         cause: TermError::OreBlockTooLong,
     };
@@ -415,10 +415,10 @@ fn an_index_refusal_reports_the_code_and_help_of_its_cause() {
             "    Caused by: the value is too long for a block ORE term: it is longer than 1023 \
              bytes, text counted by its fold",
             "diagnostic help: The cause says why the index has no term for the value. The \
-             place names the field and each element on the way to the value.",
+             location names the field and each element on the way to the value.",
             "diagnostic code: stack_encrypt::index_refused",
         ],
-        "the report should name the place, the cause, the help, and the code"
+        "the report should name the location, the cause, the help, and the code"
     );
 }
 
@@ -622,7 +622,7 @@ fn every_payload() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
 #[cfg(feature = "dynamic")]
 fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> {
     use crate::dynamic::{Error, Reason, TargetError, ValueKind};
-    use crate::error::refusal::{Path, Step};
+    use crate::error::refusal::{Location, Step};
     use crate::target::IndexSpec;
     use serde_json::json;
     let name = || "email".to_string();
@@ -665,38 +665,38 @@ fn dynamic_payloads() -> Vec<(Box<dyn crate::ErrorPayload>, serde_json::Value)> 
         ),
         (
             Box::new(Error::SourceFailed {
-                place: Path::new(vec![Step::Key(name())]),
+                location: Location::new(vec![Step::Key(name())]),
                 row: Some(0),
                 cause: recipher_aead::plaintext::SourceError::msg("getter threw"),
             }),
-            json!({ "field": "email", "place": ["email"], "reason": "source_failed", "row": 0 }),
+            json!({ "field": "email", "location": ["email"], "reason": "source_failed", "row": 0 }),
         ),
         (
-            // The code of the cause, then the place and the row.
+            // The code of the cause, then the location and the row.
             Box::new(Error::IndexRefused {
-                place: Path::new(vec![Step::Key(String::from("tags")), Step::Index(1)]),
+                location: Location::new(vec![Step::Key(String::from("tags")), Step::Index(1)]),
                 row: Some(2),
                 cause: TermError::OreBlockTooLong,
             }),
             json!({
                 "cause": "stack_encrypt::ore_block_too_long",
                 "field": "tags",
-                "place": ["tags", 1],
+                "location": ["tags", 1],
                 "row": 2
             }),
         ),
         (
             // A field is a string. An element is an integer.
             Box::new(Error::Source {
-                place: Path::new(vec![Step::Key(String::from("tags")), Step::Index(0)]),
+                location: Location::new(vec![Step::Key(String::from("tags")), Step::Index(0)]),
                 row: Some(3),
                 reason: Reason::NotAScalar,
                 found: None,
             }),
-            json!({ "field": "tags", "place": ["tags", 0], "reason": "not_a_scalar", "row": 3 }),
+            json!({ "field": "tags", "location": ["tags", 0], "reason": "not_a_scalar", "row": 3 }),
         ),
         (
-            // A place with no steps is left out.
+            // A location with no steps is left out.
             Box::new(Error::bad_source(Reason::Unframeable)),
             json!({ "reason": "unframeable" }),
         ),

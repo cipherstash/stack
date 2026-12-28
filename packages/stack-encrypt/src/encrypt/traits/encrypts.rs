@@ -1,6 +1,6 @@
 //! The [`Encrypts`] trait.
 
-use recipher_aead::plaintext::{Path, Sink as _, SourceError, Step};
+use recipher_aead::plaintext::{Location, Sink as _, SourceError, Step};
 use recipher_aead::{EncryptError, Unencryptable};
 
 use crate::encrypt::{EncryptFold, WalkError};
@@ -189,9 +189,9 @@ pub trait Encrypts<V>: EncryptFold {
     ///
     /// The refusal of the walk: the value's own error, or the reason that
     /// the sink refuses the value for. A refusal for a reason has the
-    /// place of the refused value: each field and each element from the
+    /// location of the refused value: each field and each element from the
     /// root. For a [`sequence()`](crate::encrypt::sequence()), the first
-    /// step of the place is the row that the walk stopped in. A
+    /// step of the location is the row that the walk stopped in. A
     /// declaration that is refused itself, such as a record whose fields
     /// repeat a name, is refused before the walk. The value is then wiped,
     /// as a walk wipes it.
@@ -214,7 +214,7 @@ pub struct StageError(Refused);
 #[derive(Debug)]
 enum Refused {
     /// The walk refused the value. When the walk read a batch, the first
-    /// step of the place of a refusal is the row.
+    /// step of the location of a refusal is the row.
     Walk { error: WalkError, batch: bool },
     /// The declaration was refused before the value was walked, such as a
     /// record whose fields repeat a name.
@@ -231,7 +231,7 @@ impl StageError {
     }
 
     /// The refusal `error`, of a walk that read a batch. The first step of
-    /// the place of a refusal is the row.
+    /// the location of a refusal is the row.
     pub(crate) fn of_batch(error: WalkError) -> Self {
         Self(Refused::Walk { error, batch: true })
     }
@@ -272,30 +272,30 @@ impl From<Unencryptable> for Reason {
     }
 }
 
-/// Where a walk refused a value: the place, and the row of a batch.
-struct Placed {
+/// Where a walk refused a value: the location, and the row of a batch.
+struct Located {
     /// Each field and each element from the root, or from inside the row.
-    place: Path,
+    location: Location,
     /// The row of a batch, counted from 0.
     row: Option<usize>,
 }
 
-impl Placed {
-    /// The place of a refusal whose path is `path`. When the walk read a
-    /// batch, the first step of the path is the row, and the place starts
-    /// after it.
-    fn of(path: Path, batch: bool) -> Self {
-        let mut place = Vec::from(path);
-        let row = match place.first() {
+impl Located {
+    /// The location of a refusal at `walked`, the location in what the walk
+    /// read. When the walk read a batch, the first step of `walked` is the
+    /// row, and the location starts after it.
+    fn of(walked: Location, batch: bool) -> Self {
+        let mut location = Vec::from(walked);
+        let row = match location.first() {
             Some(&Step::Index(row)) if batch => {
-                // The first step is the row, and not a step of the place.
-                drop(place.remove(0));
+                // The first step is the row, and not a step of the location.
+                drop(location.remove(0));
                 Some(row)
             }
             _ => None,
         };
         Self {
-            place: Path::new(place),
+            location: Location::new(location),
             row,
         }
     }
@@ -304,9 +304,9 @@ impl Placed {
 /// The refusal of a walk, as the refusal that a record described as data
 /// gives for the same value.
 ///
-/// A refusal names the place of the refused value: each field and each
+/// A refusal names the location of the refused value: each field and each
 /// element from the root. When the walk read a batch, the first step of
-/// the place is the row, and the place starts after it.
+/// the location is the row, and the location starts after it.
 ///
 /// | The error of the walk | The refusal |
 /// |---|---|
@@ -314,8 +314,8 @@ impl Placed {
 /// | An index's [`TermError`] ([`TermError::into_walk_error`]) | [`IndexRefused`](refusal::Error::IndexRefused), with the `TermError` |
 /// | Any other error of the source | [`SourceFailed`](refusal::Error::SourceFailed) |
 ///
-/// A value's own error names no place and no row. That error comes from
-/// the value, and does not pass the sinks that name a place.
+/// A value's own error names no location and no row. That error comes from
+/// the value, and does not pass the sinks that name a location.
 ///
 /// Hidden from the docs: code outside this crate cannot name
 /// `StageError`.
@@ -329,25 +329,29 @@ impl From<StageError> for refusal::Error {
         match error {
             EncryptError::Source(cause) => match cause.downcast::<TermError>() {
                 Ok((term, path)) => {
-                    let Placed { place, row } = Placed::of(path, batch);
+                    let Located { location, row } = Located::of(path, batch);
                     refusal::Error::IndexRefused {
-                        place,
+                        location,
                         row,
                         cause: term,
                     }
                 }
                 // The refusal keeps the cause, path and all, and names its
-                // place beside it.
+                // location beside it.
                 Err(cause) => {
-                    let Placed { place, row } = Placed::of(cause.path().clone(), batch);
-                    refusal::Error::SourceFailed { place, row, cause }
+                    let Located { location, row } = Located::of(cause.location().clone(), batch);
+                    refusal::Error::SourceFailed {
+                        location,
+                        row,
+                        cause,
+                    }
                 }
             },
             EncryptError::Shape(shape) => {
                 let reason = shape.reason().into();
-                let Placed { place, row } = Placed::of(shape.into_path(), batch);
+                let Located { location, row } = Located::of(shape.into_location(), batch);
                 refusal::Error::Source {
-                    place,
+                    location,
                     row,
                     reason,
                     found: None,
@@ -361,7 +365,7 @@ impl From<StageError> for refusal::Error {
 
 /// The refusal of a walk, as the crate's error: the refusal that a record
 /// described as data gives for the same value. So an index's refusal is an
-/// [`Error::Input`] that names the place of the value.
+/// [`Error::Input`] that names the location of the value.
 ///
 /// Hidden from the docs: code outside this crate cannot name
 /// `StageError`.
@@ -375,7 +379,7 @@ impl From<StageError> for Error {
 impl TermError {
     /// This refusal of a value by an index, as the error that stops the
     /// walk of the value. On its way out, each field and each element puts
-    /// its step in front of the place of the error.
+    /// its step in front of the location of the error.
     pub(crate) fn into_walk_error(self) -> WalkError {
         EncryptError::Source(SourceError::new(self))
     }
@@ -413,16 +417,16 @@ mod tests {
 
         #[test]
         fn gives_the_reason_field_type_at_the_place_of_the_value() {
-            let place = Path::new(vec![Step::Key("born".to_owned())]);
-            let walk = EncryptError::Shape(Refusal::new(Unencryptable::WrongType, place));
+            let location = Location::new(vec![Step::Key("born".to_owned())]);
+            let walk = EncryptError::Shape(Refusal::new(Unencryptable::WrongType, location));
 
             let refused = refusal::Error::from(StageError::of(walk));
 
             assert_eq!(
-                (refused.reason(), refused.place().cloned()),
+                (refused.reason(), refused.location().cloned()),
                 (
                     Some(Reason::FieldType),
-                    Some(Path::new(vec![Step::Key("born".to_owned())]))
+                    Some(Location::new(vec![Step::Key("born".to_owned())]))
                 ),
                 "a value of a type that the sink does not take should be refused as the wrong type of its field"
             );

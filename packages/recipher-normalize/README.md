@@ -80,7 +80,7 @@ secure path should be the easy one, and dropping it is an explicit act.
 ## A whole value, beside encryption
 
 [`Terms`] is a sink that collects one [`Term`] per indexable scalar, with
-the path to it. Teed with the encrypting sink it sees the same walk, so
+its location in the value. Teed with the encrypting sink it sees the same walk, so
 the terms are complete before any cipher call:
 
 ```rust
@@ -108,7 +108,7 @@ user.insert("name", "Ada");
 
 let (ciphertext, terms) = encrypt_with_terms(user, &cipher, "users/v1")?;
 assert_eq!(terms.len(), 2);
-assert_eq!(terms[0].path.steps(), [Step::Key("email".into())]);
+assert_eq!(terms[0].location.steps(), [Step::Key("email".into())]);
 assert_eq!(terms[0].normalized.domain, domain::TEXT);
 # Ok::<(), recipher_aead::EncryptError<core::convert::Infallible>>(())
 ```
@@ -117,7 +117,7 @@ assert_eq!(terms[0].normalized.domain, domain::TEXT);
 terms with no encryption in the walk.
 
 `terms` refuses every value encryption refuses, for the same reason and
-at the same path, so an index never holds terms for a value that cannot
+at the same location, so an index never holds terms for a value that cannot
 be stored. It keeps the same shape rules, through the same code: no
 duplicate key, no value nested too deep, every scalar valid for its
 logical type, every passthrough framable, and something sealed in every
@@ -125,18 +125,18 @@ container with children, even though it seals nothing itself. Read such a
 refusal with `TermsError::refusal`; encryption reports the same one as
 `EncryptError::Shape`.
 
-A null, typed or plain, has its term at its own path. A scalar whose kind
+A null, typed or plain, has its term at its own location. A scalar whose kind
 has no domain (a boolean, an `undefined`) produces no term and does not
 stop the walk; passthrough subtrees get none either. A scalar whose
 *logical type* has no domain, one from a newer client, stops the walk:
 encrypting it with no term and no error would leave an index silently
 incomplete. That refusal and an unassigned code point
 arrive as `EncryptError::Source` carrying a `TermError` (from `terms`, as
-`TermsError::term`), which holds the `NormalizeError` and the path to the
-refused field. Downcast to `TermError`; the `NormalizeError` is also its
+`TermsError::term`). The `TermError` has the `NormalizeError` and the location
+of the refused field. Downcast to `TermError`; the `NormalizeError` is also its
 `source()`, so a reporter that walks the error chain reaches it. The
 message names neither the field nor the value, because map keys can be
-user data; read the path with `TermError::path`.
+user data; read the location with `TermError::location`.
 
 ## Encodings
 

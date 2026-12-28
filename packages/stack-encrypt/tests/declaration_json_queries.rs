@@ -768,7 +768,7 @@ mod given_a_stored_document_deeper_than_the_limit {
         let (reason, steps, cause) = match &refused {
             Some(Error::Input(refusal)) => (
                 refusal.reason(),
-                refusal.place().map(|place| place.steps().len()),
+                refusal.location().map(|location| location.steps().len()),
                 std::error::Error::source(refusal.as_ref()).map(ToString::to_string),
             ),
             other => panic!("expected an input refusal, got: {other:?}"),

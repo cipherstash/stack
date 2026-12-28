@@ -16,9 +16,9 @@ import (
 //   - a field with no value;
 //   - a nil Encryptable on a field with no declared type.
 //
-// Each refusal names its place as the engine does for a record: one step,
+// Each refusal names its location as the engine does for a record: one step,
 // the field.
-func TestSealNamesThePlaceOfARefusalItMakes(t *testing.T) {
+func TestSealNamesTheLocationOfARefusalItMakes(t *testing.T) {
 	c := deterministicClient(t)
 	ctx := context.Background()
 	cipher := c.DefaultKeyset()
@@ -39,8 +39,8 @@ func TestSealNamesThePlaceOfARefusalItMakes(t *testing.T) {
 		if !errors.Is(err, encrypt.ErrEncoding) || !errors.As(err, &d) || d.Reason() != tc.reason || d.Field() != tc.field {
 			t.Fatalf("%s: Seal returned %v; want ErrEncoding with reason %s naming %q", tc.reason, err, tc.reason, tc.field)
 		}
-		if got, want := d.Place(), []encrypt.Step{encrypt.FieldStep(tc.field)}; !slices.Equal(got, want) {
-			t.Errorf("%s: Place() = %v; want %v, the field alone", tc.reason, got, want)
+		if got, want := d.Location(), []encrypt.Step{encrypt.FieldStep(tc.field)}; !slices.Equal(got, want) {
+			t.Errorf("%s: Location() = %v; want %v, the field alone", tc.reason, got, want)
 		}
 	}
 }

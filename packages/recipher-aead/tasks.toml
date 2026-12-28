@@ -51,12 +51,12 @@ run = [
 # wasmtime as the runner. wasmtime is pinned in mise.test.toml, so the task
 # runs cargo under `mise x --env test`.
 #
-# Five tests are skipped. Each runs trybuild, which starts cargo as a child
+# Six tests are skipped. Each runs trybuild, which starts cargo as a child
 # process, and a WASI program cannot start a process. The other runs test
 # them on the host.
 #
 # A wasm32-wasip1 build stops on a panic, so nothing can catch one. The test
-# harness reports the three `should_panic` tests as ignored. The tests in
+# harness reports the four `should_panic` tests as ignored. The tests in
 # `given_a_newtype_whose_drop_impl_panics` catch a panic themselves, so they
 # are compiled only where a panic unwinds (`cfg(panic = "unwind")`).
 ["test:recipher-aead:wasip1"]
@@ -64,5 +64,5 @@ description = "Test recipher-aead on wasm32-wasip1, under wasmtime"
 env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime" }
 run = [
   "rustup target add wasm32-wasip1",
-  "mise x --env test -- cargo test --locked -p recipher-aead --target wasm32-wasip1 -- --skip derive_ui --skip containers_and_options_are_not_scalars --skip containers_are_not_scalar_targets --skip a_shape_impl_beside_transparent_does_not_compile --skip an_impl_of_scalar_or_null_does_not_compile",
+  "mise x --env test -- cargo test --locked -p recipher-aead --target wasm32-wasip1 -- --skip derive_ui --skip containers_and_options_are_not_scalars --skip containers_are_not_scalar_targets --skip a_shape_impl_beside_transparent_does_not_compile --skip an_impl_of_scalar_or_null_does_not_compile --skip an_output_that_breaks_a_rule_does_not_compile",
 ]

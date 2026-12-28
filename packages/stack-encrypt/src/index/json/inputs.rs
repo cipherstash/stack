@@ -222,7 +222,7 @@ pub(crate) fn vars_object(vars: &Value) -> Result<(), Error> {
         return Ok(());
     }
     Err(Error::Source {
-        place: Default::default(),
+        location: Default::default(),
         row: None,
         reason: Reason::JsonVarsNotObject,
         found: Some(json_kind(vars)),

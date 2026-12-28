@@ -346,32 +346,32 @@ func TestRowAndFoundReadARefusedShape(t *testing.T) {
 	}
 }
 
-// Place reads each step of the place from the decoded fields: a field as a
-// string, and an element as an integer in any width. An error with no
-// place, or with a step that is neither, gives nil.
-func TestPlaceReadsEachStep(t *testing.T) {
+// Location reads each step of the location from the decoded fields: a field
+// as a string, and an element as an integer in any width. An error with no
+// location, or with a step that is neither, gives nil.
+func TestLocationReadsEachStep(t *testing.T) {
 	d := &guest.Diagnostic{Fields: map[string]any{
-		"field": "tags",
-		"place": []any{"tags", uint64(0)},
-		"row":   uint64(3),
+		"field":    "tags",
+		"location": []any{"tags", uint64(0)},
+		"row":      uint64(3),
 	}}
 	want := []guest.Step{guest.FieldStep("tags"), guest.ElementStep(0)}
-	if got := d.Place(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Place() = %v; want %v", got, want)
+	if got := d.Location(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Location() = %v; want %v", got, want)
 	}
 	if row, ok := d.Row(); !ok || row != 3 {
-		t.Errorf("Row() = %d, %v; want 3: the row is not a step of the place", row, ok)
+		t.Errorf("Row() = %d, %v; want 3: the row is not a step of the location", row, ok)
 	}
 	for _, position := range []any{int64(2), uint32(2), float64(2)} {
-		d := &guest.Diagnostic{Fields: map[string]any{"place": []any{"tags", position}}}
-		if got := d.Place(); len(got) != 2 || got[1] != guest.ElementStep(2) {
-			t.Errorf("Place() with %#v = %v; want the element [2] second", position, got)
+		d := &guest.Diagnostic{Fields: map[string]any{"location": []any{"tags", position}}}
+		if got := d.Location(); len(got) != 2 || got[1] != guest.ElementStep(2) {
+			t.Errorf("Location() with %#v = %v; want the element [2] second", position, got)
 		}
 	}
 	for _, bad := range []any{nil, "tags", []any{}, []any{"tags", int64(-1)}, []any{true}, []any{"tags", float64(0.5)}} {
-		d := &guest.Diagnostic{Fields: map[string]any{"place": bad}}
-		if got := d.Place(); got != nil {
-			t.Errorf("Place() of %#v = %v; want nil", bad, got)
+		d := &guest.Diagnostic{Fields: map[string]any{"location": bad}}
+		if got := d.Location(); got != nil {
+			t.Errorf("Location() of %#v = %v; want nil", bad, got)
 		}
 	}
 }
@@ -411,7 +411,7 @@ func TestAStepSaysWhetherItIsAFieldOrAnElement(t *testing.T) {
 		t.Error("the element at 0 equals another step; want it to differ")
 	}
 	if got := fmt.Sprint([]guest.Step{guest.FieldStep("tags"), guest.ElementStep(0)}); got != `["tags" [0]]` {
-		t.Errorf("a place prints as %s; want [\"tags\" [0]]", got)
+		t.Errorf("a location prints as %s; want [\"tags\" [0]]", got)
 	}
 }
 

@@ -15,7 +15,7 @@ mod decimal;
 mod scalar;
 mod terms;
 
-pub use recipher_aead::plaintext::{Path, Step};
+pub use recipher_aead::plaintext::{Location, Step};
 pub use scalar::{
     bytes, date, decimal, domain, domain_of, float, integer, normalize, null, text, timestamp,
     uuid, NormalizeError, Normalized,

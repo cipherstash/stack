@@ -59,9 +59,9 @@ impl<E> EncryptError<E> {
     /// This error, from the child at `step` of a container.
     ///
     /// A [`Shape`](Self::Shape) refusal comes back with `step` in front of
-    /// its path ([`Refusal::under`]). So does a [`Source`](Self::Source)
+    /// its location ([`Refusal::under`]). So does a [`Source`](Self::Source)
     /// error ([`SourceError::under`]). A [`Cipher`](Self::Cipher) error
-    /// comes back as it is: it has no path.
+    /// comes back as it is: it has no location.
     pub fn under(self, step: Step) -> Self {
         match self {
             Self::Shape(refusal) => Self::Shape(refusal.under(step)),
@@ -92,8 +92,8 @@ impl<E> Error for EncryptError<E> {
 /// The encrypting sink gives the same reason for the same value. So a
 /// value is refused for one reason, whichever sink refuses it first.
 ///
-/// A frame writer does not know the place of a node in the value. So the
-/// path of the [`Refusal`] is always the root.
+/// A frame writer does not know where in the value it is writing. So the
+/// location of the [`Refusal`] is always the whole value, with no steps.
 impl<E> From<FrameWriteError> for EncryptError<E> {
     fn from(error: FrameWriteError) -> Self {
         let reason = match error {
@@ -238,13 +238,13 @@ mod tests {
             let error = reported(FrameWriteError::DuplicateKey);
 
             let steps = match &error {
-                EncryptError::Shape(refusal) => Some(refusal.path().steps().len()),
+                EncryptError::Shape(refusal) => Some(refusal.location().steps().len()),
                 _ => None,
             };
             assert_eq!(
                 steps,
                 Some(0),
-                "a frame writer has no place, so the path should be the root"
+                "a frame writer has no location, so the location should have no steps"
             );
         }
     }
@@ -271,15 +271,18 @@ mod tests {
 
     mod given_an_error_from_the_child_of_a_container {
         use super::*;
-        use crate::plaintext::Path;
+        use crate::plaintext::Location;
 
         #[test]
-        fn puts_the_step_in_front_of_the_path_of_a_refusal() {
-            let refused: EncryptError<Infallible> =
-                Refusal::new(Unencryptable::NotAScalar, Path::new(vec![Step::Index(0)])).into();
+        fn puts_the_step_in_front_of_the_place_of_a_refusal() {
+            let refused: EncryptError<Infallible> = Refusal::new(
+                Unencryptable::NotAScalar,
+                Location::new(vec![Step::Index(0)]),
+            )
+            .into();
 
             let steps = match refused.under(Step::Key(String::from("tags"))) {
-                EncryptError::Shape(refusal) => Some(refusal.path().steps().to_vec()),
+                EncryptError::Shape(refusal) => Some(refusal.location().steps().to_vec()),
                 _ => None,
             };
             assert_eq!(
@@ -290,14 +293,14 @@ mod tests {
         }
 
         #[test]
-        fn puts_the_step_in_front_of_the_path_of_a_source_error() {
+        fn puts_the_step_in_front_of_the_place_of_a_source_error() {
             let failed: EncryptError<Infallible> = EncryptError::Source(
                 SourceError::msg("the index refused the value").under(Step::Index(0)),
             );
 
             let placed = match failed.under(Step::Key(String::from("tags"))) {
                 EncryptError::Source(cause) => {
-                    Some((cause.to_string(), cause.path().steps().to_vec()))
+                    Some((cause.to_string(), cause.location().steps().to_vec()))
                 }
                 _ => None,
             };
@@ -320,7 +323,7 @@ mod tests {
                     failed.under(Step::Index(2)),
                     EncryptError::Cipher("key provider unavailable")
                 ),
-                "a cipher error has no path, so it should come back as it is"
+                "a cipher error has no location, so it should come back as it is"
             );
         }
     }

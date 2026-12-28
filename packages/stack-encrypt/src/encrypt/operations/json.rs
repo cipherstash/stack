@@ -3,7 +3,7 @@
 
 use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::plaintext::{
-    FixedType, Float, Int, Logical, MapSink, Path as PlacePath, Physical, SeqSink, Sink, TakesMap,
+    FixedType, Float, Int, Location, Logical, MapSink, Physical, SeqSink, Sink, TakesMap,
     TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::{EncryptError, EncryptMap, EncryptSink, Plaintext, Refusal, Unencryptable};
@@ -145,12 +145,12 @@ use crate::{
 ///   [`Reason::Unframeable`]. The member would be lost, or each later
 ///   element would move up one place.
 ///
-/// The refusal names the place of the field, and not a place in the
+/// The refusal names the location of the field, and not a location in the
 /// document: a key of a document is part of the value.
 ///
 /// The root of the document refuses three more cases, with the errors of
 /// the older code as the cause. Each is a
-/// [`refusal::Error::IndexRefused`] that names the place of the document:
+/// [`refusal::Error::IndexRefused`] that names the location of the document:
 ///
 /// - A `serde_json::Value` or a `JsonPlaintext` given to the call that
 ///   nests too deep, with [`TermError::JsonTooDeep`].
@@ -170,7 +170,7 @@ use crate::{
 /// document is refused before any key is requested. The error depends on
 /// how the value gives the document:
 ///
-/// | The value | The error | The place that the error names |
+/// | The value | The error | The location that the error names |
 /// |---|---|---|
 /// | A `serde_json::Value` or a `JsonPlaintext` given to the call | [`refusal::Error::IndexRefused`], with [`TermError::JsonTooDeep`]. It is read in place, so the sink does not walk it | None: the root of the call |
 /// | A `JsonPlaintext` of more than 127 levels anywhere else: in a field of a record, an element of a sequence, or a struct or a map | [`refusal::Error::SourceFailed`], with [`Reason::SourceFailed`]. The `JsonPlaintext` refuses itself before the sink reads it | None, and no row |
@@ -349,7 +349,7 @@ pub trait Put: Sized {
 ///
 /// The root refuses the whole document, once it is built, for each reason
 /// that its terms would refuse it for ([`JsonOptions::check_document`]).
-/// That refusal stops the walk. So the error names the place of the
+/// That refusal stops the walk. So the error names the location of the
 /// document, and no key is requested for it. A null is refused for
 /// options that the document cannot use, whatever the value.
 #[doc(hidden)]
@@ -440,11 +440,11 @@ impl<'o> DocumentSink<Root<'o>> {
     }
 }
 
-/// The refusal of a value for `reason`. The place is added by each field
-/// and each element on the way out, so the place in the document is not in
+/// The refusal of a value for `reason`. The location is added by each field
+/// and each element on the way out, so the location in the document is not in
 /// it: a key of a document is part of the value.
 fn refused(reason: Unencryptable) -> WalkError {
-    EncryptError::Shape(Refusal::new(reason, PlacePath::new(Vec::new())))
+    EncryptError::Shape(Refusal::new(reason, Location::new(Vec::new())))
 }
 
 /// The JSON number of an integer, or `None` outside the range of 64 bits.
@@ -642,7 +642,7 @@ impl Container {
 ///
 /// It keeps the container inside a `Protected`, and gives each child a
 /// sink that puts the child into it. When the container ends, it is put in
-/// its own place. Each child must put a node before the next child, and
+/// its own location. Each child must put a node before the next child, and
 /// before the end.
 pub struct ContainerSink<P> {
     container: Container,
@@ -804,7 +804,7 @@ impl<V: DocumentValue> Encrypts<V> for JsonTree {
             Err(refused) => {
                 value.discard();
                 Err(StageError::of_declaration(refusal::Error::IndexRefused {
-                    place: PlacePath::default(),
+                    location: Location::default(),
                     row: None,
                     cause: refused,
                 }))

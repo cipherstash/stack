@@ -261,7 +261,7 @@ fn place_of(refused: Option<Error>) -> (Option<Reason>, Option<String>, Vec<Step
             refusal.reason(),
             refusal.field().map(str::to_owned),
             refusal
-                .place()
+                .location()
                 .map(|place| place.steps().to_vec())
                 .unwrap_or_default(),
         ),
@@ -269,14 +269,17 @@ fn place_of(refused: Option<Error>) -> (Option<Reason>, Option<String>, Vec<Step
     }
 }
 
-/// The place, the row, and the cause of `refused`, when an index refused
+/// The location, the row, and the cause of `refused`, when an index refused
 /// a value in the walk. `None` for every other error.
 fn index_refused(refused: Option<Error>) -> Option<(Vec<Step>, Option<usize>, TermError)> {
     match refused {
         Some(Error::Input(refusal)) => match *refusal {
             refusal::Error::IndexRefused {
-                place, row, cause, ..
-            } => Some((place.steps().to_vec(), row, cause)),
+                location,
+                row,
+                cause,
+                ..
+            } => Some((location.steps().to_vec(), row, cause)),
             _ => None,
         },
         _ => None,

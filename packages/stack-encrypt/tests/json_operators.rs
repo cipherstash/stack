@@ -3162,7 +3162,7 @@ mod compiled_match {
                     Value::Object(payload.clone()),
                     json!({
                         "field": "profile",
-                        "place": ["profile"],
+                        "location": ["profile"],
                         "reason": "json_vars_not_object",
                         "found": found
                     }),

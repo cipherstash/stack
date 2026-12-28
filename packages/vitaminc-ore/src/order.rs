@@ -918,7 +918,7 @@ impl Normalize for Order {
 /// the walk (for nulls placed first or last, walk with [`Order::nulls`]
 /// through [`vitaminc_normalize::terms_by`]); a scalar of another kind
 /// than `target`, or one outside it, stops it, and so does a value
-/// encryption would refuse, for the same reason at the same path.
+/// encryption would refuse, for the same reason at the same location.
 /// [`vitaminc_normalize::Terms`] has the rules.
 ///
 /// # Examples
@@ -929,7 +929,7 @@ impl Normalize for Order {
 ///
 /// let scores: Vec<u16> = vec![7, 9];
 /// let found = order_terms(OrderTarget::I32, &scores)?;
-/// assert_eq!(found[1].path.steps(), [Step::Index(1)]);
+/// assert_eq!(found[1].location.steps(), [Step::Index(1)]);
 /// assert_eq!(found[1].normalized.domain(), domain::INT32);
 /// # Ok::<(), vitaminc_ore::TermsError>(())
 /// ```

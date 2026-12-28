@@ -14,6 +14,8 @@
   - `terms`, `terms_by`, `plan_with_terms` and `encrypt_with_terms` do not change.
   - No term and no domain label changes. A value is refused for the same reason at the same path.
 
+- **Breaking:** the re-export `Path` is renamed `Location`, as in `recipher-aead`. `TermError::path` is renamed `TermError::location`, and the field `Term::path` is renamed `Term::location`. A term's location names the scalar that the term belongs to.
+
 ## [0.10.0] - 2026-11-19
 
 ### Index terms

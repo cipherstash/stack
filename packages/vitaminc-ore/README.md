@@ -300,7 +300,7 @@ in a dense domain the group is only the tied extreme.
 ## A whole value
 
 `order_terms` walks a value and collects one sealed term per orderable
-scalar with the path to it, every one encoded as one target, as
+scalar with its location, every one encoded as one target, as
 `vitaminc_normalize::terms` does for equality. It refuses every value
 encryption would refuse, and a scalar that does not fit the target. The
 `Order` normalizer puts the same walk beside any other sink: one pass of
@@ -333,7 +333,7 @@ assert_eq!(equality.len(), order.len());
 A boolean or an `undefined` has no order term and does not stop the
 walk, and nor does a null, unless the normalizer places nulls:
 `Order::new(target).nulls(NullOrder::Last)` gives every null of the walk
-the space's sentinel, at its path, where the equality walk puts the
+the space's sentinel, at its location, where the equality walk puts the
 null's equality term. Anything else without a term stops it: a term
 silently missing from an index is worse than an error. A collected term goes into its
 space with `OrderSpace::encrypt_term`, which refuses a term of another

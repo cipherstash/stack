@@ -11,13 +11,13 @@ help: the trait `DecryptField<_, CallerContext>` is not implemented for `Opaque`
    | ^^^^^^^^^^^^^
    = help: the following other types implement trait `DecryptField<P, Ctx>`:
              `CipherText<SealedValue, PassthroughFrame>` implements `DecryptField<P, Ctx>`
-             `Encrypted<Terms>` implements `DecryptField<P, Ctx>`
              `EncryptedProfile` implements `DecryptField<__P, __Ctx>`
              `EqualityTerm` implements `DecryptField<P, Ctx>`
              `JsonDocument` implements `DecryptField<P, Ctx>`
              `JsonExtracted` implements `DecryptField<P, Ctx>`
              `JsonSubtree` implements `DecryptField<P, Ctx>`
              `MatchTerms<O>` implements `DecryptField<P, Ctx>`
+             `OpeTerm<T>` implements `DecryptField<P, Ctx>`
            and $N others
 
 error[E0277]: the trait bound `Name: FromScalar` is not satisfied

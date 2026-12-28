@@ -681,7 +681,7 @@ pub(crate) fn normalized<T: Encrypt>(value: T) -> Result<Normalized, TermError> 
         // (`vitaminc-normalize` 0.8): every null of a context is one term,
         // so an absent value sealed as a null can be stored beside its term
         // and found by it (#1298).
-        (Some(term), true) if term.path.steps().is_empty() => Ok(term.normalized),
+        (Some(term), true) if term.location.steps().is_empty() => Ok(term.normalized),
         _ => Err(TermError::NoEqualityTerm),
     }
 }

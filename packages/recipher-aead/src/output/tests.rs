@@ -1,0 +1,1466 @@
+//! Tests of the typed output: what a visitor is given, and in which order.
+
+use super::{
+    list, AnyLabel, Concat, Encrypted, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
+    Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError, PathSegment,
+    Reader, SegmentError, SequenceReader, Term, UnderContext, UnsupportedShape, Visitor,
+};
+use std::marker::PhantomData;
+
+/// The leaf of these tests: the sealed bytes of one value, as text.
+#[derive(Debug, Clone, PartialEq)]
+struct Sealed(&'static str);
+
+/// Most tests store the leaf itself as the ciphertext.
+impl IntoLeaf for Sealed {
+    type Leaf = Sealed;
+
+    fn into_leaf(self) -> Sealed {
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct TenantId(u64);
+
+impl Label for TenantId {
+    const KEY: &'static str = "tenant_id";
+    type Value = u64;
+
+    fn value(&self) -> &u64 {
+        &self.0
+    }
+}
+
+/// A label whose value is not sized, to show that `Label::Value` can be.
+#[derive(Debug, Clone, PartialEq)]
+struct Region(&'static str);
+
+impl Label for Region {
+    const KEY: &'static str = "region";
+    type Value = str;
+
+    fn value(&self) -> &str {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct UniqueId(u64);
+
+impl Label for UniqueId {
+    const KEY: &'static str = "unique_id";
+    type Value = u64;
+
+    fn value(&self) -> &u64 {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct EqualityTerm(Vec<u8>);
+
+impl Term for EqualityTerm {
+    const KEY: &'static str = "eq";
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct MatchTerm(Vec<u8>);
+
+impl Term for MatchTerm {
+    const KEY: &'static str = "match";
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+/// A label whose kind is known only when the code runs.
+#[derive(Debug, Clone, PartialEq)]
+enum DynamicLabel {
+    TenantId(TenantId),
+    Region(Region),
+    UniqueId(UniqueId),
+}
+
+impl AnyLabel for DynamicLabel {
+    fn read_label<LEAF, VISITOR: OutputVisitor<LEAF>>(
+        &self,
+        visitor: VISITOR,
+    ) -> Result<VISITOR, VISITOR::Error> {
+        match self {
+            Self::TenantId(label) => visitor.label(label),
+            Self::Region(label) => visitor.label(label),
+            Self::UniqueId(label) => visitor.label(label),
+        }
+    }
+}
+
+/// A term whose kind is known only when the code runs.
+#[derive(Debug, Clone, PartialEq)]
+enum DynamicTerm {
+    Equality(EqualityTerm),
+    Match(MatchTerm),
+    Tagged(Tagged<Eql>),
+}
+
+impl MaybeTerm for DynamicTerm {
+    fn read_term<LEAF, VISITOR: OutputVisitor<LEAF>>(
+        self,
+        visitor: VISITOR,
+    ) -> Result<VISITOR, VISITOR::Error> {
+        match self {
+            Self::Equality(term) => visitor.term(term),
+            Self::Match(term) => visitor.term(term),
+            Self::Tagged(term) => visitor.term(term),
+        }
+    }
+}
+
+/// A kind of term with a type parameter. Each parameter is its own kind.
+#[derive(Debug, Clone, PartialEq)]
+struct Tagged<PARAMETER>(Vec<u8>, PhantomData<PARAMETER>);
+
+impl<PARAMETER> Tagged<PARAMETER> {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self(bytes, PhantomData)
+    }
+
+    /// A method of the real type. Only a downcast reaches it.
+    fn tag_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<PARAMETER: 'static> Term for Tagged<PARAMETER> {
+    const KEY: &'static str = "tagged";
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+/// The parameter of the kind that `Kinds` stores.
+#[derive(Debug, Clone, PartialEq)]
+struct Eql;
+
+/// Another parameter of the same kind.
+#[derive(Debug, Clone, PartialEq)]
+struct Other;
+
+/// The error of the visitors here.
+#[derive(Debug, PartialEq)]
+enum Refused {
+    Shape,
+    Term(&'static str),
+}
+
+impl From<UnsupportedShape> for Refused {
+    fn from(_: UnsupportedShape) -> Self {
+        Self::Shape
+    }
+}
+
+/// Writes down each call that it is given, in order, for every shape.
+/// The log refuses a term of the kind `refuse`.
+#[derive(Clone, Copy, Default)]
+struct Log {
+    refuse: Option<&'static str>,
+}
+
+impl Visitor<Sealed> for Log {
+    type Value = Vec<String>;
+    type Error = Refused;
+
+    fn encrypted<READER: OutputsReader<Sealed>>(
+        self,
+        outputs: READER,
+    ) -> Result<Vec<String>, Refused> {
+        let parts = Parts {
+            calls: Vec::new(),
+            refuse: self.refuse,
+        };
+        Ok(outputs.read_outputs(parts)?.calls)
+    }
+
+    fn sequence<READER: SequenceReader<Sealed>>(
+        self,
+        mut items: READER,
+    ) -> Result<Vec<String>, Refused> {
+        let mut calls = vec!["sequence".to_owned()];
+        while let Some(item) = items.next() {
+            calls.extend(item.read(self)?);
+        }
+        calls.push("end sequence".to_owned());
+        Ok(calls)
+    }
+
+    fn map<READER: MapReader<Sealed>>(self, entries: READER) -> Result<Vec<String>, Refused> {
+        let entries = entries.read_entries(Entries {
+            calls: vec!["map".to_owned()],
+            log: self,
+        })?;
+        let mut calls = entries.calls;
+        calls.push("end map".to_owned());
+        Ok(calls)
+    }
+}
+
+struct Parts {
+    calls: Vec<String>,
+    refuse: Option<&'static str>,
+}
+
+impl OutputVisitor<Sealed> for Parts {
+    type Error = Refused;
+
+    fn ciphertext(mut self, ciphertext: Sealed) -> Result<Self, Refused> {
+        self.calls.push(format!("ciphertext {}", ciphertext.0));
+        Ok(self)
+    }
+
+    fn path(mut self, path: Path) -> Result<Self, Refused> {
+        let segments: Vec<&str> = path.segments().iter().map(PathSegment::as_str).collect();
+        self.calls.push(format!("path {}", segments.join(".")));
+        Ok(self)
+    }
+
+    fn label<LABEL: Label>(mut self, label: &LABEL) -> Result<Self, Refused> {
+        let value = serde_json::to_string(label.value()).expect("a label value writes as JSON");
+        self.calls.push(format!("label {}={value}", LABEL::KEY));
+        Ok(self)
+    }
+
+    fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
+        if self.refuse == Some(TERM::KEY) {
+            return Err(Refused::Term(TERM::KEY));
+        }
+        self.calls
+            .push(format!("term {}={:?}", TERM::KEY, term.into_bytes()));
+        Ok(self)
+    }
+}
+
+struct Entries {
+    calls: Vec<String>,
+    log: Log,
+}
+
+impl EntryVisitor<Sealed> for Entries {
+    type Error = Refused;
+
+    fn entry<READER: Reader<Sealed>>(mut self, key: &str, node: READER) -> Result<Self, Refused> {
+        self.calls.push(format!("entry {key}"));
+        self.calls.extend(node.read(self.log)?);
+        Ok(self)
+    }
+}
+
+/// Takes one value, and refuses every other shape by default.
+struct OnlyEncrypted;
+
+impl Visitor<Sealed> for OnlyEncrypted {
+    type Value = &'static str;
+    type Error = UnsupportedShape;
+
+    fn encrypted<READER: OutputsReader<Sealed>>(
+        self,
+        outputs: READER,
+    ) -> Result<&'static str, UnsupportedShape> {
+        outputs
+            .read_outputs(SealedOnly(None))?
+            .0
+            .ok_or(UnsupportedShape)
+    }
+}
+
+struct SealedOnly(Option<&'static str>);
+
+impl OutputVisitor<Sealed> for SealedOnly {
+    type Error = UnsupportedShape;
+
+    fn ciphertext(self, ciphertext: Sealed) -> Result<Self, UnsupportedShape> {
+        Ok(Self(Some(ciphertext.0)))
+    }
+
+    fn path(self, _: Path) -> Result<Self, UnsupportedShape> {
+        Ok(self)
+    }
+
+    fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, UnsupportedShape> {
+        Ok(self)
+    }
+
+    fn term<TERM: Term>(self, _: TERM) -> Result<Self, UnsupportedShape> {
+        Ok(self)
+    }
+}
+
+/// Implements no method, so it refuses every shape.
+struct Nothing;
+
+impl Visitor<Sealed> for Nothing {
+    type Value = ();
+    type Error = UnsupportedShape;
+}
+
+fn segments(path: &[&'static str]) -> Path {
+    Path::from_texts(path.iter().copied()).expect("each test segment follows the rule")
+}
+
+fn calls(expected: &[&str]) -> Vec<String> {
+    expected.iter().map(|call| (*call).to_owned()).collect()
+}
+
+/// A value with no path, no term, and no label.
+fn bare(ciphertext: &'static str) -> Encrypted<Sealed> {
+    Encrypted::from_parts(Sealed(ciphertext), Path::empty(), HNil, HNil)
+}
+
+type Email = Encrypted<Sealed, HList![EqualityTerm, MatchTerm], HList![UniqueId, Region]>;
+
+fn email() -> Email {
+    Encrypted::from_parts(
+        Sealed("ada"),
+        segments(&["email", "address"]),
+        list![EqualityTerm(vec![1]), MatchTerm(vec![2, 3])],
+        list![UniqueId(7), Region("eu")],
+    )
+}
+
+mod given_one_value {
+    use super::*;
+
+    #[test]
+    fn the_visitor_is_given_the_ciphertext_then_the_path_then_each_label_then_each_term() {
+        assert_eq!(
+            email().read(Log::default()),
+            Ok(calls(&[
+                "ciphertext ada",
+                "path email.address",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+            ])),
+            "the parts should come in the order of the reader, each list in its own order",
+        );
+    }
+
+    #[test]
+    fn a_value_with_no_path_segment_has_no_path_call() {
+        assert_eq!(
+            bare("ada").read(Log::default()),
+            Ok(calls(&["ciphertext ada"])),
+            "a value with no segment should be given only its ciphertext",
+        );
+    }
+
+    #[test]
+    fn a_refused_term_stops_the_reading() {
+        assert_eq!(
+            email().read(Log { refuse: Some("eq") }),
+            Err(Refused::Term("eq")),
+            "the visitor's own error should come back",
+        );
+    }
+
+    #[test]
+    fn the_last_term_can_be_refused() {
+        assert_eq!(
+            email().read(Log {
+                refuse: Some("match")
+            }),
+            Err(Refused::Term("match")),
+            "the error of the last term should come back",
+        );
+    }
+
+    #[test]
+    fn into_parts_gives_back_what_from_parts_was_given() {
+        let (ciphertext, path, terms, labels) = email().into_parts();
+        assert_eq!(ciphertext, Sealed("ada"), "the ciphertext should come back");
+        assert_eq!(
+            path,
+            segments(&["email", "address"]),
+            "the path should come back"
+        );
+        assert_eq!(
+            terms,
+            list![EqualityTerm(vec![1]), MatchTerm(vec![2, 3])],
+            "the terms should come back"
+        );
+        assert_eq!(
+            labels,
+            list![UniqueId(7), Region("eu")],
+            "the labels should come back"
+        );
+    }
+}
+
+mod given_a_label_or_a_term_by_its_type {
+    use super::*;
+
+    #[test]
+    fn each_label_is_found_by_its_type() {
+        let stored = email();
+        let unique: &UniqueId = stored.label();
+        let region: &Region = stored.label();
+        assert_eq!(unique, &UniqueId(7), "the first label should be found");
+        assert_eq!(region, &Region("eu"), "the second label should be found");
+    }
+
+    #[test]
+    fn each_term_is_found_by_its_type() {
+        let stored = email();
+        let equality: &EqualityTerm = stored.term();
+        let matching: &MatchTerm = stored.term();
+        assert_eq!(
+            equality,
+            &EqualityTerm(vec![1]),
+            "the first term should be found"
+        );
+        assert_eq!(
+            matching,
+            &MatchTerm(vec![2, 3]),
+            "the second term should be found"
+        );
+    }
+
+    #[test]
+    fn an_item_deep_in_a_list_is_found() {
+        let items = list![1u8, "two", 3u32, TenantId(4)];
+        let tenant: &TenantId = items.get();
+        let number: &u32 = items.get();
+        assert_eq!(tenant, &TenantId(4), "the last item should be found");
+        assert_eq!(number, &3, "an item in the middle should be found");
+    }
+
+    #[test]
+    fn the_path_is_the_segments_of_the_value() {
+        assert_eq!(
+            email().path(),
+            &segments(&["email", "address"]),
+            "the path should be the value's own segments, in order",
+        );
+    }
+}
+
+mod given_two_levels_of_context {
+    use super::*;
+
+    type Inner = UnderContext<HList![TenantId], Email>;
+
+    fn nested() -> UnderContext<HList![Region], Inner> {
+        UnderContext::new(
+            segments(&["app"]),
+            list![Region("ap")],
+            UnderContext::new(segments(&["users", "row"]), list![TenantId(42)], email()),
+        )
+    }
+
+    #[test]
+    fn the_path_is_outermost_first_then_the_value_s_own() {
+        assert_eq!(
+            nested().read(Log::default()),
+            Ok(calls(&[
+                "ciphertext ada",
+                "path app.users.row.email.address",
+                "label region=\"ap\"",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+            ])),
+            "the parts of the outer context should come first, then the inner, then the value's",
+        );
+    }
+
+    #[test]
+    fn a_context_with_no_path_gives_its_labels() {
+        let stored = UnderContext::new(Path::empty(), list![TenantId(42)], bare("ada"));
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&["ciphertext ada", "label tenant_id=42"])),
+            "a context with labels and no segment should give its labels and no path",
+        );
+    }
+
+    #[test]
+    fn a_context_with_no_label_gives_its_path() {
+        let stored = UnderContext::new(segments(&["users"]), HNil, bare("ada"));
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&["ciphertext ada", "path users"])),
+            "a context with a segment and no label should give its path",
+        );
+    }
+
+    #[test]
+    fn a_context_stores_its_own_parts_once() {
+        let (path, labels, inner) = nested().into_parts();
+        assert_eq!(
+            path,
+            segments(&["app"]),
+            "the outer path should be stored once"
+        );
+        assert_eq!(
+            labels,
+            list![Region("ap")],
+            "the outer label should be stored once"
+        );
+        assert_eq!(
+            inner.path(),
+            &segments(&["users", "row"]),
+            "the inner path should stay inside"
+        );
+        assert_eq!(
+            inner.labels(),
+            &list![TenantId(42)],
+            "the inner label should stay inside"
+        );
+    }
+
+    #[test]
+    fn a_value_taken_out_has_only_its_own_parts() {
+        let (_, _, inner) = nested().into_parts();
+        let (_, _, value) = inner.into_parts();
+        assert_eq!(
+            value.read(Log::default()),
+            email().read(Log::default()),
+            "a value taken out of its contexts should read as the value alone",
+        );
+    }
+}
+
+mod given_a_record_inside_a_sequence_inside_a_context {
+    use super::*;
+
+    type Tags = Vec<Encrypted<Sealed>>;
+    type Row = Map<HList![Entry<Email>, Entry<Tags>]>;
+
+    fn row(tags: Tags) -> Row {
+        Map::new(list![
+            Entry::new("email", email()),
+            Entry::new("tags", tags)
+        ])
+    }
+
+    fn rows() -> UnderContext<HList![TenantId], Vec<Row>> {
+        UnderContext::new(
+            segments(&["users"]),
+            list![TenantId(42)],
+            vec![row(vec![bare("a"), bare("b")]), row(Vec::new())],
+        )
+    }
+
+    #[test]
+    fn each_value_is_given_the_context_that_encloses_the_sequence() {
+        assert_eq!(
+            rows().read(Log::default()),
+            Ok(calls(&[
+                "sequence",
+                "map",
+                "entry email",
+                "ciphertext ada",
+                "path users.email.address",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+                "entry tags",
+                "sequence",
+                "ciphertext a",
+                "path users",
+                "label tenant_id=42",
+                "ciphertext b",
+                "path users",
+                "label tenant_id=42",
+                "end sequence",
+                "end map",
+                "map",
+                "entry email",
+                "ciphertext ada",
+                "path users.email.address",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+                "entry tags",
+                "sequence",
+                "end sequence",
+                "end map",
+                "end sequence",
+            ])),
+            "every value should be given the tenant and the path of the context, in the order of the shapes",
+        );
+    }
+
+    #[test]
+    fn a_record_keeps_its_entries_in_order() {
+        let map = row(Vec::new());
+        assert_eq!(
+            map.entries().0.key(),
+            "email",
+            "the entries should be readable in place"
+        );
+        let HCons(email_entry, HCons(tags_entry, HNil)) = map.into_entries();
+        assert_eq!(
+            email_entry.key(),
+            "email",
+            "the first field should be first"
+        );
+        assert_eq!(
+            tags_entry.key(),
+            "tags",
+            "the second field should be second"
+        );
+        assert_eq!(
+            email_entry.value(),
+            &email(),
+            "the entry should have its value"
+        );
+        assert_eq!(
+            tags_entry.into_parts(),
+            ("tags", Vec::new()),
+            "the entry should give back its key and value"
+        );
+    }
+
+    #[test]
+    fn a_record_alone_is_read_with_no_enclosing_context() {
+        assert_eq!(
+            Map::new(list![Entry::new("tags", vec![bare("a")])]).read(Log::default()),
+            Ok(calls(&[
+                "map",
+                "entry tags",
+                "sequence",
+                "ciphertext a",
+                "end sequence",
+                "end map"
+            ])),
+            "a record with no enclosing context should give no path and no label",
+        );
+    }
+
+    #[test]
+    fn a_refusal_inside_a_record_comes_back() {
+        assert_eq!(
+            rows().read(Log {
+                refuse: Some("match")
+            }),
+            Err(Refused::Term("match")),
+            "an error of a value deep inside should come back from the read",
+        );
+    }
+}
+
+mod given_ciphertexts_that_record_their_plaintext_type {
+    use super::*;
+
+    /// A ciphertext of text: its type records that the plaintext is text.
+    struct TextCiphertext(Sealed);
+
+    impl IntoLeaf for TextCiphertext {
+        type Leaf = Sealed;
+
+        fn into_leaf(self) -> Sealed {
+            self.0
+        }
+    }
+
+    /// A ciphertext of a number: its type records that the plaintext is a
+    /// number.
+    struct NumberCiphertext(Sealed);
+
+    impl IntoLeaf for NumberCiphertext {
+        type Leaf = Sealed;
+
+        fn into_leaf(self) -> Sealed {
+            self.0
+        }
+    }
+
+    type User = Map<
+        HList![
+            Entry<Encrypted<TextCiphertext>>,
+            Entry<Encrypted<NumberCiphertext>>
+        ],
+    >;
+
+    fn user() -> User {
+        Map::new(list![
+            Entry::new(
+                "email",
+                Encrypted::from_parts(
+                    TextCiphertext(Sealed("ada")),
+                    Path::empty(),
+                    list![],
+                    list![]
+                )
+            ),
+            Entry::new(
+                "age",
+                Encrypted::from_parts(
+                    NumberCiphertext(Sealed("36")),
+                    Path::empty(),
+                    list![],
+                    list![]
+                )
+            ),
+        ])
+    }
+
+    /// Counts the encrypted values in any shape, for every leaf type.
+    struct Count;
+
+    impl<LEAF> Visitor<LEAF> for Count {
+        type Value = usize;
+        type Error = UnsupportedShape;
+
+        fn encrypted<READER: OutputsReader<LEAF>>(
+            self,
+            _: READER,
+        ) -> Result<usize, UnsupportedShape> {
+            Ok(1)
+        }
+
+        fn sequence<READER: SequenceReader<LEAF>>(
+            self,
+            mut elements: READER,
+        ) -> Result<usize, UnsupportedShape> {
+            let mut count = 0;
+            while let Some(element) = elements.next() {
+                count += element.read(Count)?;
+            }
+            Ok(count)
+        }
+
+        fn map<READER: MapReader<LEAF>>(self, record: READER) -> Result<usize, UnsupportedShape> {
+            Ok(record.read_entries(Sum(0))?.0)
+        }
+    }
+
+    struct Sum(usize);
+
+    impl<LEAF> EntryVisitor<LEAF> for Sum {
+        type Error = UnsupportedShape;
+
+        fn entry<READER: Reader<LEAF>>(
+            self,
+            _: &str,
+            field: READER,
+        ) -> Result<Self, UnsupportedShape> {
+            Ok(Sum(self.0 + field.read(Count)?))
+        }
+    }
+
+    #[test]
+    fn a_visitor_of_every_leaf_reads_a_record_without_naming_the_leaf() {
+        assert_eq!(
+            user().read(Count),
+            Ok(2),
+            "each field of the record should be counted"
+        );
+    }
+
+    #[test]
+    fn a_visitor_of_every_leaf_reads_a_sequence_without_naming_the_leaf() {
+        let tags = vec![
+            Encrypted::from_parts(TextCiphertext(Sealed("a")), Path::empty(), list![], list![]),
+            Encrypted::from_parts(TextCiphertext(Sealed("b")), Path::empty(), list![], list![]),
+        ];
+        assert_eq!(
+            tags.read(Count),
+            Ok(2),
+            "each element of the sequence should be counted"
+        );
+    }
+
+    #[test]
+    fn one_visitor_reads_fields_of_two_ciphertext_types_with_one_leaf_type() {
+        assert_eq!(
+            user().read(Log::default()),
+            Ok(calls(&[
+                "map",
+                "entry email",
+                "ciphertext ada",
+                "entry age",
+                "ciphertext 36",
+                "end map"
+            ])),
+            "the visitor should be given the leaf of each field, whatever its plaintext type",
+        );
+    }
+}
+
+mod given_a_visitor_of_one_value {
+    use super::*;
+
+    #[test]
+    fn it_reads_one_value() {
+        assert_eq!(
+            bare("ada").read(OnlyEncrypted),
+            Ok("ada"),
+            "one value should be read"
+        );
+    }
+
+    #[test]
+    fn it_reads_one_value_in_a_context_with_labels() {
+        let stored = UnderContext::new(segments(&["users"]), list![TenantId(42)], bare("ada"));
+        assert_eq!(
+            stored.read(OnlyEncrypted),
+            Ok("ada"),
+            "a context should need no method of its own"
+        );
+    }
+
+    #[test]
+    fn it_refuses_a_sequence() {
+        assert_eq!(
+            vec![bare("ada")].read(OnlyEncrypted),
+            Err(UnsupportedShape),
+            "a sequence should be refused by default",
+        );
+    }
+
+    #[test]
+    fn it_refuses_a_map() {
+        assert_eq!(
+            Map::new(list![Entry::new("email", bare("ada"))]).read(OnlyEncrypted),
+            Err(UnsupportedShape),
+            "a map should be refused by default",
+        );
+    }
+
+    #[test]
+    fn it_refuses_a_sequence_in_a_context_with_labels() {
+        let stored = UnderContext::new(Path::empty(), list![TenantId(42)], vec![bare("ada")]);
+        assert_eq!(
+            stored.read(OnlyEncrypted),
+            Err(UnsupportedShape),
+            "a sequence inside a context should be refused by default",
+        );
+    }
+
+    #[test]
+    fn a_visitor_with_no_method_refuses_one_value() {
+        assert_eq!(
+            bare("ada").read(Nothing),
+            Err(UnsupportedShape),
+            "one value should be refused by default",
+        );
+    }
+
+    #[test]
+    fn a_refusal_converts_to_the_visitor_s_error() {
+        assert_eq!(
+            vec![bare("ada")].read(Nothing),
+            Err(UnsupportedShape),
+            "a sequence should be refused by default",
+        );
+        assert_eq!(
+            Refused::from(UnsupportedShape),
+            Refused::Shape,
+            "the refusal should convert to the error of the visitor",
+        );
+    }
+
+    #[test]
+    fn the_refusal_says_what_was_refused() {
+        assert_eq!(
+            UnsupportedShape.to_string(),
+            "destination does not support this encrypted output shape",
+            "the message should say that the shape is not supported",
+        );
+    }
+}
+
+mod given_lists_filled_when_the_code_runs {
+    use super::*;
+
+    type Dynamic = Encrypted<Sealed, Vec<DynamicTerm>, Vec<DynamicLabel>>;
+
+    fn dynamic_email() -> Dynamic {
+        Encrypted::from_parts(
+            Sealed("ada"),
+            segments(&["email", "address"]),
+            vec![
+                DynamicTerm::Equality(EqualityTerm(vec![1])),
+                DynamicTerm::Match(MatchTerm(vec![2, 3])),
+            ],
+            vec![
+                DynamicLabel::UniqueId(UniqueId(7)),
+                DynamicLabel::Region(Region("eu")),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_vec_gives_the_same_calls_as_a_list_of_types() {
+        let from_vec = dynamic_email().read(Log::default());
+        assert_eq!(
+            from_vec,
+            email().read(Log::default()),
+            "a Vec of kinds should give the visitor the same calls as a list of types",
+        );
+        assert_eq!(
+            from_vec.map(|calls| calls.len()),
+            Ok(6),
+            "every part should be given",
+        );
+    }
+
+    #[test]
+    fn a_vec_of_labels_on_a_context_gives_the_same_calls() {
+        let from_vec = UnderContext::new(
+            segments(&["users"]),
+            vec![DynamicLabel::TenantId(TenantId(42))],
+            vec![dynamic_email()],
+        );
+        let from_types =
+            UnderContext::new(segments(&["users"]), list![TenantId(42)], vec![email()]);
+        assert_eq!(
+            from_vec.read(Log::default()),
+            from_types.read(Log::default()),
+            "a context with a Vec of labels should read as one with a list of types",
+        );
+    }
+
+    #[test]
+    fn a_refused_term_in_a_vec_comes_back() {
+        assert_eq!(
+            dynamic_email().read(Log { refuse: Some("eq") }),
+            Err(Refused::Term("eq")),
+            "the visitor's error should come back from a Vec of terms",
+        );
+    }
+
+    #[test]
+    fn a_vec_of_one_kind_of_term_gives_each_term() {
+        let stored: Encrypted<Sealed, Vec<EqualityTerm>> = Encrypted::from_parts(
+            Sealed("ada"),
+            Path::empty(),
+            vec![EqualityTerm(vec![1]), EqualityTerm(vec![2])],
+            HNil,
+        );
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&["ciphertext ada", "term eq=[1]", "term eq=[2]"])),
+            "a Vec of one kind should give each term, in order",
+        );
+    }
+
+    #[test]
+    fn a_vec_of_terms_that_may_be_absent_gives_only_those_present() {
+        let stored: Encrypted<Sealed, Vec<Option<EqualityTerm>>> = Encrypted::from_parts(
+            Sealed("ada"),
+            Path::empty(),
+            vec![None, Some(EqualityTerm(vec![2]))],
+            HNil,
+        );
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&["ciphertext ada", "term eq=[2]"])),
+            "a Vec of Options should give the term of each Some, and nothing for None",
+        );
+    }
+
+    #[test]
+    fn a_vec_of_one_kind_of_label_gives_each_label() {
+        let stored: Encrypted<Sealed, HNil, Vec<Region>> = Encrypted::from_parts(
+            Sealed("ada"),
+            Path::empty(),
+            HNil,
+            vec![Region("eu"), Region("us")],
+        );
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&[
+                "ciphertext ada",
+                "label region=\"eu\"",
+                "label region=\"us\""
+            ])),
+            "a Vec of one kind should give each label, in order",
+        );
+    }
+}
+
+mod given_two_lists {
+    use super::*;
+
+    #[test]
+    fn concat_gives_the_items_of_the_first_then_the_second() {
+        let joined: HList![TenantId, Region, UniqueId] =
+            list![TenantId(1)].concat(list![Region("eu"), UniqueId(2)]);
+        assert_eq!(
+            joined,
+            list![TenantId(1), Region("eu"), UniqueId(2)],
+            "the first list's items should come first",
+        );
+    }
+
+    #[test]
+    fn concat_with_an_empty_list_is_the_other_list() {
+        assert_eq!(
+            HNil.concat(list![TenantId(1)]),
+            list![TenantId(1)],
+            "an empty first list should give the second list",
+        );
+        assert_eq!(
+            list![TenantId(1)].concat(HNil),
+            list![TenantId(1)],
+            "an empty second list should give the first list",
+        );
+    }
+
+    #[test]
+    fn concatenated_labels_are_read_in_order() {
+        let labels = list![TenantId(1)].concat(list![UniqueId(2)]);
+        let stored: Encrypted<Sealed, HNil, HList![TenantId, UniqueId]> =
+            Encrypted::from_parts(Sealed("ada"), Path::empty(), HNil, labels);
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&[
+                "ciphertext ada",
+                "label tenant_id=1",
+                "label unique_id=2"
+            ])),
+            "the labels should be read in the order of the joined list",
+        );
+    }
+}
+
+/// Names each term by its real type: an equality term, a `Tagged<Eql>`,
+/// or another kind by its key.
+struct Kinds;
+
+impl Visitor<Sealed> for Kinds {
+    type Value = Vec<String>;
+    type Error = Refused;
+
+    fn encrypted<READER: OutputsReader<Sealed>>(
+        self,
+        outputs: READER,
+    ) -> Result<Vec<String>, Refused> {
+        Ok(outputs.read_outputs(KindParts(Vec::new()))?.0)
+    }
+}
+
+struct KindParts(Vec<String>);
+
+impl OutputVisitor<Sealed> for KindParts {
+    type Error = Refused;
+
+    fn ciphertext(self, _: Sealed) -> Result<Self, Refused> {
+        Ok(self)
+    }
+
+    fn path(self, _: Path) -> Result<Self, Refused> {
+        Ok(self)
+    }
+
+    fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, Refused> {
+        Ok(self)
+    }
+
+    fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
+        let call = match term.downcast::<EqualityTerm>() {
+            Ok(equality) => format!("equality {:?}", equality.0),
+            Err(term) => match term.downcast::<Tagged<Eql>>() {
+                Ok(tagged) => format!("tagged eql {:?}", tagged.tag_bytes()),
+                Err(_) => format!("other {}", TERM::KEY),
+            },
+        };
+        self.0.push(call);
+        Ok(self)
+    }
+}
+
+mod given_a_term_read_by_its_real_type {
+    use super::*;
+
+    fn expected() -> Vec<String> {
+        calls(&["equality [1]", "tagged eql [5]", "other match"])
+    }
+
+    #[test]
+    fn a_list_of_types_gives_the_real_type() {
+        let terms: HList![EqualityTerm, Tagged<Eql>, MatchTerm] = list![
+            EqualityTerm(vec![1]),
+            Tagged::new(vec![5]),
+            MatchTerm(vec![2])
+        ];
+        let stored = Encrypted::from_parts(Sealed("ada"), Path::empty(), terms, HNil);
+        assert_eq!(
+            stored.read(Kinds),
+            Ok(expected()),
+            "each term should downcast to its own kind and no other",
+        );
+    }
+
+    #[test]
+    fn a_vec_of_an_enum_gives_the_same_real_type() {
+        let stored: Encrypted<Sealed, Vec<DynamicTerm>> = Encrypted::from_parts(
+            Sealed("ada"),
+            Path::empty(),
+            vec![
+                DynamicTerm::Equality(EqualityTerm(vec![1])),
+                DynamicTerm::Tagged(Tagged::new(vec![5])),
+                DynamicTerm::Match(MatchTerm(vec![2])),
+            ],
+            HNil,
+        );
+        assert_eq!(
+            stored.read(Kinds),
+            Ok(expected()),
+            "a term from a Vec should downcast as the same term from a list of types does",
+        );
+    }
+
+    #[test]
+    fn a_kind_with_another_parameter_is_another_kind() {
+        let stored: Encrypted<Sealed, HList![Tagged<Other>]> = Encrypted::from_parts(
+            Sealed("ada"),
+            Path::empty(),
+            list![Tagged::new(vec![5])],
+            HNil,
+        );
+        assert_eq!(
+            stored.read(Kinds),
+            Ok(calls(&["other tagged"])),
+            "Tagged<Other> should not downcast to Tagged<Eql>",
+        );
+    }
+
+    #[test]
+    fn a_term_of_the_kind_asked_for_comes_back_as_that_kind() {
+        assert_eq!(
+            EqualityTerm(vec![1, 2]).downcast::<EqualityTerm>(),
+            Ok(EqualityTerm(vec![1, 2])),
+            "a term should downcast to its own kind",
+        );
+    }
+
+    #[test]
+    fn a_term_of_another_kind_comes_back_unchanged() {
+        assert_eq!(
+            EqualityTerm(vec![1, 2]).downcast::<MatchTerm>(),
+            Err(EqualityTerm(vec![1, 2])),
+            "a term of another kind should come back as it was",
+        );
+    }
+}
+
+mod given_a_term_that_may_be_absent {
+    use super::*;
+
+    type Optional = Encrypted<Sealed, HList![EqualityTerm, Option<MatchTerm>], HNil>;
+
+    fn with_match(matching: Option<MatchTerm>) -> Optional {
+        Encrypted::from_parts(
+            Sealed("ada"),
+            Path::empty(),
+            list![EqualityTerm(vec![1]), matching],
+            HNil,
+        )
+    }
+
+    #[test]
+    fn the_visitor_is_given_the_term_of_some() {
+        assert_eq!(
+            with_match(Some(MatchTerm(vec![2, 3]))).read(Log::default()),
+            Ok(calls(&[
+                "ciphertext ada",
+                "term eq=[1]",
+                "term match=[2, 3]"
+            ])),
+            "the term in Some should be given as its own kind",
+        );
+    }
+
+    #[test]
+    fn the_visitor_is_given_nothing_for_none() {
+        assert_eq!(
+            with_match(None).read(Log::default()),
+            Ok(calls(&["ciphertext ada", "term eq=[1]"])),
+            "None should give the visitor no term, and the other terms as before",
+        );
+    }
+
+    #[test]
+    fn a_refused_term_in_some_comes_back() {
+        assert_eq!(
+            with_match(Some(MatchTerm(vec![2]))).read(Log {
+                refuse: Some("match")
+            }),
+            Err(Refused::Term("match")),
+            "the visitor's error for the term in Some should come back",
+        );
+    }
+
+    #[test]
+    fn none_is_not_given_to_a_visitor_that_refuses_its_kind() {
+        assert_eq!(
+            with_match(None).read(Log {
+                refuse: Some("match")
+            }),
+            Ok(calls(&["ciphertext ada", "term eq=[1]"])),
+            "None should not reach the visitor, so the visitor should not refuse it",
+        );
+    }
+
+    #[test]
+    fn the_item_is_found_by_the_option_type() {
+        let stored = with_match(Some(MatchTerm(vec![2, 3])));
+        let matching: &Option<MatchTerm> = stored.term();
+        assert_eq!(
+            matching,
+            &Some(MatchTerm(vec![2, 3])),
+            "the Option should be found by its type",
+        );
+    }
+
+    #[test]
+    fn the_real_type_of_the_term_in_some_is_given() {
+        let terms: HList![Option<Tagged<Eql>>, Option<Tagged<Eql>>] =
+            list![Some(Tagged::new(vec![5])), None];
+        let stored = Encrypted::from_parts(Sealed("ada"), Path::empty(), terms, HNil);
+        assert_eq!(
+            stored.read(Kinds),
+            Ok(calls(&["tagged eql [5]"])),
+            "the term in Some should downcast to its kind, and None should give nothing",
+        );
+    }
+}
+
+mod given_text_for_a_path_segment {
+    use super::*;
+
+    /// The same cases as the fixture of path segments that Stack Encrypt
+    /// reads, so the rule here is the rule there.
+    const SEGMENTS: [&str; 12] = [
+        "users",
+        "email",
+        "first name",
+        "a b c",
+        "2fa_secret",
+        "a/b",
+        "users (old)",
+        "b64:dXNlcnM",
+        "-1",
+        "café",
+        "名前",
+        "a\u{200b}b",
+    ];
+
+    const NOT_SEGMENTS: [(&str, SegmentError); 17] = [
+        ("", SegmentError::Empty),
+        (" ", SegmentError::LeadingOrTrailingWhitespace),
+        (" name", SegmentError::LeadingOrTrailingWhitespace),
+        ("name ", SegmentError::LeadingOrTrailingWhitespace),
+        ("\tname", SegmentError::ControlCharacter),
+        ("name\n", SegmentError::ControlCharacter),
+        ("a\tb", SegmentError::ControlCharacter),
+        ("a\nb", SegmentError::ControlCharacter),
+        ("a\rb", SegmentError::ControlCharacter),
+        ("a\0b", SegmentError::ControlCharacter),
+        ("\0", SegmentError::ControlCharacter),
+        ("a\u{7f}b", SegmentError::ControlCharacter),
+        ("a\u{85}b", SegmentError::ControlCharacter),
+        ("\u{a0}name", SegmentError::LeadingOrTrailingWhitespace),
+        ("name\u{a0}", SegmentError::LeadingOrTrailingWhitespace),
+        ("\u{3000}name", SegmentError::LeadingOrTrailingWhitespace),
+        ("name\u{2028}", SegmentError::LeadingOrTrailingWhitespace),
+    ];
+
+    /// The rule runs when the program compiles.
+    const USERS_BREAKS: Option<SegmentError> = SegmentError::for_text("users");
+    const USERS: PathSegment = PathSegment::from_static("users");
+
+    #[test]
+    fn a_segment_follows_the_rule() {
+        for text in SEGMENTS {
+            assert_eq!(
+                SegmentError::for_text(text),
+                None,
+                "{text:?} should be a segment"
+            );
+            assert_eq!(
+                PathSegment::from_text(text)
+                    .as_ref()
+                    .map(PathSegment::as_str),
+                Ok(text),
+                "{text:?} should be a segment with its text unchanged"
+            );
+        }
+    }
+
+    #[test]
+    fn text_that_breaks_the_rule_is_refused_with_the_rule() {
+        for (text, why) in NOT_SEGMENTS {
+            assert_eq!(
+                SegmentError::for_text(text),
+                Some(why),
+                "{text:?} should break the rule {why:?}"
+            );
+            assert_eq!(
+                PathSegment::from_text(String::from(text)),
+                Err(why),
+                "{text:?} should be refused with the rule {why:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_control_character_is_what_char_is_control_says() {
+        for found in (0..=0x10FFFF).filter_map(char::from_u32) {
+            let text = format!("a{found}b");
+            assert_eq!(
+                SegmentError::for_text(&text) == Some(SegmentError::ControlCharacter),
+                found.is_control(),
+                "U+{:04X} should be refused as a control character exactly when char::is_control says so",
+                found as u32
+            );
+        }
+    }
+
+    #[test]
+    fn whitespace_at_either_end_is_what_char_is_whitespace_says() {
+        for found in (0..=0x10FFFF)
+            .filter_map(char::from_u32)
+            .filter(|found| !found.is_control())
+        {
+            for text in [format!("{found}b"), format!("a{found}")] {
+                assert_eq!(
+                    SegmentError::for_text(&text) == Some(SegmentError::LeadingOrTrailingWhitespace),
+                    found.is_whitespace(),
+                    "U+{:04X} at an end should be refused as whitespace exactly when char::is_whitespace says so",
+                    found as u32
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_segment_compares_as_its_text() {
+        let users = PathSegment::from_static("users");
+        assert_eq!(
+            users.as_ref(),
+            "users",
+            "a segment should give its text as a str"
+        );
+        assert!(users == *"users", "a segment should equal its text");
+        assert!(users != *"email", "a segment should not equal other text");
+        assert!(
+            users == "users",
+            "a segment should equal a reference to its text"
+        );
+        assert!(
+            users != "email",
+            "a segment should not equal a reference to other text"
+        );
+    }
+
+    #[test]
+    fn a_control_character_is_reported_before_whitespace_at_the_ends() {
+        assert_eq!(
+            SegmentError::for_text(" a\tb "),
+            Some(SegmentError::ControlCharacter),
+            "the control character should be reported, as Stack Encrypt reports it"
+        );
+    }
+
+    #[test]
+    fn the_rule_and_a_segment_can_be_made_when_the_program_compiles() {
+        assert_eq!(USERS_BREAKS, None, "the rule should run in a const item");
+        assert_eq!(USERS, "users", "a const segment should have its text");
+    }
+
+    #[test]
+    #[should_panic(expected = "a path segment begins or ends with whitespace")]
+    fn a_static_segment_that_breaks_the_rule_panics_when_the_program_runs() {
+        let text: &'static str = "email ";
+        let _ = PathSegment::from_static(text);
+    }
+}
+
+mod given_texts_for_a_path {
+    use super::*;
+
+    #[test]
+    fn the_path_reads_back_from_its_text() {
+        let path = segments(&["users", "first name", "email"]);
+        let texts: Vec<String> = path
+            .segments()
+            .iter()
+            .map(|segment| segment.as_str().to_owned())
+            .collect();
+        assert_eq!(
+            Path::from_texts(texts),
+            Ok(path),
+            "the path should read back from its text unchanged"
+        );
+    }
+
+    #[test]
+    fn no_text_is_the_empty_path() {
+        assert_eq!(
+            Path::from_texts(Vec::<String>::new()),
+            Ok(Path::empty()),
+            "no text should be a path with no segment"
+        );
+        assert!(Path::empty().is_empty(), "the empty path should be empty");
+    }
+
+    #[test]
+    fn the_first_text_that_breaks_the_rule_is_refused_with_its_index() {
+        let refused = Path::from_texts(["users", "", "email\n"])
+            .expect_err("an empty segment should be refused");
+        assert_eq!(
+            refused.index(),
+            1,
+            "the index of the first refused text should be given"
+        );
+        assert_eq!(
+            refused.why(),
+            SegmentError::Empty,
+            "the rule that the text breaks should be given"
+        );
+        assert_eq!(
+            refused.to_string(),
+            "segment 1 of the path is refused: a path segment is empty",
+            "the message should name the index and the rule, not the text"
+        );
+    }
+
+    #[test]
+    fn checked_segments_make_a_path_with_no_check() {
+        const EMAIL: PathSegment = PathSegment::from_static("email");
+        let path = Path::from_segments(vec![EMAIL]);
+        assert_eq!(
+            path.into_segments(),
+            vec![EMAIL],
+            "the segments should come back as they were given"
+        );
+    }
+
+    #[test]
+    fn a_refused_first_text_has_the_index_zero() {
+        let refused: PathError =
+            Path::from_texts([" users", "email"]).expect_err("a leading space should be refused");
+        assert_eq!(
+            (refused.index(), refused.why()),
+            (0, SegmentError::LeadingOrTrailingWhitespace),
+            "the first text should be refused at the index zero"
+        );
+    }
+}

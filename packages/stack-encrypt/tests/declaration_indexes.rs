@@ -34,14 +34,17 @@ use zeroize::Zeroize;
 
 const EMAIL: &str = "ada@example.com";
 
-/// The place, the row, and the cause of `refused`, when an index refused
+/// The location, the row, and the cause of `refused`, when an index refused
 /// a value in the walk. `None` for every other error.
 fn index_refused(refused: Option<Error>) -> Option<(Vec<Step>, Option<usize>, TermError)> {
     match refused {
         Some(Error::Input(refusal)) => match *refusal {
             refusal::Error::IndexRefused {
-                place, row, cause, ..
-            } => Some((place.steps().to_vec(), row, cause)),
+                location,
+                row,
+                cause,
+                ..
+            } => Some((location.steps().to_vec(), row, cause)),
             _ => None,
         },
         _ => None,

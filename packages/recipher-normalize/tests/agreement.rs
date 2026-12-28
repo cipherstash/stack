@@ -1,6 +1,6 @@
 //! `terms` and `encrypt_with_terms` agree on every value: each accepts
 //! what the other accepts, with the same terms, and refuses what the other
-//! refuses, for the same reason at the same path. One case per rule
+//! refuses, for the same reason at the same location. One case per rule
 //! encryption keeps, and per refusal of `Terms`'s own.
 
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ impl Cipher for Clear {
     }
 }
 
-/// How a walk ended, with every path written out.
+/// How a walk ended, with every location written out.
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Terms(Vec<String>),
@@ -46,22 +46,22 @@ enum Outcome {
 
 use Outcome::{Shape, Source, Term as NoTerm, Terms};
 
-fn paths(found: &[Term]) -> Outcome {
-    Terms(found.iter().map(|t| render(&t.path)).collect())
+fn locations(found: &[Term]) -> Outcome {
+    Terms(found.iter().map(|t| render(&t.location)).collect())
 }
 
 fn sourced(source: &SourceError) -> Outcome {
     match source.inner().downcast_ref::<TermError>() {
-        Some(term) => NoTerm(term.error(), render(term.path())),
+        Some(term) => NoTerm(term.error(), render(term.location())),
         None => Source(source.to_string()),
     }
 }
 
 fn alone<P: Encrypt>(value: P) -> Outcome {
     match terms(value) {
-        Ok(found) => paths(&found),
+        Ok(found) => locations(&found),
         Err(err) => match err.refusal() {
-            Some(refusal) => Shape(refusal.reason(), render(refusal.path())),
+            Some(refusal) => Shape(refusal.reason(), render(refusal.location())),
             None => sourced(err.source_error()),
         },
     }
@@ -69,8 +69,8 @@ fn alone<P: Encrypt>(value: P) -> Outcome {
 
 fn encrypting<P: Encrypt>(value: P) -> Outcome {
     match encrypt_with_terms(value, &Clear, "ctx") {
-        Ok((_, found)) => paths(&found),
-        Err(EncryptError::Shape(refusal)) => Shape(refusal.reason(), render(refusal.path())),
+        Ok((_, found)) => locations(&found),
+        Err(EncryptError::Shape(refusal)) => Shape(refusal.reason(), render(refusal.location())),
         Err(EncryptError::Source(source)) => sourced(&source),
         Err(other) => panic!("{other:?}"),
     }
@@ -89,7 +89,7 @@ fn shape(reason: Unencryptable, at: &str) -> Outcome {
 
 /// A document whose `users` entry is a sequence of two values, the second
 /// of them `bad`, beside a well-formed `id`, so every refusal below the
-/// root has a path with a key and an index in it.
+/// root has a location with a key and an index in it.
 #[derive(Clone)]
 struct Users<P>(P);
 
@@ -370,7 +370,7 @@ fn both_refuse_a_value_nested_too_deep_at_the_same_node() {
         );
     }
     // A passthrough too deep, or with too much inside it, is refused as a
-    // whole at its own place.
+    // whole at its own location.
     agree(
         || Nest(Kind::Pass, MAX_DEPTH + 1),
         shape(Unencryptable::TooDeep, ""),

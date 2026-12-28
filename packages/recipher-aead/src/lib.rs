@@ -27,6 +27,7 @@ pub mod decrypt;
 pub mod encrypt;
 pub mod frame;
 pub mod leaf;
+pub mod output;
 pub mod plaintext;
 pub mod seal;
 // Other crates are built against `shape`, the old path of `encrypt::shape`.
