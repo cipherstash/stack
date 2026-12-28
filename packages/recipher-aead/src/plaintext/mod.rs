@@ -33,12 +33,15 @@ mod checked;
 pub mod depth;
 #[cfg(test)]
 mod encrypt_ref_tests;
+mod field;
 pub mod kinds;
 mod location;
 pub(crate) mod sources;
 mod stored;
 mod value_kind;
 
+#[doc(hidden)]
+pub use field::{field_key, FieldOf, NamedFields};
 pub use kinds::{
     FixedType, Float, Int, Kind, KnownLogical, Logical, Physical, TimeUnit, UnknownLogical,
     UnknownLogicalId, Width,

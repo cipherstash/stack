@@ -52,6 +52,10 @@ pub use plaintext::{
     ScalarOrNull, SealedNull, Seq, SeqSink, Sink, SourceError, Tee, TimeUnit, Transparent,
     UnknownLogical, UnknownLogicalId, ValueKind, Width,
 };
+// The type of each field of a struct, by name, for the code that the
+// derives write.
+#[doc(hidden)]
+pub use plaintext::{field_key, FieldOf, NamedFields};
 /// Derive [`Encrypt`] for a struct or a fieldless enum. A struct walks as
 /// a map keyed by field name; a fieldless enum as an int leaf holding the
 /// variant's discriminant. Pair it with [`Decrypt`] to read the value back.

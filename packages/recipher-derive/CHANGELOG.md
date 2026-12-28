@@ -3,6 +3,8 @@
 
 ### Breaking
 
+- **Breaking:** a struct that derives `Encrypt` and not `Decrypt` has a new rule. The type of each named field in the map is at least as visible as the struct. The `FieldOf` impl of the field names that type as a public associated type. Before, a `pub` struct that derived `Encrypt` alone compiled with a named field of a private type. Now it fails with E0446. A struct that derives `Decrypt` too is not affected: `#[derive(Decrypt)]` already names the same field types. No struct in this repository is affected. Make the field type `pub` inside a private module, or skip the field.
+
 - **Breaking:** the crate is renamed `recipher-derive`. Its old name was `vitaminc-aead-derive`. crates.io's `vitaminc-aead-derive` 0.10.0 is the last release under that name.
   The crate holds the same two derives, `Encrypt` and `Decrypt`, with the same `aead` attribute.
   By default the generated code names `::recipher_aead`, the new name of the encryption crate.
@@ -54,6 +56,7 @@
 
 ### Added
 
+- `#[derive(Encrypt)]` on a struct with named fields also writes the hidden trait `recipher_aead::FieldOf` for each field with an entry in the map, and `recipher_aead::NamedFields` once. Its constant `NAMES` lists the name of each of those fields, in the order of the struct. The key is `field_key` of the name in the map, so the key of a renamed field comes from its new name. A skipped field gets no impl. A tuple struct and an enum get none. The derive of a stored record in `stack-encrypt` reads them.
 - `#[derive(Encrypt)]` on a fieldless enum also writes `recipher_aead::plaintext::StoredAs<u32>`, for the type and for a borrow of it, with `Null = NeverNull` (#2207). A declaration that states a `u32` plaintext takes the enum, as the enum is sealed as its `u32` discriminant. The impl names the primitive as `::core::primitive::u32`, so a local type named `u32` does not change it.
 
 ### Changed

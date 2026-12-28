@@ -253,10 +253,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         Shape::Newtype(_) | Shape::Map(_) | Shape::Empty => TokenStream::new(),
     };
 
+    let field_types = field_types(krate, &input, &shape);
+
     Ok(quote! {
         #impls
 
         #encrypt_null
+
+        #field_types
 
         #newtype_transparent
 
@@ -264,6 +268,52 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
         #item_check
     })
+}
+
+/// One `FieldOf` impl for each field of a struct with named fields that
+/// has an entry in the map: every field but a skipped one. The key is the
+/// key of the field in the map, so a renamed field is named by its new
+/// name. The struct gets a `NamedFields` impl too. Its `NAMES` lists the
+/// name of each of those fields in the map, in the order of the struct. A
+/// tuple struct and an enum get none. The derive refuses a struct with no
+/// field to encrypt, so a struct with named fields always has a field to
+/// name.
+///
+/// The impls take the generics of the input with no added bound. The type
+/// of a field does not depend on how the struct is walked.
+fn field_types(krate: &syn::Path, input: &DeriveInput, shape: &Shape) -> TokenStream {
+    let Shape::Map(fields) = shape else {
+        return TokenStream::new();
+    };
+    let name = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let named: Vec<_> = fields
+        .iter()
+        .filter(|field| field.stored() && matches!(field.member, syn::Member::Named(_)))
+        .collect();
+    // A tuple struct is a map too, with no named field.
+    if named.is_empty() {
+        return TokenStream::new();
+    }
+    let impls = named.iter().map(|field| {
+        let key = &field.key;
+        let ty = &field.ty;
+        quote! {
+            #[automatically_derived]
+            impl #impl_generics #krate::FieldOf<{ #krate::field_key(#key) }> for #name #ty_generics #where_clause {
+                type Type = #ty;
+            }
+        }
+    });
+    let keys = named.iter().map(|field| &field.key);
+    quote! {
+        #(#impls)*
+
+        #[automatically_derived]
+        impl #impl_generics #krate::NamedFields for #name #ty_generics #where_clause {
+            const NAMES: &'static [&'static ::core::primitive::str] = &[#(#keys),*];
+        }
+    }
 }
 
 /// The names that the walks bind: the parameters of their functions and
@@ -829,6 +879,80 @@ mod tests {
 
     fn expand(input: DeriveInput) -> String {
         derive(input).expect("expansion should succeed").to_string()
+    }
+
+    mod given_a_struct_with_named_fields {
+        use super::*;
+
+        /// The type of each field that has an entry, under the key of its
+        /// name in the map.
+        #[rustfmt::skip]
+        #[test]
+        fn names_the_type_of_each_field_by_its_key() {
+            let out = expand(parse_quote! {
+                struct User {
+                    email: String,
+                    #[aead(rename = "years")]
+                    age: u32,
+                    #[aead(passthrough)]
+                    id: u64,
+                    #[aead(skip)]
+                    cache: Vec<u8>,
+                }
+            });
+            let field = |key: &str, ty: TokenStream| {
+                quote!(impl ::recipher_aead::FieldOf<{ ::recipher_aead::field_key(#key) }> for User {
+                    type Type = #ty;
+                })
+            };
+            assert_contains(&out, field("email", quote!(String)));
+            assert_contains(&out, field("years", quote!(u32)));
+            assert_contains(&out, field("id", quote!(u64)));
+            assert_lacks(&out, quote!(::recipher_aead::field_key("age")));
+            assert_lacks(&out, quote!(::recipher_aead::field_key("cache")));
+            assert_contains(&out, quote!(impl ::recipher_aead::NamedFields for User {
+                const NAMES: &'static [&'static ::core::primitive::str] = &["email", "years", "id"];
+            }));
+        }
+
+        /// The impls take the generics of the struct with no bound that
+        /// the walk adds.
+        #[rustfmt::skip]
+        #[test]
+        fn names_the_type_of_a_field_of_a_generic_struct() {
+            let out = expand(parse_quote! {
+                struct Tagged<T> {
+                    tag: T,
+                }
+            });
+            assert_contains(
+                &out,
+                quote!(impl<T> ::recipher_aead::FieldOf<{ ::recipher_aead::field_key("tag") }> for Tagged<T> {
+                    type Type = T;
+                }),
+            );
+        }
+    }
+
+    mod given_a_tuple_struct_or_an_enum {
+        use super::*;
+
+        #[test]
+        fn names_no_field_type() {
+            let tuple = expand(parse_quote! {
+                struct Pair(String, u32);
+            });
+            assert_lacks(&tuple, quote!(::recipher_aead::FieldOf));
+            assert_lacks(&tuple, quote!(::recipher_aead::NamedFields));
+            let status = expand(parse_quote! {
+                enum Status {
+                    Active,
+                    Closed,
+                }
+            });
+            assert_lacks(&status, quote!(::recipher_aead::FieldOf));
+            assert_lacks(&status, quote!(::recipher_aead::NamedFields));
+        }
     }
 
     /// Every field is walked into its own entry sink, which is what binds

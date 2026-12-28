@@ -350,6 +350,30 @@ A newtype that cannot make its inner type that visible does not derive
 `Encrypt`. Its author writes `Encrypt` by hand, and the trait of its shape
 too.
 
+The `Encrypt` derive has the rule for each named field of a struct too. The
+derive writes one impl of the hidden trait `recipher_aead::FieldOf` for each field with an
+entry in the map. The impl names the field's type as the associated type
+`Type`.
+So the type of such a field has to be at least as visible as the struct. A
+`pub` struct with a field of a private type fails with E0446:
+
+```rust,compile_fail,E0446
+use recipher_aead::Encrypt;
+
+#[derive(Encrypt)]
+struct Digits(String);
+
+#[derive(Encrypt)]
+pub struct Account {
+    pin: Digits,
+}
+
+fn main() {}
+```
+
+A skipped field has no entry, so its type can stay private. Declare any
+other field type `pub` inside a private module, as above.
+
 ## A newtype over an `Option`
 
 A newtype has the shape of its inner type, with one exception. A newtype
