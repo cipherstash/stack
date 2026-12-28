@@ -602,6 +602,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     A label whose value is in the declaration is compared with the label
     of the output. A label of another value is refused with
     `Error::ContextMismatch` before any key request.
+  - `decrypt_typed` refuses a stored path where the declaration labels no
+    path segment, with `Error::ContextMismatch` before any key request. A
+    record checks the path stored around it and the path of each field. A
+    sequence checks each element. `decrypt` reads no stored path when the
+    declaration labels no path segment.
   - Each label that the caller gives at encryption is checked at
     decryption. A `decrypt_typed` call does not compile until it has
     `expect(..)` for each labelled `given` partition or bind.

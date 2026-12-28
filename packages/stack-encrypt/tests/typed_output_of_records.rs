@@ -2666,3 +2666,111 @@ mod given_a_record_whose_every_field_is_an_empty_sequence {
         assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
     }
 }
+
+/// The record of [`two_fields`]: no path segment of the record or of a
+/// field is a label. So its output stores no path.
+macro_rules! unlabelled_record {
+    () => {
+        record()
+            .path(segment!("users"))
+            .field("email", ciphertext().of::<String>().path(segment!("email")))
+            .field(
+                "name",
+                ciphertext().of::<Option<String>>().path(segment!("name")),
+            )
+    };
+}
+
+mod given_a_record_that_labels_no_path_segment {
+    use super::*;
+
+    /// The stored path with `segments`, outermost first.
+    fn stored_path<const N: usize>(segments: [&'static str; N]) -> Path {
+        Path::from_texts(segments).expect("each test segment should follow the rule")
+    }
+
+    /// The output of Ada with the path `users` stored around the record, as
+    /// a record that labels the segment stores it.
+    async fn with_a_path_around(cipher: &Cipher) -> TwoFields {
+        let (_, HNil, map) = two_fields(cipher).await.into_parts();
+        UnderContext::new(stored_path(["users"]), HNil, map)
+    }
+
+    #[tokio::test]
+    async fn opens_an_output_with_no_stored_path() {
+        let (cipher, _) = recording_cipher().await;
+        let stored = two_fields(&cipher).await;
+
+        let opened: NameAndEmail = unlabelled_record!()
+            .decrypt_typed(stored, &cipher)
+            .await
+            .expect("the declaration should open its own output");
+
+        assert_eq!(
+            opened,
+            ada_without_tags(),
+            "the record should open to the sealed value"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_path_stored_around_the_record_before_any_key_request() {
+        let (cipher, sent) = recording_cipher().await;
+        let stored = with_a_path_around(&cipher).await;
+
+        let refused: Result<NameAndEmail, _> =
+            unlabelled_record!().decrypt_typed(stored, &cipher).await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "a path around the record that the declaration does not label should be refused, got: {refused:?}"
+        );
+        assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
+    }
+
+    #[tokio::test]
+    async fn refuses_a_path_stored_with_a_field_before_any_key_request() {
+        let (cipher, sent) = recording_cipher().await;
+        let HCons(email, rest) = entries_of(two_fields(&cipher).await);
+        let (key, email) = email.into_parts();
+        let (scalar, _, terms, labels) = email.into_parts();
+        let email = Encrypted::from_parts(scalar, stored_path(["users", "email"]), terms, labels);
+        let stored = stating_nothing(Map::new(HCons(Entry::new(key, email), rest)));
+
+        let refused: Result<NameAndEmail, _> =
+            unlabelled_record!().decrypt_typed(stored, &cipher).await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "a path of a field that the declaration does not label should be refused, got: {refused:?}"
+        );
+        assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
+    }
+
+    #[tokio::test]
+    async fn a_typed_sequence_of_the_records_refuses_a_row_with_a_stored_path_before_any_key_request(
+    ) {
+        let (cipher, sent) = recording_cipher().await;
+        let mut rows = sequence()
+            .each(unlabelled_record!())
+            .encrypt(
+                vec![ada_without_tags(), ada_without_tags()],
+                &cipher.default_keyset(),
+            )
+            .typed()
+            .await
+            .expect("the typed call should seal the rows");
+        rows[1] = with_a_path_around(&cipher).await;
+
+        let refused: Result<Vec<NameAndEmail>, _> = sequence()
+            .each(unlabelled_record!())
+            .decrypt_typed(rows, &cipher)
+            .await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "a row with a path that the declaration does not label should be refused, got: {refused:?}"
+        );
+        assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
+    }
+}

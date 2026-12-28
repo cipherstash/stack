@@ -60,8 +60,8 @@ back as another value.
 //!
 //! When the declaration labels a path segment, decryption compares the
 //! stored path with the labelled segments of the declaration, before it
-//! requests a key. When the declaration labels no segment, decryption does
-//! not read the stored path, so that path is not checked.
+//! requests a key. When the declaration labels no segment, decryption
+//! refuses a stored path that is not empty, before it requests a key.
 //!
 //! The method `label` of [`Encrypted`] and a [`Visitor`] read a label as
 //! it is stored. Neither checks the label.

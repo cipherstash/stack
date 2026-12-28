@@ -281,7 +281,8 @@ pub trait DecryptOutputFold<PATH, LABELS>: DecryptFold + DeclaredOutput<PATH, LA
 
     /// Opens `stored` under `outer`. The labels of `stored` are read as
     /// [`DecryptFold::fold_decrypt`] reads the stored copies, with the same
-    /// checks.
+    /// checks. One more check refuses a stored path where the declaration
+    /// labels no path segment.
     fn fold_decrypt_output<'a, K>(
         self,
         stored: Self::Output,

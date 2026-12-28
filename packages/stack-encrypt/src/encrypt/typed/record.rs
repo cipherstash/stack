@@ -482,6 +482,8 @@ pub trait RecordDecryptOutputFold: RecordDecryptFold + RecordOutput {
     /// - [`Error::ContextMismatch`] when a stored label or the stored
     ///   labelled path differs from the declaration, or a label differs
     ///   from what the caller expects;
+    /// - [`Error::ContextMismatch`] when a path is stored around the record
+    ///   where the declaration labels no path segment;
     /// - `bad_record` when a label that the declaration names cannot be
     ///   read;
     /// - an internal error when a component has no value.
@@ -554,6 +556,8 @@ where
 /// - `shared_identity` when two ciphertext fields have one context;
 /// - [`Error::ContextMismatch`] when a label or the labelled path differs
 ///   from the declaration, or a label differs from what the caller expects;
+/// - [`Error::ContextMismatch`] when the record, or a field, stores a path
+///   where the declaration labels no path segment;
 /// - what a field fails with.
 impl<RECORD, FIELD> DecryptOutputFold<HNil, HNil> for WithField<RECORD, FIELD>
 where

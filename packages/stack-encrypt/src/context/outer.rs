@@ -91,7 +91,9 @@ enum Refusal {
     /// encrypted value.
     NoLabel(Reason),
     /// A label of the encrypted value differs from the declaration, or
-    /// from what the caller expects. It has the label that was read.
+    /// from what the caller expects. It has the label that was read. On
+    /// the typed route, a stored path where the declaration labels no
+    /// path segment differs from the declaration too.
     LabelDiffers(ContextPiece<'static>),
 }
 
@@ -320,7 +322,9 @@ impl OuterContext {
     /// - `labels` lacks a label that the declaration names;
     /// - a label differs from the value in the declaration;
     /// - a label differs from what the caller expects;
-    /// - the label of the path differs from the path of the declaration.
+    /// - the label of the path differs from the path of the declaration;
+    /// - on the typed route, a path is stored where the declaration labels
+    ///   no path segment.
     pub(crate) fn with_labels_read(self, labels: impl LabelSource) -> Self {
         let path_refusal = self.refusal_of_the_path_label(&labels);
         let (binds, bind_refusal) =
@@ -344,20 +348,24 @@ impl OuterContext {
     }
 
     /// Why the label of the path in `labels` refuses this outer context,
-    /// or `None` when it does not. When no segment of the path of the
-    /// declaration is a label, it refuses nothing. Otherwise it refuses
-    /// when the stored label is missing, is not a list, or has other
-    /// segments.
+    /// or `None` when it does not.
+    ///
+    /// When no segment of the path of the declaration is a label, the
+    /// refusal is the path that `labels` stores where the declaration
+    /// labels none. Only a typed output gives that path. Otherwise the
+    /// label of the path refuses when it is missing, is not a list, or
+    /// has other segments.
     fn refusal_of_the_path_label(&self, labels: &impl LabelSource) -> Option<Refusal> {
         let declared = self.path_label();
-        (!declared.is_empty())
-            .then(|| labels.path_label_other_than(&declared))
-            .and_then(|found| match found {
-                Ok(None) => None,
-                Ok(Some(found @ ContextPiece::List(_))) => Some(Refusal::LabelDiffers(found)),
-                Ok(Some(_)) => Some(Refusal::NoLabel(Reason::NotLabel)),
-                Err(reason) => Some(Refusal::NoLabel(reason)),
-            })
+        if declared.is_empty() {
+            return labels.unlabelled_path().map(Refusal::LabelDiffers);
+        }
+        match labels.path_label_other_than(&declared) {
+            Ok(None) => None,
+            Ok(Some(found @ ContextPiece::List(_))) => Some(Refusal::LabelDiffers(found)),
+            Ok(Some(_)) => Some(Refusal::NoLabel(Reason::NotLabel)),
+            Err(reason) => Some(Refusal::NoLabel(reason)),
+        }
     }
 
     /// Every path, in the order of a context: the paths of each record,
@@ -532,7 +540,8 @@ impl Component {
 ///
 /// The tree route reads them from the stored outputs. The typed route
 /// reads them from the types of its output. Both read the same values, and
-/// refuse with the same reasons.
+/// refuse with the same reasons. The typed route refuses one more case: a
+/// stored path where the declaration labels no path segment.
 pub(crate) trait LabelSource {
     /// The value of the one label under `key`, as a context.
     ///
@@ -544,6 +553,10 @@ pub(crate) trait LabelSource {
     /// - `repeated_key` when more than one is;
     /// - `not_label` when the stored node under `key` is not a label.
     fn label_value(&self, key: &str) -> Result<ContextPiece<'static>, Reason>;
+
+    /// The stored path, read when the declaration labels no path segment.
+    /// `None` when the source reads no path there, or stores none.
+    fn unlabelled_path(&self) -> Option<ContextPiece<'static>>;
 
     /// The label of the path when it is not the list `declared`, or `None`
     /// when it is that list. `declared` is not empty: only a declaration
@@ -569,6 +582,12 @@ impl LabelSource for StoredLabels {
     fn label_value(&self, key: &str) -> Result<ContextPiece<'static>, Reason> {
         self.frame(key)
             .and_then(|frame| value_in(frame).ok_or(Reason::NotLabel))
+    }
+
+    /// The tree route reads no path when the declaration labels no path
+    /// segment. So a stored label of a path refuses nothing there.
+    fn unlabelled_path(&self) -> Option<ContextPiece<'static>> {
+        None
     }
 }
 
@@ -623,7 +642,8 @@ fn segment_context(segment: PathSegment) -> ContextPiece<'static> {
 /// The tree route reads its labels as context pieces from the stored
 /// copies. This struct gives decryption of a typed output the same pieces,
 /// so [`with_labels_read`](OuterContext::with_labels_read) makes the same
-/// checks on both. Only decryption uses it. A visitor reads the labels of an
+/// checks on both. A typed output also gives its stored path when the
+/// declaration labels no path segment, and that path is refused. Only decryption uses it. A visitor reads the labels of an
 /// output as their own types, and the path as an `output::Path`, never as
 /// context pieces.
 struct OutputLabelContexts<'a> {
@@ -672,6 +692,12 @@ impl LabelSource for OutputLabelContexts<'_> {
             (Some(_), Some(_)) => Err(Reason::RepeatedKey),
             (Some(value), None) => Ok(value),
         }
+    }
+
+    /// The path that the value stores, with the segments stored around
+    /// it first. A declaration that labels no path segment refuses it.
+    fn unlabelled_path(&self) -> Option<ContextPiece<'static>> {
+        self.label_of_the_path()
     }
 
     /// The segments are compared where they are, with no copy. A copy is
@@ -1346,6 +1372,22 @@ mod tests {
                 "a declaration with no label should need none in the outputs"
             );
         }
+
+        #[test]
+        fn reads_no_label_of_a_path_that_the_declaration_does_not_label() {
+            // The tree route does not read a stored path when the
+            // declaration labels no segment.
+            let labels = stored_labels([(PATH, ContextPiece::List(vec![text("users")]))]);
+
+            let outer = with_paths(["users"])
+                .at_decryption()
+                .with_labels_read(labels);
+
+            assert!(
+                outer.check().is_ok(),
+                "the tree route should not compare a stored path that the declaration does not label"
+            );
+        }
     }
 
     mod given_the_label_of_a_path_to_read {
@@ -1564,6 +1606,65 @@ mod tests {
             assert!(
                 differs_from_its_label(&outer),
                 "a tenant other than the expected one should be refused"
+            );
+        }
+
+        /// A field with the path `(users, email)`, in a record, with no
+        /// segment a label, at decryption.
+        fn unlabelled_field_of_a_record() -> OuterContext {
+            OuterContext::empty()
+                .at_decryption()
+                .preceded_by_path(text("email"))
+                .in_record(with_paths(["users"]))
+        }
+
+        #[test]
+        fn passes_no_stored_path_for_a_declaration_that_labels_none() {
+            let outer = unlabelled_field_of_a_record()
+                .inside_stored(Path::default(), Vec::new())
+                .with_typed_labels_read(Path::default(), Vec::new());
+
+            assert!(
+                outer.check().is_ok(),
+                "an output with no stored path should pass a declaration that labels none"
+            );
+        }
+
+        #[test]
+        fn refuses_an_own_path_that_the_declaration_does_not_label() {
+            let outer = unlabelled_field_of_a_record()
+                .inside_stored(Path::default(), Vec::new())
+                .with_typed_labels_read(stored_path(["users", "email"]), Vec::new());
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a stored path that the declaration does not label should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_path_stored_around_that_the_declaration_does_not_label() {
+            let outer = unlabelled_field_of_a_record()
+                .inside_stored(stored_path(["users"]), Vec::new())
+                .with_typed_labels_read(Path::default(), Vec::new());
+
+            assert!(
+                differs_from_its_label(&outer),
+                "a path stored around the field that the declaration does not label should be refused"
+            );
+        }
+
+        #[test]
+        fn refuses_a_path_stored_around_a_record_that_labels_none_before_its_fields() {
+            let record = OuterContext::empty()
+                .at_decryption()
+                .in_record(with_paths(["users"]))
+                .inside_stored(stored_path(["users"]), Vec::new())
+                .with_stored_labels_read();
+
+            assert!(
+                differs_from_its_label(&record),
+                "a record should refuse a stored path that it does not label, before any field"
             );
         }
 
