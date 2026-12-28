@@ -1,0 +1,13 @@
+error[E0283]: type annotations needed
+  --> tests/ui/derive_declared_without_a_named_plaintext.rs:22:13
+   |
+22 |     let _ = Note::declaration();
+   |             ^^^^ cannot infer type for type parameter `PLAINTEXT` declared on the trait `Declared`
+   |
+note: multiple `impl`s satisfying `Note: Declared<_>` found
+  --> tests/ui/derive_declared_without_a_named_plaintext.rs:13:10
+   |
+13 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = note: and another `impl` found in the `stack_encrypt` crate: `impl<STORED> Declared<stack_encrypt::output::stored::NoPlaintext> for STORED;`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

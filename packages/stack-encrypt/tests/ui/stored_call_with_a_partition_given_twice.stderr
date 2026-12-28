@@ -1,0 +1,21 @@
+error[E0277]: this call gives `(TenantId<u64>,)` already
+  --> tests/ui/stored_call_with_a_partition_given_twice.rs:28:10
+   |
+28 |         .with_partition(TenantId(43u64))
+   |          ^^^^^^^^^^^^^^ a second value of the same kind
+   |
+   = help: the trait `NothingGiven` is not implemented for `(TenantId<u64>,)`
+   = note: call `with_partition` and `with_bind` once each. Give two values of one kind as a tuple, in the order of the declaration
+help: the trait `NothingGiven` is implemented for `()`
+  --> src/context/given.rs
+   |
+   | impl NothingGiven for () {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `StoredEncryptCall::<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>::with_partition`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn with_partition<VALUE>(
+   |            -------------- required by a bound in this associated function
+...
+   |         PARTITIONS: NothingGiven,
+   |                     ^^^^^^^^^^^^ required by this bound in `StoredEncryptCall::<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>::with_partition`

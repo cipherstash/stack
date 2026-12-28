@@ -1,0 +1,20 @@
+error[E0277]: this call gives no partition, and the stored struct takes the partitions `(TenantId<u64>, ())`
+  --> tests/ui/stored_call_without_a_given_partition.rs:27:10
+   |
+27 |         .await?;
+   |          ^^^^^ add `.with_partition(..)` before this
+   |
+   = note: the attribute `partition(..)` with no value says that the caller gives the partition at each call
+help: the trait `TakesPartitions<()>` is not implemented for `(TenantId<u64>, ())`
+      but it is implemented for `()`
+  --> src/context/given.rs
+   |
+   | impl TakesPartitions<()> for () {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `()`, found `(TenantId<u64>, ())`
+   = note: required for `StoredEncryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, Note, FakeDataKeySource, (), (UniqueId<u64>,)>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+27 -         .await?;
+27 +         ?;
+   |

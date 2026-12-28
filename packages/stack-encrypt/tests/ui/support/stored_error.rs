@@ -58,3 +58,11 @@ impl From<SealedValueError> for StoredError {
         Self
     }
 }
+
+impl std::fmt::Display for StoredError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the stored struct is not built")
+    }
+}
+
+impl std::error::Error for StoredError {}
