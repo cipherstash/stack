@@ -133,6 +133,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     compile with `path`. The visitor still takes them without `path`.
   - A stored struct with no `path` gets no impl, and its code is as
     before. No stored byte changes.
+- **A stored struct is encrypted and decrypted in one call** (#2079).
+  `let note: Note = keyset.encrypt_stored(text).with_partition(TenantId(42u64)).await?`
+  encrypts under the declaration of `Note` on the typed route, and builds
+  the struct. `let text: String = cipher.decrypt_stored(note).expect(TenantId(42u64)).await?`
+  reads the typed output back and opens it. `KeysetCipher` has
+  `decrypt_stored` too, and refuses a value of another keyset. The call
+  types are `encrypt::StoredEncryptCall` and `decrypt::StoredDecryptCall`.
+  Each takes `with_partition` and `with_bind` for each value that the
+  caller gives, and a decrypt call takes `expect` for each label. A call
+  that lacks one, gives one twice, or gives one of another type does not
+  compile, and the message names what is wrong.
+
+  A `Vec` of stored structs is a batch. Encryption of a batch makes one
+  request to generate the keys. Decryption of a batch makes one request to
+  retrieve the keys for each keyset that the rows were sealed under. A
+  batch of a struct with a bind that the caller gives does not compile.
+
+  `pending()` makes either call a `Pending`. Audit metadata and a
+  credential attach to the `Pending`.
+
+  The calls return `Error`. The type in `#[stash(error = ..)]` implements
+  `std::error::Error`, `Send`, and `Sync`. A refusal of the struct is
+  `Error::Other`, with that error in its box. `Error::Other` is
+  transparent, so its `source()` is not that error. To read that error,
+  match `Error::Other(boxed)` and downcast the box.
+
+  The calls state their bounds with the traits that a stored struct
+  implements: `Declared`, `Transcode`, and `IntoOutput`. So a call that
+  does not compile names the bound that it lacks. A `Vec` of stored
+  structs implements `Declared` for a `Vec` of plaintexts, with
+  `sequence().each(..)` as its declaration. The new traits
+  `output::stored::NoGivenBind`, `context::TakesPartitions`,
+  `context::TakesBinds`, and `context::NothingGiven` are bounds of the
+  calls too. Each is sealed. No stored byte changes.
+
+  `output::stored::Declared` has a hidden impl for every type, for a
+  plaintext that has no value. So two forms that compiled before this
+  change do not compile:
+  - a generic impl of `Declared` written by hand, such as
+    `impl<P> Declared<P> for Note`. The derive writes the impls of
+    `Declared`.
+  - `Note::declaration()`, for a struct with one plaintext. Two impls
+    apply to the call. A call names the plaintext:
+    `<Note as Declared<String>>::declaration()`.
 - **`output::IntoOutput`.** The crate re-exports the trait of
   `recipher-aead`. A stored type gives back the typed output that it was
   built from, for `decrypt_typed`.

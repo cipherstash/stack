@@ -27,8 +27,14 @@ impl<K> KeysetCipher<'_, K> {
     /// structs. The call makes one request to generate the keys of the
     /// whole batch.
     ///
-    /// The call returns a [`StoredEncryptCall`]. It takes the value of each
-    /// partition and bind that the caller gives, with
+    /// `plaintext` has a type that the struct states in
+    /// `#[stash(plaintext = ..)]`, such as a `String` and not a `&str`. The
+    /// call walks it into the declaration at once, as
+    /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) does. So
+    /// a call that is dropped before it is awaited wipes the plaintext.
+    ///
+    /// The call returns a [`StoredEncryptCall`]. The returned call takes the
+    /// value of each partition and bind that the caller gives, with
     /// [`with_partition`](StoredEncryptCall::with_partition) and
     /// [`with_bind`](StoredEncryptCall::with_bind). A call that lacks a
     /// value does not compile.

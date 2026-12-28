@@ -300,10 +300,9 @@ pub trait Stores<PLAINTEXT>: Sized {
 ///
 /// # Example
 ///
-/// A note of a tenant. The caller gives the tenant at each call, and the
-/// note stores it as a label. The caller gives the ID of the row at each
-/// call too, and the note does not store it. The note stores its path, so
-/// the segment of the path is a label.
+/// A note of a tenant. The caller gives the tenant and the ID of the note
+/// at each call. The note stores both as labels. The note stores its path
+/// too, so the segment of the path is a label.
 ///
 /// ```
 /// use stack_encrypt::context::{TenantId, UniqueId};
@@ -316,7 +315,7 @@ pub trait Stores<PLAINTEXT>: Sized {
 /// /// A note as a row stores it.
 /// #[derive(EncryptTarget)]
 /// #[stash(plaintext = String, error = TranscodeError)]
-/// #[stash(path = "notes", partition(label, TenantId<u64>), bind(UniqueId<u64>))]
+/// #[stash(path = "notes", partition(label, TenantId<u64>), bind(label, UniqueId<u64>))]
 /// struct Note {
 ///     #[stash(default = Self::VERSION)]
 ///     version: u8,
@@ -324,6 +323,7 @@ pub trait Stores<PLAINTEXT>: Sized {
 ///     sealed: SealedValue,
 ///     hm: EqualityTerm,
 ///     tenant: TenantId<u64>,
+///     id: UniqueId<u64>,
 /// }
 ///
 /// impl Note {
@@ -342,7 +342,8 @@ pub trait Stores<PLAINTEXT>: Sized {
 /// // The call runs the declaration written by hand as
 /// // `ciphertext().of::<String>().index(equality())`, then
 /// // `.path(label(segment!("notes")))`, then
-/// // `.partition(label(given::<TenantId<u64>>())).bind(given::<UniqueId<u64>>())`.
+/// // `.partition(label(given::<TenantId<u64>>()))`, then
+/// // `.bind(label(given::<UniqueId<u64>>()))`.
 /// let note: Note = cipher
 ///     .default_keyset()
 ///     .encrypt_stored(String::from("call Ada"))
@@ -350,13 +351,15 @@ pub trait Stores<PLAINTEXT>: Sized {
 ///     .with_bind(UniqueId(7u64))
 ///     .await?;
 /// assert_eq!(note.tenant, TenantId(42), "the note should store the tenant");
+/// assert_eq!(note.id, UniqueId(7), "the note should store its ID");
 /// assert_eq!(note.path, Path::from_texts(["notes"])?, "the note should store its path");
 ///
-/// // Later, the program reads the note back and opens it.
+/// // Later, the program reads the note back and opens it. Each label is
+/// // checked against what the caller expects.
 /// let text: String = cipher
 ///     .decrypt_stored(note)
 ///     .expect(TenantId(42u64))
-///     .with_bind(UniqueId(7u64))
+///     .expect(UniqueId(7u64))
 ///     .await?;
 /// assert_eq!(text, "call Ada", "the note should open to the text");
 /// # Ok::<(), Box<dyn std::error::Error>>(())

@@ -147,12 +147,10 @@ impl<'k, K> KeysetCipher<'k, K> {
 /// call can be awaited only when the list is empty.
 ///
 /// `PARTITIONS` and `BINDS` are the given values that are not labels.
-/// Each starts as `()`.
-/// [`with_partition`](Self::with_partition) makes `PARTITIONS` a tuple of
-/// its one value. [`with_bind`](Self::with_bind) does the same for
-/// `BINDS`. The call can be awaited
-/// when it gives each such value, as [`TakesPartitions`] and
-/// [`TakesBinds`] check.
+/// Each starts as `()`. [`with_partition`](Self::with_partition) makes
+/// `PARTITIONS` a tuple of its one value. [`with_bind`](Self::with_bind)
+/// does the same for `BINDS`. The call can be awaited when it gives each
+/// such value, as [`TakesPartitions`] and [`TakesBinds`] check.
 ///
 /// The call is awaited as its `Pending`. To send audit metadata or a
 /// credential with the key requests, make the call a `Pending` with

@@ -654,6 +654,10 @@ output of a `String`, read with the visitor for `Option<String>`, opens as
 `Some`. The output of `Some` text, read with the visitor for `String`,
 opens as the text. Decryption refuses a null read as a `String`.
 
+A stored struct with `path` on the struct is encrypted and decrypted in one
+call: `keyset.encrypt_stored(plaintext)` and `cipher.decrypt_stored(row)`.
+See [The declaration of a stored struct](#the-declaration-of-a-stored-struct).
+
 `#[derive(DecryptSource)]` writes nothing of the typed half. On a stored
 struct with the typed half only, it does not compile. The error says to
 remove `DecryptSource` and derive `EncryptTarget` alone. The crate
@@ -881,6 +885,18 @@ context. So a note encrypted alone has another context than a note that
 is a field of a user. A value under a parent is a field of a record, and
 the record states the segment of the parent.
 
+Two calls use it:
+
+- `keyset.encrypt_stored(plaintext)` encrypts a `T` into the struct that
+  the `let` names;
+- `cipher.decrypt_stored(row)` decrypts the struct into the `T` that the
+  `let` names.
+
+Each call takes the value of each partition and bind that the caller
+gives, with `with_partition` and `with_bind`. A decrypt call takes
+`expect` for each label that the caller gave. A call that lacks one does
+not compile, and the message names what is missing.
+
 ```rust
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
@@ -888,11 +904,11 @@ use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::output::stored::{Declared, TranscodeError};
 use stack_encrypt::output::Path;
 use stack_encrypt::target::EncryptTarget;
-use stack_encrypt::{segment, SealedValue};
+use stack_encrypt::{segment, SealedValue, StackCipher};
 
 #[derive(EncryptTarget)]
 #[stash(plaintext = String, error = TranscodeError)]
-#[stash(path = "notes", partition(label, TenantId<u64>), bind(UniqueId<u64>))]
+#[stash(path = "notes", partition(label, TenantId<u64>), bind(label, UniqueId<u64>))]
 struct Note {
     #[stash(default = Self::VERSION)]
     version: u8,
@@ -900,6 +916,7 @@ struct Note {
     sealed: SealedValue,
     hm: EqualityTerm,
     tenant: TenantId<u64>,
+    id: UniqueId<u64>,
 }
 
 impl Note {
@@ -907,16 +924,40 @@ impl Note {
     const VERSION: u8 = 1;
 }
 
+# tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+// `with_detected_credentials` reads the credentials from the environment,
+// or from the profile that `npx stash auth login` writes.
+# async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+let cipher = StackCipher::with_detected_credentials().await?;
+# drop(cipher); Ok(()) }
+# let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+let note: Note = cipher
+    .default_keyset()
+    .encrypt_stored(String::from("call Ada"))
+    .with_partition(TenantId(42u64))
+    .with_bind(UniqueId(7u64))
+    .await?;
+assert_eq!(note.id, UniqueId(7), "the note should store its ID");
+
+let text: String = cipher
+    .decrypt_stored(note)
+    .expect(TenantId(42u64))
+    .expect(UniqueId(7u64))
+    .await?;
+assert_eq!(text, "call Ada", "the note should open to its text");
+
 // The derive writes this declaration for `Note`. Its type is the type of
-// the declaration of `Note`.
+// the declaration of `Note`. Code that composes it with others names it.
 let by_hand: <Note as Declared<String>>::Declaration = ciphertext()
     .of::<String>()
     .index(equality())
     .path(label(segment!("notes")))
     .partition(label(given::<TenantId<u64>>()))
-    .bind(given::<UniqueId<u64>>());
+    .bind(label(given::<UniqueId<u64>>()));
 let derived = <Note as Declared<String>>::declaration();
 # let _ = (by_hand, derived);
+# Ok::<(), stack_encrypt::Error>(())
+# }).unwrap();
 ```
 
 The declaration has these parts, in this order:
@@ -952,6 +993,77 @@ Tenant = TenantId<u64>;`.
 A declaration has one partition and one bind. A partition or a bind that
 is not a label is in the key context only. Decryption takes its value
 again: `with_partition` or `with_bind` for a value that the caller gives.
+Decryption takes `expect` for a label that the caller gives. A label that
+differs from the value in `expect` is refused before any key request.
+
+A `Vec` of stored structs is a batch. `keyset.encrypt_stored(texts)` with
+`let rows: Vec<Memo>` encrypts each text into one row. Encryption of a
+batch makes one request to generate the keys. `cipher.decrypt_stored(rows)`
+with `let texts: Vec<String>` opens the rows again. Decryption of a batch
+makes one request to retrieve the keys for each keyset that the rows were
+sealed under.
+
+A partition that the caller gives is given to each row. A batch of a
+struct with a bind that the caller gives does not compile: one value would
+bind every row to one ID. So a batch of the `Note` above does not compile.
+The `Memo` below takes a tenant from the caller, and no bind.
+
+```rust
+use stack_encrypt::context::TenantId;
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::stored::TranscodeError;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::{SealedValue, StackCipher};
+
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+#[stash(path = "memos")]
+#[stash(partition(label, TenantId<u64>))]
+struct Memo {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    body: SealedValue,
+    tenant: TenantId<u64>,
+    hash: EqualityTerm,
+}
+
+impl Memo {
+    /// The version of each stored memo.
+    const VERSION: u8 = 1;
+}
+
+# tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+// `with_detected_credentials` reads the credentials from the environment,
+// or from the profile that `npx stash auth login` writes.
+# async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+let cipher = StackCipher::with_detected_credentials().await?;
+# drop(cipher); Ok(()) }
+# let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+let memos: Vec<Memo> = cipher
+    .default_keyset()
+    .encrypt_stored(vec![String::from("call Ada"), String::from("call Grace")])
+    .with_partition(TenantId(42u64))
+    .await?;
+assert!(
+    memos.iter().all(|memo| memo.tenant == TenantId(42) && memo.version == Memo::VERSION),
+    "each memo should store the tenant and have the version"
+);
+
+let texts: Vec<String> = cipher
+    .decrypt_stored(memos)
+    .expect(TenantId(42u64))
+    .await?;
+assert_eq!(texts, ["call Ada", "call Grace"], "the memos should open to their texts in order");
+# Ok::<(), stack_encrypt::Error>(())
+# }).unwrap();
+```
+
+The type in `error = ..` implements `std::error::Error`, `Send`, and
+`Sync`. The calls return `stack_encrypt::Error`. A refusal of the struct is
+`Error::Other`, with the error of the struct in its box. `Error::Other` is
+transparent, so its `source()` is not the error of the struct. To read the
+error of a note, match `Err(Error::Other(boxed))` and call
+`boxed.downcast_ref::<TranscodeError>()`.
 
 The derive checks, when the program compiles, that the struct stores the
 typed output of its declaration. Each labelled partition or bind needs a

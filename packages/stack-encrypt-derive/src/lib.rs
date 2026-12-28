@@ -338,10 +338,10 @@
 //! A stored struct with `#[stash(path = ..)]` also gets its declaration:
 //! one `Declared<T>` impl for each plaintext. The derive builds the
 //! declaration from the attributes `path`, `partition(..)`, and `bind(..)`
-//! on the struct, and from the encrypted components of the fields. So
-//! `<EmailRow as Declared<String>>::declaration()` below has an equality
-//! index for `hm`, the labelled path `emails`, and a labelled tenant that
-//! the caller gives.
+//! on the struct, and from the encrypted components of the fields. The
+//! declaration of `EmailRow` below has an equality index for `hm`. It has
+//! the labelled path `emails`, and a labelled tenant that the caller
+//! gives.
 //!
 //! `path` takes one segment. A stored struct with a `path` is a value of
 //! its own, with no parent in its context. A value under a parent is a
@@ -362,13 +362,16 @@
 //! stores its components in fields of its own.
 //! [Stored structs](#stored-structs) lists the attributes.
 //!
+//! `keyset.encrypt_stored(plaintext)` encrypts under that declaration, into
+//! the struct that the `let` names. `cipher.decrypt_stored(row)` opens the
+//! struct again. Each call takes the value of each partition and bind that
+//! the caller gives. A call that lacks one does not compile.
+//!
 //! ```
 //! use stack_encrypt::context::TenantId;
-//! use stack_encrypt::decrypt::DecryptionDeclaration as _;
-//! use stack_encrypt::encrypt::EncryptionDeclaration as _;
 //! use stack_encrypt::index::EqualityTerm;
-//! use stack_encrypt::output::stored::{Declared, TranscodeError};
-//! use stack_encrypt::output::{IntoOutput as _, Path, Reader as _};
+//! use stack_encrypt::output::stored::TranscodeError;
+//! use stack_encrypt::output::Path;
 //! use stack_encrypt::target::EncryptTarget;
 //! use stack_encrypt::{SealedValue, StackCipher};
 //!
@@ -398,26 +401,18 @@
 //! let cipher = StackCipher::with_detected_credentials().await?;
 //! # drop(cipher); Ok(()) }
 //! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
-//! let keyset = cipher.default_keyset();
-//! // The declaration of the email of a user.
-//! let email = <EmailRow as Declared<String>>::declaration;
-//!
-//! let output = email()
-//!     .encrypt("ada@example.com", &keyset)
-//!     .typed()
+//! let row: EmailRow = cipher
+//!     .default_keyset()
+//!     .encrypt_stored(String::from("ada@example.com"))
 //!     .with_partition(TenantId(42u64))
 //!     .await?;
-//! let row: EmailRow = output.transcode()?;
-//! assert_eq!(row.tenant, TenantId(42));
-//! assert_eq!(row.version, EmailRow::VERSION);
+//! assert_eq!(row.tenant, TenantId(42), "the row should store the tenant");
+//! assert_eq!(row.version, EmailRow::VERSION, "the row should have the version");
 //!
 //! // Later, the program reads the row back and opens it.
-//! let opened: String = email()
-//!     .decrypt_typed(row.into_output()?, &cipher)
-//!     .expect(TenantId(42u64))
-//!     .await?;
-//! assert_eq!(opened, "ada@example.com");
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! let opened: String = cipher.decrypt_stored(row).expect(TenantId(42u64)).await?;
+//! assert_eq!(opened, "ada@example.com", "the row should open to the email");
+//! # Ok::<(), stack_encrypt::Error>(())
 //! # }).unwrap();
 //! ```
 //!
