@@ -1,0 +1,15 @@
+error[E0277]: `TextOrd` is not built from the output `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<OreBlockTerm<std::string::String>, HCons<EqualityTerm, HNil>>>`
+  --> tests/ui/derive_stored_terms_in_another_order.rs:21:20
+   |
+21 |     let _ = output.transcode::<TextOrd>();
+   |                    ^^^^^^^^^ `TextOrd` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<OreBlockTerm<std::string::String>, HCons<EqualityTerm, HNil>>, HNil>>` is not implemented for `TextOrd`
+      but trait `Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HCons<OreBlockTerm<std::string::String>, HNil>>, _>>` is implemented for it
+  --> tests/ui/derive_stored_terms_in_another_order.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `EqualityTerm`, found `OreBlockTerm<std::string::String>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

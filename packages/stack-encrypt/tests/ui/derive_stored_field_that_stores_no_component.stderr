@@ -1,0 +1,42 @@
+error[E0277]: `std::string::String` does not store a component of an encrypted `std::string::String`
+  --> tests/ui/derive_stored_field_that_stores_no_component.rs:15:11
+   |
+15 |     name: String,
+   |           ^^^^^^ this field stores no component of the output
+   |
+   = help: the trait `Stores<std::string::String>` is not implemented for `std::string::String`
+   = note: the type of a field says which encrypted component it stores: `SealedValue` the sealed value, `Path` the labelled path, a term such as `EqualityTerm` one term, a label such as `TenantId<u64>` one label, and a type that implements `StoredLabels` every label
+   = note: a field that stores no component of the output takes a default, such as `#[stash(default = Self::VERSION)]` on a version field
+   = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
+   = help: the following other types implement trait `Stores<PLAINTEXT>`:
+             `EqualityTerm` implements `Stores<PLAINTEXT>`
+             `Nothing` implements `Stores<PLAINTEXT>`
+             `OpeTerm<T>` implements `Stores<T>`
+             `OreBlockTerm<T>` implements `Stores<T>`
+             `OreTerm<T>` implements `Stores<T>`
+             `SealedValue` implements `Stores<PLAINTEXT>`
+             `TenantId<VALUE>` implements `Stores<PLAINTEXT>`
+             `UniqueId<VALUE>` implements `Stores<PLAINTEXT>`
+             `stack_encrypt::output::Path` implements `Stores<PLAINTEXT>`
+
+error[E0277]: `std::string::String` does not store a component of an encrypted `std::string::String`
+  --> tests/ui/derive_stored_field_that_stores_no_component.rs:11:10
+   |
+11 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ this field stores no component of the output
+   |
+   = help: the trait `Stores<std::string::String>` is not implemented for `std::string::String`
+   = note: the type of a field says which encrypted component it stores: `SealedValue` the sealed value, `Path` the labelled path, a term such as `EqualityTerm` one term, a label such as `TenantId<u64>` one label, and a type that implements `StoredLabels` every label
+   = note: a field that stores no component of the output takes a default, such as `#[stash(default = Self::VERSION)]` on a version field
+   = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
+   = help: the following other types implement trait `Stores<PLAINTEXT>`:
+             `EqualityTerm` implements `Stores<PLAINTEXT>`
+             `Nothing` implements `Stores<PLAINTEXT>`
+             `OpeTerm<T>` implements `Stores<T>`
+             `OreBlockTerm<T>` implements `Stores<T>`
+             `OreTerm<T>` implements `Stores<T>`
+             `SealedValue` implements `Stores<PLAINTEXT>`
+             `TenantId<VALUE>` implements `Stores<PLAINTEXT>`
+             `UniqueId<VALUE>` implements `Stores<PLAINTEXT>`
+             `stack_encrypt::output::Path` implements `Stores<PLAINTEXT>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,21 @@
+error[E0277]: a stored struct needs one field that stores the sealed value
+  --> tests/ui/derive_stored_no_ciphertext_field.rs:13:9
+   |
+13 |     hm: EqualityTerm,
+   |         ^^^^^^^^^^^^ no field of this struct stores the sealed value
+   |
+   = help: the trait `OutputComponents` is not implemented for `ComponentsSoFar<Missing, Missing, HCons<EqualityTerm, HNil>, Listed<HNil>>`
+   = note: the type of the field that stores the sealed value has `SealedValue` as its component, as `SealedValue` itself does
+help: the following other types implement trait `OutputComponents`
+  --> src/output/stored/components.rs
+   |
+   | impl<TERMS, LABELS> OutputComponents for ComponentsSoFar<SealedValue, Missing, TERMS, LABELS> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ComponentsSoFar<SealedValue, Missing, TERMS, LABELS>`
+...
+   | impl<TERMS, LABELS> OutputComponents for ComponentsSoFar<SealedValue, Path, TERMS, LABELS> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ComponentsSoFar<SealedValue, stack_encrypt::output::Path, TERMS, LABELS>`
+note: required by a bound in `stack_encrypt::output::stored::StoredStruct::Components`
+  --> src/output/stored/components.rs
+   |
+   |     type Components: OutputComponents;
+   |                      ^^^^^^^^^^^^^^^^ required by this bound in `StoredStruct::Components`
