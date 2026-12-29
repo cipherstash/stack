@@ -46,6 +46,12 @@
 //! [`VisitorError`], so it never names a variant of `E`. `E` also converts
 //! the error of each field's [`Stores`] impl.
 //!
+//! A struct with `#[stash(path = ..)]` also has a declaration: the
+//! declaration that encrypts each of its plaintexts into the struct. The
+//! derive writes it as a [`Declared`] impl, from the attributes on the
+//! struct and from the encrypted components of the fields. Each term field
+//! adds the index of its term.
+//!
 //! Only the sealed value is authenticated. The path, the terms, and the
 //! labels are stored in the clear, beside it.
 //!
@@ -166,13 +172,15 @@ pub use error::TranscodeError;
 
 #[doc(hidden)]
 pub use components::{
-    AddComponent, CiphertextKind, Collected, ComponentOf, ComponentsSoFar, EncryptedComponent,
-    FromStored, KindOf, LabelKind, LabelsFromStored, LabelsKind, LabelsOf, Listed, Missing,
-    NoComponents, Nothing, NothingKind, Offer, OutputComponents, PathKind, SameLabels,
-    StoredStruct, TakesComponent, TermKind, TermsOf,
+    check_declared, AddComponent, CiphertextKind, Collected, ComponentOf, ComponentsSoFar,
+    DeclaredComponents, EncryptedComponent, FromStored, IndexedOf, KindOf, LabelKind,
+    LabelsFromStored, LabelsKind, LabelsOf, Listed, Missing, NoComponents, Nothing, NothingKind,
+    Offer, OutputComponents, PathKind, SameLabels, SegmentOf, StoredStruct, TakesComponent,
+    TermIndex, TermIndexes, TermKind, TermsOf,
 };
 
-use crate::output::{DeserializeLabel, Label, UnsupportedShape};
+use crate::encrypt::{Declaration, DeclaredOutput};
+use crate::output::{DeserializeLabel, HNil, Label, UnsupportedShape};
 use crate::SealedValueError;
 #[cfg(doc)]
 use crate::{output::Path, SealedValue};
@@ -227,6 +235,120 @@ pub trait Stores<PLAINTEXT>: Sized {
     /// The error of the field type when what it stores is not a value of
     /// its component, such as text that is not base64.
     fn try_into_component(self) -> Result<Self::Component, Self::Error>;
+}
+
+/// A stored struct that one declaration encrypts a `PLAINTEXT` into, and
+/// decrypts a `PLAINTEXT` from.
+///
+/// `#[derive(EncryptTarget)]` writes one impl for each
+/// `#[stash(plaintext = PLAINTEXT)]` of a stored struct with
+/// `#[stash(path = ..)]`. The declaration is a static declaration: its
+/// type is the type that the same declaration written by hand has. The
+/// derive builds it from the attributes on the struct and from the types
+/// of the fields:
+///
+/// - the plaintext, with `ciphertext().of::<PLAINTEXT>()`;
+/// - one index for each field whose encrypted component is a term, in the
+///   order of the fields, such as `equality()` for an [`EqualityTerm`];
+/// - the segment of `path`, as a label when a field stores the [`Path`];
+/// - the partition and the bind of `partition(..)` and `bind(..)`.
+///
+/// `path` takes one segment, because a path has one segment for each node.
+/// A stored struct with a `path` is a value of its own, with no parent in
+/// its context. A value under a parent is a field of a record, and the
+/// record states the segment of the parent.
+///
+/// The derive checks, when the program compiles, that the struct stores
+/// the typed output of its declaration. A labelled partition with no field
+/// for its label does not compile. Nor does a field of a label with no
+/// labelled partition or bind of its kind.
+///
+/// A struct with no `path` gets no impl. An EQL type alone is such a
+/// struct: it has no table and no column.
+///
+/// [`EqualityTerm`]: crate::index::EqualityTerm
+///
+/// # Example
+///
+/// A note of a tenant. The caller gives the tenant at each call, and the
+/// note stores it as a label. The caller gives the ID of the row at each
+/// call too, and the note does not store it. The note stores its path, so
+/// the segment of the path is a label.
+///
+/// ```
+/// use stack_encrypt::context::{TenantId, UniqueId};
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::EncryptionDeclaration as _;
+/// use stack_encrypt::index::EqualityTerm;
+/// use stack_encrypt::output::stored::{Declared, TranscodeError};
+/// use stack_encrypt::output::{IntoOutput as _, Path, Reader as _};
+/// use stack_encrypt::target::EncryptTarget;
+/// use stack_encrypt::{SealedValue, StackCipher};
+///
+/// /// A note as a row stores it.
+/// #[derive(EncryptTarget)]
+/// #[stash(plaintext = String, error = TranscodeError)]
+/// #[stash(path = "notes", partition(label, TenantId<u64>), bind(UniqueId<u64>))]
+/// struct Note {
+///     #[stash(default = Self::VERSION)]
+///     version: u8,
+///     path: Path,
+///     sealed: SealedValue,
+///     hm: EqualityTerm,
+///     tenant: TenantId<u64>,
+/// }
+///
+/// impl Note {
+///     /// The version of each stored note.
+///     const VERSION: u8 = 1;
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// // The declaration is the one written by hand as
+/// // `ciphertext().of::<String>().index(equality())`, then
+/// // `.path(label(segment!("notes")))`, then
+/// // `.partition(label(given::<TenantId<u64>>())).bind(given::<UniqueId<u64>>())`.
+/// let note: Note = <Note as Declared<String>>::declaration()
+///     .encrypt("call Ada", &cipher.default_keyset())
+///     .typed()
+///     .with_partition(TenantId(42u64))
+///     .with_bind(UniqueId(7u64))
+///     .await?
+///     .transcode()?;
+/// assert_eq!(note.tenant, TenantId(42), "the note should store the tenant");
+/// assert_eq!(note.path, Path::from_texts(["notes"])?, "the note should store its path");
+///
+/// // Later, the program reads the note back and opens it.
+/// let text: String = <Note as Declared<String>>::declaration()
+///     .decrypt_typed(note.into_output()?, &cipher)
+///     .expect(TenantId(42u64))
+///     .with_bind(UniqueId(7u64))
+///     .await?;
+/// assert_eq!(text, "call Ada", "the note should open to the text");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # }).unwrap();
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not encrypted from a `{PLAINTEXT}`",
+    label = "`{Self}` is not a stored struct with a path and `#[stash(plaintext = {PLAINTEXT})]`",
+    note = "`#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`",
+    note = "an EQL type alone has no table and no column, so it has no impl"
+)]
+pub trait Declared<PLAINTEXT>: Sized {
+    /// The declaration that encrypts a `PLAINTEXT` into this struct, and
+    /// decrypts a `PLAINTEXT` from it. Its typed output is the output that
+    /// the struct is built from.
+    type Declaration: Declaration + DeclaredOutput<HNil, HNil>;
+
+    /// The declaration of this struct, for the plaintext `PLAINTEXT`.
+    fn declaration() -> Self::Declaration;
 }
 
 /// A field type that stores every label of one encrypted value, of any

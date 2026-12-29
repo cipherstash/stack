@@ -519,12 +519,22 @@
 
 use core::convert::Infallible;
 
-use super::{StoredLabels, Stores, VisitorError};
+use super::{Declared, StoredLabels, Stores, VisitorError};
 use crate::__private::PrivateTrait;
-use crate::context::{TenantId, UniqueId};
+use crate::context::{label, Labelled, PathSegment, TenantId, UniqueId};
+use crate::decrypt::Decrypts;
+use crate::encrypt::adapters::OneIndexForEachOperator;
+use crate::encrypt::{
+    ciphertext, equality, ope, ore, ore_block, Ciphertext, Declaration, DeclaredOutput,
+    DecryptOutputFold, EncryptionDeclaration, Encrypts, IndexDeclaration, IndexPlaintext, Indexed,
+    OrderIndex, OrderValue, TakesAnIndex,
+};
 use crate::index::{EqualityTerm, OpeTerm, OreBlockTerm, OreTerm};
-use crate::output::{DeserializeLabel, HCons, HNil, Label, LabelList, Path, Push, Term};
-use crate::{Orderable, SealedValue};
+use crate::output::{
+    AsValueKind, DeserializeLabel, HCons, HNil, Label, LabelList, Path, Push, Term, Transcode,
+};
+use crate::target::{Ope, Ore, OreBlock};
+use crate::{Equality, Orderable, SealedValue};
 
 use super::LabelValueError;
 
@@ -1307,6 +1317,207 @@ pub type TermsOf<STORED, PLAINTEXT> =
 /// [`Collected`].
 pub type LabelsOf<STORED, PLAINTEXT> =
     <<STORED as StoredStruct<PLAINTEXT>>::Components as OutputComponents>::Labels;
+
+/// A term, and the index that derives it.
+///
+/// A field whose encrypted component is a term adds this index to the
+/// declaration of its struct. So a field of the type `EqualityTerm` adds
+/// `equality()`, and so does a field type of another crate whose component
+/// is an `EqualityTerm`.
+pub trait TermIndex: Term + PrivateTrait<FromStored> {
+    /// The index that derives this term.
+    type Index: IndexDeclaration<Term = Self>;
+
+    /// The index that derives this term.
+    fn index() -> Self::Index;
+}
+
+/// The equality index derives the equality term.
+impl TermIndex for EqualityTerm {
+    type Index = Equality;
+
+    fn index() -> Equality {
+        equality()
+    }
+}
+
+/// The order index of each scheme derives the term of that scheme.
+macro_rules! order_term_index {
+    ($($term:ident: $scheme:ident by $index:ident),*) => {$(
+        impl<VALUE> TermIndex for $term<VALUE>
+        where
+            VALUE: OrderValue<Declared = VALUE>,
+        {
+            type Index = OrderIndex<$scheme, VALUE>;
+
+            fn index() -> OrderIndex<$scheme, VALUE> {
+                $index::<VALUE>()
+            }
+        }
+    )*};
+}
+
+order_term_index!(OreTerm: Ore by ore, OpeTerm: Ope by ope, OreBlockTerm: OreBlock by ore_block);
+
+/// The indexes of a list of terms. `Self` is the list. `Indexed` is
+/// `DECLARATION` with the index of each term, in the order of the list.
+///
+/// Each index is added with [`Declaration::index`], so the rules of a
+/// declaration written by hand apply. A declaration refuses two indexes
+/// that answer one operator. So a list with two terms of one kind does not
+/// compile, although the visitor of the struct takes both terms.
+#[diagnostic::on_unimplemented(
+    message = "the terms `{Self}` do not add an index each to the declaration `{DECLARATION}`",
+    label = "the term fields of this struct do not give a declaration",
+    note = "each term field adds its index, in the order of the fields: `EqualityTerm` adds `equality()`, and `OreBlockTerm<String>` adds `ore_block::<String>()`",
+    note = "a declaration refuses two indexes that answer one operator, so a struct with a `path` has at most one field for each kind of term"
+)]
+pub trait TermIndexes<DECLARATION>: PrivateTrait<FromStored> {
+    /// `DECLARATION` with the index of each term.
+    type Indexed;
+
+    /// `declaration` with the index of each term.
+    fn with_indexes(declaration: DECLARATION) -> Self::Indexed;
+}
+
+/// No term adds no index.
+impl<DECLARATION> TermIndexes<DECLARATION> for HNil {
+    type Indexed = DECLARATION;
+
+    fn with_indexes(declaration: DECLARATION) -> DECLARATION {
+        declaration
+    }
+}
+
+/// The index of the first term, then the indexes of the rest.
+impl<DECLARATION, TERM, REST> TermIndexes<DECLARATION> for HCons<TERM, REST>
+where
+    DECLARATION: TakesAnIndex<With<TERM::Index> = Indexed<DECLARATION, TERM::Index>>,
+    TERM: TermIndex,
+    TERM::Index: IndexPlaintext<DECLARATION::Plaintext>,
+    Indexed<DECLARATION, TERM::Index>: OneIndexForEachOperator,
+    REST: TermIndexes<Indexed<DECLARATION, TERM::Index>>,
+{
+    type Indexed = REST::Indexed;
+
+    fn with_indexes(declaration: DECLARATION) -> REST::Indexed {
+        REST::with_indexes(Declaration::index(declaration, TERM::index()))
+    }
+}
+
+/// What the encrypted components of the fields add to the declaration of
+/// the struct, for the plaintext `PLAINTEXT`. `Self` is the components of
+/// every field: a [`ComponentsSoFar`] with a sealed value.
+///
+/// The derive reads no type, so it cannot see which field is a term and
+/// which stores the path. [`AddComponent`] has folded the fields by their
+/// kinds already. This trait reads the result:
+///
+/// - the terms add their indexes to `ciphertext().of::<PLAINTEXT>()`, in
+///   the order of the fields, through [`TermIndexes`];
+/// - a field that stores the path makes each segment of the path a label.
+///   With no such field, the path is in the key context only.
+///
+/// The labels are checked by [`check_declared`]. The other kinds add
+/// nothing to the declaration.
+#[diagnostic::on_unimplemented(
+    message = "the encrypted components `{Self}` give no declaration of an encrypted `{PLAINTEXT}`",
+    label = "the fields of this struct do not give its declaration",
+    note = "a stored struct with a `path` has one field for the sealed value, and at most one field for each kind of term"
+)]
+pub trait DeclaredComponents<PLAINTEXT>: PrivateTrait<FromStored> {
+    /// The ciphertext of `PLAINTEXT` with the index of each term.
+    type Indexed;
+
+    /// One segment of the path: [`Labelled`] when a field stores the path,
+    /// and [`PathSegment`] when none does.
+    type Segment;
+
+    /// `ciphertext().of::<PLAINTEXT>()` with the index of each term.
+    fn indexed_ciphertext() -> Self::Indexed;
+
+    /// `segment` as a segment of the declaration: a label when a field
+    /// stores the path.
+    fn segment(segment: PathSegment) -> Self::Segment;
+}
+
+/// No field stores the path, so a segment is in the key context only.
+impl<PLAINTEXT, TERMS, LABELS> DeclaredComponents<PLAINTEXT>
+    for ComponentsSoFar<SealedValue, Missing, TERMS, LABELS>
+where
+    PLAINTEXT: AsValueKind,
+    TERMS: TermIndexes<Ciphertext<PLAINTEXT>>,
+{
+    type Indexed = TERMS::Indexed;
+    type Segment = PathSegment;
+
+    fn indexed_ciphertext() -> TERMS::Indexed {
+        TERMS::with_indexes(ciphertext().of::<PLAINTEXT>())
+    }
+
+    fn segment(segment: PathSegment) -> PathSegment {
+        segment
+    }
+}
+
+/// A field stores the path, so each segment is a label.
+impl<PLAINTEXT, TERMS, LABELS> DeclaredComponents<PLAINTEXT>
+    for ComponentsSoFar<SealedValue, Path, TERMS, LABELS>
+where
+    PLAINTEXT: AsValueKind,
+    TERMS: TermIndexes<Ciphertext<PLAINTEXT>>,
+{
+    type Indexed = TERMS::Indexed;
+    type Segment = Labelled<PathSegment>;
+
+    fn indexed_ciphertext() -> TERMS::Indexed {
+        TERMS::with_indexes(ciphertext().of::<PLAINTEXT>())
+    }
+
+    fn segment(segment: PathSegment) -> Labelled<PathSegment> {
+        label(segment)
+    }
+}
+
+/// The ciphertext of `PLAINTEXT` with the index of each term of `STORED`:
+/// the start of the declaration of `STORED`.
+pub type IndexedOf<STORED, PLAINTEXT> =
+    <<STORED as StoredStruct<PLAINTEXT>>::Components as DeclaredComponents<PLAINTEXT>>::Indexed;
+
+/// One segment of the path of the declaration of `STORED`: a label when a
+/// field of `STORED` stores the path.
+pub type SegmentOf<STORED, PLAINTEXT> =
+    <<STORED as StoredStruct<PLAINTEXT>>::Components as DeclaredComponents<PLAINTEXT>>::Segment;
+
+/// Compiles only when `STORED` is built from the typed output of its
+/// declaration for `PLAINTEXT`. The declaration must encrypt a
+/// `PLAINTEXT`, and decrypt one too.
+///
+/// The derive names this function once for each [`Declared`] impl, in a
+/// `const` item. Nothing calls it.
+///
+/// The terms of the declaration are the terms of the fields, because the
+/// fields gave the indexes. So the check that can fail is the check of the
+/// labels, through [`SameLabels`]. It fails for a labelled partition or
+/// bind with no field for its label. It fails for a label field with no
+/// labelled partition or bind, and for the label fields in another order.
+///
+/// The derive writes the `Transcode` impl and the `IntoOutput` impl of a
+/// struct from the same fields. So the function checks `Transcode` only,
+/// and a mistake gives one error, not two.
+pub fn check_declared<STORED, PLAINTEXT>()
+where
+    STORED: Declared<PLAINTEXT>
+        + Transcode<
+            SealedValue,
+            <<STORED as Declared<PLAINTEXT>>::Declaration as DeclaredOutput<HNil, HNil>>::Output,
+        >,
+    STORED::Declaration: EncryptionDeclaration
+        + Encrypts<PLAINTEXT>
+        + Decrypts<PLAINTEXT>
+        + DecryptOutputFold<HNil, HNil>,
+{
+}
 
 #[cfg(test)]
 mod tests {
