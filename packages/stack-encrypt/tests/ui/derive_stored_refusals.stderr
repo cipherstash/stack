@@ -16,7 +16,7 @@ error: the stored struct `NoPlaintext` names no plaintext: add `#[stash(plaintex
 26 | struct NoPlaintext {
    |        ^^^^^^^^^^^
 
-error: unsupported attribute for a stored struct: a struct with `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, and `crate = ".."`
+error: unsupported attribute for a stored struct: a struct with `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, `path = ".."`, `partition(..)`, `bind(..)`, and `crate = ".."`
   --> tests/ui/derive_stored_refusals.rs:31:50
    |
 31 | #[stash(plaintext = String, error = StoredError, context_type = AeadContext)]

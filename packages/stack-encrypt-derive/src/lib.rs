@@ -494,7 +494,7 @@ pub fn derive_decrypt_source(input: TokenStream) -> TokenStream {
 /// The code of `#[derive(EncryptTarget)]`: the encrypt code of the older
 /// half, and both ways of the typed half, for each half that `input` gets.
 fn encrypt_target(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
-    match Halves::of(&input) {
+    match Halves::of(&input)? {
         Halves::Older => owned_encrypt::derive(input),
         Halves::Typed => stored::encrypt_target(&input),
         Halves::Both => {
@@ -517,7 +517,7 @@ fn encrypt_target(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 /// first, so the advice to derive `EncryptTarget` alone does not lead to a
 /// second refusal.
 fn decrypt_source(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
-    match Halves::of(&input) {
+    match Halves::of(&input)? {
         Halves::Older => owned_decrypt::derive(input),
         Halves::Typed => {
             stored::Stored::parse(&input)?;
