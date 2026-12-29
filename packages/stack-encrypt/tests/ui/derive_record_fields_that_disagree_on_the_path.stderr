@@ -1,0 +1,32 @@
+error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` cannot be a field of this record
+  --> tests/ui/derive_record_fields_that_disagree_on_the_path.rs:38:12
+   |
+34 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+38 |     phone: Token,
+   |            ^^^^^ unsatisfied trait bound
+   |
+   = help: the trait `FieldDeclaration<IsALabel>` is not implemented for `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>`
+   = note: a path is a label as a whole, or not at all
+   = note: label the path of the field when the path of the record is a label, and only then
+   = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
+   = note: a record is not a field of a record
+help: the following other types implement trait `FieldDeclaration<PathLabel>`
+  --> src/encrypt/record/field.rs
+   |
+   |   impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`
+...
+   | / impl<A> FieldDeclaration<IsALabel> for Path<A, Labelled<PathSegment>> where
+   | |     A: UnderAFieldPath<IsALabel>
+   | |________________________________^ `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `FieldDeclaration<IsALabel>`
+note: required by a bound in `field`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field<D>(self, name: &'static str, field: D) -> WithField<Self, D>
+   |        ----- required by a bound in this associated function
+   |     where
+   |         D: FieldDeclaration<Self::PathLabel>
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

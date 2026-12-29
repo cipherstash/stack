@@ -1,0 +1,126 @@
+error[E0277]: `std::string::String` has no field of this name
+  --> tests/ui/derive_record_of_a_string.rs:19:10
+   |
+19 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ `std::string::String` has no field of this name
+   |
+   = help: the trait `FieldOf<1311787414694181895>` is not implemented for `std::string::String`
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `std::string::String` has no field of this name
+  --> tests/ui/derive_record_of_a_string.rs:22:12
+   |
+19 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+22 |     email: Email,
+   |            ^^^^^ `std::string::String` has no field of this name
+   |
+   = help: the trait `FieldOf<1311787414694181895>` is not implemented for `std::string::String`
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `std::string::String` has no field of this name
+  --> tests/ui/derive_record_of_a_string.rs:22:5
+   |
+22 |     email: Email,
+   |     ^^^^^ `std::string::String` has no field of this name
+   |
+   = help: the trait `FieldOf<1311787414694181895>` is not implemented for `std::string::String`
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+
+error[E0277]: `std::string::String` has no field of this name
+  --> tests/ui/derive_record_of_a_string.rs:22:12
+   |
+22 |     email: Email,
+   |            ^^^^^ `std::string::String` has no field of this name
+   |
+   = help: the trait `FieldOf<1311787414694181895>` is not implemented for `std::string::String`
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+
+error[E0277]: `std::string::String` is not a struct with named fields
+  --> tests/ui/derive_record_of_a_string.rs:20:18
+   |
+20 | #[stash(record = String, path = "users")]
+   |                  ^^^^^^ `std::string::String` has no named fields
+   |
+   = help: the trait `NamedFields` is not implemented for `std::string::String`
+   = note: `#[derive(Encrypt)]` writes this trait for a struct with at least one named field in its map
+
+error[E0277]: `std::string::String` has no field of this name
+  --> tests/ui/derive_record_of_a_string.rs:22:5
+   |
+22 |     email: Email,
+   |     ^^^^^ `std::string::String` has no field of this name
+   |
+   = help: the trait `FieldOf<1311787414694181895>` is not implemented for `std::string::String`
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+note: required by a bound in `check_plaintext_field`
+  --> src/output/stored/record.rs
+   |
+   | pub fn check_plaintext_field<PLAINTEXT, const KEY: u64>()
+   |        --------------------- required by a bound in this function
+   | where
+   |     PLAINTEXT: FieldOf<KEY>,
+   |                ^^^^^^^^^^^^ required by this bound in `check_plaintext_field`
+
+error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<_>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>` does not decrypt into a `std::string::String`
+  --> tests/ui/derive_record_of_a_string.rs:21:8
+   |
+21 | struct EncryptedUser {
+   |        ^^^^^^^^^^^^^ this type is built from a shape that the declaration does not hold
+   |
+   = help: the trait `Decrypts<std::string::String>` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<_>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>`
+   = note: `ciphertext()` decrypts into a type that is built from one scalar, or an `Option` of one
+   = note: a record decrypts into a type that is built from a map, such as a struct with named fields
+   = note: a sequence decrypts into a type that is built from a sequence, such as a `Vec`
+   = note: `passthrough()` decrypts into any type
+   = help: the following other types implement trait `Decrypts<T>`:
+             `DynamicCiphertext` implements `Decrypts<T>`
+             `DynamicDeclaration` implements `Decrypts<T>`
+             `Indexed<A, I>` implements `Decrypts<T>`
+             `JsonTree` implements `Decrypts<T>`
+             `Partition<A, P>` implements `Decrypts<T>`
+             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
+             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `stack_encrypt::encrypt::Passthrough` implements `Decrypts<T>`
+           and $N others
+note: required by a bound in `check_declared`
+  --> src/output/stored/components.rs
+   |
+   | pub fn check_declared<STORED, PLAINTEXT>()
+   |        -------------- required by a bound in this function
+...
+   |         + Decrypts<PLAINTEXT>
+   |           ^^^^^^^^^^^^^^^^^^^ required by this bound in `check_declared`
+
+error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<_>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>` does not encrypt a `std::string::String`
+  --> tests/ui/derive_record_of_a_string.rs:21:8
+   |
+21 | struct EncryptedUser {
+   |        ^^^^^^^^^^^^^ this value has a shape that the declaration does not take
+   |
+   = help: the trait `Encrypts<std::string::String>` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<_>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>`
+   = note: `ciphertext()` encrypts one scalar, or an `Option` of one. A newtype over an `Option` is neither: put the `Option` outside, as `Option<Nickname>` with `struct Nickname(String)`
+   = note: a record encrypts a struct with named fields, or a map
+   = note: a sequence encrypts a sequence, such as a `Vec`
+   = note: `passthrough()` takes a value of any shape
+   = help: the following other types implement trait `Encrypts<V>`:
+             DynamicCiphertext
+             DynamicDeclaration
+             IndexQuery<I, Op>
+             Indexed<A, I>
+             JsonTree
+             JsonTreeQuery<Op>
+             MatchIndex
+             OrderIndex<S, T>
+           and $N others
+note: required by a bound in `check_declared`
+  --> src/output/stored/components.rs
+   |
+   | pub fn check_declared<STORED, PLAINTEXT>()
+   |        -------------- required by a bound in this function
+...
+   |         + Encrypts<PLAINTEXT>
+   |           ^^^^^^^^^^^^^^^^^^^ required by this bound in `check_declared`

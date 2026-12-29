@@ -1,0 +1,5 @@
+error: the fields `email` and `backup` have the same segment, `email`. Each encrypted field of a stored record has a segment of its own. Give the field `backup` another segment with `#[stash(path = "..")]`
+  --> tests/ui/derive_record_fields_with_one_segment.rs:29:20
+   |
+29 |     #[stash(path = "email")]
+   |                    ^^^^^^^

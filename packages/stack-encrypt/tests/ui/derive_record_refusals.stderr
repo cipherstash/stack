@@ -1,0 +1,61 @@
+error: a stored record takes no `error`: its error is always `TranscodeError`. The error of each field type converts into it. Remove `error`
+  --> tests/ui/derive_record_refusals.rs:22:40
+   |
+22 | #[stash(record = User, path = "users", error = TranscodeError)]
+   |                                        ^^^^^
+
+error: `record` is given twice: a stored record stores the encrypted form of one plaintext struct. Keep one
+  --> tests/ui/derive_record_refusals.rs:28:24
+   |
+28 | #[stash(record = User, record = User, path = "users")]
+   |                        ^^^^^^
+
+error: a stored record names its plaintext struct with `record = Type` alone. `plaintext = Type` names the plaintext of a stored struct, which stores one value. Remove `plaintext`
+  --> tests/ui/derive_record_refusals.rs:34:24
+   |
+34 | #[stash(record = User, plaintext = User, path = "users")]
+   |                        ^^^^^^^^^
+
+error: the stored record `FieldsWithNoNames` has fields with no names: each field of a stored record stores the encrypted form of the plaintext field of the same name. Give each field a name
+  --> tests/ui/derive_record_refusals.rs:41:25
+   |
+41 | struct FieldsWithNoNames(Token);
+   |                         ^^^^^^^
+
+error: the stored record `NoPath` has no `path`: a stored record names its data. Add `#[stash(path = "..")]`, such as `#[stash(path = "users")]`
+  --> tests/ui/derive_record_refusals.rs:44:18
+   |
+44 | #[stash(record = User)]
+   |                  ^^^^
+
+error: `path` takes one string: a path has one segment for each node, and a stored record is one node. Name it with one segment, such as `path = "users"`
+  --> tests/ui/derive_record_refusals.rs:50:31
+   |
+50 | #[stash(record = User, path = ["tenants", "users"])]
+   |                               ^^^^^^^^^^^^^^^^^^^^
+
+error: no field of the stored record `EveryFieldIsAPassthrough` would be encrypted: every field is `#[stash(passthrough)]`. The record would store each value with no encryption, and request no key. Give at least one field a stored type, such as `email: Email`, or do not derive a stored record for this struct
+  --> tests/ui/derive_record_refusals.rs:57:8
+   |
+57 | struct EveryFieldIsAPassthrough {
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: the field `r#type` of the stored record `RawFieldName` is a raw identifier. A stored record stores each field under its name, and `#[derive(Encrypt)]` keys the plaintext field `r#type` with its `r#`. Name the field without `r#`, such as `type_value`. Then give the plaintext field the same name, or mark it `#[aead(rename = "type_value")]`
+  --> tests/ui/derive_record_refusals.rs:65:5
+   |
+65 |     r#type: Token,
+   |     ^^^^^^
+
+error: `DecryptSource` writes nothing for the stored record `WithDecryptSource`. `#[derive(EncryptTarget)]` writes both ways of a stored record: the `Transcode` impl that builds it, and the `IntoOutput` impl that gives the output back. Remove `DecryptSource`, and derive `EncryptTarget` alone
+  --> tests/ui/derive_record_refusals.rs:68:25
+   |
+68 | #[derive(EncryptTarget, DecryptSource)]
+   |                         ^^^^^^^^^^^^^
+   |
+   = note: this error originates in the derive macro `DecryptSource` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `passthrough` marks a field of a stored record: a struct with `#[stash(record = Type)]`. A stored struct stores one value, and takes no `passthrough`
+  --> tests/ui/derive_record_refusals.rs:78:13
+   |
+78 |     #[stash(passthrough)]
+   |             ^^^^^^^^^^^
