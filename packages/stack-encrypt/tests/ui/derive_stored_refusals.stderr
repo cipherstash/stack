@@ -22,7 +22,7 @@ error: unsupported attribute for a stored struct: a struct with `#[stash(error =
 31 | #[stash(plaintext = String, error = StoredError, context_type = AeadContext)]
    |                                                  ^^^^^^^^^^^^
 
-error: unsupported attribute on a field of a stored struct: a field takes `default`, or no attribute. The type of a field says which component of the output it stores
+error: `passthrough` marks a field of a stored record: a struct with `#[stash(record = Type)]`. A stored struct stores one value, and takes no `passthrough`
   --> tests/ui/derive_stored_refusals.rs:40:13
    |
 40 |     #[stash(passthrough)]

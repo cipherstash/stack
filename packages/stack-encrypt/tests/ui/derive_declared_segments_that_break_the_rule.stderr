@@ -1,47 +1,65 @@
 error[E0080]: evaluation panicked: a path segment cannot begin or end with whitespace. A space inside it is allowed, such as `segment!("first name")`
   --> tests/ui/derive_declared_segments_that_break_the_rule.rs:13:16
    |
+11 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+12 | #[stash(plaintext = String, error = StoredError)]
 13 | #[stash(path = "email ")]
    |                ^^^^^^^^ evaluation of `<SegmentWithWhitespace as stack_encrypt::output::stored::Declared<std::string::String>>::declaration::SEGMENT` failed here
    |
-   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0080]: evaluation panicked: a path segment cannot be empty: name the data, such as `segment!("users")`
   --> tests/ui/derive_declared_segments_that_break_the_rule.rs:20:16
    |
+18 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+19 | #[stash(plaintext = String, error = StoredError)]
 20 | #[stash(path = "")]
    |                ^^ evaluation of `<EmptySegment as stack_encrypt::output::stored::Declared<std::string::String>>::declaration::SEGMENT` failed here
    |
-   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0080]: evaluation panicked: a path segment cannot have a control character, such as a NUL byte, a tab, or a newline
   --> tests/ui/derive_declared_segments_that_break_the_rule.rs:27:16
    |
+25 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+26 | #[stash(plaintext = String, error = StoredError)]
 27 | #[stash(path = "users\0")]
    |                ^^^^^^^^^ evaluation of `<SegmentWithAControlCharacter as stack_encrypt::output::stored::Declared<std::string::String>>::declaration::SEGMENT` failed here
    |
-   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
   --> tests/ui/derive_declared_segments_that_break_the_rule.rs:13:16
    |
+11 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+12 | #[stash(plaintext = String, error = StoredError)]
 13 | #[stash(path = "email ")]
    |                ^^^^^^^^
    |
-   = note: this note originates in the macro `::stack_encrypt::__private::declared::segment` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
   --> tests/ui/derive_declared_segments_that_break_the_rule.rs:20:16
    |
+18 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+19 | #[stash(plaintext = String, error = StoredError)]
 20 | #[stash(path = "")]
    |                ^^
    |
-   = note: this note originates in the macro `::stack_encrypt::__private::declared::segment` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
   --> tests/ui/derive_declared_segments_that_break_the_rule.rs:27:16
    |
+25 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+26 | #[stash(plaintext = String, error = StoredError)]
 27 | #[stash(path = "users\0")]
    |                ^^^^^^^^^
    |
-   = note: this note originates in the macro `::stack_encrypt::__private::declared::segment` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this note originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

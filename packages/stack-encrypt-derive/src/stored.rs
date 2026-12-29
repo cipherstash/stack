@@ -41,12 +41,18 @@ use syn::parse::{ParseBuffer, ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Expr, Fields, Ident, LitStr, Result, Token, Type};
 
-use crate::declared::{ContextAttributes, Item};
+use crate::declared::{ContextAttributes, Item, PathItem};
 use crate::names::Names;
 
 /// The key on the struct that gives it the typed half. The older half does
 /// not read it.
 const TYPED_STRUCT_KEY: &str = "error";
+
+/// The key of `#[stash(..)]` on the struct that makes it a stored record:
+/// `record`, as in `#[stash(record = User)]`. A key is a name inside
+/// `#[stash(..)]`. A stored record takes no `error`. A struct with
+/// `record` is a stored record, whatever its other keys are.
+const RECORD_STRUCT_KEY: &str = "record";
 
 /// The keys of the typed half on the struct. The older half refuses
 /// `error`, `path`, and `partition`, and reads `bind` in a grammar of its
@@ -80,6 +86,10 @@ pub(crate) enum Halves {
     /// `EncryptTarget` writes both ways of it. `DecryptSource` has nothing
     /// to write, so `DecryptSource` refuses the struct.
     Typed,
+    /// The struct has `#[stash(record = T)]`: a stored record.
+    /// `EncryptTarget` writes both ways of it, in `record`. `DecryptSource`
+    /// has nothing to write, so `DecryptSource` refuses the struct.
+    Record,
     /// The struct has `#[stash(error = E)]`. A field is marked
     /// `#[stash(context_field)]`. The struct gets the older half and the
     /// typed half. `EncryptTarget` writes the encrypt code of the older
@@ -100,9 +110,10 @@ impl Halves {
     ///
     /// # Errors
     ///
-    /// The refusal of a struct with `path` or `partition(..)` and no
-    /// `error`. Only a stored struct has a declaration, and a stored struct
-    /// names its error. The older half would refuse each key as a key that
+    /// The refusal of a struct with `path` or `partition(..)`, and neither
+    /// `error` nor `record`. Only a stored struct or a stored record has a
+    /// declaration. A stored struct names its error, and a stored record
+    /// names the struct of its plaintext. The older half would refuse each key as a key that
     /// it does not know. That refusal does not say what is missing.
     pub(crate) fn of(input: &DeriveInput) -> Result<Self> {
         let field_has = |key: &str| {
@@ -125,15 +136,19 @@ impl Halves {
                     _ => None,
                 })
         };
+        if struct_key(&[RECORD_STRUCT_KEY]).is_some() {
+            return Ok(Halves::Record);
+        }
         let struct_has_error = struct_key(&[TYPED_STRUCT_KEY]).is_some();
         if !struct_has_error {
             if let Some(key) = struct_key(&DECLARATION_KEYS) {
                 return Err(syn::Error::new(
                     key.span(),
                     format!(
-                        "`{key}` needs `error` on the struct: a struct with a declaration is a \
-                         stored struct, and a stored struct names the error of its visitor. Add \
-                         `error = ..`, such as `#[stash(error = TranscodeError)]`"
+                        "`{key}` needs `error` on the struct: a stored struct with a declaration \
+                         names the error of its visitor. Add `error = ..`, such as \
+                         `#[stash(error = TranscodeError)]`. A stored record takes \
+                         `record = ..` in place of `error`"
                     ),
                 ));
             }
@@ -351,6 +366,11 @@ const STORED_CONTAINER_KEYS: &str = "unsupported attribute for a stored struct: 
      `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, `path = \"..\"`, \
      `partition(..)`, `bind(..)`, and `crate = \"..\"`";
 
+/// The refusal of `passthrough` on a field of a stored struct.
+const PASSTHROUGH_ON_A_STORED_STRUCT: &str = "`passthrough` marks a field of a stored record: a \
+     struct with `#[stash(record = Type)]`. A stored struct stores one value, and takes no \
+     `passthrough`";
+
 /// The keys that a stored struct takes on a field.
 const STORED_FIELD_KEYS: &str = "unsupported attribute on a field of a stored struct: a field \
      takes `default`, or no attribute. The type of a field says which component of the output it \
@@ -391,7 +411,7 @@ impl Stored {
         let mut context = ContextAttributes::default();
         for attr in input.attrs.iter().filter(|a| a.path().is_ident("stash")) {
             attr.parse_nested_meta(|meta| {
-                if context.read(&meta)? == Item::Read {
+                if context.read(&meta, PathItem::StoredStruct)? == Item::Read {
                     return Ok(());
                 }
                 if meta.path.is_ident("crate") {
@@ -943,7 +963,7 @@ impl Stored {
 }
 
 /// `tokens` with each identifier `Self` replaced by `name`, the name of the
-/// stored struct.
+/// stored struct or of the stored record.
 ///
 /// The derive copies each field type and each default expression into the
 /// visitor, where `Self` is the visitor. So `PhantomData<Self>` and
@@ -960,7 +980,7 @@ impl Stored {
 /// `{ struct L; impl L { fn make() -> Self { L } } L::make() }`. An item
 /// starts at `impl`, `trait`, `struct`, `enum`, or `union` and a name. The
 /// item ends after its body in braces, or after a `;`.
-fn self_named(tokens: TokenStream, name: &Ident) -> TokenStream {
+pub(crate) fn self_named(tokens: TokenStream, name: &Ident) -> TokenStream {
     let mut named = Vec::new();
     // A `!` after an identifier starts a macro call, and the next group is
     // its tokens.
@@ -1062,6 +1082,9 @@ fn parse_component(ident: &Ident, attrs: &[syn::Attribute], halves: Halves) -> R
             }
             if both && meta.path.is_ident(OLDER_FIELD_KEY) {
                 return Ok(());
+            }
+            if meta.path.is_ident("passthrough") {
+                return Err(meta.error(PASSTHROUGH_ON_A_STORED_STRUCT));
             }
             Err(meta.error(STORED_FIELD_KEYS))
         })?;
@@ -1313,6 +1336,27 @@ mod tests {
                 Some(Halves::Older),
                 "an enum should take the older half"
             );
+        }
+
+        #[test]
+        fn takes_a_stored_record_for_the_key_record_with_any_other_key() {
+            for input in [
+                parse_quote! {
+                    #[stash(record = User, path = "users")]
+                    struct EncryptedUser { email: Email }
+                },
+                parse_quote! {
+                    #[stash(record = User, error = TranscodeError, path = "users")]
+                    struct EncryptedUser { email: Email }
+                },
+            ] {
+                let input: DeriveInput = input;
+                assert_eq!(
+                    Halves::of(&input).ok(),
+                    Some(Halves::Record),
+                    "the key `record` should make a stored record, so that its refusals apply"
+                );
+            }
         }
     }
 
@@ -2144,8 +2188,8 @@ mod tests {
             });
 
             assert!(
-                has(&text, "unsupported attribute on a field of a stored struct"),
-                "the refusal should list the attributes of a stored struct: {text}"
+                has(&text, "`passthrough` marks a field of a stored record"),
+                "the refusal should say where `passthrough` goes: {text}"
             );
         }
 

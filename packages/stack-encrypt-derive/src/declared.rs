@@ -118,10 +118,39 @@ pub(crate) struct Component {
     value: Value,
 }
 
-/// The refusal of a second segment: a path has one segment for each node.
-const ONE_SEGMENT: &str = "a path has one segment for each node, and a stored struct is one \
-     node. Name it with one segment, such as `path = \"notes\"`. A value under a parent is a \
-     field of a record, and the record states the segment of the parent";
+/// The item that a `path = ".."` attribute is on. Each item takes one
+/// segment, and each has its own refusal of a second one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathItem {
+    /// A stored struct: a struct with `plaintext = ..`.
+    StoredStruct,
+    /// A stored record: a struct with `record = ..`.
+    StoredRecord,
+    /// A field of a stored record.
+    RecordField,
+}
+
+impl PathItem {
+    /// The refusal of a second segment on the item: a path has one segment
+    /// for each node. The text says what to write.
+    fn one_segment(self) -> &'static str {
+        match self {
+            PathItem::StoredStruct => {
+                "a path has one segment for each node, and a stored struct is one node. Name it \
+                 with one segment, such as `path = \"notes\"`. A value under a parent is a field \
+                 of a stored record, and the record states the segment of the parent"
+            }
+            PathItem::StoredRecord => {
+                "a path has one segment for each node, and a stored record is one node. Name it \
+                 with one segment, such as `path = \"users\"`"
+            }
+            PathItem::RecordField => {
+                "a field of a stored record has one segment. The record states the segment of the \
+                 parent. Name the field with one segment, such as `path = \"email\"`"
+            }
+        }
+    }
+}
 
 /// The path of the declaration, from `path = ".."` on the struct.
 #[derive(Debug, Default)]
@@ -336,13 +365,15 @@ pub(crate) struct ContextAttributes {
 
 impl ContextAttributes {
     /// Reads `meta` when its key is `path`, `partition`, or `bind`. Reads
-    /// nothing for any other key.
-    pub(crate) fn read(&mut self, meta: &ParseNestedMeta) -> Result<Item> {
+    /// nothing for any other key. `item` is the struct that the attribute
+    /// is on: a stored struct or a stored record.
+    pub(crate) fn read(&mut self, meta: &ParseNestedMeta, item: PathItem) -> Result<Item> {
         if meta.path.is_ident("path") {
             if self.path.segment.is_some() {
-                return Err(meta.error(format!("`path` is given twice: {ONE_SEGMENT}")));
+                let one_segment = item.one_segment();
+                return Err(meta.error(format!("`path` is given twice: {one_segment}")));
             }
-            self.path.segment = Some(Self::parse_path(meta)?);
+            self.path.segment = Some(Self::parse_path(meta, item)?);
             return Ok(Item::Read);
         }
         let Some(role) = Role::ALL
@@ -365,12 +396,13 @@ impl ContextAttributes {
         Ok(Item::Read)
     }
 
-    /// The segment of `path = "notes"`.
+    /// The segment of `path = "notes"` on `item`: a struct, or a field of
+    /// a stored record.
     ///
     /// The derive does not check the text. The declaration makes the
     /// segment with `segment!`, at the span of the string, so `segment!`
     /// refuses text that breaks the rule of a path segment.
-    fn parse_path(meta: &ParseNestedMeta) -> Result<LitStr> {
+    pub(crate) fn parse_path(meta: &ParseNestedMeta, item: PathItem) -> Result<LitStr> {
         let expr = ungrouped(meta.value()?.parse()?);
         match &expr {
             Expr::Lit(ExprLit {
@@ -379,7 +411,7 @@ impl ContextAttributes {
             }) => Ok(text.clone()),
             Expr::Array(_) => Err(syn::Error::new_spanned(
                 &expr,
-                format!("`path` takes one string: {ONE_SEGMENT}"),
+                format!("`path` takes one string: {}", item.one_segment()),
             )),
             other => Err(syn::Error::new_spanned(
                 other,
@@ -495,7 +527,7 @@ impl ContextAttributes {
                         .clone()
                         .into_iter()
                         .map(|mut token| {
-                            token.set_span(text.span());
+                            token.set_span(token.span().located_at(text.span()));
                             token
                         })
                         .collect();
@@ -591,9 +623,11 @@ mod tests {
     fn read(input: DeriveInput) -> std::result::Result<ContextAttributes, String> {
         let mut attributes = ContextAttributes::default();
         for attr in &input.attrs {
-            attr.parse_nested_meta(|meta| match attributes.read(&meta)? {
-                Item::Read => Ok(()),
-                Item::OtherKey => Err(meta.error("not a key of these tests")),
+            attr.parse_nested_meta(|meta| {
+                match attributes.read(&meta, PathItem::StoredStruct)? {
+                    Item::Read => Ok(()),
+                    Item::OtherKey => Err(meta.error("not a key of these tests")),
+                }
             })
             .map_err(|error| error.to_string())?;
         }
@@ -664,7 +698,7 @@ mod tests {
 
                 assert!(
                     refused.contains("a path has one segment for each node")
-                        && refused.contains("A value under a parent is a field of a record"),
+                        && refused.contains("A value under a parent is a field of a stored record"),
                     "a list should be refused, with the record for a value under a parent: \
                      {refused}"
                 );

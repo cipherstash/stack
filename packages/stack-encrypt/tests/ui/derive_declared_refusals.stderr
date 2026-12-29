@@ -1,4 +1,4 @@
-error: `path` takes one string: a path has one segment for each node, and a stored struct is one node. Name it with one segment, such as `path = "notes"`. A value under a parent is a field of a record, and the record states the segment of the parent
+error: `path` takes one string: a path has one segment for each node, and a stored struct is one node. Name it with one segment, such as `path = "notes"`. A value under a parent is a field of a stored record, and the record states the segment of the parent
   --> tests/ui/derive_declared_refusals.rs:10:16
    |
 10 | #[stash(path = ["users", "note"])]
