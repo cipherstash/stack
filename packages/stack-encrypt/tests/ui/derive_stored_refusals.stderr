@@ -1,0 +1,65 @@
+error: the type of the field `sealed` says which component of the output it stores: remove `#[stash(ciphertext)]`. A field type implements `Stores`, as `SealedValue` does for the sealed value and `Path` for the path
+  --> tests/ui/derive_stored_refusals.rs:12:13
+   |
+12 |     #[stash(ciphertext)]
+   |             ^^^^^^^^^^
+
+error: the type of the field `path` says which component of the output it stores: remove `#[stash(path)]`. A field type implements `Stores`, as `SealedValue` does for the sealed value and `Path` for the path
+  --> tests/ui/derive_stored_refusals.rs:20:13
+   |
+20 |     #[stash(path)]
+   |             ^^^^
+
+error: the stored struct `NoPlaintext` names no plaintext: add `#[stash(plaintext = Type)]` for each plaintext it stores, such as `#[stash(plaintext = String)]`
+  --> tests/ui/derive_stored_refusals.rs:26:8
+   |
+26 | struct NoPlaintext {
+   |        ^^^^^^^^^^^
+
+error: unsupported attribute for a stored struct: a struct with `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, and `crate = ".."`
+  --> tests/ui/derive_stored_refusals.rs:31:50
+   |
+31 | #[stash(plaintext = String, error = StoredError, context_type = AeadContext)]
+   |                                                  ^^^^^^^^^^^^
+
+error: unsupported attribute on a field of a stored struct: a field takes `default`, or no attribute. The type of a field says which component of the output it stores
+  --> tests/ui/derive_stored_refusals.rs:40:13
+   |
+40 |     #[stash(passthrough)]
+   |             ^^^^^^^^^^^
+
+error: the stored struct `Generic` has generic parameters: a stored struct names the type of each field. Remove the parameters
+  --> tests/ui/derive_stored_refusals.rs:46:15
+   |
+46 | struct Generic<SEALED> {
+   |               ^^^^^^^^
+
+error: `crate` is given twice
+  --> tests/ui/derive_stored_refusals.rs:52:36
+   |
+52 | #[stash(crate = "::stack_encrypt", crate = "::stack_encrypt")]
+   |                                    ^^^^^
+
+error: `error` is given twice: a stored struct has one error. Keep one
+  --> tests/ui/derive_stored_refusals.rs:58:50
+   |
+58 | #[stash(plaintext = String, error = StoredError, error = StoredError)]
+   |                                                  ^^^^^
+
+error: `plaintext` must be an owned type: an output states an owned plaintext. Name the owned type, such as `String` for `&str`
+  --> tests/ui/derive_stored_refusals.rs:64:21
+   |
+64 | #[stash(plaintext = &'static str, error = StoredError)]
+   |                     ^^^^^^^^^^^^
+
+error: this `plaintext` is listed twice: each listed type gets one impl
+  --> tests/ui/derive_stored_refusals.rs:70:41
+   |
+70 | #[stash(plaintext = String, plaintext = String, error = StoredError)]
+   |                                         ^^^^^^
+
+error: `default` is given twice on the field `version`: a field has one default. Keep one
+  --> tests/ui/derive_stored_refusals.rs:79:22
+   |
+79 |     #[stash(default, default)]
+   |                      ^^^^^^^

@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `output::IntoOutput<OUTPUT>`: a stored type gives back the typed output that it was built from (#2079). `Transcode` builds a stored type from an output. `into_output` turns it back, so that the decryption of a declaration opens it. `into_output` requests no key. The error of the stored type refuses a stored encrypted component that is not a component of the output. The derive macros of `stack-encrypt-derive` implement it for a stored struct. Nothing that existed changes.
 - The module `output`: the output of encryption as types, and the visitor traits that read it (#2206). An output is what an engine returns when it encrypts one declaration, such as a sealed email with its equality term and its tenant label. A program reads it with a visitor to build the stored form, such as an EQL value or a row. Nothing that existed changes. The tree `CipherText` and the struct `Term` stay as they are.
   - `Encrypted<CIPHERTEXT, TERMS, LABELS>` is one encrypted value: one ciphertext, with its labelled path, its terms, and its labels. The two lists are empty by default.
   - The ciphertext of an encrypted value is its sealed leaf. Its type can also record the type of its plaintext. `IntoLeaf` gives the leaf of a ciphertext, and its associated type `Leaf` is the one leaf type of that ciphertext. A visitor reads an `Encrypted` whose ciphertext implements `IntoLeaf`.
