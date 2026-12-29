@@ -266,9 +266,11 @@ pub trait Stores<PLAINTEXT>: Sized {
 /// - the partition and the bind of `partition(..)` and `bind(..)`.
 ///
 /// `path` takes one segment, because a path has one segment for each node.
-/// A stored struct with a `path` is a value of its own, with no parent in
-/// its context. A value under a parent is a field of a record, and the
-/// record states the segment of the parent.
+/// A stored struct with a `path`, encrypted alone, has no parent in its
+/// context. A value under a parent is a field of a record, and the record
+/// states the segment of the parent. As the type of a field of a stored
+/// record, the struct is under the segment of the record. The field states
+/// its own segment.
 ///
 /// The derive checks, when the program compiles, that the struct stores
 /// the typed output of its declaration. A labelled partition with no field

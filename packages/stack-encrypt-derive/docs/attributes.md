@@ -1112,3 +1112,371 @@ The derive refuses these, with a message that says what to write:
 
 A stored struct with no `path` gets no `Declared` impl. An EQL type alone
 is such a struct: it has no table and no column.
+
+## Stored records
+
+A struct with `#[stash(record = User, path = "users")]` is a stored
+record. A stored record stores the encrypted form of one plaintext
+struct, such as a `User`, field by field. Each encrypted field of the
+stored record stores the encrypted form of the plaintext field of the
+same name. A passthrough field stores its plaintext field in the clear.
+
+The type of an encrypted field is a stored struct, such as `Email`. The
+stored struct names the type of the plaintext field with
+`plaintext = ..`. A field marked `#[stash(passthrough)]` stores the
+plaintext field as a passthrough value, with the same type and no
+encryption.
+
+The type of a passthrough field is a scalar, such as `u64`, or an
+`Option` of one. The value keeps its type both ways. No frame is
+written or parsed.
+
+`#[derive(EncryptTarget)]` writes both ways of a stored record, and its
+declaration. The two stored calls use them:
+
+- `keyset.encrypt_stored(user)` encrypts a `User` into the stored record
+  that the `let` names;
+- `cipher.decrypt_stored(stored)` decrypts the stored record into the
+  `User` that the `let` names.
+
+The example of `KeysetCipher::encrypt_stored` in `stack_encrypt` is a
+whole program. The program encrypts a `User` into the stored record
+`EncryptedUser`, and decrypts it into the `User` again.
+
+The plaintext of a stored record derives `Encrypt` and `Decrypt`. Each
+field type is a stored struct. Such a type compiles on its own:
+
+```rust
+use stack_encrypt::context::TenantId;
+use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
+use stack_encrypt::output::stored::TranscodeError;
+use stack_encrypt::output::Path;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::SealedValue;
+
+/// An email as a field of a record stores it.
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct Email {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    path: Path,
+    sealed: SealedValue,
+    tenant: TenantId<u64>,
+    hash: EqualityTerm,
+}
+
+impl Email {
+    /// The version of each stored email.
+    const VERSION: u8 = 1;
+}
+
+/// An age as a field of a record stores it.
+#[derive(EncryptTarget)]
+#[stash(plaintext = i32, error = TranscodeError)]
+struct Age {
+    path: Path,
+    sealed: SealedValue,
+    tenant: TenantId<u64>,
+    order: OreBlockTerm<i32>,
+}
+```
+
+`Email` and `Age` state no `path`. The record that uses them gives the
+path of each value: the segment of the record, then the segment of the
+field. The segment of a field is its `#[stash(path = "..")]` attribute,
+or its name. In a record with `path = "users"`, the field
+`email: Email` has the path `users`, then `email`.
+
+The `path: Path` field stores that path as a label: beside the value,
+in the clear. A field type with no `Path` field does not store the
+path. The path is then in the key context only.
+
+On the struct:
+
+| Attribute | Effect |
+|---|---|
+| `record = Type` | Required. The plaintext struct that the stored record encrypts, such as `User`. Give it once. |
+| `path = "segment"` | Required. The one segment of the record, such as `users`. |
+| `partition(..)` | The partition of the record, in the forms of a stored struct. |
+| `bind(..)` | The bind of the record, in the forms of a stored struct. |
+| `crate = "path"` | The path to `stack_encrypt` in the generated code. |
+
+A stored record takes no `error`. Its error is always `TranscodeError`,
+from `stack_encrypt::output::stored`. The error of each field type
+converts into it.
+
+On a field:
+
+| Written | The field stores |
+|---|---|
+| `email: Email` | The encrypted form of the plaintext field `email`, in the stored struct `Email`, under the segment `email`. |
+| `#[stash(path = "mail")] email: Email` | The same, under the segment `mail`. |
+| `#[stash(passthrough)] id: u64` | The plaintext field `id`, as a passthrough value with no encryption. |
+
+The type of an encrypted field is a stored struct. An `Option` of a
+stored struct is not. A plaintext field that may be null, such as an
+`Option<String>`, is stored by a stored struct that lists
+`plaintext = Option<String>`.
+
+### The segment of each field
+
+The path of an encrypted field is the segment of the record, then the
+segment of the field. The segment of a field is always written on the
+field: the text of its `#[stash(path = "..")]` attribute, or its name
+when it has no such attribute. The `path` of the field type is only
+checked.
+
+| The field type | The field | The segment of the field |
+|---|---|---|
+| States no `path`, such as `Text` | `email: Text` | `email`: the name of the field. |
+| States no `path` | `#[stash(path = "mail")] backup: Text` | `mail`: the attribute. |
+| States `path = "notes"`, such as `Notes` | `#[stash(path = "user_note")] user_note: Notes` | `user_note`: the attribute. |
+| States `path = "notes"` | `notes: Notes` | `notes`: the name of the field, which is the path of `Notes`. |
+| States `path = "notes"` | `user_note: Notes`, with no attribute | Does not compile. |
+| Any | Two fields of one record with one segment | Does not compile. |
+
+A program that reads `user_note: Notes` could expect the segment
+`user_note`, or the path `notes` of the type. So a field whose type
+states a path of another text states its segment with an attribute.
+
+A stored struct encrypted alone keeps its own path. `Notes` alone has
+the path `notes`. As the field `user_note` of the record `members`, it
+has the path `members`, then `user_note`.
+
+The attribute takes one string. The derive makes the segment with
+`segment!`, at the span of the string. So a segment that breaks the rule
+of a path segment does not compile there. A passthrough field has no
+path, so it takes no `path` attribute.
+
+These field types compile on their own. `Text` states no `path`.
+`Notes` states `path = "notes"`, so it is also a value alone:
+
+```rust
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::stored::TranscodeError;
+use stack_encrypt::output::Path;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::SealedValue;
+
+/// A text as a field of a record stores it.
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct Text {
+    path: Path,
+    sealed: SealedValue,
+    hash: EqualityTerm,
+}
+
+/// A note, alone or as a field of a record.
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError, path = "notes")]
+struct Notes {
+    path: Path,
+    sealed: SealedValue,
+    hash: EqualityTerm,
+}
+```
+
+The record `EncryptedMember` has a field for each line of the table
+above that compiles. The path of each field is in the comment beside it:
+
+```rust
+# use stack_encrypt::index::EqualityTerm;
+# use stack_encrypt::output::stored::TranscodeError;
+# use stack_encrypt::output::Path;
+# use stack_encrypt::target::EncryptTarget;
+# use stack_encrypt::{Decrypt, Encrypt, SealedValue};
+#
+# #[derive(EncryptTarget)]
+# #[stash(plaintext = String, error = TranscodeError)]
+# struct Text {
+#     path: Path,
+#     sealed: SealedValue,
+#     hash: EqualityTerm,
+# }
+#
+# #[derive(EncryptTarget)]
+# #[stash(plaintext = String, error = TranscodeError, path = "notes")]
+# struct Notes {
+#     path: Path,
+#     sealed: SealedValue,
+#     hash: EqualityTerm,
+# }
+#
+# #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+# struct Member {
+#     email: String,
+#     backup: String,
+#     user_note: String,
+#     notes: String,
+# }
+#
+#[derive(EncryptTarget)]
+#[stash(record = Member, path = "members")]
+struct EncryptedMember {
+    email: Text,                  // members, email
+    #[stash(path = "mail")]
+    backup: Text,                 // members, mail
+    #[stash(path = "user_note")]
+    user_note: Notes,             // members, user_note
+    notes: Notes,                 // members, notes
+}
+```
+
+#### What does not compile
+
+A field with no attribute, whose type states a path of another text:
+
+```text
+#[derive(EncryptTarget)]
+#[stash(record = Member, path = "members")]
+struct EncryptedMember {
+    user_note: Notes,
+}
+```
+
+The compiler says: "the field `user_note` has the type `Notes`, and
+`Notes` states a path of its own. A field of such a type states its
+segment, unless its name is that path. Add
+`#[stash(path = "user_note")]` to the field".
+
+Two fields with one segment. Two such fields would have one key context,
+so a sealed value of one would open as the value of the other:
+
+```text
+#[derive(EncryptTarget)]
+#[stash(record = Member, path = "members")]
+struct EncryptedMember {
+    email: Text,
+    #[stash(path = "email")]
+    backup: Text,
+}
+```
+
+The derive refuses the second field, and names both fields and the
+segment.
+
+### The declaration of a stored record
+
+The declaration of a stored record is a record with the path of the
+struct. Each encrypted field states one segment: its `path` attribute,
+or its name. The partition and the bind of the struct are on the record.
+
+The record `EncryptedUser` of the example has the path `users` and a
+labelled `TenantId<u64>` as its partition. It has a passthrough `id`,
+and the fields `email: Email` and `age: Age`. For that record, the
+derive writes the declaration that this record written by hand has:
+
+```text
+record()
+    .path(label(segment!("users")))
+    .partition(label(given::<TenantId<u64>>()))
+    .field("id", passthrough().of::<u64>())
+    .field("email", ciphertext().of::<String>().index(equality())
+        .path(label(segment!("email"))))
+    .field("age", ciphertext().of::<i32>().index(ore_block::<i32>())
+        .path(label(segment!("age"))))
+```
+
+The passthrough states the type of its field. So the typed output of the
+record has an `Entry<output::Passthrough<u64>>` for `id`: the value
+itself. The visitor of the record reads the `u64` from it.
+
+Each encrypted field is the declaration of its stored struct: the
+ciphertext of the plaintext field, with the index of each term field. The record reads
+each field under its whole path: the segment of the record, then the
+segment of the field. So the field `email` has the key context of the
+ciphertext `users`, then `email`, written by hand.
+
+The field types decide whether the path is a label. A stored struct with
+a `Path` field stores the path, so each segment is a label. With no such
+field, the path is in the key context only.
+
+The record stores its path once, as a label or not. So each encrypted
+field stores the path, or none does. Field types that disagree do not
+compile.
+
+A stored struct with a `path` of its own gets a `Declared` impl, so it
+is also a value alone. Encrypted alone, it has no parent in its context.
+As the type of a field, it is under the segment of the record. A value
+under a parent is a field of a stored record, and the record states the
+segment of the parent.
+
+A record stores its labels once, around its map. The reader gives them
+to the visitor of each field, so a stored struct with a field of a label
+stores them. On the way back, the first encrypted field gives the labels
+of the record. A later field whose labels differ is refused with
+`TranscodeError::LabelsDiffer`, before any key request.
+
+In a record with a labelled partition or bind, the type of each field
+stores the labels. The derive never drops a label.
+
+A `Vec` of stored records is a batch, as a `Vec` of stored structs is.
+Encryption of a batch makes one request to generate the keys. Decryption
+of a batch makes one request to retrieve the keys for each keyset that
+the records were sealed under.
+
+### What a stored record checks
+
+When the program compiles:
+
+- The plaintext is a struct with named fields. `record = String` does not
+  compile.
+- The plaintext has a field of each name. `#[derive(Encrypt)]` writes the
+  type of each field of the plaintext, through the hidden trait `FieldOf`
+  in `recipher_aead`. A field of the record with no plaintext field of its
+  name does not compile.
+- The record has a field for each field of the plaintext. A record that
+  leaves out a plaintext field, such as `age`, does not compile. The
+  message names the field, and says to add it. `#[derive(Encrypt)]` lists
+  the name of each field of the plaintext in the hidden constant
+  `NamedFields::NAMES`.
+- The stored struct of each field encrypts the type of its plaintext field.
+  A stored struct that does not, such as `Email` for an `i32`, does not
+  compile. Neither does a plain type with no attribute, such as
+  `id: u64`, or an `Option` of a stored struct, such as
+  `nickname: Option<Text>`.
+- A passthrough field has the type of its plaintext field. That type is
+  a scalar, or an `Option` of one.
+- A field type with no field for a label of the record does not compile.
+- A field with no `path` attribute, whose type states a path of another
+  text than the name of the field, does not compile.
+- Each encrypted field stores the path, or none does.
+- `plaintext = User` on a stored struct does not compile when `User` is a
+  struct. The message says that `User` is not the Rust type of a kind. A
+  struct is the plaintext of a stored record: write `record = User`.
+
+When the code runs, before any key request:
+
+- a label that differs from the value in `expect`;
+- a field whose labels differ from the labels of the first encrypted
+  field;
+- a field in the place of another, when its stored struct stores the
+  path: the stored path is not the path of the place;
+- a field whose stored path does not begin with the path of the record:
+  `TranscodeError::PathOutsideRecord`.
+
+A passthrough field is not authenticated. A record opens to the value in
+its passthrough field.
+
+The derive refuses these, with a message that says what to write:
+
+- `record` twice, `record` beside `plaintext`, and an `error`;
+- a record with no `path`, and a `path` of two segments;
+- a record with generic parameters, with no field, or with a field that
+  has no name;
+- a record whose every field is `#[stash(passthrough)]`: the record
+  would encrypt nothing and request no key;
+- a field whose name is a raw identifier, such as `r#type`. A record
+  stores each field under its name. `#[derive(Encrypt)]` keys the
+  plaintext field `r#type` with its `r#`. Name the field without `r#`,
+  and give the plaintext field the same name, or
+  `#[aead(rename = "..")]`;
+- two encrypted fields with one segment;
+- an attribute on a field other than `passthrough` and `path`, and
+  `passthrough` on a field of a stored struct;
+- `path` on a passthrough field, `path` twice on one field, and a `path`
+  that is a list or is not a string;
+- `#[derive(DecryptSource)]`: `EncryptTarget` writes both ways of a
+  stored record.

@@ -96,7 +96,9 @@ impl<K> StackCipher<K> {
     /// a label that differs. A stored struct that does not give back its
     /// output is [`Error::Other`](crate::Error::Other). Its box contains the
     /// error of the struct: downcast the box to the type in
-    /// `#[stash(error = ..)]`. That error is not the `source()` of
+    /// `#[stash(error = ..)]`. The error of a stored record is always
+    /// `TranscodeError`, such as `TranscodeError::LabelsDiffer` for a field
+    /// with other labels. That error is not the `source()` of
     /// `Error::Other`. No key is requested for either error.
     pub fn decrypt_stored<STORED, PLAINTEXT>(
         &self,

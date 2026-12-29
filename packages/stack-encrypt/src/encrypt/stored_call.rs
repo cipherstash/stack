@@ -97,13 +97,108 @@ impl<K> KeysetCipher<'_, K> {
     /// # }).unwrap();
     /// ```
     ///
+    /// A stored record encrypts a plaintext struct field by field. The
+    /// plaintext derives `Encrypt` and `Decrypt`. Each encrypted field of
+    /// the stored record stores the encrypted form of the plaintext field of
+    /// the same name. The type of each encrypted field is a stored struct,
+    /// such as `Email`. A field marked
+    /// `#[stash(passthrough)]` stores its plaintext field with no
+    /// encryption.
+    ///
+    /// `Email` and `Age` state no `path`. The record gives the path of each
+    /// value: `users`, then the name of the field. The `path` field of each
+    /// stores that path beside the value, in the clear.
+    ///
+    /// ```
+    /// use stack_encrypt::context::TenantId;
+    /// use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
+    /// use stack_encrypt::output::stored::TranscodeError;
+    /// use stack_encrypt::output::Path;
+    /// use stack_encrypt::target::EncryptTarget;
+    /// use stack_encrypt::{Decrypt, Encrypt, SealedValue, StackCipher};
+    ///
+    /// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+    /// struct User {
+    ///     id: u64,
+    ///     email: String,
+    ///     age: i32,
+    /// }
+    ///
+    /// /// An email as a field of a record stores it.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(plaintext = String, error = TranscodeError)]
+    /// struct Email {
+    ///     #[stash(default = Self::VERSION)]
+    ///     version: u8,
+    ///     path: Path,
+    ///     sealed: SealedValue,
+    ///     tenant: TenantId<u64>,
+    ///     hash: EqualityTerm,
+    /// }
+    ///
+    /// impl Email {
+    ///     /// The version of each stored email.
+    ///     const VERSION: u8 = 1;
+    /// }
+    ///
+    /// /// An age as a field of a record stores it.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(plaintext = i32, error = TranscodeError)]
+    /// struct Age {
+    ///     path: Path,
+    ///     sealed: SealedValue,
+    ///     tenant: TenantId<u64>,
+    ///     order: OreBlockTerm<i32>,
+    /// }
+    ///
+    /// /// A user as a stored record of `users`, for one tenant.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+    /// struct EncryptedUser {
+    ///     #[stash(passthrough)]
+    ///     id: u64,
+    ///     email: Email,
+    ///     age: Age,
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let ada = User { id: 7, email: String::from("ada@example.com"), age: 36 };
+    /// let stored: EncryptedUser = cipher
+    ///     .default_keyset()
+    ///     .encrypt_stored(ada)
+    ///     .with_partition(TenantId(42u64))
+    ///     .await?;
+    ///
+    /// let segments: Vec<&str> = stored.email.path.segments().iter().map(|s| s.as_str()).collect();
+    /// assert_eq!(segments, ["users", "email"], "the email should store its whole path");
+    /// assert_eq!(stored.email.version, Email::VERSION, "the email should have the version");
+    /// assert_eq!(stored.age.tenant, TenantId(42), "the age should store the tenant");
+    /// assert_eq!(stored.id, 7, "the record should store the id as a passthrough value");
+    ///
+    /// let user: User = cipher
+    ///     .decrypt_stored(stored)
+    ///     .expect(TenantId(42u64))
+    ///     .await?;
+    /// assert_eq!(user.email, "ada@example.com", "the record should open to its user");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
     /// # Errors
     ///
     /// The awaited call resolves to an error of the typed route, as
     /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) gives
     /// it. A refusal of the stored struct is [`Error::Other`]. Its box contains
     /// the error of the struct: downcast the box to the type in
-    /// `#[stash(error = ..)]`. That error is not the `source()` of
+    /// `#[stash(error = ..)]`. The error of a stored record is always
+    /// `TranscodeError`. That error is not the `source()` of
     /// `Error::Other`.
     pub fn encrypt_stored<STORED, PLAINTEXT>(
         &self,

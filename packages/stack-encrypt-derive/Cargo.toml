@@ -30,7 +30,7 @@ stack-encrypt-jsonpath = { path = "../stack-encrypt-jsonpath", version = "0.3.0"
 # `cargo-udeps` cannot see into rustdoc, so it reports them as unused.
 # (`stack-encrypt` is used by a unit test too, which `cargo-udeps` sees.)
 [package.metadata.cargo-udeps.ignore]
-development = ["tokio", "zeroize"]
+development = ["recipher-aead", "tokio", "zeroize"]
 
 [dev-dependencies]
 # The plain-segment rule is copied from stack-encrypt (a proc-macro crate cannot
@@ -45,3 +45,8 @@ stack-encrypt = { path = "../stack-encrypt", features = ["test-support"] }
 tokio = { workspace = true, features = ["rt", "macros"] }
 # The owned-record doctest derives `Zeroize` on its plaintext, as a user does.
 zeroize = { workspace = true }
+# The plaintext of a stored record in a doctest derives `Encrypt` and
+# `Decrypt`. The code that they write names `recipher_aead`. The
+# dependency has a path and no version, so `cargo publish` leaves it out
+# of the packaged manifest.
+recipher-aead = { path = "../recipher-aead" }
