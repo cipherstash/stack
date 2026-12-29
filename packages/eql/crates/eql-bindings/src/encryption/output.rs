@@ -31,7 +31,9 @@
 use std::convert::Infallible;
 
 use stack_encrypt::index::EqualityTerm;
-use stack_encrypt::output::stored::{LabelValueError, Nothing, StoredLabels, Stores, VisitorError};
+use stack_encrypt::output::stored::{
+    LabelValueError, Nothing, StoredLabels, Stores, TranscodeError, VisitorError,
+};
 use stack_encrypt::output::{
     DeserializeLabel, Label, Path, PathError, PathSegment, Term, UnsupportedShape,
 };
@@ -202,6 +204,15 @@ impl VisitorError for OutputError {
 impl From<OutputError> for stack_encrypt::Error {
     fn from(error: OutputError) -> Self {
         stack_encrypt::Error::Other(Box::new(error))
+    }
+}
+
+/// A stored record of EQL types names `TranscodeError`, the error of
+/// every stored record. The error of an EQL value converts into it, kept
+/// as its source.
+impl From<OutputError> for TranscodeError {
+    fn from(error: OutputError) -> Self {
+        TranscodeError::field(error)
     }
 }
 
