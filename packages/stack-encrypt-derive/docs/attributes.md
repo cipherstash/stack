@@ -665,6 +665,9 @@ On the struct:
 |---|---|
 | `plaintext = Type` | Required. The struct is built from an output of `Type`, such as `String` or `Option<String>`. Repeat it for each plaintext. |
 | `error = Type` | Required. The error of the visitor and of the way back. Name `TranscodeError` from `stack_encrypt::output::stored`, or a type of your own that implements `VisitorError` from the same module. `Type` converts the error of each field type. |
+| `path = "segment"` | The one segment of the path of the declaration. With it, the struct gets one `Declared` impl for each plaintext. See [The declaration of a stored struct](#the-declaration-of-a-stored-struct). |
+| `partition(..)` | The partition of the declaration. Needs `path`. |
+| `bind(..)` | The bind of the declaration. Needs `path`. |
 | `crate = "path"` | The path to `stack_encrypt` in the generated code. The default is `::stack_encrypt`. |
 
 On a field:
@@ -836,8 +839,8 @@ of the older half, and both ways of the typed half. `DecryptSource`
 writes the decrypt code of the older half. Each half ignores the
 attributes of the other:
 
-- The older half reads the struct without `error`. Its code is the code
-  of the struct without it.
+- The older half reads the struct without `error`, `path`, `partition`,
+  and `bind`. Its code is the code of the struct without them.
 - The typed half ignores `context_field` and `default`. So every field
   stores an encrypted component. The field of the context stores the path,
   through its type. The version field of an EQL type has
@@ -863,3 +866,137 @@ struct, and `PhantomData<Self>` is a marker of the struct. The tokens of a
 macro call are copied as they are. An item declared inside a default
 expression keeps its own `Self`, as `impl L { fn make() -> Self { L } }`
 does.
+
+### The declaration of a stored struct
+
+A stored struct with `path` on the struct gets its declaration: one
+`Declared<T>` impl for each plaintext, from `stack_encrypt::output::stored`.
+`<Note as Declared<String>>::declaration()` returns the declaration that
+encrypts a `String` into a `Note`, and decrypts it again. It is a static
+declaration: its type is the type of the same declaration written by hand.
+
+`path` takes one segment, because a path has one segment for each node.
+A stored struct with a `path` is a value of its own, with no parent in its
+context. So a note encrypted alone has another context than a note that
+is a field of a user. A value under a parent is a field of a record, and
+the record states the segment of the parent.
+
+```rust
+use stack_encrypt::context::{given, label, TenantId, UniqueId};
+use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _};
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::stored::{Declared, TranscodeError};
+use stack_encrypt::output::Path;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::{segment, SealedValue};
+
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+#[stash(path = "notes", partition(label, TenantId<u64>), bind(UniqueId<u64>))]
+struct Note {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    path: Path,
+    sealed: SealedValue,
+    hm: EqualityTerm,
+    tenant: TenantId<u64>,
+}
+
+impl Note {
+    /// The version of each stored note.
+    const VERSION: u8 = 1;
+}
+
+// The derive writes this declaration for `Note`. Its type is the type of
+// the declaration of `Note`.
+let by_hand: <Note as Declared<String>>::Declaration = ciphertext()
+    .of::<String>()
+    .index(equality())
+    .path(label(segment!("notes")))
+    .partition(label(given::<TenantId<u64>>()))
+    .bind(given::<UniqueId<u64>>());
+let derived = <Note as Declared<String>>::declaration();
+# let _ = (by_hand, derived);
+```
+
+The declaration has these parts, in this order:
+
+1. `ciphertext().of::<T>()`, for the plaintext `T`. A plaintext that can
+   be null, such as `Option<String>`, states that it can be null.
+2. One index for each field whose encrypted component is a term, in the
+   order of the fields. The index comes from the term: a field of the type
+   `EqualityTerm` adds `equality()`, and a field of the type
+   `OreBlockTerm<String>` adds `ore_block::<String>()`. A field type of
+   your own whose component is an `EqualityTerm` adds `equality()` too.
+3. The segment of `path`. The segment is a label when a field stores the
+   `Path`. With no such field, the path is in the key context only.
+4. The partition of `partition(..)`, then the bind of `bind(..)`.
+
+A field of a label, a field of every label, and a field with a default add
+nothing to the declaration. The derive reads no type by its name: what
+each field adds comes from its encrypted component, when the program
+compiles.
+
+`partition(..)` and `bind(..)` take the same forms. The kind is a Rust
+type, such as `TenantId<u64>`:
+
+| Written | The value | In the declaration |
+|---|---|---|
+| `partition(TenantId<u64>)` | The caller gives it at each call, with `with_partition`. | `given::<TenantId<u64>>()` |
+| `partition(TenantId<u64> = 7)` | Fixed in the struct. A fixed value is an integer literal, such as `7` or `-1`. For any other value, leave the value out. | `TenantId::<u64> { 0: 7 }` |
+| `partition(label, ..)` | Either of the two above. The value is stored as a label too. | `label(..)` |
+
+A kind can be a type alias, such as `partition(Tenant = 7)` with `type
+Tenant = TenantId<u64>;`.
+
+A declaration has one partition and one bind. A partition or a bind that
+is not a label is in the key context only. Decryption takes its value
+again: `with_partition` or `with_bind` for a value that the caller gives.
+
+The derive checks, when the program compiles, that the struct stores the
+typed output of its declaration. Each labelled partition or bind needs a
+field for its label. That is a field of a label of its kind, such as
+`tenant: TenantId<u64>`, or a field of every label. A field of a label
+with no labelled partition or bind of its kind does not compile either.
+
+The fields of the labels are in the order of the labels: the label of the
+partition, then the label of the bind. The derive refuses two such fields
+in the other order when their types are the two kinds as written. With a
+kind under another name, such as a type alias, the two fields fail the
+check of the declaration instead. That error names the labels of the
+output and of the fields.
+
+A declaration gives at most one label of each kind. So with `path`, a
+second field of one kind of label, such as a second `TenantId<u64>`
+field, fails the same check. Without `path`, the visitor fills both
+fields from an output with two labels of that kind.
+
+Each term field adds its index to the declaration. A declaration refuses
+two indexes that answer one operator, such as two equality indexes. So
+with `path`, two fields of one kind of term do not compile.
+
+That error comes from the declaration, not from the visitor. Without
+`path`, the visitor gives the second term of that kind to the second
+field.
+
+The derive refuses these, with a message that says what to write:
+
+- a segment that is empty, that has a control character, or that begins
+  or ends with whitespace (the rule of `segment!`);
+- a list, such as `path = ["users", "note"]`: a path has one segment for
+  each node. The message says that a value under a parent is a field of a
+  record;
+- a `path` that is not a string;
+- a second `path`, `partition(..)`, or `bind(..)`;
+- `partition(..)` or `bind(..)` with no `path`;
+- a fixed value that is not an integer literal, such as text or a
+  constant;
+- a value read from a field of the plaintext, `= field(name)`: the derive
+  does not support it;
+- `field = ".."` or `name: Type` in `partition(..)` or `bind(..)`: the
+  grammar of the older derive;
+- a kind that is not a type path, and `label` with no kind;
+- the label of the bind in a field above the label of the partition.
+
+A stored struct with no `path` gets no `Declared` impl. An EQL type alone
+is such a struct: it has no table and no column.

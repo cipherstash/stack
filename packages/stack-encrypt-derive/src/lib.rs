@@ -335,11 +335,24 @@
 //! struct with the typed half only, it does not compile. The error says to
 //! derive `EncryptTarget` alone.
 //!
+//! A stored struct with `#[stash(path = ..)]` also gets its declaration:
+//! one `Declared<T>` impl for each plaintext. The derive builds the
+//! declaration from the attributes `path`, `partition(..)`, and `bind(..)`
+//! on the struct, and from the encrypted components of the fields. So
+//! `<EmailRow as Declared<String>>::declaration()` below has an equality
+//! index for `hm`, the labelled path `emails`, and a labelled tenant that
+//! the caller gives.
+//!
+//! `path` takes one segment. A stored struct with a `path` is a value of
+//! its own, with no parent in its context. A value under a parent is a
+//! field of a record, and the record states the segment of the parent.
+//!
 //! A stored struct with a field marked `#[stash(context_field)]` also gets
 //! the older half, as an EQL type does. Then the older target and a
 //! declaration both build it. The older half reads the struct without
-//! `error`, and the typed half ignores `context_field` and `default`. With
-//! no `context_field`, a stored struct gets the typed half only.
+//! `error`, `path`, `partition`, and `bind`, and the typed half ignores
+//! `context_field` and `default`. With no `context_field`, a stored struct
+//! gets the typed half only.
 //!
 //! A struct with both halves derives both names. `EncryptTarget` writes the
 //! encrypt code of the older half, and both ways of the typed half.
@@ -350,19 +363,20 @@
 //! [Stored structs](#stored-structs) lists the attributes.
 //!
 //! ```
-//! use stack_encrypt::context::{given, label, TenantId};
+//! use stack_encrypt::context::TenantId;
 //! use stack_encrypt::decrypt::DecryptionDeclaration as _;
-//! use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::encrypt::EncryptionDeclaration as _;
 //! use stack_encrypt::index::EqualityTerm;
-//! use stack_encrypt::output::stored::TranscodeError;
+//! use stack_encrypt::output::stored::{Declared, TranscodeError};
 //! use stack_encrypt::output::{IntoOutput as _, Path, Reader as _};
 //! use stack_encrypt::target::EncryptTarget;
-//! use stack_encrypt::{segment, SealedValue, StackCipher};
+//! use stack_encrypt::{SealedValue, StackCipher};
 //!
 //! /// An email as a row stores it: its version, its path, its sealed value,
 //! /// its tenant, and its equality term.
 //! #[derive(EncryptTarget)]
 //! #[stash(plaintext = String, error = TranscodeError)]
+//! #[stash(path = "emails", partition(label, TenantId<u64>))]
 //! struct EmailRow {
 //!     #[stash(default = Self::VERSION)]
 //!     version: u8,
@@ -385,16 +399,8 @@
 //! # drop(cipher); Ok(()) }
 //! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
-//! // The email of a user: an equality index, a labelled path, and the
-//! // tenant that the caller gives.
-//! let email = || {
-//!     ciphertext()
-//!         .of::<String>()
-//!         .index(equality())
-//!         .path(label(segment!("users")))
-//!         .path(label(segment!("email")))
-//!         .partition(label(given::<TenantId<u64>>()))
-//! };
+//! // The declaration of the email of a user.
+//! let email = <EmailRow as Declared<String>>::declaration;
 //!
 //! let output = email()
 //!     .encrypt("ada@example.com", &keyset)

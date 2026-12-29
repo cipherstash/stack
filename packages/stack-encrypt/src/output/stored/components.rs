@@ -75,9 +75,29 @@
 //!
 //! [`StoredStruct`] has one impl for each plaintext of the struct. It is the
 //! one place that names the encrypted components of the struct for a
-//! plaintext. Every other impl of the derive is generic over the plaintext,
-//! and bounded by it. So a field that does not fit is reported once, at
-//! that impl.
+//! plaintext. The derive writes one more impl for each plaintext of a
+//! struct with a path, [`Declared`], and that impl reads the components
+//! through [`StoredStruct`]. Every other impl of the derive is generic over
+//! the plaintext, and bounded by it. So a field that does not fit is
+//! reported once, at the impl of [`StoredStruct`].
+//!
+//! # The declaration of a struct with a path
+//!
+//! A struct with `#[stash(path = ..)]` gets a [`Declared`] impl for each
+//! plaintext too. The derive cannot see which field is a term, or which
+//! field stores the path. So the declaration reads the same fold:
+//! [`DeclaredComponents`] reads the components of every field.
+//!
+//! - Each term adds its index, in the order of the fields, through
+//!   [`TermIndexes`] and [`TermIndex`]. [`IndexedOf`] names the result.
+//! - A field that stores the path makes the segment of the path a label.
+//!   [`SegmentOf`] names one segment.
+//! - The attributes on the struct give the segment, the partition, and the
+//!   bind.
+//!
+//! The labels of the fields must match the labelled partition and bind of
+//! the attributes. [`check_declared`] checks it, through [`SameLabels`]. The
+//! other kinds add nothing to the declaration.
 //!
 //! # The items, and where the example uses them
 //!
@@ -96,12 +116,15 @@
 //! | [`SameLabels`] | Checks the labels of the output. | The `Transcode` and `IntoOutput` impls. |
 //! | [`LabelsFromStored`] | The labels of the output, on the way back. | `into_output`. |
 //! | [`Nothing`] | The component of a field that stores none, in an EQL type. | Not used: `version` has a default. |
+//! | [`DeclaredComponents`], [`IndexedOf`], [`SegmentOf`] | What the components of the fields add to the declaration. | `impl Declared<String> for Email`. |
+//! | [`TermIndexes`], [`TermIndex`] | The index of each term, in the order of the fields. | Behind `IndexedOf`: `equality()`, for `hm`. |
+//! | [`check_declared`] | Checks that the struct is built from the typed output of its declaration. | The `const` item after the `Declared` impl. |
 //!
 //! # Example
 //!
 //! The struct `Email` stores each kind of encrypted component once, and a
-//! version. The code after the struct is the code that the derive writes for
-//! it, by hand.
+//! version. It has a path, so it has a declaration. The code after the
+//! struct is all the code that the derive writes for it, by hand.
 //!
 //! It is the same code, with three changes. Names that start with `__`,
 //! such as `__slot_0`, are shortened. The derive names each item by its path through
@@ -111,13 +134,17 @@
 //! ```
 //! use core::marker::PhantomData;
 //!
-//! use stack_encrypt::context::{label, TenantId};
-//! use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::context::{given, label, Given, Labelled, TenantId};
+//! use stack_encrypt::decrypt::DecryptionDeclaration as _;
+//! use stack_encrypt::encrypt::{
+//!     self, ciphertext, equality, Declaration, EncryptionDeclaration as _, Partition,
+//! };
 //! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::output::stored::{
-//!     AddComponent, ComponentOf, ComponentsSoFar, KindOf, LabelsFromStored, LabelsOf, Listed,
-//!     NoComponents, Offer, OutputComponents, SameLabels, StoredStruct, Stores, TakesComponent,
-//!     TermsOf, TranscodeError, VisitorError,
+//!     check_declared, AddComponent, ComponentOf, ComponentsSoFar, Declared, DeclaredComponents,
+//!     IndexedOf, KindOf, LabelsFromStored, LabelsOf, Listed, NoComponents, Offer,
+//!     OutputComponents, SameLabels, SegmentOf, StoredStruct, Stores, TakesComponent, TermsOf,
+//!     TranscodeError, VisitorError,
 //! };
 //! use stack_encrypt::output::{
 //!     AsValueKind, Ciphertext, Encrypted, HList, IntoOutput, Label, OutputVisitor, OutputsReader,
@@ -128,6 +155,7 @@
 //! // The struct, as a program writes it. The derive writes the code after it.
 //! // #[derive(EncryptTarget)]
 //! // #[stash(plaintext = String, error = TranscodeError)]
+//! // #[stash(path = "emails", partition(label, TenantId<u64>))]
 //! pub struct Email {
 //!     // #[stash(default = Self::VERSION)]
 //!     version: u8,
@@ -472,6 +500,32 @@
 //!     }
 //! }
 //!
+//! // 8. `Declared<String>`: the declaration of the plaintext `String`. The
+//! //    struct has a path, so the derive writes it. `IndexedOf` is the
+//! //    ciphertext with the index of each term field: `equality()`, for `hm`.
+//! //    `SegmentOf` is a labelled segment, because `path` stores the path.
+//! //    `path` and `partition(..)` on the struct give the rest.
+//! #[allow(clippy::type_complexity, clippy::init_numbered_fields)]
+//! impl Declared<String> for Email {
+//!     type Declaration = Partition<
+//!         encrypt::Path<IndexedOf<Email, String>, SegmentOf<Email, String>>,
+//!         Labelled<Given<TenantId<u64>>>,
+//!     >;
+//!
+//!     fn declaration() -> Self::Declaration {
+//!         Declaration::partition(
+//!             Declaration::path(
+//!                 <<Email as StoredStruct<String>>::Components as DeclaredComponents<String>>::indexed_ciphertext(),
+//!                 <<Email as StoredStruct<String>>::Components as DeclaredComponents<String>>::segment(segment!("emails")),
+//!             ),
+//!             label(given::<TenantId<u64>>()),
+//!         )
+//!     }
+//! }
+//!
+//! // The struct is built from the typed output of its declaration.
+//! const _: fn() = check_declared::<Email, String>;
+//!
 //! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
 //! // The `Components` type of `StoredStruct<String>` is the type in the
 //! // comment on it.
@@ -487,32 +541,43 @@
 //! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
 //! let keyset = cipher.default_keyset();
 //!
-//! // The output of an email: its path, its equality term, and its tenant.
-//! type EmailOutput = Encrypted<String, HList![EqualityTerm], HList![TenantId<u64>]>;
-//! let output: EmailOutput = ciphertext()
+//! // The declaration of an email is the declaration written by hand.
+//! let _: <Email as Declared<String>>::Declaration = ciphertext()
 //!     .of::<String>()
 //!     .index(equality())
-//!     .path(label(segment!("users")))
-//!     .path(label(segment!("email")))
-//!     .partition(label(TenantId(42u64)))
+//!     .path(label(segment!("emails")))
+//!     .partition(label(given::<TenantId<u64>>()));
+//!
+//! // The output of an email: its path, its equality term, and its tenant.
+//! type EmailOutput = Encrypted<String, HList![EqualityTerm], HList![TenantId<u64>]>;
+//! let output: EmailOutput = <Email as Declared<String>>::declaration()
 //!     .encrypt("ada@example.com", &keyset)
 //!     .typed()
+//!     .with_partition(TenantId(42u64))
 //!     .await?;
 //! let term = output.term::<EqualityTerm, _>().clone();
 //!
 //! // The way in: the reader offers each component to the hand-written visitor.
 //! let email = output.read(EmailVisitor::<String>::new())?;
 //! assert_eq!(email.version, Email::VERSION, "the version should be the constant");
-//! assert_eq!(email.path, Path::from_texts(["users", "email"])?, "the path should be stored");
+//! assert_eq!(email.path, Path::from_texts(["emails"])?, "the path should be stored");
 //! assert_eq!(email.hm, term, "the term should be stored");
 //! assert_eq!(email.tenant, TenantId(42), "the tenant should be stored");
 //!
 //! // The way back: the components of the fields become an output again.
 //! let back: EmailOutput = email.into_output()?;
-//! let (_, path, terms, labels) = back.into_parts();
-//! assert_eq!(path, Path::from_texts(["users", "email"])?, "the path should come back");
+//! let (ciphertext, path, terms, labels) = back.into_parts();
+//! assert_eq!(path, Path::from_texts(["emails"])?, "the path should come back");
 //! assert_eq!(terms.0, term, "the term should come back");
 //! assert_eq!(labels.0, TenantId(42), "the tenant should come back");
+//!
+//! // The declaration opens the output.
+//! let back = EmailOutput::from_parts(ciphertext, path, terms, labels);
+//! let text: String = <Email as Declared<String>>::declaration()
+//!     .decrypt_typed(back, &cipher)
+//!     .expect(TenantId(42u64))
+//!     .await?;
+//! assert_eq!(text, "ada@example.com", "the email should open");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! # }).unwrap();
 //! ```
