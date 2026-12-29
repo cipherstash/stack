@@ -203,6 +203,83 @@ where
     }
 }
 
+/// A value of a label that is read back from its form, as a visitor
+/// stored it.
+///
+/// An integer, and owned text or bytes in a `NonEmpty`, are read back.
+/// Borrowed text or bytes, such as a `NonEmpty<&str>`, are not: a value
+/// that is read back owns its text. Only this crate implements this
+/// trait.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "a label of `{Self}` is not read back from its stored form",
+    label = "this label is not read back",
+    note = "a label is read back as an integer, or as owned text or bytes: declare a label of text as `NonEmpty<String>`, not `NonEmpty<&str>`"
+)]
+pub trait LabelValueFromForm: LabelValue + Sized {
+    /// Reads the value from its form.
+    ///
+    /// # Errors
+    ///
+    /// The error of `deserializer` when the form is not a value of this
+    /// type. Empty text or bytes are refused, as a `NonEmpty` refuses them.
+    fn deserialize_form<'de, DESERIALIZER>(
+        deserializer: DESERIALIZER,
+    ) -> Result<Self, DESERIALIZER::Error>
+    where
+        DESERIALIZER: serde::Deserializer<'de>;
+}
+
+/// An integer is read back by the rule of serde for its type: from an
+/// integer of the format that is in its range. JSON has no width for an
+/// integer. So a `u32` of 42 has the same JSON as a `u64` of 42. Each one
+/// reads back as the other. A format can refuse an integer of another
+/// width itself.
+macro_rules! integers_read_back {
+    ($($integer:ty),*) => {$(
+        impl LabelValueFromForm for $integer {
+            fn deserialize_form<'de, DESERIALIZER>(
+                deserializer: DESERIALIZER,
+            ) -> Result<Self, DESERIALIZER::Error>
+            where
+                DESERIALIZER: serde::Deserializer<'de>,
+            {
+                <$integer as serde::Deserialize>::deserialize(deserializer)
+            }
+        }
+    )*};
+}
+
+integers_read_back!(u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
+
+/// Text is read back as owned text that is not empty.
+impl LabelValueFromForm for crate::NonEmpty<String> {
+    fn deserialize_form<'de, DESERIALIZER>(
+        deserializer: DESERIALIZER,
+    ) -> Result<Self, DESERIALIZER::Error>
+    where
+        DESERIALIZER: serde::Deserializer<'de>,
+    {
+        let text = <String as serde::Deserialize>::deserialize(deserializer)?;
+        crate::NonEmpty::new(text)
+            .map_err(|_| serde::de::Error::custom("the text of a label is empty"))
+    }
+}
+
+/// Bytes are read back as owned bytes that are not empty.
+impl LabelValueFromForm for crate::NonEmpty<Vec<u8>> {
+    fn deserialize_form<'de, DESERIALIZER>(
+        deserializer: DESERIALIZER,
+    ) -> Result<Self, DESERIALIZER::Error>
+    where
+        DESERIALIZER: serde::Deserializer<'de>,
+    {
+        let bytes = <serde_bytes::ByteBuf as serde::Deserialize>::deserialize(deserializer)?;
+        crate::NonEmpty::new(bytes.into_vec())
+            .map_err(|_| serde::de::Error::custom("the bytes of a label are empty"))
+    }
+}
+
 /// The types whose every value has a form beside the ciphertext. The
 /// module is private, so no other crate can name the trait.
 mod in_a_non_empty {
@@ -767,6 +844,106 @@ mod tests {
                 opened.ok(),
                 Some(7),
                 "the declaration with no label should decrypt the value"
+            );
+        }
+    }
+
+    mod given_a_label_stored_as_json {
+        use serde_json::{json, Value};
+
+        use super::*;
+        use crate::output::DeserializeLabel;
+        use crate::NonEmpty;
+
+        /// The label of the type `LABEL` in `json`.
+        fn read<LABEL: DeserializeLabel>(json: &Value) -> Result<LABEL, serde_json::Error> {
+            LABEL::deserialize_label(json)
+        }
+
+        #[test]
+        fn reads_back_a_tenant_of_a_u64() {
+            assert_eq!(
+                read::<TenantId<u64>>(&json!(42)).ok(),
+                Some(TenantId(42)),
+                "the tenant should read back"
+            );
+        }
+
+        #[test]
+        fn reads_one_number_as_an_integer_of_each_width_that_has_it() {
+            assert_eq!(
+                read::<TenantId<u32>>(&json!(42)).ok(),
+                Some(TenantId(42)),
+                "42 should read back as a u32"
+            );
+            assert_eq!(
+                read::<TenantId<i8>>(&json!(42)).ok(),
+                Some(TenantId(42)),
+                "42 should read back as an i8"
+            );
+        }
+
+        #[test]
+        fn refuses_a_number_out_of_the_range_of_the_type() {
+            assert!(
+                read::<TenantId<u32>>(&json!(u64::from(u32::MAX) + 1)).is_err(),
+                "a number above u32::MAX should not read back as a u32"
+            );
+            assert!(
+                read::<TenantId<u64>>(&json!(-1)).is_err(),
+                "a negative number should not read back as a u64"
+            );
+        }
+
+        #[test]
+        fn reads_back_a_u128_that_is_wider_than_a_u64() {
+            let digits = u128::MAX.to_string();
+            let mut json = serde_json::Deserializer::from_str(&digits);
+
+            assert_eq!(
+                UniqueId::<u128>::deserialize_label(&mut json).ok(),
+                Some(UniqueId(u128::MAX)),
+                "a u128 should read back whole"
+            );
+        }
+
+        #[test]
+        fn reads_back_text_as_owned_text() {
+            let read =
+                read::<TenantId<NonEmpty<String>>>(&json!("acme")).expect("text should read back");
+
+            assert_eq!(read.0.get(), "acme", "the text should read back");
+        }
+
+        #[test]
+        fn reads_back_bytes_as_owned_bytes() {
+            let read = read::<TenantId<NonEmpty<Vec<u8>>>>(&json!([1, 2, 255]))
+                .expect("bytes should read back");
+
+            assert_eq!(read.0.get(), &[1u8, 2, 255], "the bytes should read back");
+        }
+
+        #[test]
+        fn refuses_empty_text_and_empty_bytes() {
+            assert!(
+                read::<TenantId<NonEmpty<String>>>(&json!("")).is_err(),
+                "empty text should not read back"
+            );
+            assert!(
+                read::<TenantId<NonEmpty<Vec<u8>>>>(&json!([])).is_err(),
+                "empty bytes should not read back"
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_of_another_type() {
+            assert!(
+                read::<TenantId<NonEmpty<String>>>(&json!(42)).is_err(),
+                "an integer should not read back as text"
+            );
+            assert!(
+                read::<TenantId<u64>>(&json!("42")).is_err(),
+                "text should not read back as an integer"
             );
         }
     }

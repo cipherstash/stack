@@ -168,6 +168,15 @@ pub trait DecryptionDeclaration: DecryptFold {
     /// key request. [`decrypt`](Self::decrypt) compares labels in the same
     /// way.
     ///
+    /// The path that the output stores is compared with the path segments
+    /// of the declaration that are labels. A stored path where the
+    /// declaration labels no path segment is refused too, with
+    /// [`Error::ContextMismatch`](crate::Error::ContextMismatch) before any
+    /// key request. The same holds for each field of a record, for the
+    /// path stored around a record, and for each element of a sequence.
+    /// [`decrypt`](Self::decrypt) reads no stored path when the declaration
+    /// labels no path segment.
+    ///
     /// Each label that the caller gives at encryption, with
     /// [`given`](crate::context::given()), is checked at decryption. A
     /// `TenantId` or a `UniqueId` is compared with the value in

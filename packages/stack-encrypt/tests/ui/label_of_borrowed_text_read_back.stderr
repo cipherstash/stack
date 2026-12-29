@@ -1,0 +1,24 @@
+error[E0277]: a label of `NonEmpty<&'static str>` is not read back from its stored form
+  --> tests/ui/label_of_borrowed_text_read_back.rs:11:17
+   |
+11 |     read_back::<TenantId<NonEmpty<&'static str>>>();
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this label is not read back
+   |
+   = help: the trait `LabelValueFromForm` is not implemented for `NonEmpty<&'static str>`
+   = note: a label is read back as an integer, or as owned text or bytes: declare a label of text as `NonEmpty<String>`, not `NonEmpty<&str>`
+help: the following other types implement trait `LabelValueFromForm`
+  --> src/context/label/mod.rs
+   |
+   | impl LabelValueFromForm for crate::NonEmpty<String> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NonEmpty<std::string::String>`
+...
+   | impl LabelValueFromForm for crate::NonEmpty<Vec<u8>> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NonEmpty<Vec<u8>>`
+   = note: there are multiple different versions of crate `vitaminc_protected` in the dependency graph
+   = help: you can use `cargo tree` to explore your dependency tree
+   = note: required for `TenantId<NonEmpty<&'static str>>` to implement `DeserializeLabel`
+note: required by a bound in `read_back`
+  --> tests/ui/label_of_borrowed_text_read_back.rs:8:21
+   |
+ 8 | fn read_back<LABEL: DeserializeLabel>() {}
+   |                     ^^^^^^^^^^^^^^^^ required by this bound in `read_back`

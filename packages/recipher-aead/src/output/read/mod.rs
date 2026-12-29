@@ -15,7 +15,7 @@
 
 mod context;
 
-use super::visitor::{EntryVisitor, OutputVisitor, Visitor};
+use super::visitor::{EntryVisitor, OutputVisitor, Transcode, Visitor};
 
 /// A shape that a [`Visitor`] can read: a whole output, or a shape inside
 /// one.
@@ -93,6 +93,24 @@ pub trait Reader<LEAF> {
         self,
         visitor: VISITOR,
     ) -> Result<VISITOR::Value, VISITOR::Error>;
+
+    /// Builds the stored value `STORED` from this shape, with the visitor
+    /// that `STORED` names.
+    ///
+    /// Write `STORED` as the type of the result, or name it:
+    /// `output.transcode::<STORED>()`. A shape that `STORED` is not built
+    /// from does not compile: see [`Transcode`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the error that the visitor of `STORED` returns.
+    fn transcode<STORED>(self) -> Result<STORED, <STORED::Visitor as Visitor<LEAF>>::Error>
+    where
+        Self: Sized,
+        STORED: Transcode<LEAF, Self>,
+    {
+        self.read(STORED::visitor())
+    }
 }
 
 /// The parts of one encrypted value, ready to give to an [`OutputVisitor`].

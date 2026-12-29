@@ -469,6 +469,77 @@ mod given_an_output_to_decrypt {
     }
 }
 
+mod given_a_declaration_that_labels_no_path_segment {
+    use super::*;
+
+    /// The declaration of an email: the path `(users, email)`, with no
+    /// segment a label.
+    macro_rules! unlabelled {
+        () => {
+            ciphertext()
+                .of::<String>()
+                .path(segment!("users"))
+                .path(segment!("email"))
+        };
+    }
+
+    /// The email of Ada, sealed by the declaration that labels no path
+    /// segment.
+    async fn sealed(cipher: &Cipher) -> Encrypted<String> {
+        unlabelled!()
+            .encrypt("ada@example.com", &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the typed call should seal the value")
+    }
+
+    #[tokio::test]
+    async fn stores_no_path() {
+        let (cipher, _) = recording_cipher().await;
+
+        let encrypted = sealed(&cipher).await;
+
+        assert!(
+            encrypted.path().segments().is_empty(),
+            "a declaration that labels no segment should store no path"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_stored_path_before_any_key_request() {
+        let (cipher, sent) = recording_cipher().await;
+        let (sealed, _, HNil, HNil) = sealed(&cipher).await.into_parts();
+        // An EQL value always stores its path in `i`. So an output read
+        // back from one has the path, whatever the declaration labels.
+        let with_a_path =
+            Encrypted::from_parts(sealed, stored_path(["users", "email"]), HNil, HNil);
+
+        let refused: Result<String, _> = unlabelled!().decrypt_typed(with_a_path, &cipher).await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "a stored path that the declaration does not label should be refused, got: {refused:?}"
+        );
+        assert_eq!(retrieve_calls(&sent), 0, "no key should be requested");
+    }
+
+    #[tokio::test]
+    async fn opens_an_output_with_no_stored_path() {
+        let (cipher, _) = recording_cipher().await;
+        let encrypted = sealed(&cipher).await;
+
+        let opened: String = unlabelled!()
+            .decrypt_typed(encrypted, &cipher)
+            .await
+            .expect("the declaration should open what it sealed");
+
+        assert_eq!(
+            opened, "ada@example.com",
+            "the output should open to the sealed value"
+        );
+    }
+}
+
 mod given_the_two_routes {
     use super::*;
 
@@ -1267,7 +1338,7 @@ mod given_the_stored_bytes_of_a_sealed_value {
         let age = || ciphertext().of::<i32>().path(segment!("value"));
         let as_an_i32 = |bytes: Vec<u8>| {
             output::Ciphertext::<i32, SealedValue>::try_from(&bytes[..])
-                .map(|read| Encrypted::from_parts(read, stored_path(["value"]), HNil, HNil))
+                .map(|read| Encrypted::from_parts(read, output::Path::empty(), HNil, HNil))
         };
 
         let small = as_an_i32(bytes_of!(cipher, u32, 7))

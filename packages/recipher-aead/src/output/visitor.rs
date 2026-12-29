@@ -413,3 +413,151 @@ pub trait EntryVisitor<LEAF>: Sized {
     /// Returns the visitor's error when it refuses the field.
     fn entry<READER: Reader<LEAF>>(self, key: &str, field: READER) -> Result<Self, Self::Error>;
 }
+
+/// A stored type that names its [`Visitor`], and the type of the output
+/// that it is built from.
+///
+/// A stored type is the form a program writes, such as a row of a
+/// database. The crate of the stored type implements this trait.
+/// [`Reader::transcode`] uses it: in the example below,
+/// `email.transcode::<EmailRow>()` reads the output with the visitor of
+/// `EmailRow`. A developer calls `transcode` in place of `read`, and names
+/// no visitor.
+///
+/// The impl names the type of the output, `OUTPUT`, such as one encrypted
+/// email with exactly one equality term. So an output of another type does
+/// not compile at the call of `transcode`. Each of these is another type:
+///
+/// - an output with other terms, or with the same terms in another order;
+/// - an output whose ciphertext has another type, such as the ciphertext of
+///   a number in place of the ciphertext of an email.
+///
+/// The visitor still refuses, when the code runs, what the type of the
+/// output cannot rule out.
+///
+/// ```
+/// use recipher_aead::output::{
+///     list, Encrypted, HList, IntoLeaf, Label, OutputVisitor, OutputsReader, Path, Reader, Term,
+///     Transcode, UnsupportedShape, Visitor,
+/// };
+///
+/// struct EqualityTerm(Vec<u8>);
+///
+/// impl Term for EqualityTerm {
+///     const KEY: &'static str = "eq";
+///
+///     fn into_bytes(self) -> Vec<u8> {
+///         self.0
+///     }
+/// }
+///
+/// /// The leaf: the sealed bytes of one value.
+/// struct Sealed(&'static str);
+///
+/// /// The ciphertext of an email: a leaf whose plaintext is text.
+/// struct SealedEmail(Sealed);
+///
+/// impl IntoLeaf for SealedEmail {
+///     type Leaf = Sealed;
+///
+///     fn into_leaf(self) -> Sealed {
+///         self.0
+///     }
+/// }
+///
+/// /// A stored email: its sealed leaf and the bytes of its equality term.
+/// #[derive(Debug, PartialEq)]
+/// struct EmailRow(&'static str, Vec<u8>);
+///
+/// /// An email row is built from one email with one equality term.
+/// impl Transcode<Sealed, Encrypted<SealedEmail, HList![EqualityTerm]>> for EmailRow {
+///     type Visitor = RowVisitor;
+///
+///     fn visitor() -> RowVisitor {
+///         RowVisitor
+///     }
+/// }
+///
+/// struct RowVisitor;
+///
+/// impl Visitor<Sealed> for RowVisitor {
+///     type Value = EmailRow;
+///     type Error = UnsupportedShape;
+///
+///     fn encrypted<READER: OutputsReader<Sealed>>(self, reader: READER) -> Result<EmailRow, UnsupportedShape> {
+///         reader.read_outputs(Parts(None, Vec::new()))?.into_row()
+///     }
+/// }
+///
+/// struct Parts(Option<&'static str>, Vec<u8>);
+///
+/// impl Parts {
+///     fn into_row(self) -> Result<EmailRow, UnsupportedShape> {
+///         Ok(EmailRow(self.0.ok_or(UnsupportedShape)?, self.1))
+///     }
+/// }
+///
+/// impl OutputVisitor<Sealed> for Parts {
+///     type Error = UnsupportedShape;
+///
+///     fn ciphertext(self, ciphertext: Sealed) -> Result<Self, UnsupportedShape> {
+///         Ok(Parts(Some(ciphertext.0), self.1))
+///     }
+///     fn path(self, _: Path) -> Result<Self, UnsupportedShape> {
+///         Ok(self)
+///     }
+///     fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, UnsupportedShape> {
+///         Ok(self)
+///     }
+///     fn term<TERM: Term>(self, term: TERM) -> Result<Self, UnsupportedShape> {
+///         let term = term.downcast::<EqualityTerm>().map_err(|_| UnsupportedShape)?;
+///         Ok(Parts(self.0, term.into_bytes()))
+///     }
+/// }
+///
+/// let email: Encrypted<SealedEmail, HList![EqualityTerm]> = Encrypted::from_parts(
+///     SealedEmail(Sealed("ada")),
+///     Path::empty(),
+///     list![EqualityTerm(vec![7])],
+///     list![],
+/// );
+/// assert_eq!(email.transcode::<EmailRow>(), Ok(EmailRow("ada", vec![7])), "the row should be built");
+/// ```
+///
+/// An email with no equality term does not compile:
+///
+/// ```compile_fail,E0277
+/// # use recipher_aead::output::{list, Encrypted, HList, IntoLeaf, Path, Reader, Transcode, UnsupportedShape, Visitor};
+/// # struct Sealed;
+/// # struct SealedEmail(Sealed);
+/// # impl IntoLeaf for SealedEmail {
+/// #     type Leaf = Sealed;
+/// #     fn into_leaf(self) -> Sealed { self.0 }
+/// # }
+/// # struct EmailRow;
+/// # struct RowVisitor;
+/// # impl Visitor<Sealed> for RowVisitor {
+/// #     type Value = EmailRow;
+/// #     type Error = UnsupportedShape;
+/// # }
+/// # struct EqualityTerm;
+/// # impl Transcode<Sealed, Encrypted<SealedEmail, HList![EqualityTerm]>> for EmailRow {
+/// #     type Visitor = RowVisitor;
+/// #     fn visitor() -> RowVisitor { RowVisitor }
+/// # }
+/// let email: Encrypted<SealedEmail> =
+///     Encrypted::from_parts(SealedEmail(Sealed), Path::empty(), list![], list![]);
+/// let _ = email.transcode::<EmailRow>();
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not built from the output `{OUTPUT}`",
+    label = "`{Self}` is not built from this output",
+    note = "a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys"
+)]
+pub trait Transcode<LEAF, OUTPUT>: Sized {
+    /// The visitor that builds this stored value.
+    type Visitor: Visitor<LEAF, Value = Self>;
+
+    /// A new visitor for one output.
+    fn visitor() -> Self::Visitor;
+}

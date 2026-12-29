@@ -602,6 +602,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     A label whose value is in the declaration is compared with the label
     of the output. A label of another value is refused with
     `Error::ContextMismatch` before any key request.
+  - `decrypt_typed` refuses a stored path where the declaration labels no
+    path segment, with `Error::ContextMismatch` before any key request. A
+    record checks the path stored around it and the path of each field. A
+    sequence checks each element. `decrypt` reads no stored path when the
+    declaration labels no path segment.
   - Each label that the caller gives at encryption is checked at
     decryption. A `decrypt_typed` call does not compile until it has
     `expect(..)` for each labelled `given` partition or bind.
@@ -702,6 +707,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the tree route refuses it with `Error::ContextMismatch` before. A
     `passthrough()` field and a `json_tree()` field have no typed output,
     so a record or a sequence with either has none.
+
+- **A label is read back as the type of its declaration (#2196).** A
+  visitor that stores a label can give it back to `decrypt_typed`.
+  - `context::TenantId<T>` and `context::UniqueId<T>` implement
+    `output::DeserializeLabel`. The value is an integer, a
+    `NonEmpty<String>`, or a `NonEmpty<Vec<u8>>`.
+  - An integer reads back from any integer of the format in its range.
+    JSON has no width for an integer. So the JSON number `42` reads back
+    as a `TenantId<u32>` and as a `TenantId<u64>`.
+  - A label of borrowed text, such as `TenantId<NonEmpty<&str>>`, does
+    not read back. The compiler says to declare it as a
+    `NonEmpty<String>`.
+  - `output::Transcode` is re-exported from `recipher-aead`.
+  - `output::AsValueKind` is re-exported from `recipher-aead`. It names
+    the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
+    feature.
 
 ### Changed
 

@@ -15,6 +15,13 @@
 //! `default`, and `skip_serializing_if` because that wire shape is not
 //! derivable from the scalar catalog.
 //!
+//! The key `l` of a stored EQL v4 type is the other exception. The field
+//! has serde's `default` and `skip_serializing_if`, so a value with no
+//! labels leaves it out. The derive of ts-rs reads neither as optional. So
+//! the field also has `#[ts(as = "Option<_>", optional)]`. Its TypeScript
+//! type is `l?: Labels`, where `Labels` is a `Record` of each key to a JSON
+//! value that is not `null`.
+//!
 //! The [`v3`] module holds the `eql_v3` encrypted-domain types: one struct
 //! per SQL domain (`public.eql_v3_integer_eq`, `public.eql_v3_text_match`, …),
 //! *capability-encoded* — index terms are required fields, never `Option`.

@@ -1,0 +1,14 @@
+error[E0277]: `Row` is not built from the output `Encrypted<Sealed, HCons<OrderTerm, HCons<EqualityTerm, HNil>>>`
+  --> tests/ui/output/transcode_of_terms_in_another_order.rs:63:20
+   |
+63 |     let _ = stored.transcode::<Row>();
+   |                    ^^^^^^^^^ `Row` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<Sealed, Encrypted<Sealed, HCons<OrderTerm, HCons<EqualityTerm, HNil>>>>` is not implemented for `Row`
+      but trait `Transcode<Sealed, Encrypted<Sealed, HCons<EqualityTerm, HCons<OrderTerm, HNil>>>>` is implemented for it
+  --> tests/ui/output/transcode_of_terms_in_another_order.rs:48:1
+   |
+48 | impl Transcode<Sealed, Encrypted<Sealed, HList![EqualityTerm, OrderTerm]>> for Row {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `EqualityTerm`, found `OrderTerm`

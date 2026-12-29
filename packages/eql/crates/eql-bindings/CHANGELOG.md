@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: a stored EQL v4 value has the optional key `l`** (#2196,
+  `stack-encrypt` feature). `l` has the labels of the declaration of the
+  value, other than its path, such as the tenant of a labelled partition.
+  Its type is the new `v4::Labels`.
+  - Each label is the value of the label in plain JSON, under its key.
+    The tenant 42 is `"l":{"tenant_id":42}`. An integer of up to 64 bits
+    is a JSON number. Text is JSON text.
+  - Bytes are text in standard base64, the alphabet that `c` uses. The
+    text has the `=` padding that base64 needs. So the bytes `[1, 2]` are
+    `"AQI="`. The bytes `[1, 2, 255]` are `"AQL/"`, with no `=`.
+  - An integer of 128 bits is text of its decimal digits, such as `"42"`.
+    `serde_json` does not read a number above `u64::MAX` as an integer.
+  - The rules apply at every depth: each value in a list, each key and
+    value in an object, and the value of an enum variant. A variant with a
+    value is an object with one key, such as `{"Id":"42"}`.
+  - `Labels::with_label` writes a label, and `Labels::label` reads one
+    back as the type that the caller names. JSON of another type is
+    refused with `LabelError::Type`, such as text for a `TenantId<u64>`.
+    So is a number out of the range of the type. A `u32` and a `u64` of
+    42 have the same JSON, so each one reads back as the other. A value
+    sealed under a `TenantId<u32>` does not open under a `TenantId<u64>`.
+    Decryption refuses it with `Error::Aead`, after a key request.
+  - A stored value reads back only in the form that it is written in. So
+    the text `"042"`, `"+42"`, or `"-0"` is refused for an integer of 128
+    bits. Base64 that lacks the padding it needs is refused for bytes,
+    such as `"AQI"` for `"AQI="`. An object of a variant with no key, or
+    with two keys, is refused.
+  - Each of the 50 stored types of EQL v4 has the field `l`, last. Code
+    that builds one of these types field by field needs
+    `l: Labels::default()`.
+  - A value with no label but its path leaves `l` out. So its JSON does
+    not change. An empty object reads as no labels.
+  - `l` is optional in the JSON Schema of each stored type, and in its
+    ts-rs type: `l?: Labels`.
+  - JSON with a `null` label in `l` is refused. So is JSON with a key
+    that is in `l` twice. Any other JSON value is read, and the type of
+    the label checks it when the label is read.
+  - The older target writes no `l`. The query types, the types of EQL v3,
+    and the JSON tree types have no `l`.
+  - No SQL domain reads `l`, so the SQL does not change.
+
 - **Breaking: `Identifier::for_column` refuses a name longer than 63
   bytes** (#2133). PostgreSQL cuts a table or column name longer than 63
   bytes, with no error. So two long names that begin with the same 63
