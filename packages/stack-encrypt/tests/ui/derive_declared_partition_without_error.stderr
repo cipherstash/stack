@@ -1,0 +1,13 @@
+error: `partition` needs `error` on the struct: a struct with a declaration is a stored struct, and a stored struct names the error of its visitor. Add `error = ..`, such as `#[stash(error = TranscodeError)]`
+  --> tests/ui/derive_declared_partition_without_error.rs:11:9
+   |
+11 | #[stash(partition(TenantId<u64>))]
+   |         ^^^^^^^^^
+
+warning: unused import: `stack_encrypt::context::TenantId`
+ --> tests/ui/derive_declared_partition_without_error.rs:4:5
+  |
+4 | use stack_encrypt::context::TenantId;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
