@@ -6,7 +6,7 @@
 //! | `path` | The paths, as a list of segments |
 //! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
 //! | `value` | The value of a partition or a bind, as data |
-//! | `serialize` | A declaration in Rust, written as data |
+//! | `serialize` | A static declaration, written as a dynamic declaration |
 
 mod ciphertext;
 mod maybe_labelled;
@@ -43,14 +43,15 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A declaration that is read from data.
 ///
-/// A declaration in Rust has its shape in its type:
+/// A static declaration has its shape in its type:
 /// `ciphertext().path(..).partition(..)`. A language adapter does not have
 /// that type. It sends the declaration as data, and serde reads the data
 /// into this type.
 ///
-/// The data is a [`Declaration`], as a declaration in Rust is. Each component
-/// of its context is added by the adapter that adds it in Rust. So the
-/// two give the same context for the same paths, partition and bind.
+/// The data is a [`Declaration`], as a static declaration is. Each
+/// component of its context is added by the adapter that adds it in a
+/// static declaration. So the two give the same context for the same
+/// paths, partition and bind.
 ///
 /// | To | Call |
 /// |---|---|
@@ -70,13 +71,13 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// }
 /// ```
 ///
-/// # Where the data differs from a declaration in Rust
+/// # Where the data differs from a static declaration
 ///
-/// The data runs the code of a declaration in Rust: the same adapters,
-/// the same operations and the same calls. It differs only in these
+/// The data runs the code of a static declaration: the same adapters,
+/// the same operations, and the same calls. It differs only in these
 /// places:
 ///
-/// | In Rust | With the data | Why |
+/// | In a static declaration | With the data | Why |
 /// |---|---|---|
 /// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that follows the rule of [`segment!`](crate::segment), a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
 /// | `path`, `partition` and `bind` add to the context | Those methods do not compile on the data | The data has its whole context. A method would add its value after the bind |
@@ -124,9 +125,9 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// } }
 /// ```
 ///
-/// A labelled path, partition or bind runs the code of
-/// [`label(..)`](crate::context::label()) in Rust. Encryption writes the
-/// same label node. At decryption, the label of the encrypted value must
+/// A labelled path, partition, or bind runs the code of
+/// [`label(..)`](crate::context::label()) in a static declaration.
+/// Encryption writes the same label node. At decryption, the label of the encrypted value must
 /// be the value in the data.
 ///
 /// # Examples
@@ -141,8 +142,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// # Ok::<(), serde_json::Error>(())
 /// ```
 ///
-/// The data encrypts and decrypts with the calls of a declaration in
-/// Rust:
+/// The data encrypts and decrypts with the calls of a static declaration:
 ///
 /// ```
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
@@ -173,7 +173,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// # }).unwrap();
 /// ```
 ///
-/// A declaration in Rust is written as the same data:
+/// A static declaration is written as the same data:
 ///
 /// ```
 /// use stack_encrypt::context::TenantId;

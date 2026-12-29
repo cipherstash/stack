@@ -232,8 +232,8 @@ pub struct Sequence;
 /// A `sequence()` takes no [`index`](Declaration::index): the index goes on
 /// the ciphertext inside `each(..)`. A [query](Declaration::query) is not
 /// the declaration of an element: a query takes one value. See
-/// [`ElementDeclaration`]. A declaration that is data has no form for a `sequence()`: a
-/// `DynamicDeclaration` is never one.
+/// [`ElementDeclaration`]. A dynamic declaration has no form for a
+/// `sequence()`: a `DynamicDeclaration` is never one.
 //
 // For maintainers: two decision records give the reasons for the rule in
 // "Each element is stored alone". A doc comment must not name a record, so

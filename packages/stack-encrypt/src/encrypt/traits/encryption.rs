@@ -328,7 +328,7 @@ mod tests {
 
     impl<A> EncryptionDeclaration for Unchecked<A> where A: EncryptFold {}
 
-    /// `Unchecked` takes a value of any shape, as a declaration that is data
+    /// `Unchecked` takes a value of any shape, as a dynamic declaration
     /// does.
     impl<A, V> Encrypts<V> for Unchecked<A>
     where

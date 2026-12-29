@@ -107,7 +107,7 @@ impl Ciphertext {
 /// | The value given to [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) | When the program compiles |
 /// | The value of a record's field | When the code runs. The error names the field |
 /// | An element of a sequence | When the code runs. The error names the element, and the field of the sequence |
-/// | A value given to a declaration that is data | When the code runs |
+/// | A value given to a dynamic declaration | When the code runs |
 ///
 /// A refusal when the code runs has the reason `not_a_scalar`. No key is
 /// requested.

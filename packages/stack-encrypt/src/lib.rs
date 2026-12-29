@@ -329,11 +329,14 @@ endpoint — are `StackKmsBuilder`'s, and the two keyset-cache knobs are
 //!
 //! A wrong context loses data silently: a query under the wrong context
 //! matches nothing, and gives no error. So every declaration and every call
-//! can show the context it uses, before any key is requested. A derived
-//! record has `contexts()`, a plan that is data has
-//! `dynamic::record::Plan::contexts` (with the `dynamic` feature), and a
-//! prepared call has [`Pending::context`]. The
-//! `testing` feature adds `assert_context!`, which pins a context in a
+//! can show the context it uses, before any key is requested:
+//!
+//! - a derived record has `contexts()`;
+//! - a dynamic plan has `dynamic::record::Plan::contexts`, with the
+//!   `dynamic` feature;
+//! - a prepared call has [`Pending::context`].
+//!
+//! The `testing` feature adds `assert_context!`, which pins a context in a
 //! test. See [`context::display`] for the rendering. A field with a binding shows
 //! its query context and its stored context; see
 //! [`CallerContext`] for the two.

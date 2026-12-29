@@ -65,7 +65,7 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// Without a plaintext, the ciphertext takes a scalar of any kind, or a
 /// null, as `ciphertext()` does. It has no typed output.
 ///
-/// The partition and the bind are the types that a declaration in Rust
+/// The partition and the bind are the types that a static declaration
 /// takes. The value of each is a [`DynamicValue`]: text, bytes, an integer
 /// of 8, 16, 32, 64, or 128 bits, or a list of those. A frame keeps the
 /// width of an integer. JSON reads a number as a `u64`, or as an `i64` when
@@ -82,7 +82,7 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// }
 /// ```
 ///
-/// | The data | In Rust |
+/// | The data | In a static declaration |
 /// |---|---|
 /// | `{ "label": ["users", "email"] }` | `.path(label(segment!("users"))).path(label(segment!("email")))` |
 /// | `{ "label": { "tenant_id": 42 } }` | `.partition(label(TenantId(42u64)))` |
@@ -214,10 +214,10 @@ impl DynamicCiphertext {
     /// The ciphertext inside, and `outer` with the context of this data
     /// added.
     ///
-    /// Each component is added by the adapter that adds it for a declaration in
-    /// Rust. The adapters run in the order that Rust allows. The bind is
-    /// outside the partition. The partition is outside the paths.
-    /// Encryption calls it, and so does the data of a declaration.
+    /// Each component is added by the adapter that adds it for a static
+    /// declaration. The adapters run in the order that a static declaration
+    /// allows. The bind is outside the partition. The partition is outside
+    /// the paths. Encryption calls it, and so does decryption.
     pub(super) fn inside(self, outer: OuterContext) -> (Ciphertext, OuterContext) {
         let outer = match self.bind {
             Some(bind) => Bind((), bind).inside(outer).1,
@@ -326,8 +326,8 @@ impl ElementDeclaration for DynamicCiphertext {}
 /// The data can decrypt too.
 impl DecryptionDeclaration for DynamicCiphertext {}
 
-/// The data takes a value of any shape. A value in the data form has no
-/// type that says its shape, so the compiler checks nothing here. A
+/// The data takes a value of any shape. A value given to a dynamic
+/// declaration has no type that says its shape, so the compiler checks nothing here. A
 /// [`ciphertext()`] checks the value when the code runs. The ciphertext
 /// takes a scalar or a null, and refuses any other shape.
 impl<V> Encrypts<V> for DynamicCiphertext
@@ -476,7 +476,7 @@ mod tests {
                 }))
                 .ok()
                 .map(DynamicDeclaration::Ciphertext),
-                "a declaration in Rust should take a partition and a bind as data"
+                "a static declaration should take a partition and a bind as data"
             );
         }
     }
@@ -620,7 +620,7 @@ mod tests {
             let from_rust = in_rust
                 .encrypt(7u64, &keyset)
                 .await
-                .expect("the declaration in Rust should encrypt");
+                .expect("the static declaration should encrypt");
 
             // Each label node: its key, and the bytes of its frame.
             let labels = |encrypted: StackCipherText| match encrypted {
@@ -636,7 +636,7 @@ mod tests {
             assert_eq!(
                 labels(from_data),
                 labels(from_rust),
-                "the data should write the label nodes that Rust writes"
+                "the data should write the label nodes that the static declaration writes"
             );
         }
 

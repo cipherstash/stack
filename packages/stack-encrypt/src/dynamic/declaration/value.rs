@@ -44,7 +44,8 @@ use crate::{ContextPiece, IntoContext, IntoNonEmpty, NonEmpty};
 /// writes the frame of its value beside the ciphertext. A frame has room
 /// for no more lists. So a deeper value is refused when it is read.
 ///
-/// A partition or a bind in Rust takes a type of the caller's own too.
+/// A partition or a bind of a static declaration takes a type of the
+/// caller's own too.
 /// The context of that type can have a part with no form as data. The
 /// unit context `()` in a tuple is one. A declaration with such a value
 /// is refused when it is written, to a frame and to JSON.
@@ -108,8 +109,8 @@ impl PrivateTrait for DynamicValue {}
 
 /// A value read from data has a form beside the ciphertext. The reader
 /// takes text, bytes, an integer of each width, or a list of those, and
-/// each of them has a form there. So a labelled partition or bind in Rust
-/// takes it.
+/// each of them has a form there. So a labelled partition or bind of a
+/// static declaration takes it.
 ///
 /// Its form is a `LabelForm`. So a visitor writes it as it writes the
 /// value of the same label of a static declaration, such as a
@@ -122,8 +123,8 @@ impl crate::context::LabelValue for DynamicValue {
     }
 }
 
-/// The value was checked when it was read. So a partition or a bind in
-/// Rust takes it, as it takes a [`NonEmpty`] value.
+/// The value was checked when it was read. So a partition or a bind of a
+/// static declaration takes it, as it takes a [`NonEmpty`] value.
 impl IntoNonEmpty for DynamicValue {
     type Value = ContextPiece<'static>;
 
@@ -261,7 +262,8 @@ impl Serialize for Piece<'_> {
             // those bytes would go into a context with no check.
             ContextPiece::Unit | ContextPiece::Encoded(_) => Err(S::Error::custom(NO_FORM)),
             // `ContextPiece` is `#[non_exhaustive]`. A kind that vitaminc
-            // adds later is refused until the data form has a form for it.
+            // adds later is refused until a dynamic declaration has a form
+            // for it.
             _ => Err(S::Error::custom(NO_FORM)),
         }
     }
@@ -450,7 +452,7 @@ mod tests {
             assert_eq!(
                 json_of(ContextPiece::Bytes(vec![1, 2].into())).1,
                 Some(in_rust),
-                "the form of bytes should be written as the bytes of a label in Rust"
+                "the form of bytes should be written as the bytes of a label of a static declaration"
             );
         }
 

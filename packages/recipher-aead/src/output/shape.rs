@@ -77,8 +77,8 @@ use super::path::Path;
 ///
 /// The lists can also be a `Vec` of a [`MaybeTerm`](crate::output::MaybeTerm)
 /// type and a `Vec` of an [`AnyLabel`](crate::output::AnyLabel) type, filled
-/// when the code runs. A language binding that reads a declaration as data
-/// uses these:
+/// when the code runs. A language binding with a dynamic declaration, one
+/// that it reads from data when it runs, uses these:
 ///
 /// ```
 /// use recipher_aead::output::{AnyLabel, Encrypted, Label, MaybeTerm, OutputVisitor, Path, Term};

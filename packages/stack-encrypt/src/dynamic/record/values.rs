@@ -1,4 +1,4 @@
-//! The record of named values a plan that is data produces and reads
+//! The record of named values a dynamic plan produces and reads
 //! ([`FieldValues`]). Internal to the dynamic path.
 use std::any::{type_name, Any};
 use std::fmt;
@@ -41,7 +41,7 @@ impl Slot {
     }
 }
 
-/// A record of named fields: what a plan that is data produces when it
+/// A record of named fields: what a dynamic plan produces when it
 /// encrypts a record, and what it reads when it decrypts one. Each field
 /// holds the type its declaration produces, and is read back by name and
 /// type.

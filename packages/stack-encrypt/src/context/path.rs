@@ -31,8 +31,8 @@ impl PathSegment {
     /// rule of a segment panics, and the panic is a compile error with the
     /// message of `refusal_message`. The rule is
     /// [`SegmentError::for_text`](recipher_aead::output::SegmentError::for_text),
-    /// the one copy of the rule. The data form of a declaration reads its
-    /// segments with the same function.
+    /// the one copy of the rule. A dynamic declaration reads its segments
+    /// with the same function.
     #[doc(hidden)]
     #[track_caller]
     // A panic in a `const` item is how a `const fn` refuses its input when
@@ -47,7 +47,7 @@ impl PathSegment {
 
     /// A segment of `text` with no check, so a test can reach the
     /// refusals of text that `segment!` refuses. Only the tests of the
-    /// data form call it.
+    /// dynamic declaration call it.
     #[cfg(all(test, feature = "dynamic"))]
     pub(crate) const fn unchecked(text: &'static str) -> Self {
         Self(text)
@@ -171,8 +171,8 @@ impl PathSegment {
 /// the two are different contexts: a value encrypted under one does not
 /// decrypt under the other. So the macro refuses both.
 ///
-/// The data form of a declaration takes the same segments. It refuses the
-/// same text when the data is read. The data form is
+/// A dynamic declaration takes the same segments. It refuses the same text
+/// when the data is read. A dynamic declaration is a
 /// `dynamic::DynamicDeclaration`, with the `dynamic` feature.
 ///
 /// # The key descriptor
@@ -229,9 +229,10 @@ impl PathSegment {
 /// # let _ = (email, name);
 /// ```
 ///
-/// A name that the program reads when it runs goes in the data form,
-/// `dynamic::DynamicDeclaration`, with the `dynamic` feature. The data
-/// form checks each segment when it reads the data.
+/// A name that the program reads when it runs goes in a dynamic
+/// declaration, a `dynamic::DynamicDeclaration`, with the `dynamic`
+/// feature. The dynamic declaration checks each segment when it reads the
+/// data.
 #[macro_export]
 macro_rules! segment {
     ($text:literal) => {{

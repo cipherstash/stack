@@ -38,12 +38,12 @@ where
         .clone()
         .encrypt(7u64, &keyset)
         .await
-        .expect("the declaration in Rust should encrypt");
+        .expect("the static declaration should encrypt");
     let opened: Result<u64, _> = data.clone().decrypt(from_rust, &cipher).await;
     assert_eq!(
         opened.ok(),
         Some(7),
-        "the data should decrypt what the declaration in Rust encrypted: {data:?}"
+        "the data should decrypt what the static declaration encrypted: {data:?}"
     );
 
     let from_data = data
@@ -55,7 +55,7 @@ where
     assert_eq!(
         opened.ok(),
         Some(7),
-        "the declaration in Rust should decrypt what the data encrypted: {data:?}"
+        "the static declaration should decrypt what the data encrypted: {data:?}"
     );
 }
 
@@ -393,7 +393,7 @@ mod given_one_declaration_in_rust_and_as_data {
         let from_rust = in_rust
             .encrypt(7u64, &keyset)
             .await
-            .expect("the declaration in Rust should encrypt");
+            .expect("the static declaration should encrypt");
         let from_data = data
             .encrypt(7u64, &keyset)
             .await
@@ -402,7 +402,7 @@ mod given_one_declaration_in_rust_and_as_data {
         assert_eq!(
             keys(from_data),
             keys(from_rust),
-            "the data should write the outputs that Rust writes, in the same order"
+            "the data should write the outputs that the static declaration writes, in the same order"
         );
     }
 
@@ -414,7 +414,7 @@ mod given_one_declaration_in_rust_and_as_data {
             .partition(TenantId(42u64))
             .encrypt(7u64, &cipher.default_keyset())
             .await
-            .expect("the declaration in Rust should encrypt");
+            .expect("the static declaration should encrypt");
         let other = read(json!({ "ciphertext": {
             "path": ["users"],
             "partition": { "tenant_id": 43 },
@@ -435,7 +435,7 @@ mod given_an_integer_that_is_not_64_bits_wide {
 
     use super::*;
 
-    /// A declaration in Rust with a tenant ID of 32 bits.
+    /// A static declaration with a tenant ID of 32 bits.
     fn in_rust() -> impl EncryptionDeclaration<GivenPartitions = (), GivenBinds = ()>
            + Encrypts<u64>
            + DecryptionDeclaration<DecryptPartitions = (), DecryptBinds = ()>
@@ -457,7 +457,7 @@ mod given_an_integer_that_is_not_64_bits_wide {
         let encrypted = in_rust()
             .encrypt(7u64, &cipher.default_keyset())
             .await
-            .expect("the declaration in Rust should encrypt");
+            .expect("the static declaration should encrypt");
 
         let opened: Result<u64, _> = data.decrypt(encrypted, &cipher).await;
 
@@ -807,7 +807,8 @@ mod given_any_paths_partition_and_bind {
             }
         }
 
-        /// The value, as a partition or a bind in Rust takes it. A
+        /// The value, as a partition or a bind of a static declaration
+        /// takes it. A
         /// labelled partition or bind takes a `DynamicValue`, as it takes
         /// a typed value, so one type serves each kind of value.
         fn in_rust(&self) -> DynamicValue {
@@ -848,7 +849,7 @@ mod given_any_paths_partition_and_bind {
         assert_eq!(
             DynamicDeclaration::from_declaration(in_rust.clone()).ok(),
             Some(data.clone()),
-            "the data of the declaration in Rust should be the data that was read"
+            "the data of the static declaration should be the data that was read"
         );
         each_decrypts_what_the_other_encrypted(in_rust, data).await;
     }
@@ -857,7 +858,7 @@ mod given_any_paths_partition_and_bind {
     type MaybeLabel = Option<(Value, bool)>;
 
     /// Checks `declaration` with `bind` against `data`. A bind, a labelled
-    /// bind and no bind are three types in Rust.
+    /// bind, and no bind are three types in a static declaration.
     async fn with_a_bind<A>(declaration: A, bind: MaybeLabel, data: DynamicDeclaration)
     where
         A: BindDeclaration
@@ -880,7 +881,8 @@ mod given_any_paths_partition_and_bind {
     }
 
     /// Checks `paths` with `partition` and `bind` against `data`. Each mix
-    /// of the two is a type of its own in Rust, and so is each label.
+    /// of the two is a type of its own in a static declaration. So is each
+    /// label.
     async fn with_a_partition_and_a_bind<A>(
         paths: A,
         partition: MaybeLabel,
@@ -908,7 +910,7 @@ mod given_any_paths_partition_and_bind {
     }
 
     /// Checks one generated case. Each count of segments is a type of its
-    /// own in Rust.
+    /// own in a static declaration.
     async fn case(
         chosen: Vec<usize>,
         path_is_a_label: bool,
@@ -1060,8 +1062,8 @@ mod given_any_paths_partition_and_bind {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(32))]
 
-        /// For any paths, partition and bind, each with or without a
-        /// label, the data in a frame is the declaration that Rust writes
+        /// Take any paths, partition, and bind, each with or without a
+        /// label. The data in a frame is what the static declaration writes
         /// with the same values. The value of a partition or a bind is
         /// text, bytes, or an integer of any width. The data states the
         /// plaintext `uint64` when the declaration states `u64`, and no
@@ -1088,7 +1090,7 @@ mod given_any_paths_partition_and_bind {
 mod given_a_call_that_both_sides_refuse {
     use super::*;
 
-    /// The data and the declaration in Rust for `users`, with the tenant
+    /// The data and the static declaration for `users`, with the tenant
     /// `tenant`.
     fn both(
         tenant: u64,
@@ -1119,7 +1121,7 @@ mod given_a_call_that_both_sides_refuse {
         let for_the_data = in_rust
             .encrypt(7u64, &keyset)
             .await
-            .expect("the declaration in Rust should encrypt");
+            .expect("the static declaration should encrypt");
         let for_rust = data
             .encrypt(7u64, &keyset)
             .await
@@ -1134,7 +1136,7 @@ mod given_a_call_that_both_sides_refuse {
         );
         assert!(
             matches!(by_rust, Err(Error::Aead)),
-            "expected `Error::Aead` from the declaration in Rust, got: {by_rust:?}"
+            "expected `Error::Aead` from the static declaration, got: {by_rust:?}"
         );
     }
 
@@ -1154,7 +1156,7 @@ mod given_a_call_that_both_sides_refuse {
         let by_rust: Result<u64, _> = in_rust.decrypt(in_the_clear().await, &cipher).await;
 
         let by_the_data = by_the_data.expect_err("the data should refuse a value with no `c`");
-        let by_rust = by_rust.expect_err("the declaration in Rust should refuse the same value");
+        let by_rust = by_rust.expect_err("the static declaration should refuse the same value");
         assert_eq!(
             by_the_data.to_string(),
             by_rust.to_string(),
@@ -1181,7 +1183,7 @@ mod given_a_call_that_both_sides_refuse {
 
         let by_the_data =
             by_the_data.expect_err("the data should refuse a value with no `passthrough`");
-        let by_rust = by_rust.expect_err("the passthrough in Rust should refuse the same value");
+        let by_rust = by_rust.expect_err("the static passthrough should refuse the same value");
         assert_eq!(
             by_the_data.to_string(),
             by_rust.to_string(),
@@ -1189,7 +1191,7 @@ mod given_a_call_that_both_sides_refuse {
         );
     }
 
-    /// The data and the declaration in Rust for `users`, with the
+    /// The data and the static declaration for `users`, with the
     /// labelled unique ID `id`.
     fn both_with_a_label(
         id: u64,
@@ -1220,7 +1222,7 @@ mod given_a_call_that_both_sides_refuse {
         let for_the_data = in_rust
             .encrypt(7u64, &keyset)
             .await
-            .expect("the declaration in Rust should encrypt");
+            .expect("the static declaration should encrypt");
         let for_rust = data
             .encrypt(7u64, &keyset)
             .await
@@ -1258,7 +1260,7 @@ mod given_a_call_that_both_sides_refuse {
         let by_rust: Result<u64, _> = in_rust.decrypt(with_no_label().await, &cipher).await;
 
         let by_the_data = by_the_data.expect_err("the data should refuse a value with no label");
-        let by_rust = by_rust.expect_err("the declaration in Rust should refuse the same value");
+        let by_rust = by_rust.expect_err("the static declaration should refuse the same value");
         assert_eq!(
             by_the_data.to_string(),
             by_rust.to_string(),

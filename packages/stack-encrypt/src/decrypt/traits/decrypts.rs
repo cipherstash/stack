@@ -24,7 +24,7 @@ use crate::{Decrypt, Error, Node};
 /// | `a` with a path, a partition or a bind | What `a` decrypts into | |
 /// | [`a.index(i)`](crate::encrypt::Declaration::index) | What `a` decrypts into. The term is not read | |
 /// | [`json_tree()`](crate::encrypt::json_tree()) | A `serde_json::Value`, a [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a `String`, or an `Option` of one | None. The declaration gives the JSON text of the document |
-/// | A declaration that is data | Any type. The data says the operation only when the code runs | None |
+/// | A dynamic declaration, a `DynamicDeclaration` | Any type. The data says the operation only when the code runs | None |
 ///
 /// A struct is not built from one scalar, so a ciphertext does not decrypt
 /// into it:

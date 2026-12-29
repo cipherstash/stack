@@ -39,9 +39,9 @@
 //!   a value of a Rust type.
 //! * [`term`](term()) — one index term for a value, derived at the one
 //!   scalar it is walked to.
-//! * [`record`] — a record's declaration as data, *lowered* into the
-//!   combinators in [`target`](crate::target) and run by the engine: the
-//!   same combinators the derive composes, so a record written from any
+//! * [`record`] — the dynamic declaration of a record, *lowered* into the
+//!   combinators in [`target`](crate::target) and run by the engine. The
+//!   derive composes the same combinators. So a record written from any
 //!   language is the same bytes. The one step that stays dynamic is
 //!   dispatching a value whose type is known only at run time to the typed
 //!   term operation, which [`IndexSpec`](crate::target::IndexSpec)'s `Index` impls do.

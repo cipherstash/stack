@@ -64,7 +64,7 @@ impl MatchVerifier {
     /// not count. A match is not a substring test.
     ///
     /// It returns `false` for every other outcome, and never fails. The
-    /// field query of a match index, and a query that is data, verify by
+    /// field query of a match index, and a dynamic query, verify by
     /// the same rule.
     pub fn verify(&self, value: &str) -> bool {
         self.tokens.verify(value, &self.options)

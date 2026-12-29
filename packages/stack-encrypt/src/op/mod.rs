@@ -10,8 +10,8 @@
 //! index, over a `serde_json::Value`.
 //!
 //! A typed query is a method of a field's [`FieldReference`](crate::FieldReference), one
-//! method for each operator the field's indexes answer. A query whose
-//! declaration is data names the operator by its wire name ([`Op`]), with
+//! method for each operator the field's indexes answer. A query of a
+//! dynamic declaration names the operator by its wire name ([`Op`]), with
 //! the `dynamic` feature.
 //!
 //! ```
@@ -63,8 +63,8 @@
 //! ([`PlanError::IndexOverlap`](crate::PlanError::IndexOverlap); two match
 //! indexes are one index twice,
 //! [`PlanError::DuplicateIndex`](crate::PlanError::DuplicateIndex)). Its
-//! field reference has no method for the operator. A plan that is data refuses such
-//! a field when it is parsed.
+//! field reference has no method for the operator. A dynamic plan refuses
+//! such a field when it is parsed.
 //!
 //! Three traits connect an operator to an index:
 //!
@@ -91,9 +91,9 @@
 //!
 //! What the types can see is checked at compile time: a match query on an
 //! integer, an ordering on bytes, and an operator a target type does not
-//! answer. A field of a plan that is data is data, so there an operator no
-//! index of the field answers is refused when the query plan is made,
-//! before any key is requested. So are the values a query refuses, which
+//! answer. A field of a dynamic plan is data. So an operator with no index
+//! on the field is refused when the query plan is made, before any key is
+//! requested. So are the values a query refuses, which
 //! the `index` module states once for the typed query and the dynamic path:
 //! match text that cuts no token under the index's tokenizer, whose filter
 //! would match every row ([`TermError::EmptyTermText`]), and text an
@@ -1024,7 +1024,7 @@ impl<T: LabelledTarget> LabelledTarget for Option<T> {}
 /// When two do, it does not either: which one a query used would decide
 /// what the query reveals. Such a field is refused when it is encrypted
 /// ([`PlanError::IndexOverlap`](crate::PlanError::IndexOverlap)), and a
-/// plan that is data refuses it when it is parsed.
+/// dynamic plan refuses it when it is parsed.
 ///
 /// Implemented for this crate's terms and the operators [`Eq`](struct@Eq),
 /// [`Lt`], [`Lte`], [`Gt`], [`Gte`], [`Between`] and

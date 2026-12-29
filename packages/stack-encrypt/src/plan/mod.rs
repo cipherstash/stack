@@ -1,10 +1,10 @@
-//! The errors a declaration is refused with ([`PlanError`]): a record with
-//! static types and a plan that is data are refused with the same ones.
+//! The errors a declaration is refused with ([`PlanError`]). A record with
+//! static types and a dynamic plan use the same ones.
 //!
-//! A program does not build a plan in Rust. A record with static types
+//! A program with static types does not build a plan. A record with static types
 //! derives `EncryptTarget` and `DecryptSource`, and queries a field through
-//! its field reference ([`FieldReference`](crate::FieldReference)). A program whose declaration is
-//! data parses a plan with the `dynamic` feature and runs it as a
+//! its field reference ([`FieldReference`](crate::FieldReference)). A program with a dynamic
+//! declaration parses a plan with the `dynamic` feature and runs it as a
 //! `dynamic::Planned` value.
 mod error;
 

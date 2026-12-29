@@ -20,16 +20,16 @@ use crate::ContextPiece;
 /// A value of a context as data: the value alone, or the value as a
 /// label.
 ///
-/// A declaration in Rust says a label in its type: a `TenantId<u64>`, or
+/// A static declaration says a label in its type: a `TenantId<u64>`, or
 /// a `Labelled<TenantId<u64>>`. The data says which one only when the
 /// program runs. So this type has both, and the data chooses one:
 ///
-/// | The data | In Rust |
+/// | The data | In a static declaration |
 /// |---|---|
 /// | `{ "tenant_id": 42 }` | `TenantId(42u64)` |
 /// | `{ "label": { "tenant_id": 42 } }` | `label(TenantId(42u64))` |
 ///
-/// Each of the two is the type that a declaration in Rust takes. A
+/// Each of the two is the type that a static declaration takes. A
 /// partition, a bind or a path of this type runs the code of the one
 /// that the data chose.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
