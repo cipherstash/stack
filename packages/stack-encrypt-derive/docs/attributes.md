@@ -608,3 +608,258 @@ Wrap the fields that need wiping instead.
 A search term opens nothing, so decryption ignores the context given to a
 term field. The ciphertext field is what is checked, under the context it
 was sealed under.
+
+## Stored structs
+
+A struct with `#[stash(error = Type)]` is a stored struct. It stores the
+encrypted components of the typed output of one declaration: one sealed
+value, with its path, its terms, and its labels. Such a struct gets the typed half of the
+derives. The attributes above are for the other kinds of record, and a
+stored struct refuses them, with one exception below.
+
+An encrypted component is one of the things an output has: the sealed
+value, the path, one term, or one label. It is not a component of an
+encryption context. The type of each field says which encrypted component
+it stores, as a field type tells serde how to read it. A field needs no
+attribute for its component.
+
+A stored struct with the typed half only derives `EncryptTarget` alone.
+`#[derive(EncryptTarget)]` writes both ways of it:
+
+- the way in: the visitor `NameVisitor<T>`, with the visibility of the
+  struct, and a `Transcode` impl. Build the struct with
+  `output.transcode::<Name>()`. That route is checked: an output of
+  another plaintext, or with its terms in another order, does not compile.
+- the way back: an `IntoOutput` impl. Call `name.into_output()` to give
+  the output to `decrypt_typed`.
+
+`output.read(NameVisitor::<T>::new())` builds the struct too. `read` is
+the route for an output whose type is known only when the code runs, such
+as the output of a dynamic declaration.
+
+The visitor takes an output of any type. The visitor makes no check of
+the plaintext of the output. The visitor stores each term in the field of
+its kind, in any order. Two later checks find a sealed value of another
+plaintext:
+
+- `into_output` checks the width of the sealed value for a plaintext of a
+  fixed width. That check comes before any key request. The check refuses
+  the sealed value of an `i64` in a struct of an `i32`.
+- Decryption checks the opened value, after the key request. Decryption
+  refuses the sealed value of a `u64` in a struct of a `String`.
+
+Neither check refuses a plaintext with the same sealed form. A `String`
+and an `Option<String>` that is not a null have one sealed form. So the
+output of a `String`, read with the visitor for `Option<String>`, opens as
+`Some`. The output of `Some` text, read with the visitor for `String`,
+opens as the text. Decryption refuses a null read as a `String`.
+
+`#[derive(DecryptSource)]` writes nothing of the typed half. On a stored
+struct with the typed half only, it does not compile. The error says to
+remove `DecryptSource` and derive `EncryptTarget` alone. The crate
+documentation has an example.
+
+On the struct:
+
+| Attribute | Effect |
+|---|---|
+| `plaintext = Type` | Required. The struct is built from an output of `Type`, such as `String` or `Option<String>`. Repeat it for each plaintext. |
+| `error = Type` | Required. The error of the visitor and of the way back. Name `TranscodeError` from `stack_encrypt::output::stored`, or a type of your own that implements `VisitorError` from the same module. `Type` converts the error of each field type. |
+| `crate = "path"` | The path to `stack_encrypt` in the generated code. The default is `::stack_encrypt`. |
+
+On a field:
+
+| Attribute | Effect |
+|---|---|
+| no attribute | The field stores the component that its type names. |
+| `default` or `default = expr` | No component. The field is built with `Default::default()` or `expr`, and the way back drops it. |
+
+The type of a field implements `Stores<T>` from
+`stack_encrypt::output::stored`, for each plaintext `T`. Its associated
+type `Component` names the component:
+
+| Encrypted component | The field stores | The engine type |
+|---|---|---|
+| `SealedValue` | The sealed value. One field only. | `SealedValue` |
+| `Path` | The labelled path, such as `users` and `email`. At most one field. | `stack_encrypt::output::Path` |
+| a term | One term. The fields of the terms are in the order of the terms of the output. | `EqualityTerm`, `OreTerm<T>`, `OpeTerm<T>`, `OreBlockTerm<T>` |
+| a label | One label of its own kind, such as `TenantId<u64>`. Two fields of one kind take two labels of that kind, in the order of the fields. | `TenantId<V>`, `UniqueId<V>` |
+| a type that implements `StoredLabels` | Every label, of any kind. At most one field. Not with a field of one label. | none |
+
+The engine types store themselves. A struct of them needs no type of its
+own. A field that stores a component in another form has a type that
+implements `Stores`, and names the engine type as its component. This one
+stores the sealed value as hex text:
+
+```rust
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::stored::{Stores, TranscodeError};
+use stack_encrypt::output::Path;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::SealedValue;
+
+/// The sealed value as hex text, as a text column stores it.
+struct HexSealed(String);
+
+/// Text that is not the hex of a sealed value.
+#[derive(Debug)]
+struct NotSealed;
+
+impl std::fmt::Display for NotSealed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the text is not the hex of a sealed value")
+    }
+}
+
+impl std::error::Error for NotSealed {}
+
+/// A struct that names `TranscodeError` converts the error of the field.
+impl From<NotSealed> for TranscodeError {
+    fn from(error: NotSealed) -> Self {
+        TranscodeError::field(error)
+    }
+}
+
+/// The sealed value of every plaintext.
+impl<T> Stores<T> for HexSealed {
+    type Component = SealedValue;
+    type Error = NotSealed;
+
+    fn from_component(sealed: SealedValue) -> Result<Self, NotSealed> {
+        let hex = sealed.to_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+        Ok(HexSealed(hex))
+    }
+
+    fn try_into_component(self) -> Result<SealedValue, NotSealed> {
+        let bytes = (0..self.0.len())
+            .step_by(2)
+            .map(|at| self.0.get(at..at + 2).and_then(|hex| u8::from_str_radix(hex, 16).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .ok_or(NotSealed)?;
+        SealedValue::from_bytes(&bytes).map_err(|_| NotSealed)
+    }
+}
+
+/// An email as a row stores it, with its sealed value in hex.
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct EmailRow {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    path: Path,
+    sealed: HexSealed,
+    hm: EqualityTerm,
+}
+
+impl EmailRow {
+    /// The version of each stored email.
+    const VERSION: u8 = 1;
+}
+
+let text = HexSealed("not hex".to_owned());
+assert!(
+    <HexSealed as Stores<String>>::try_into_component(text).is_err(),
+    "text that is not hex should be refused"
+);
+```
+
+The struct of such a field converts `NotSealed` into its error. Here
+`TranscodeError::field` does it, and keeps `NotSealed` as the source.
+
+`TranscodeError` is the error of both ways of a stored struct: of
+`transcode`, of `read` with the visitor, and of `into_output`.
+`TranscodeError` converts into `stack_encrypt::Error`, so `?` works in a
+function that returns it.
+
+The messages of `TranscodeError` quote no value. A message names a field,
+or the key of a term or a label. The `Field` variant keeps the error of a
+field type as its source. `Debug` and the source chain show that error.
+So the error of a field type must quote no value.
+A type of your own implements `VisitorError` instead, as the
+documentation of that trait shows.
+
+The type of each field says which kind of term it stores. So an output
+whose terms are in another order does not compile at `transcode`.
+Neither does an output of another plaintext. An order index has no term
+for a null. So a field of an order term does not compile for a plaintext
+that can be null.
+
+The compiler checks the fields too. These do not compile:
+
+- a field whose type does not implement `Stores` for a plaintext of the
+  struct;
+- a struct with no field of the sealed value;
+- a second field of the sealed value, or of the path;
+- a field of one label beside a field of every label.
+
+The labels of the output follow the fields:
+
+- With a field of every label, the struct is built from an output with
+  any labels. The way back reads each label of the output's type from it.
+- With fields of one label, the output's labels are those of the fields,
+  in their order.
+- With neither, the output has no labels.
+
+The visitor refuses an output that the types do not rule out:
+
+- an output with a path, for a struct with no field of the path;
+- an output with no path, for a struct with a field of the path;
+- a term that no field takes: no field stores its kind, or each field of
+  its kind already has a term;
+- a label that no field takes: no field stores its kind, or each field of
+  its kind already has a label.
+
+The visitor gives a second term of one kind to the next field of that
+kind. Labels go to their fields the same way.
+
+So a struct with two fields of one kind of label, such as two
+`TenantId<u64>` fields, compiles. An output with two tenants fills both
+fields, in the order of the fields. The visitor refuses an output with
+one tenant as a missing label, because the second field gets no label.
+
+A declaration gives at most one label of each kind. A partition is a
+`TenantId`. A bind is a `UniqueId`.
+
+The way back reads only what the struct stores, and requests no key. The
+way back refuses a sealed value of the wrong width for a plaintext of a
+fixed width. The sealed value of an `i64` in a struct of an `i32` is one.
+
+A stored struct with a field marked `#[stash(context_field)]` gets both
+halves: the typed half, and the older half that the sections above
+describe. An EQL type is such a struct. The older target and a
+declaration both build it. Each one opens what the other stored when the
+declaration states only the labelled path of the column. With a partition
+or a bind, the older target does not open what the declaration stored.
+
+Such a struct derives both names. `EncryptTarget` writes the encrypt code
+of the older half, and both ways of the typed half. `DecryptSource`
+writes the decrypt code of the older half. Each half ignores the
+attributes of the other:
+
+- The older half reads the struct without `error`. Its code is the code
+  of the struct without it.
+- The typed half ignores `context_field` and `default`. So every field
+  stores an encrypted component. The field of the context stores the path,
+  through its type. The version field of an EQL type has
+  `#[stash(default)]` for the older half, because its type,
+  `SchemaVersion`, gives the version. Its type has the encrypted component
+  `Nothing`, so the typed half builds it from no component. `Nothing`
+  leaves with the older half. A new stored struct marks its version field
+  `#[stash(default = Self::VERSION)]`.
+
+With no `context_field`, a stored struct gets the typed half only.
+
+A field takes none of the attributes `ciphertext`, `path`, `labels`, or
+`label`. The type of the field says its encrypted component. The derive refuses each
+one, and says to remove it.
+
+A stored struct has named fields and no generic parameters. The visitor has
+no `Debug`.
+
+The derive copies each field type and each default expression into the
+visitor. Each `Self` in them names the struct, as it does in the struct
+itself. So `#[stash(default = Self::VERSION)]` reads a constant of the
+struct, and `PhantomData<Self>` is a marker of the struct. The tokens of a
+macro call are copied as they are. An item declared inside a default
+expression keeps its own `Self`, as `impl L { fn make() -> Self { L } }`
+does.

@@ -9,6 +9,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`output::stored`: what a stored struct needs from the type of each of
+  its fields** (#2079). A stored struct is the form that a program writes
+  for one encrypted value, such as one column of a row. An encrypted
+  component is one of the things a typed output has: the sealed value, the
+  path, one term, or one label. The type of each field says which encrypted
+  component it stores, as a field type tells serde how to read it.
+  - `Stores<T>` is the trait of a field type, for the plaintext `T`. Its
+    associated type `Component` is the engine type of the encrypted
+    component that the field stores. `from_component` builds the field from
+    that component, and `try_into_component` gives the component back.
+  - The engine types store themselves, for every plaintext. `SealedValue`
+    stores the sealed value, and `output::Path` the labelled path.
+    `EqualityTerm` stores an equality term. `TenantId<V>` and
+    `UniqueId<V>` store a label of their own kind. `OreTerm<T>`, `OpeTerm<T>`, and
+    `OreBlockTerm<T>` store an order term of their own `T` only. An order
+    index has no term for a null, so an order term field with an `Option`
+    plaintext does not compile.
+  - A crate that stores an encrypted component in a form of its own
+    implements `Stores` for its own type. Its `Component` is the engine type. An EQL type
+    that stores a term as hex is one.
+  - `StoredLabels` stores every label under its key. Its type names itself
+    as its component.
+  - `VisitorError` builds each refusal of a stored struct, such as a term
+    that no field stores. A label whose value is not a value of the type
+    of its field is refused with `LabelValueError`.
+  - `TranscodeError` is a ready-made error for a stored struct, so the
+    struct needs no error type of its own:
+    `#[stash(error = TranscodeError)]`, with
+    `use stack_encrypt::output::stored::TranscodeError`. It is the error
+    of both ways: of `transcode`, of `read` with the visitor, and of
+    `into_output`. It implements `VisitorError`, and converts into
+    `stack_encrypt::Error`. A crate whose field type has an error of its
+    own converts it with `TranscodeError::field`. That keeps it as the
+    source. No message quotes a value.
+- **`EncryptTarget` writes the typed half of a stored struct** (#2079). A
+  stored struct is a struct with `#[stash(error = E)]`. It gets only the
+  typed half. The code for a struct with no `error` does not change.
+  - The derive `EncryptTarget` alone writes both ways. It writes the
+    visitor `NameVisitor<T>`, with the visibility of the struct, and a
+    `Transcode` impl. So `output.transcode::<Name>()` builds the struct
+    from a typed output of each `#[stash(plaintext = T)]`. It also writes
+    an `IntoOutput` impl. So `name.into_output()` gives the output back,
+    for `decrypt_typed`.
+  - The derive `DecryptSource` writes nothing of the typed half. On a
+    stored struct with the typed half only, it does not compile. The error
+    says to remove `DecryptSource` and derive `EncryptTarget` alone.
+  - A field needs no attribute for its encrypted component. Its type
+    implements `Stores`. A field that stores no component takes a default,
+    such as `#[stash(default = Self::VERSION)]` on a version field.
+    `#[stash(default)]` builds it with `Default`. The terms of the output
+    are in the order of the fields that store them.
+  - `E` is `TranscodeError`, or a type of your own that implements
+    `VisitorError`. It converts the error of each field type.
+  - These do not compile: a field type that stores no component, and a
+    second field of the sealed value or of the path. Nor does a struct
+    with no field of the sealed value, or a field of every label beside a
+    field of one label. The derive refuses a struct with no
+    `plaintext`.
+  - A struct with no path field refuses an output with a path. A struct
+    with no field of every label is built from an output whose labels are
+    its label fields, or none.
+  - `output.transcode::<Name>()` is checked: an output of another
+    plaintext, or with its terms in another order, does not compile.
+    `output.read(NameVisitor::<T>::new())` takes an output of any type,
+    with no check of its plaintext. `into_output` checks the width of the
+    sealed value for a plaintext of a fixed width. Decryption checks the
+    opened value, after the key request. Neither check refuses a plaintext
+    with the same sealed form, such as a `String` and an `Option<String>`
+    that is not a null.
+- **A stored struct can have the older half of the derives too** (#2079).
+  A stored struct with a field marked `#[stash(context_field)]` gets both
+  halves, as an EQL type does. The older target and a declaration both
+  build it. Each one opens the sealed value of the other when the
+  declaration states only the labelled path of the column. With a
+  partition or a bind, the older target does not open what the
+  declaration stored.
+  - Such a struct derives both names. `EncryptTarget` writes the encrypt
+    code of the older half, and both ways of the typed half.
+    `DecryptSource` writes the decrypt code of the older half.
+  - The older half reads the struct without `error`. Its code is the code
+    of the struct without it.
+  - The typed half ignores `context_field` and `default`. So each field
+    stores an encrypted component. The version field of an EQL type, marked
+    `#[stash(default)]` for the older half, has a type whose component is
+    `output::stored::Nothing`. That type leaves with the older interface.
+  - With no `context_field`, a stored struct gets the typed half only.
+- **`output::IntoOutput`.** The crate re-exports the trait of
+  `recipher-aead`. A stored type gives back the typed output that it was
+  built from, for `decrypt_typed`.
+
 - **`stack_encrypt::EncryptNull`.** The crate re-exports the trait of
   `recipher-aead` that says how a null of a type is sealed. A type that
   implements `Encrypt` needs an impl of it. With the re-export, a caller
