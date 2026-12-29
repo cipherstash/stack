@@ -304,6 +304,117 @@
 //! `DecryptSource`. The crate's `transcode` integration test shows the full
 //! set.
 //!
+//! # A stored struct
+//!
+//! A stored struct is the form that a program writes for one encrypted
+//! value, such as an email in one column of a row. It names its error with
+//! `#[stash(error = Type)]`: `TranscodeError` from
+//! `stack_encrypt::output::stored`, or a type of its own that implements
+//! `VisitorError`. A struct with `error` gets the typed half of the
+//! derives. `#[derive(EncryptTarget)]` alone writes both ways of it:
+//!
+//! - the visitor `NameVisitor<T>`, and a `Transcode` impl.
+//!   `output.transcode::<Name>()` builds the struct from the typed output
+//!   of a declaration, of each plaintext that the struct lists.
+//! - an `IntoOutput` impl. `name.into_output()` gives the output back, for
+//!   `decrypt_typed`.
+//!
+//! The type of each field says which encrypted component it stores, as a
+//! field type tells serde how to read it. An encrypted component is one of
+//! the things an output has: the sealed value, the path, one term, or one
+//! label. A field needs no attribute for
+//! its component. `SealedValue` stores the sealed value, `Path` the labelled
+//! path, `EqualityTerm` an equality term, and `TenantId<V>` the tenant.
+//!
+//! A field type implements `stack_encrypt::output::stored::Stores` for
+//! each plaintext. A crate that stores a component in a form of its own
+//! implements it for its own type. A field that stores no component takes a
+//! default. A version field is one: `#[stash(default = Self::VERSION)]`.
+//!
+//! `#[derive(DecryptSource)]` writes nothing of the typed half. On a stored
+//! struct with the typed half only, it does not compile. The error says to
+//! derive `EncryptTarget` alone.
+//!
+//! A stored struct with a field marked `#[stash(context_field)]` also gets
+//! the older half, as an EQL type does. Then the older target and a
+//! declaration both build it. The older half reads the struct without
+//! `error`, and the typed half ignores `context_field` and `default`. With
+//! no `context_field`, a stored struct gets the typed half only.
+//!
+//! A struct with both halves derives both names. `EncryptTarget` writes the
+//! encrypt code of the older half, and both ways of the typed half.
+//! `DecryptSource` writes the decrypt code of the older half.
+//!
+//! Use a stored struct when a declaration encrypts one value and a program
+//! stores its components in fields of its own.
+//! [Stored structs](#stored-structs) lists the attributes.
+//!
+//! ```
+//! use stack_encrypt::context::{given, label, TenantId};
+//! use stack_encrypt::decrypt::DecryptionDeclaration as _;
+//! use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _, EncryptionDeclaration as _};
+//! use stack_encrypt::index::EqualityTerm;
+//! use stack_encrypt::output::stored::TranscodeError;
+//! use stack_encrypt::output::{IntoOutput as _, Path, Reader as _};
+//! use stack_encrypt::target::EncryptTarget;
+//! use stack_encrypt::{segment, SealedValue, StackCipher};
+//!
+//! /// An email as a row stores it: its version, its path, its sealed value,
+//! /// its tenant, and its equality term.
+//! #[derive(EncryptTarget)]
+//! #[stash(plaintext = String, error = TranscodeError)]
+//! struct EmailRow {
+//!     #[stash(default = Self::VERSION)]
+//!     version: u8,
+//!     path: Path,
+//!     sealed: SealedValue,
+//!     tenant: TenantId<u64>,
+//!     hm: EqualityTerm,
+//! }
+//!
+//! impl EmailRow {
+//!     /// The version of each stored email.
+//!     const VERSION: u8 = 1;
+//! }
+//!
+//! # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+//! // `with_detected_credentials` reads the credentials from the environment,
+//! // or from the profile that `npx stash auth login` writes.
+//! # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+//! let cipher = StackCipher::with_detected_credentials().await?;
+//! # drop(cipher); Ok(()) }
+//! # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+//! let keyset = cipher.default_keyset();
+//! // The email of a user: an equality index, a labelled path, and the
+//! // tenant that the caller gives.
+//! let email = || {
+//!     ciphertext()
+//!         .of::<String>()
+//!         .index(equality())
+//!         .path(label(segment!("users")))
+//!         .path(label(segment!("email")))
+//!         .partition(label(given::<TenantId<u64>>()))
+//! };
+//!
+//! let output = email()
+//!     .encrypt("ada@example.com", &keyset)
+//!     .typed()
+//!     .with_partition(TenantId(42u64))
+//!     .await?;
+//! let row: EmailRow = output.transcode()?;
+//! assert_eq!(row.tenant, TenantId(42));
+//! assert_eq!(row.version, EmailRow::VERSION);
+//!
+//! // Later, the program reads the row back and opens it.
+//! let opened: String = email()
+//!     .decrypt_typed(row.into_output()?, &cipher)
+//!     .expect(TenantId(42u64))
+//!     .await?;
+//! assert_eq!(opened, "ada@example.com");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! # }).unwrap();
+//! ```
+//!
 #![doc = include_str!("../docs/attributes.md")]
 #![doc(html_favicon_url = "https://cipherstash.com/favicon.ico")]
 #![deny(unsafe_code)]
@@ -323,6 +434,7 @@
 #![cfg_attr(test, allow(clippy::panic))]
 
 use proc_macro::TokenStream;
+use stored::Halves;
 use syn::{parse_macro_input, DeriveInput};
 
 mod attrs;
@@ -337,15 +449,20 @@ mod predicate;
 #[path = "../../recipher-derive/src/names.rs"]
 mod recipher_names;
 mod shape;
+mod stored;
 
 /// Derive the owned `EncryptTarget` declaration for a record struct. See
 /// the [crate documentation](crate) for what the derive emits. The attributes
 /// it accepts are reproduced below.
+///
+/// On a stored struct, a struct with `#[stash(error = Type)]`, the derive
+/// writes both ways of the typed half. See
+/// [A stored struct](crate#a-stored-struct).
 #[doc = include_str!("../docs/attributes.md")]
 #[proc_macro_derive(EncryptTarget, attributes(stash))]
 pub fn derive_encrypt_target(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    owned_encrypt::derive(input)
+    encrypt_target(input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
@@ -359,13 +476,57 @@ pub fn derive_encrypt_target(input: TokenStream) -> TokenStream {
 /// listed plaintext, so `Protected::<User>::decrypt_from(record, &cipher)`
 /// returns a value that is wiped when it is dropped. A bare `User` is not.
 /// See [Owned records](crate#owned-records).
+///
+/// The derive writes nothing of the typed half of a stored struct.
+/// `EncryptTarget` writes both ways of it. On a stored struct with no field
+/// marked `#[stash(context_field)]`, the derive does not compile. See
+/// [A stored struct](crate#a-stored-struct).
 #[doc = include_str!("../docs/attributes.md")]
 #[proc_macro_derive(DecryptSource, attributes(stash))]
 pub fn derive_decrypt_source(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
-    owned_decrypt::derive(input)
+    decrypt_source(input)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
+}
+
+/// The code of `#[derive(EncryptTarget)]`: the encrypt code of the older
+/// half, and both ways of the typed half, for each half that `input` gets.
+fn encrypt_target(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    match Halves::of(&input) {
+        Halves::Older => owned_encrypt::derive(input),
+        Halves::Typed => stored::encrypt_target(&input),
+        Halves::Both => {
+            // The typed half first: its refusal of a key that a field took
+            // before, such as `ciphertext`, says what to do.
+            let typed = stored::encrypt_target(&input)?;
+            let mut code = owned_encrypt::derive(stored::older_half(&input))?;
+            code.extend(typed);
+            Ok(code)
+        }
+    }
+}
+
+/// The code of `#[derive(DecryptSource)]`: the decrypt code of the older
+/// half, for a struct that gets it.
+///
+/// `EncryptTarget` writes both ways of the typed half. So a stored struct
+/// with the typed half only gets nothing from this derive, and the derive
+/// refuses it. A struct that the typed half refuses gets that refusal
+/// first, so the advice to derive `EncryptTarget` alone does not lead to a
+/// second refusal.
+fn decrypt_source(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
+    match Halves::of(&input) {
+        Halves::Older => owned_decrypt::derive(input),
+        Halves::Typed => {
+            stored::Stored::parse(&input)?;
+            Err(stored::decrypt_source_refusal(&input))
+        }
+        Halves::Both => {
+            stored::Stored::parse(&input)?;
+            owned_decrypt::derive(stored::older_half(&input))
+        }
+    }
 }
 
 /// `stack_encrypt::predicate!`, given the path `stack-encrypt` is reached by:
@@ -377,4 +538,242 @@ pub fn predicate_with_crate(input: TokenStream) -> TokenStream {
     predicate::expand(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use syn::parse_quote;
+
+    use super::*;
+
+    /// An EQL type with the attributes of both halves, as `eql-codegen`
+    /// writes it.
+    fn with_both_halves() -> DeriveInput {
+        parse_quote! {
+            #[stash(plaintext = String)]
+            #[stash(plaintext = Option<String>)]
+            #[stash(error = crate::encryption::OutputError)]
+            #[derive(Clone, Debug)]
+            pub struct TextEq {
+                #[stash(default)]
+                pub v: SchemaVersion,
+                #[stash(context_field)]
+                pub i: Identifier,
+                pub c: Ciphertext,
+                pub hm: Hmac256,
+                #[stash(default)]
+                #[serde(default, skip_serializing_if = "Labels::is_empty")]
+                pub l: Labels,
+            }
+        }
+    }
+
+    /// The same struct without `error`: the EQL type as it is written for
+    /// the older half alone.
+    fn older_half_only() -> DeriveInput {
+        parse_quote! {
+            #[stash(plaintext = String)]
+            #[stash(plaintext = Option<String>)]
+            #[derive(Clone, Debug)]
+            pub struct TextEq {
+                #[stash(default)]
+                pub v: SchemaVersion,
+                #[stash(context_field)]
+                pub i: Identifier,
+                pub c: Ciphertext,
+                pub hm: Hmac256,
+                #[stash(default)]
+                #[serde(default, skip_serializing_if = "Labels::is_empty")]
+                pub l: Labels,
+            }
+        }
+    }
+
+    /// `text` with no spaces, so a fragment does not depend on how the
+    /// tokens are spaced: `> >` is printed as `>>` after a group. The tests
+    /// of `stored` use it too.
+    pub(super) fn squeezed(text: &str) -> String {
+        text.replace(' ', "")
+    }
+
+    /// True when the code `code` names `item` of `stack_encrypt`'s private
+    /// module, such as `IntoOutput`.
+    fn names_private(code: &proc_macro2::TokenStream, item: &str) -> bool {
+        squeezed(&code.to_string()).contains(&format!("::stack_encrypt::__private::{item}<"))
+    }
+
+    mod given_a_struct_with_both_halves {
+        use super::*;
+
+        #[test]
+        fn encrypt_target_writes_the_older_half_of_the_struct_without_the_typed_attributes() {
+            let older = owned_encrypt::derive(older_half_only())
+                .unwrap_or_else(|error| panic!("the older half should take the struct: {error}"));
+            let typed = stored::encrypt_target(&with_both_halves())
+                .unwrap_or_else(|error| panic!("the typed half should take the struct: {error}"));
+            let mut expected = older;
+            expected.extend(typed);
+
+            let both = encrypt_target(with_both_halves())
+                .unwrap_or_else(|error| panic!("the derive should take the struct: {error}"));
+
+            assert_eq!(
+                both.to_string(),
+                expected.to_string(),
+                "the code should be the older half of the struct without `error`, \
+                 token for token, then the typed half"
+            );
+        }
+
+        #[test]
+        fn encrypt_target_writes_both_ways_of_the_typed_half() {
+            let both = encrypt_target(with_both_halves())
+                .unwrap_or_else(|error| panic!("the derive should take the struct: {error}"));
+
+            assert!(
+                names_private(&both, "Transcode"),
+                "EncryptTarget should write the way in: {both}"
+            );
+            assert!(
+                names_private(&both, "IntoOutput"),
+                "EncryptTarget should write the way back: {both}"
+            );
+        }
+
+        #[test]
+        fn decrypt_source_writes_the_older_half_of_the_struct_without_the_typed_attributes() {
+            let older = owned_decrypt::derive(older_half_only())
+                .unwrap_or_else(|error| panic!("the older half should take the struct: {error}"));
+
+            let both = decrypt_source(with_both_halves())
+                .unwrap_or_else(|error| panic!("the derive should take the struct: {error}"));
+
+            assert_eq!(
+                both.to_string(),
+                older.to_string(),
+                "the code should be the older half of the struct without `error`, \
+                 token for token, and nothing else"
+            );
+            assert!(
+                !names_private(&both, "IntoOutput") && !names_private(&both, "Transcode"),
+                "DecryptSource should write nothing of the typed half: {both}"
+            );
+        }
+    }
+
+    mod given_a_struct_with_the_typed_half_only {
+        use super::*;
+
+        fn email() -> DeriveInput {
+            parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                pub struct Email {
+                    i: Path,
+                    c: SealedValue,
+                    hm: EqualityTerm,
+                }
+            }
+        }
+
+        #[test]
+        fn encrypt_target_writes_both_ways_of_the_typed_half() {
+            let code = encrypt_target(email())
+                .unwrap_or_else(|error| panic!("the derive should take the struct: {error}"));
+
+            assert!(
+                names_private(&code, "Transcode"),
+                "EncryptTarget should write the way in: {code}"
+            );
+            assert!(
+                names_private(&code, "IntoOutput"),
+                "EncryptTarget should write the way back: {code}"
+            );
+        }
+
+        #[test]
+        fn decrypt_source_is_refused_and_told_to_derive_encrypt_target_alone() {
+            let refusal = match decrypt_source(email()) {
+                Ok(code) => panic!("DecryptSource should refuse the struct, not write: {code}"),
+                Err(error) => error.to_string(),
+            };
+
+            assert!(
+                refusal.contains("`DecryptSource` writes nothing for the stored struct `Email`"),
+                "the refusal should say that DecryptSource writes nothing: {refusal}"
+            );
+            assert!(
+                refusal.contains("`#[derive(EncryptTarget)]` writes both ways of a stored struct"),
+                "the refusal should say that EncryptTarget writes both ways: {refusal}"
+            );
+            assert!(
+                refusal.contains("Remove `DecryptSource`, and derive `EncryptTarget` alone"),
+                "the refusal should say what to do: {refusal}"
+            );
+        }
+
+        #[test]
+        fn decrypt_source_gives_the_refusal_of_the_typed_half_first() {
+            let tuple: DeriveInput = parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                pub struct Email(SealedValue);
+            };
+
+            let refusal = match decrypt_source(tuple) {
+                Ok(code) => panic!("DecryptSource should refuse the struct, not write: {code}"),
+                Err(error) => error.to_string(),
+            };
+
+            assert!(
+                refusal.contains("the stored struct `Email` has fields with no names"),
+                "the refusal of the typed half should come before the advice to derive \
+                 EncryptTarget alone: {refusal}"
+            );
+        }
+    }
+
+    mod given_a_struct_with_no_ciphertext_field {
+        use super::*;
+
+        fn text_eq() -> DeriveInput {
+            parse_quote! {
+                #[stash(plaintext = String)]
+                struct TextEq {
+                    #[stash(context_field)]
+                    identifier: &'static str,
+                    c: StackCipherText,
+                    hm: EqualityTerm,
+                }
+            }
+        }
+
+        #[test]
+        fn encrypt_target_writes_the_older_encrypt_code_alone() {
+            let older = owned_encrypt::derive(text_eq())
+                .unwrap_or_else(|error| panic!("the older half should take the struct: {error}"));
+
+            let code = encrypt_target(text_eq())
+                .unwrap_or_else(|error| panic!("the derive should take the struct: {error}"));
+
+            assert_eq!(
+                code.to_string(),
+                older.to_string(),
+                "EncryptTarget should write the older encrypt code, token for token"
+            );
+        }
+
+        #[test]
+        fn decrypt_source_writes_the_older_decrypt_code_alone() {
+            let older = owned_decrypt::derive(text_eq())
+                .unwrap_or_else(|error| panic!("the older half should take the struct: {error}"));
+
+            let code = decrypt_source(text_eq())
+                .unwrap_or_else(|error| panic!("the derive should take the struct: {error}"));
+
+            assert_eq!(
+                code.to_string(),
+                older.to_string(),
+                "DecryptSource should write the older decrypt code, token for token"
+            );
+        }
+    }
 }
