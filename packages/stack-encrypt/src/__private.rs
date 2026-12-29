@@ -36,6 +36,19 @@ pub use crate::target::{
 
 pub use crate::{nonempty, Contexts, Error, FieldReference, Protected, SuppliedContext};
 
+/// The names that the code of a stored struct uses: a struct with
+/// `#[stash(error = E)]`. `#[derive(EncryptTarget)]` writes its visitor,
+/// its `Transcode` impl, and its way back, the `IntoOutput` impl.
+pub use crate::output::stored::{
+    AddComponent, ComponentOf, KindOf, LabelsFromStored, LabelsOf, NoComponents, Offer,
+    OutputComponents, SameLabels, StoredStruct, Stores, TakesComponent, TermsOf, VisitorError,
+};
+pub use crate::output::{
+    AsValueKind, Ciphertext, Encrypted, IntoOutput, Label, OutputVisitor, OutputsReader, Path,
+    Term, Transcode, UnsupportedShape, Visitor,
+};
+pub use crate::SealedValue;
+
 pub(crate) use only_this_crate::PrivateTrait;
 
 /// What only this crate can implement.
