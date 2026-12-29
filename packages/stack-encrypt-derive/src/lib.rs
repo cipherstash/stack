@@ -438,6 +438,7 @@ use stored::Halves;
 use syn::{parse_macro_input, DeriveInput};
 
 mod attrs;
+mod declared;
 mod json_paths;
 mod names;
 // The copy of `names` in `recipher-derive`, for the test that runs the same
