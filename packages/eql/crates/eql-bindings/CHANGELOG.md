@@ -107,6 +107,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An EQL text type is built from the typed output of a declaration,
+  and the declaration opens it** (#2196, `stack-encrypt` feature).
+  `eql-codegen` gives the types the attribute of the typed half of the
+  `stack-encrypt` derives, and the derive writes the way there and the way
+  back.
+  - `output.transcode::<TextEq>()` builds a stored type from the typed
+    output of a declaration. `i` is the labelled path: the table, then
+    the column. `c`, `hm`, `ob`, and `op` have the encodings of the older
+    target. Each other label is stored in `l`.
+  - `stored.into_output()` gives the typed output back, for
+    `decrypt_typed`. A label in `l` that the declaration does not name
+    is ignored. `encryption::IntoOutput` re-exports the trait of Stack
+    Encrypt.
+  - Before it asks for a key, `decrypt_typed` compares `i` with the path
+    segments of the declaration that are labels. It compares a label
+    whose value is in the declaration with that value. A label given with
+    `label(given::<TenantId<u64>>())` is compared with the value of
+    `.expect(..)`. A `decrypt_typed` call does not compile until it
+    expects each such label. So `.expect(TenantId(42u64))` refuses the row
+    of tenant 7 before any key is requested. `i` is always stored, so a
+    declaration that labels no path segment refuses the value, before any
+    key is requested.
+  - `Text`, `TextEq`, `TextOrd`, `TextOrdOpe`, and `TextOrdOre` each get
+    a visitor, such as `TextEqVisitor<T>`, with its `Transcode` and
+    `IntoOutput` impls. The struct of each type has
+    `#[stash(error = crate::encryption::OutputError)]`, beside the
+    attributes of the older target. No field has an attribute of the
+    typed half. The text types with match terms do not get it.
+  - The type of each field says which encrypted component it stores,
+    through `stack_encrypt::output::stored::Stores`:
+    - `Ciphertext` stores the sealed value in `c`;
+    - `Identifier` stores the path in `i`;
+    - `Hmac256` stores the equality term in `hm`;
+    - `Labels` stores every label in `l`;
+    - the engine stores the order terms of `ob` and `op`;
+    - `SchemaVersion` stores no component, so the typed half builds `v`
+      with its default.
+  - The declaration states its plaintext: `ciphertext().of::<String>()`.
+    When `transcode` builds a type, an output of another plaintext, such
+    as an `i64`, does not compile.
+    `Text` and `TextEq` are also built from `of::<Option<String>>()`,
+    because a null has an equality term. The ordered types are not.
+  - `into_output` gives only an output of the plaintext of the type. It
+    checks the format of `c` and the version of its local ciphertext,
+    with no key. For a plaintext of a fixed width, it also refuses a `c`
+    of another length with `OutputError::SealedValue`. Text has no fixed
+    width, so a sealed `i64` in the `c` of a `TextEq` passes
+    `into_output`. Decryption refuses it with `Error::OpenedType`, after
+    a key request.
+  - When `transcode` builds a type, the terms of the output must be in the
+    order of the keys of the type. So the equality index is the first
+    index of the declaration. An output with other terms, or the same
+    terms in another order, does not compile.
+  - The visitor of a type given a value directly, as a field of a record
+    is, has neither check when the code is compiled. It is given the
+    sealed value, not its plaintext. So a field of an `i64` with an
+    equality index is built into a `TextEq` with no error. The visitor
+    reads each order term as its type. So it refuses an OPE term over an
+    `i64` for a `TextOrd`, with `OutputError::TermNotStored`, when the
+    value is built. Text has no fixed width, so only decryption refuses a
+    `c` of another plaintext in a text type.
+  - A label of borrowed text does not compile with `into_output`. Declare
+    `TenantId<NonEmpty<String>>`, not `TenantId<NonEmpty<&str>>`.
+  - `OutputError` is the error of each visitor, and of `into_output`. It
+    converts into `stack_encrypt::Error`.
+  - A declaration may state only the labelled path of the column. Then,
+    for one keyset, value, and column, its `TextEq` has the `v`, the `i`,
+    and the `hm` of the older target. Each one opens the `c` of the other.
+    With a partition or a bind, the older target does not open the `c` of
+    the declaration.
+- **The EQL number, date, and timestamp types are built from the typed
+  output of a declaration, and the declaration opens them** (#2196,
+  `stack-encrypt` feature). As the text types do, the stored types of
+  `smallint`, `integer`, `bigint`, `real`, `double`, `numeric`, `date`,
+  and `timestamp` get the typed half of the derives.
+  - The declaration states the plaintext of the family, and has the
+    indexes of the terms of the type. An `IntegerEq` is
+    `ciphertext().of::<i32>().index(equality())`. An `IntegerOrdOre` is
+    `ciphertext().of::<i32>().index(ore_block::<i32>())`. An `IntegerOrd`
+    and an `IntegerOrdOpe` are
+    `ciphertext().of::<i32>().index(ope::<i32>())`. A number order type
+    has no `hm`, so its declaration has no equality index.
+  - The plaintexts are `i16`, `i32`, `i64`, `f32`, `f64`, and the
+    `Decimal`, `Date`, and `Timestamp` of `v4::plaintext`.
+  - When `transcode` builds a type, an output of another plaintext does
+    not compile. So `transcode` does not build an `IntegerEq` from a
+    declaration of an `i64`. A storage type and an equality type are also
+    built from a declaration of an `Option` of the plaintext, such as
+    `of::<Option<i32>>()`. An order type is not.
+  - Each of these plaintexts has a fixed width. So `into_output` refuses
+    a `c` of another width with `OutputError::SealedValue`, before any
+    key request. An `IntegerEq` with the `c` of a `BigintEq` is refused.
+    A `c` of another type of the same width, such as the `c` of a `Real`
+    in an `Integer`, passes `into_output`. Decryption refuses it with
+    `Error::OpenedType`, after a key request.
+  - A visitor of a typed record gives the entry of each field to the
+    visitor of its EQL type, such as `IntegerOrdVisitor::<i32>::new()`.
+    The reader gives that visitor the full path of the field.
+  - The visitor of a type given a value directly, as a field of a record
+    is, has no plaintext check when the code is compiled. It is given the
+    sealed value, not its plaintext. So a field of an `i64` with an
+    equality index is built into an `IntegerEq` with no error. The
+    visitor reads each order term as its type. So it refuses an OPE term
+    over an `i64` for an `IntegerOrd`, with `OutputError::TermNotStored`.
+    `into_output` refuses a `c` of another width, before any key request.
+    Decryption refuses a `c` of another type of the same width.
+  - A declaration may state only the labelled path of the column. Then,
+    for one keyset, value, and column, each type of the declaration has
+    the `v`, `i`, `hm`, and `op` of the older target. Its `ob` has the
+    order of the older `ob`. Each one opens the `c` of the other. With a
+    partition or a bind, the older target does not open the `c` of the
+    declaration. The tests cover the minimum, the maximum, zero, minus zero, infinity,
+    NaN, a date before 1970, and a time with a zone.
+  - The `Boolean` type does not get the typed half. Its terms would be
+    over a `bool`. A `bool` has no order term.
+
 - **A stored `c` may start with `rc:1:`.** A reader takes `rc:1:` or
   `stack-encrypt:1:` before the base64 of the sealed leaf. With the same
   base64, both open to the same value. Any other prefix is still refused

@@ -23,8 +23,9 @@ use json::{JsonReader, JsonWriter};
 /// A declaration stores each label beside the sealed value, in the clear,
 /// such as the tenant of a labelled partition. Each label is under its
 /// key, such as `tenant_id` or `unique_id`. The path is the table and the
-/// column in `i`, so it is not here. [`Labels::with_label`] writes a
-/// label here.
+/// column in `i`, so it is not here. The visitor that the derive writes
+/// for a stored type, such as `TextEqVisitor`, writes the labels of a typed
+/// output here, through [`StoredLabels`].
 ///
 /// In JSON, `l` is an object. Each key maps to the value of its label, in
 /// plain JSON:
@@ -67,6 +68,8 @@ use json::{JsonReader, JsonWriter};
 ///   of the label checks it when the label is read.
 ///
 /// A label is not a secret, so this type has no `Protected` value.
+///
+/// [`StoredLabels`]: stack_encrypt::output::stored::StoredLabels
 ///
 /// # Example
 ///

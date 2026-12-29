@@ -25,6 +25,7 @@ use ts_rs::TS;
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
 #[stash(plaintext = Option<String>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Text {
@@ -82,6 +83,7 @@ impl DomainType for Text {
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
 #[stash(plaintext = Option<String>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextEq {
@@ -192,6 +194,7 @@ impl DomainType for TextMatch {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextOrdOre {
@@ -250,6 +253,7 @@ impl DomainType for TextOrdOre {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextOrd {
@@ -308,6 +312,7 @@ impl DomainType for TextOrd {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextOrdOpe {

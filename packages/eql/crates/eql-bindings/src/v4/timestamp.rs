@@ -25,6 +25,7 @@ use ts_rs::TS;
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
 #[stash(plaintext = Option<crate::v4::plaintext::Timestamp>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Timestamp {
@@ -82,6 +83,7 @@ impl DomainType for Timestamp {
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
 #[stash(plaintext = Option<crate::v4::plaintext::Timestamp>)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampEq {
@@ -137,6 +139,7 @@ impl DomainType for TimestampEq {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampOrdOre {
@@ -194,6 +197,7 @@ impl DomainType for TimestampOrdOre {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampOrd {
@@ -251,6 +255,7 @@ impl DomainType for TimestampOrd {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampOrdOpe {

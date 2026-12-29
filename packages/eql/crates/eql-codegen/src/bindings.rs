@@ -191,6 +191,7 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
     let [doc_summary, doc_blank, doc_detail] = struct_doc_lines(eql, &full, domain);
     let reference = reference_docs(family);
     let (encryption, version, context) = encryption_attrs(eql, family, domain, false);
+    let error = typed_output_attr(eql, family, domain);
     let ts_export = ts_export(eql);
     let schema_id = schema_id_override(eql);
 
@@ -224,6 +225,7 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
         #[doc = #doc_detail]
         #reference
         #encryption
+        #error
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
         #ts_export
         #[serde(deny_unknown_fields)]
@@ -260,9 +262,10 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
 /// JSON. The key is optional. A value with no such label leaves it out, so
 /// its JSON is the same as a value of the type without the field.
 ///
-/// `default` is the attribute that the `stack-encrypt` derive takes on a
-/// field that it fills with its default: the attribute of `v`. The older
-/// target writes no labels. A stored type of EQL v3, and every query type,
+/// `attrs` are the `stack-encrypt` attributes of the field: `default`, the
+/// attribute of `v`, so the older target writes no labels. On a type with
+/// the typed half ([`typed_output_attr`]), the type `Labels` says that the
+/// field stores every label. A stored type of EQL v3, and every query type,
 /// has no `l`.
 ///
 /// The `ts` attribute makes the key optional in the TypeScript type too:
@@ -270,16 +273,80 @@ fn render_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> Tok
 /// ts-rs does not read `default` or `skip_serializing_if` as optional. The
 /// JSON Schema leaves `l` out of `required`, because schemars reads
 /// `default`.
-fn labels_field(eql: EqlVersion, default: &TokenStream) -> TokenStream {
+fn labels_field(eql: EqlVersion, attrs: &TokenStream) -> TokenStream {
     match eql {
         EqlVersion::V3 => quote!(),
         EqlVersion::V4 => quote! {
-            #default
+            #attrs
             #[serde(default, skip_serializing_if = "Labels::is_empty")]
             #[ts(as = "Option<_>", optional)]
             pub l: Labels,
         },
     }
+}
+
+/// The families whose stored EQL v4 types are built from the typed output
+/// of a declaration, through the attributes of the typed half of the
+/// derives: text and every number, date, and timestamp family.
+///
+/// `boolean` is not in the list. The terms of a stored type are over the
+/// plaintext of its order terms. That plaintext must be `Orderable`. A
+/// `bool` is not. `json` is not a scalar family.
+pub const TYPED_OUTPUT_FAMILIES: &[&str] = &[
+    "text",
+    "smallint",
+    "integer",
+    "bigint",
+    "real",
+    "double",
+    "numeric",
+    "date",
+    "timestamp",
+];
+
+/// Whether `domain` gets the attribute of the typed half of the derives:
+/// a scalar EQL v4 domain of a family in [`TYPED_OUTPUT_FAMILIES`], with no
+/// match term. The terms of a match index use options that are a value,
+/// not a type, so a visitor cannot check that they are EQL's options.
+pub fn is_built_from_typed_output(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> bool {
+    eql == EqlVersion::V4
+        && domain.is_scalar()
+        && TYPED_OUTPUT_FAMILIES.contains(&family.name)
+        && !domain.terms.contains(&Term::Bloom)
+}
+
+/// The attribute of the typed half of the `stack-encrypt` derives, for a
+/// stored EQL v4 type: `#[stash(error = crate::encryption::OutputError)]`,
+/// on the struct. The type has the older half already.
+///
+/// The derive writes the visitor of the type, a `Transcode` impl, one
+/// `StoredStruct` impl for each `#[stash(plaintext = ..)]` attribute, and
+/// an `IntoOutput` impl. So `output.transcode::<TextEq>()` builds the type
+/// from the typed output of a declaration, and `stored.into_output()` gives
+/// it back.
+///
+/// No field takes an attribute of the typed half. The type of each field
+/// says which encrypted component it stores, through `Stores`:
+///
+/// | Field | Type | Its component |
+/// |---|---|---|
+/// | `v` | `SchemaVersion` | none |
+/// | `i` | `Identifier` | the path |
+/// | `c` | `Ciphertext` | the sealed value |
+/// | `hm`, `ob`, `op` | the type of the term | one term |
+/// | `l` | `Labels` | every label |
+///
+/// The order of the term fields is the order of the terms: `hm`, then `ob`
+/// or `op`. The older half reads `context_field` on `i`, and `default` on
+/// `v` and `l`. The typed half ignores both.
+///
+/// The attribute is empty for a domain that [`is_built_from_typed_output`]
+/// refuses.
+fn typed_output_attr(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> TokenStream {
+    if !is_built_from_typed_output(eql, family, domain) {
+        return TokenStream::new();
+    }
+    quote!(#[stash(error = crate::encryption::OutputError)])
 }
 
 /// One query-operand payload struct + its `DomainType` impl for a capability
@@ -1754,6 +1821,172 @@ mod tests {
             !v3.contains("Labels"),
             "a v3 family file should not name `Labels`"
         );
+    }
+
+    /// The `#[stash(..)]` items of `struct_name` in generated source: those
+    /// on the struct, then those on each field, in order.
+    fn stash_items(src: &str, struct_name: &str) -> (Vec<String>, Vec<(String, Vec<String>)>) {
+        let items = |attrs: &[syn::Attribute]| -> Vec<String> {
+            attrs
+                .iter()
+                .filter(|attr| attr.path().is_ident("stash"))
+                .map(|attr| {
+                    attr.meta
+                        .require_list()
+                        .expect("a stash attribute is a list")
+                        .tokens
+                        .to_string()
+                })
+                .collect()
+        };
+        let file = syn::parse_file(src).expect("generated source parses");
+        for item in &file.items {
+            if let syn::Item::Struct(s) = item {
+                if s.ident == struct_name {
+                    let fields = s
+                        .fields
+                        .iter()
+                        .map(|field| {
+                            let ident = field.ident.as_ref().expect("named field").to_string();
+                            (ident, items(&field.attrs))
+                        })
+                        .collect();
+                    return (items(&s.attrs), fields);
+                }
+            }
+        }
+        panic!("struct {struct_name} not found in generated source");
+    }
+
+    /// Whether `struct_name` has the one `#[stash(..)]` item of the typed
+    /// half: `error` on the struct.
+    fn has_typed_half(src: &str, struct_name: &str) -> bool {
+        let (on_struct, _) = stash_items(src, struct_name);
+        on_struct.iter().any(|item| item.starts_with("error"))
+    }
+
+    #[test]
+    fn the_v4_scalar_types_with_no_match_term_but_boolean_get_the_typed_half_of_the_derives() {
+        let families: [(&str, [&str; 5]); 9] = [
+            (
+                "text",
+                ["Text", "TextEq", "TextOrdOre", "TextOrd", "TextOrdOpe"],
+            ),
+            (
+                "smallint",
+                [
+                    "Smallint",
+                    "SmallintEq",
+                    "SmallintOrdOre",
+                    "SmallintOrd",
+                    "SmallintOrdOpe",
+                ],
+            ),
+            (
+                "integer",
+                [
+                    "Integer",
+                    "IntegerEq",
+                    "IntegerOrdOre",
+                    "IntegerOrd",
+                    "IntegerOrdOpe",
+                ],
+            ),
+            (
+                "bigint",
+                [
+                    "Bigint",
+                    "BigintEq",
+                    "BigintOrdOre",
+                    "BigintOrd",
+                    "BigintOrdOpe",
+                ],
+            ),
+            (
+                "real",
+                ["Real", "RealEq", "RealOrdOre", "RealOrd", "RealOrdOpe"],
+            ),
+            (
+                "double",
+                [
+                    "Double",
+                    "DoubleEq",
+                    "DoubleOrdOre",
+                    "DoubleOrd",
+                    "DoubleOrdOpe",
+                ],
+            ),
+            (
+                "numeric",
+                [
+                    "Numeric",
+                    "NumericEq",
+                    "NumericOrdOre",
+                    "NumericOrd",
+                    "NumericOrdOpe",
+                ],
+            ),
+            (
+                "date",
+                ["Date", "DateEq", "DateOrdOre", "DateOrd", "DateOrdOpe"],
+            ),
+            (
+                "timestamp",
+                [
+                    "Timestamp",
+                    "TimestampEq",
+                    "TimestampOrdOre",
+                    "TimestampOrd",
+                    "TimestampOrdOpe",
+                ],
+            ),
+        ];
+        for (name, types) in families {
+            let src = render_family_bindings(EqlVersion::V4, family(name));
+            for ident in types {
+                let (on_struct, fields) = stash_items(&src, ident);
+                assert!(
+                    on_struct.contains(&"error = crate :: encryption :: OutputError".to_owned()),
+                    "{ident} should name its error: {on_struct:?}"
+                );
+                for (field, items) in fields {
+                    let expected: &[&str] = match field.as_str() {
+                        "v" | "l" => &["default"],
+                        "i" => &["context_field"],
+                        _ => &[],
+                    };
+                    assert_eq!(
+                        items, expected,
+                        "{ident}.{field} should have the attributes of the older half only: \
+                         its type says its encrypted component"
+                    );
+                }
+            }
+        }
+
+        let text = render_family_bindings(EqlVersion::V4, family("text"));
+        for ident in ["TextMatch", "TextSearchOre", "TextSearch", "TextEqQuery"] {
+            assert!(
+                !has_typed_half(&text, ident),
+                "{ident} has match terms or is a query, so it should not get the typed half"
+            );
+        }
+        let boolean = render_family_bindings(EqlVersion::V4, family("boolean"));
+        assert!(
+            !has_typed_half(&boolean, "Boolean"),
+            "no boolean type should get the typed half"
+        );
+        let v3 = render_family_bindings(EqlVersion::V3, family("text"));
+        assert!(
+            !has_typed_half(&v3, "TextEq"),
+            "no EQL v3 type should get the typed half"
+        );
+        for src in [&text, &boolean, &v3] {
+            assert!(
+                !src.contains("Transcode") && !src.contains("IntoOutput"),
+                "the generated file should write no impl of the typed half itself"
+            );
+        }
     }
 
     #[test]

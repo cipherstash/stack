@@ -756,6 +756,52 @@ when its generated struct carries the `stack-encrypt` derives
 declaration; `targets::targets()` lists them, each with `producible` and, when it is
 `false`, the reason.
 
+### EQL types from a declaration
+
+A declaration of Stack Encrypt names its path and its labels itself. It
+returns a typed output: the sealed value, the labelled path, the terms, and
+the labels, each as its own type. The stored scalar types of the families
+`text`, `smallint`, `integer`, `bigint`, `real`, `double`, `numeric`,
+`date`, and `timestamp` are built from it. The `i` of the value is the
+labelled path: the table, then the column. Each other label, such as the
+tenant of a partition, is stored in `l` as the JSON of its value.
+
+`eql-codegen` gives each of those types the attribute of the typed half
+of the `stack-encrypt` derives: `#[stash(error = OutputError)]`. The type of
+each field says which encrypted component it stores, such as `Hmac256`
+for the equality term. The derive writes a visitor named for the type, such as
+`TextEqVisitor<T>`, and the impls that use it:
+
+- `output.transcode::<TextEq>()` builds the type. It compiles only for an
+  output of the plaintext of the type, with its terms in the order of its
+  keys.
+- `stored.into_output()` gives the typed output back, for `decrypt_typed`.
+  For a plaintext of a fixed width, such as an `i32`, `into_output`
+  refuses a `c` of another width before any key request. Text has no
+  fixed width. So for a text type, decryption is the only check of `c`,
+  after a key request.
+- `TextEqVisitor::<String>::new()` builds the type from one field of a
+  record.
+
+```rust
+use eql_bindings::encryption::OutputError;
+use eql_bindings::v4::text::TextEq;
+use stack_encrypt::context::TenantId;
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::{Encrypted, HList, Reader as _};
+
+/// The `TextEq` of a declaration of text with an equality index and a
+/// tenant.
+fn stored(
+    output: Encrypted<String, HList![EqualityTerm], HList![TenantId<u64>]>,
+) -> Result<TextEq, OutputError> {
+    output.transcode()
+}
+```
+
+The docs of `eql_bindings::encryption` have the full example, and the
+checks that refuse an output of another plaintext.
+
 ### Features
 
 - `stack-encrypt`: the EQL v4 types (`eql_bindings::v4`) with Stack
