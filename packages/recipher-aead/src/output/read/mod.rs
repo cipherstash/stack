@@ -85,6 +85,10 @@ pub trait Reader<LEAF> {
     /// Gives this shape to `visitor`, and returns the stored form that the
     /// visitor builds.
     ///
+    /// `read` takes any visitor of the leaf type. So the compiler does not
+    /// check the shape against the stored type that the visitor builds.
+    /// [`transcode`](Reader::transcode) is the checked route.
+    ///
     /// # Errors
     ///
     /// Returns the error that the visitor returns. For a shape that the

@@ -580,3 +580,101 @@ pub trait Transcode<LEAF, OUTPUT>: Sized {
     /// A new visitor for one output.
     fn visitor() -> Self::Visitor;
 }
+
+/// A stored type that gives back the output it was built from.
+///
+/// [`Transcode`] builds a stored type from an output. `IntoOutput` goes the
+/// other way. A program reads a stored row, turns it back into the typed
+/// output with `into_output`, and decrypts that output with its
+/// declaration. In `stack-encrypt` that is `decrypt_typed`.
+///
+/// The derive `EncryptTarget` of `stack-encrypt-derive` implements it for a
+/// stored struct, for each plaintext that the struct names. A developer
+/// can also implement it by hand, as below. A caller calls it
+/// before decryption, and names the output as the type of the result.
+///
+/// `OUTPUT` is the type of the output, such as one email with one
+/// equality term. A stored type that is built from many outputs gives back
+/// each of them, one impl for each.
+///
+/// `into_output` reads only what is stored, and requests no key. A stored
+/// value that is not a value of the output, such as bytes of the wrong
+/// length, is refused with [`IntoOutput::Error`].
+///
+/// ```
+/// use recipher_aead::output::{list, Encrypted, HList, IntoLeaf, IntoOutput, Path, Term};
+///
+/// #[derive(Debug, PartialEq)]
+/// struct EqualityTerm(Vec<u8>);
+///
+/// impl Term for EqualityTerm {
+///     const KEY: &'static str = "eq";
+///
+///     fn into_bytes(self) -> Vec<u8> {
+///         self.0
+///     }
+/// }
+///
+/// /// The ciphertext of an email: the sealed bytes of text.
+/// #[derive(Debug, PartialEq)]
+/// struct SealedEmail(Vec<u8>);
+///
+/// impl IntoLeaf for SealedEmail {
+///     type Leaf = Vec<u8>;
+///
+///     fn into_leaf(self) -> Vec<u8> {
+///         self.0
+///     }
+/// }
+///
+/// /// A stored email: its sealed bytes and the bytes of its equality term.
+/// struct EmailRow {
+///     sealed: Vec<u8>,
+///     term: Vec<u8>,
+/// }
+///
+/// /// Why a stored email is not an email.
+/// #[derive(Debug, PartialEq)]
+/// struct NotAnEmail;
+///
+/// impl IntoOutput<Encrypted<SealedEmail, HList![EqualityTerm]>> for EmailRow {
+///     type Error = NotAnEmail;
+///
+///     fn into_output(self) -> Result<Encrypted<SealedEmail, HList![EqualityTerm]>, NotAnEmail> {
+///         // An equality term is 32 bytes.
+///         if self.term.len() != 32 {
+///             return Err(NotAnEmail);
+///         }
+///         Ok(Encrypted::from_parts(SealedEmail(self.sealed), Path::empty(), list![EqualityTerm(self.term)], list![]))
+///     }
+/// }
+///
+/// let row = EmailRow { sealed: vec![1, 2, 3], term: vec![7; 32] };
+/// let output: Encrypted<SealedEmail, HList![EqualityTerm]> = row.into_output()?;
+/// let (ciphertext, _, terms, _) = output.into_parts();
+/// assert_eq!(ciphertext, SealedEmail(vec![1, 2, 3]), "the sealed bytes should come back");
+/// assert_eq!(terms, list![EqualityTerm(vec![7; 32])], "the term should come back");
+///
+/// let short = EmailRow { sealed: vec![1, 2, 3], term: vec![7; 4] };
+/// let refused: Result<Encrypted<SealedEmail, HList![EqualityTerm]>, NotAnEmail> = short.into_output();
+/// assert_eq!(refused.err(), Some(NotAnEmail), "a term of 4 bytes should be refused");
+/// # Ok::<(), NotAnEmail>(())
+/// ```
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not give back the output `{OUTPUT}`",
+    label = "`{Self}` does not give back this output",
+    note = "a stored type gives back the outputs that it is built from: the type of the ciphertext, the terms in the order of their keys, and the labels"
+)]
+pub trait IntoOutput<OUTPUT>: Sized {
+    /// Why the stored value is not a value of `OUTPUT`.
+    type Error;
+
+    /// The output that this stored value was built from.
+    ///
+    /// # Errors
+    ///
+    /// The error of the stored type when a stored encrypted component is
+    /// not a component of `OUTPUT`, such as a sealed value of another
+    /// length.
+    fn into_output(self) -> Result<OUTPUT, Self::Error>;
+}

@@ -82,7 +82,9 @@
 //!
 //! A stored type that implements [`Transcode`] names its visitor, and the
 //! type of the output it is built from: `output.transcode::<T>()`. A
-//! label that a visitor stored is read back with [`DeserializeLabel`].
+//! stored type that implements [`IntoOutput`] gives that output back, for
+//! decryption. A label that a visitor stored is read back with
+//! [`DeserializeLabel`].
 //!
 //! Only the ciphertext is authenticated. The terms, the labels, the path,
 //! and the keys of a record are stored in the clear, and nothing here
@@ -219,7 +221,7 @@
 //! - `label`: `Label`, `LabelList`, `AnyLabel`, and `DeserializeLabel`;
 //! - `tree`: `Tree`;
 //! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, `Transcode`,
-//!   and `UnsupportedShape`;
+//!   `IntoOutput`, and `UnsupportedShape`;
 //! - `read`: `Reader`, `OutputsReader`, `SequenceReader`, and `MapReader`,
 //!   with their impls in `read::context`, and the impls for a `Tree` in
 //!   `read::context::tree`;
@@ -247,7 +249,7 @@ pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
 pub use shape::{Encrypted, Entry, IntoLeaf, Map, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};
 pub use tree::Tree;
-pub use visitor::{EntryVisitor, OutputVisitor, Transcode, UnsupportedShape, Visitor};
+pub use visitor::{EntryVisitor, IntoOutput, OutputVisitor, Transcode, UnsupportedShape, Visitor};
 
 /// The type of a list: `HList![A, B]` is `HCons<A, HCons<B, HNil>>`.
 ///
