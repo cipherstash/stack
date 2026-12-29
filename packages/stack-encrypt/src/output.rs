@@ -36,7 +36,7 @@
 //!   A visitor is given a term only when there is one: `None` gives it
 //!   nothing.
 //!
-//! The value of a label written in Rust has one of three forms: an
+//! The value of a label of a static declaration has one of three forms: an
 //! integer of its own width, text, or bytes. A visitor serializes bytes
 //! with `serialize_bytes`, so a binary format stores them as they are.
 //!
@@ -45,8 +45,8 @@
     doc = "A value read from data, a [`DynamicValue`](crate::dynamic::DynamicValue),
 can also be a list of those. A `DynamicValue` serializes a list with
 `serialize_seq`. To a format that is not human-readable, such as a frame,
-a `DynamicValue` serializes text, bytes, and integers as a value written
-in Rust does. To a human-readable format, such as JSON, a `DynamicValue`
+a `DynamicValue` serializes text, bytes, and integers as the value of a
+static declaration does. To a human-readable format, such as JSON, a `DynamicValue`
 serializes only text, a `u64`, a negative `i64`, or a list of those. A
 `DynamicValue` refuses any other value there, because JSON would read it
 back as another value.
@@ -208,10 +208,10 @@ back as another value.
 //! ```
 
 pub use recipher_aead::output::{
-    list, AnyLabel, Ciphertext, Concat, DeserializeLabel, Entry, EntryVisitor, Get, HCons, HList,
-    HNil, IntoLeaf, Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader,
-    Path, PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term, TermList,
-    Transcode, UnderContext, UnsupportedShape, Visitor,
+    list, AnyLabel, Ciphertext, CiphertextOfKind, Concat, DeserializeLabel, Entry, EntryVisitor,
+    Get, HCons, HList, HNil, IntoLeaf, Label, LabelList, Map, MapReader, MaybeTerm, OutputVisitor,
+    OutputsReader, Path, PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term,
+    TermList, Transcode, Tree, UnderContext, UnsupportedShape, Visitor,
 };
 /// The Rust type of one kind of value, such as `i32`, `String`, or an
 /// `Option` of one. A declaration states its plaintext as one:

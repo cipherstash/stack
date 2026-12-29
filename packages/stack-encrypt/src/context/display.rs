@@ -19,7 +19,7 @@
 //!   It lists the contexts of each field of a declaration. A part the caller
 //!   supplies when the declaration runs appears as a typed
 //!   [`Placeholder`]. The derives emit `contexts()` on every record, and a
-//!   plan that is data (`dynamic::record::Plan`) has it too.
+//!   dynamic plan (`dynamic::record::Plan`) has it too.
 //! - [`CallContexts`], from [`Pending::context`](crate::Pending::context).
 //!   It lists the exact contexts a prepared call will use, with the caller's
 //!   values filled in. No key has been requested yet.

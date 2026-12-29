@@ -118,7 +118,7 @@ pub(super) fn non_empty(
 /// through serde's own content type, which lets a text variant take bytes,
 /// and would read an integer at whichever variant's width it fits first.
 ///
-/// The reader takes an integer of 32 or 64 bits only. The data form of a
+/// The reader takes an integer of 32 or 64 bits only. A dynamic
 /// declaration reads every width with [`ContextReader`] and
 /// [`Widths::Every`].
 pub(super) struct Context(pub(super) ContextPiece<'static>);
@@ -138,7 +138,7 @@ pub(super) enum Widths {
     /// take these widths.
     ThirtyTwoAndSixtyFour,
     /// 8, 16, 32, 64, and 128 bits. The value of a partition or a bind in
-    /// the data form of a declaration takes these widths.
+    /// a dynamic declaration takes these widths.
     Every,
 }
 

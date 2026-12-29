@@ -342,8 +342,8 @@ pub trait Declaration: Sized + PrivateTrait {
         Bind(self, bind)
     }
 
-    /// This declaration as data, with the context that the adapters
-    /// outside it added to `outer`.
+    /// This declaration as a dynamic declaration, with the context that the
+    /// adapters outside it added to `outer`.
     ///
     /// An adapter adds its own to `outer` and asks the declaration inside
     /// it, as the folds do. A [`ciphertext()`](crate::encrypt::ciphertext)

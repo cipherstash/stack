@@ -32,7 +32,7 @@ use crate::{Error, Unspecified};
 /// | [`a.query::<op::Between>()`](crate::encrypt::Declaration::query) | A pair of two bounds, each as for a query of one value | [`QueryInput`](crate::field_reference::QueryInput), for each bound |
 /// | [`a.query::<op::Matches>()`](crate::encrypt::Declaration::query) of the match index | Text: a `String`, a `&str`, or a `&String` | `MatchText` |
 /// | [`a.query::<Op>()`](crate::encrypt::Declaration::query) of a JSON tree, a [`JsonTreeQuery`](crate::encrypt::JsonTreeQuery) | A document for containment. A path and a value for a query at a path, such as `("$.age", 30)` | `JsonTreeQueryValue`, for `Op` |
-/// | A declaration that is data | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
+/// | A dynamic declaration | A value of any shape. A ciphertext in the data refuses a value that is not a scalar or a null, when the code runs | [`Encrypt`](crate::Encrypt) |
 ///
 /// A struct is not one scalar, so a ciphertext does not encrypt it:
 ///
@@ -389,7 +389,7 @@ impl TermError {
 /// the sink staged.
 ///
 /// Call this function from an impl of [`Encrypts`] that takes a value of
-/// any shape, such as the impl for a declaration that is data. The checked
+/// any shape, such as the impl for a dynamic declaration. The checked
 /// sink accepts every shape. When the sink of
 /// `declaration` takes one shape only, the checked sink refuses each other
 /// shape when the code runs. When the sink takes every shape, the checked

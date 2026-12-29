@@ -104,6 +104,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `output::Transcode` and `output::Reader::transcode` build an output into a stored type that names its visitor (#2196). `output.transcode::<T>()` is `output.read(T::visitor())`.
   - `Transcode<LEAF, OUTPUT>` names the type of the output that the stored type is built from. An output of another type does not compile at the call of `transcode`. A list of terms in another order is another type. So is a ciphertext of another plaintext.
   - `output::DeserializeLabel` reads a label back from the form that a visitor stored its value in. It is the way back of `Label::value`. A value of another type is refused.
+- `output::Tree`: an output whose shape is read when the code runs (#2210). An engine that encrypts a declaration read from JSON returns one. Nothing that existed changes.
+  - Each variant is one of the typed shapes. `Value` is an `Encrypted`. `Sequence` is a `Vec` of trees. `Map` is the key and the tree of each field, in order. `UnderContext` has an `UnderContext` with a tree inside. `Passthrough` is the frame of a value in the clear.
+  - Each value is a whole `Encrypted`, with its terms and its labels in a `Vec`.
+  - A `Visitor` reads a tree with the same calls as a typed output. It is given the same full path and the same labels for each value. A tree inside a typed shape is read under the context of that shape.
+- `Visitor::passthrough` takes the frame of a value in the clear (#2210). The reader of a tree calls it for `Tree::Passthrough`. No typed shape calls it. Its default refuses with `UnsupportedShape`, as the other methods of `Visitor` do, so a visitor that implements none of it still compiles.
+- `output::CiphertextOfKind<LEAF>`: a sealed leaf with the kind of its plaintext as a value, and whether it can be null (#2210). It is the ciphertext of an output whose types are read when the code runs, such as a `uint32` that can be null.
+  - `try_from_leaf(leaf, kind)` takes the leaf of a value that is never null. `try_from_nullable_leaf(leaf, kind)` also takes a null. Each makes the checks of `Ciphertext::try_from_leaf` for a type of that kind, with the same code.
+  - A `Ciphertext<T, LEAF>` converts to one with `From`, with no check. `into_typed::<T>()` turns one back into a `Ciphertext<T, LEAF>` when `T` states the same kind and the same nullness. It returns the ciphertext unchanged when `T` states another plaintext.
+  - It implements `IntoLeaf`, so a visitor reads it as it reads a `Ciphertext`.
+  - It implements `Clone`, `PartialEq`, and `Eq` when its leaf does, and so does `output::Ciphertext`. A host copies an output to store it twice, or compares two outputs.
 - `plaintext::IntoSlot` and `plaintext::Slot`. An `IntoSlot` is a sink whose result goes into a `Slot` when the sink finishes. It forwards every call to the sink inside it.
   A container that has a place for each child uses it. A source drops what the sink of a child returns, so the child writes into that place instead. `&mut Option<T>` is a slot.
   A sequence, a map, or a subtree in the clear that an `IntoSlot` opens puts the result when it ends. A sink that fails puts nothing. A hand-written `Encrypt::visit` can still return an error of its own after its sink has put the result.

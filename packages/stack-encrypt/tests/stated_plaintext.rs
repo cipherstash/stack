@@ -611,25 +611,289 @@ mod given_a_type_of_the_caller {
 #[cfg(feature = "dynamic")]
 mod given_a_declaration_as_data {
     use super::*;
-    use stack_encrypt::dynamic::{DynamicDeclaration, NotDynamic};
+    use recipher_aead::plaintext::{AnySink, EncryptNull, Physical};
+    use serde_json::json;
+    use stack_encrypt::dynamic::DynamicDeclaration;
+    use stack_encrypt::StackCipherText;
+
+    /// A value as a host walks it, with its null as the scalar
+    /// `(None, Physical::Null)`.
+    #[derive(Clone, Copy)]
+    enum HostValue {
+        Null,
+        Age(u32),
+        Wide(i64),
+        Name(&'static str),
+    }
+
+    impl recipher_aead::Encrypt for HostValue {
+        fn visit<S: AnySink>(self, sink: S) -> Result<S::Ok, S::Error> {
+            match self {
+                Self::Null => sink.scalar(None, Physical::Null),
+                Self::Age(age) => age.visit(sink),
+                Self::Wide(wide) => wide.visit(sink),
+                Self::Name(name) => name.visit(sink),
+            }
+        }
+    }
+
+    impl EncryptNull for HostValue {}
+
+    /// The data of `declaration`, written as JSON and read back.
+    fn through_json<D: stack_encrypt::encrypt::Declaration>(declaration: D) -> DynamicDeclaration {
+        let data = DynamicDeclaration::from_declaration(declaration)
+            .expect("the declaration should have a form as data");
+        let json = serde_json::to_value(&data).expect("the data should be written as JSON");
+        serde_json::from_value(json).expect("the JSON should be read back as data")
+    }
+
+    /// The reason of the refusal of each value in `$values`, as an element
+    /// of a sequence of `$element`, or `None` for a value that is sealed.
+    /// Each refusal is made before any key request.
+    macro_rules! outcomes {
+        ($element:expr, $values:expr) => {{
+            let mut reasons = Vec::new();
+            for value in $values {
+                let (cipher, generates, _) = counting_cipher().await;
+                let encrypted: Result<StackCipherText, Error> = sequence()
+                    .each($element)
+                    .encrypt(vec![value], &cipher.default_keyset())
+                    .await;
+                let reason = refusal(encrypted.err()).map(|(reason, _)| reason);
+                if reason.is_some() {
+                    assert_eq!(
+                        generates.load(Ordering::SeqCst),
+                        0,
+                        "a refused value should request no key"
+                    );
+                }
+                reasons.push(reason);
+            }
+            reasons
+        }};
+    }
+
+    /// The length of the stored bytes of each sealed value, in order.
+    fn sealed_lengths(encrypted: &StackCipherText) -> Vec<usize> {
+        match encrypted {
+            stack_encrypt::CipherText::Single(sealed) => vec![sealed.to_bytes().len()],
+            stack_encrypt::CipherText::Sequence(nodes) => {
+                nodes.iter().flat_map(sealed_lengths).collect()
+            }
+            stack_encrypt::CipherText::Map(entries) => entries
+                .iter()
+                .flat_map(|(_, node)| sealed_lengths(node))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    const VALUES: [HostValue; 4] = [
+        HostValue::Age(7),
+        HostValue::Null,
+        HostValue::Wide(7),
+        HostValue::Name("ada"),
+    ];
 
     #[test]
-    fn a_stated_plaintext_has_no_form_as_data() {
-        let refused =
-            DynamicDeclaration::from_declaration(ciphertext().of::<i32>().path(segment!("age")))
-                .err();
-        assert!(
-            matches!(refused, Some(NotDynamic::Kind)),
-            "a ciphertext that states its plaintext should have no form as data"
+    fn writes_the_kind_and_whether_it_can_be_null() {
+        let data = DynamicDeclaration::from_declaration(
+            ciphertext().of::<Option<u32>>().path(segment!("age")),
+        )
+        .expect("a ciphertext that states its plaintext should have a form as data");
+
+        assert_eq!(
+            serde_json::to_value(&data).ok(),
+            Some(json!({ "ciphertext": {
+                "path": ["age"],
+                "plaintext": { "kind": "uint32", "nullable": true },
+            } })),
+            "the data should state the plaintext of `Option<u32>`"
         );
     }
 
     #[test]
-    fn a_ciphertext_that_states_no_plaintext_has_a_form_as_data() {
-        let data = DynamicDeclaration::from_declaration(ciphertext().path(segment!("age")));
+    fn writes_no_plaintext_for_a_ciphertext_that_states_none() {
+        let data = DynamicDeclaration::from_declaration(ciphertext().path(segment!("age")))
+            .expect("a ciphertext that states no plaintext should have a form as data");
+
+        assert_eq!(
+            serde_json::to_value(&data).ok(),
+            Some(json!({ "ciphertext": { "path": ["age"] } })),
+            "the data should have no plaintext"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_back_takes_and_refuses_the_values_of_the_declaration() {
+        let age = || ciphertext().of::<Option<u32>>().path(segment!("age"));
+
+        let from_rust = outcomes!(age(), VALUES);
+        let from_data = outcomes!(through_json(age()), VALUES);
+
+        assert_eq!(
+            from_rust,
+            [None, None, Some(Reason::FieldType), Some(Reason::FieldType)],
+            "`Option<u32>` should take a u32 and a null, and refuse an i64 and text"
+        );
+        assert_eq!(
+            from_data, from_rust,
+            "the data read back should take and refuse the values of the declaration"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_back_refuses_a_null_where_the_plaintext_is_never_null() {
+        let age = || ciphertext().of::<u32>().path(segment!("age"));
+
+        let from_rust = outcomes!(age(), VALUES);
+        let from_data = outcomes!(through_json(age()), VALUES);
+
+        assert_eq!(
+            from_rust,
+            [
+                None,
+                Some(Reason::FieldType),
+                Some(Reason::FieldType),
+                Some(Reason::FieldType)
+            ],
+            "`u32` should take a u32 alone"
+        );
+        assert_eq!(
+            from_data, from_rust,
+            "the data read back should refuse what the declaration refuses"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_the_null_of_a_host_as_long_as_a_value() {
+        let (cipher, _, _) = counting_cipher().await;
+        let ages = || {
+            sequence().each(through_json(
+                ciphertext().of::<Option<u32>>().path(segment!("ages")),
+            ))
+        };
+
+        let stored = ages()
+            .encrypt(
+                vec![HostValue::Age(7), HostValue::Null],
+                &cipher.default_keyset(),
+            )
+            .await
+            .expect("the data should seal a u32 and a null");
+        let lengths = sealed_lengths(&stored);
+        assert_eq!(
+            lengths.len(),
+            2,
+            "the sequence should have two sealed values"
+        );
+        assert_eq!(
+            lengths[0], lengths[1],
+            "the null should be sealed as long as a u32"
+        );
+        let opened: Vec<Option<u32>> = ages()
+            .decrypt(stored, &cipher)
+            .await
+            .expect("the sequence should open");
+        assert_eq!(opened, [Some(7), None], "the null should open as None");
+    }
+
+    #[tokio::test]
+    async fn refuses_to_open_a_value_of_another_kind_of_the_same_length() {
+        let (cipher, _, _) = counting_cipher().await;
+        // An `i32` and a `u32` seal into leaves of one length.
+        let stored = ciphertext()
+            .of::<i32>()
+            .path(segment!("age"))
+            .encrypt(-7i32, &cipher.default_keyset())
+            .await
+            .expect("the static declaration should seal an i32");
+        let age = through_json(ciphertext().of::<u32>().path(segment!("age")));
+
+        let refused: Result<i32, Error> = age.decrypt(stored, &cipher).await;
+
         assert!(
-            data.is_ok(),
-            "a ciphertext that states no plaintext should have a form as data"
+            matches!(refused, Err(Error::OpenedType { expected: "uint32" })),
+            "the data of a u32 should not open an i32, got: {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_to_open_a_null_where_the_plaintext_is_never_null() {
+        let (cipher, _, _) = counting_cipher().await;
+        let stored = ciphertext()
+            .of::<Option<u32>>()
+            .path(segment!("age"))
+            .encrypt(None::<u32>, &cipher.default_keyset())
+            .await
+            .expect("the static declaration should seal a null");
+        let age = through_json(ciphertext().of::<u32>().path(segment!("age")));
+
+        let refused: Result<Option<u32>, Error> = age.decrypt(stored, &cipher).await;
+
+        assert!(
+            matches!(refused, Err(Error::OpenedType { expected: "uint32" })),
+            "the data of a u32 that is never null should not open a null, got: {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn opens_any_value_when_it_states_no_plaintext() {
+        let (cipher, _, _) = counting_cipher().await;
+        let stored = ciphertext()
+            .of::<i32>()
+            .path(segment!("age"))
+            .encrypt(-7i32, &cipher.default_keyset())
+            .await
+            .expect("the static declaration should seal an i32");
+        let age = through_json(ciphertext().path(segment!("age")));
+
+        let opened: Result<i32, Error> = age.decrypt(stored, &cipher).await;
+
+        assert_eq!(
+            opened.ok(),
+            Some(-7),
+            "the data of a ciphertext that states no plaintext should open an i32"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_one_value_of_another_kind_before_any_key_request() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let data: DynamicDeclaration = serde_json::from_value(json!({ "ciphertext": {
+            "path": ["age"],
+            "plaintext": { "kind": "int32" },
+        } }))
+        .expect("the data should be read");
+
+        let refused = data.encrypt(7i64, &cipher.default_keyset()).await.err();
+
+        assert_eq!(
+            refusal(refused).map(|(reason, _)| reason),
+            Some(Reason::FieldType),
+            "an i64 should be refused by the data of an int32"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused value should request no key"
+        );
+    }
+
+    #[test]
+    fn refuses_data_that_states_a_kind_with_no_rust_type() {
+        let refused = serde_json::from_value::<DynamicDeclaration>(json!({ "ciphertext": {
+            "path": ["age"],
+            "plaintext": { "kind": "uint8" },
+        } }))
+        .err()
+        .map(|refused| refused.to_string());
+
+        assert!(
+            refused
+                .as_deref()
+                .is_some_and(|message| message.contains("no Rust type has the kind `uint8`")),
+            "a kind with no Rust type should be refused: {refused:?}"
         );
     }
 }

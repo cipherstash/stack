@@ -1,6 +1,6 @@
-//! A value under a plan that is data: [`Planned`], a target in the owned
-//! API's sense, and the query plans and field handles a program whose
-//! declaration is data queries through.
+//! A value under a dynamic plan: [`Planned`], a target in the owned API's
+//! sense. Also the query plans and field handles that a program with a
+//! dynamic declaration queries through.
 //!
 //! A [`Plan`] says how a record is stored. [`Planned::new`] pairs it with
 //! one record, or one query value, so that the owned entry points run it:
@@ -1041,9 +1041,10 @@ where
     }
 }
 
-/// One field of a plan that is data, for a query: one method per operator,
-/// each checked against the plan where it is called ([`Plan::query_with`]),
-/// so a field none of whose indexes answers the operator is refused there.
+/// One field of a dynamic plan, for a query: one method per operator.
+/// Each method is checked against the plan where it is called
+/// ([`Plan::query_with`]). So a field with no index for the operator is
+/// refused there.
 /// The handle has no `bind` method: a binding is in no query context. Made
 /// by [`Plan::field`], with no EQL types, or [`Plan::field_with`], with
 /// the resolver that runs the type the field names.

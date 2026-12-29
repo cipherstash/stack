@@ -62,11 +62,10 @@ pub struct OuterContext {
     /// Why no ciphertext may be sealed or opened under this outer context,
     /// if one may not.
     refusal: Option<Refusal>,
-    /// At decryption of a typed output, what a record stores around
-    /// itself, once, in an `UnderContext`: shared by each value of the
-    /// record.
-    /// `None` on the tree route.
-    stored_around: Option<Arc<StoredAround>>,
+    /// At decryption of a typed output, the context that a record stores
+    /// once, in an `UnderContext` over its fields. Each value of the record
+    /// shares it. `None` on the tree route.
+    stored_record_context: Option<Arc<StoredRecordContext>>,
 }
 
 /// One path, partition or bind, as the declaration says it.
@@ -110,7 +109,7 @@ impl OuterContext {
             expected: Vec::new(),
             decrypting: false,
             refusal: None,
-            stored_around: None,
+            stored_record_context: None,
         }
     }
 
@@ -273,38 +272,39 @@ impl OuterContext {
     }
 
     /// This outer context inside a record of a typed output. The record
-    /// stores `path` and `labels` once, around itself. A value inside the
-    /// record reads them before its own.
+    /// stores `path` and `labels` once, over its fields: its
+    /// [`StoredRecordContext`]. A value inside the record reads them before
+    /// its own.
     pub(crate) fn inside_stored(mut self, path: Path, labels: Vec<LabelContext>) -> Self {
-        let outer = self.stored_around.take();
-        let around = StoredAround::inside(outer.as_deref(), path, labels);
-        self.stored_around = Some(Arc::new(around));
+        let outer = self.stored_record_context.take();
+        let stored = StoredRecordContext::inside(outer.as_deref(), path, labels);
+        self.stored_record_context = Some(Arc::new(stored));
         self
     }
 
     /// This outer context with each label read from a typed output: the
-    /// labels stored around the value, then the value's own `path` and
+    /// labels of the stored record context, then the value's own `path` and
     /// `labels`. See [`with_labels_read`](Self::with_labels_read).
     pub(crate) fn with_typed_labels_read(mut self, path: Path, labels: Vec<LabelContext>) -> Self {
-        let around = self.stored_around.take();
+        let stored = self.stored_record_context.take();
         let read = OutputLabelContexts {
-            around: around.as_deref(),
+            record_context: stored.as_deref(),
             path,
             labels,
         };
         self.with_labels_read(read)
     }
 
-    /// This outer context with each label read from what is stored around
-    /// a record of a typed output. A record calls it once, before its
+    /// This outer context with each label read from the stored record
+    /// context of a typed output. A record calls it once, before its
     /// fields are folded. So a record is checked even when it has no
     /// scalar, such as a record whose every field is an empty sequence.
     /// Each scalar inside the record reads the same labels again, then its
     /// own. See [`with_labels_read`](Self::with_labels_read).
     pub(crate) fn with_stored_labels_read(self) -> Self {
-        let around = self.stored_around.clone();
+        let stored = self.stored_record_context.clone();
         let read = OutputLabelContexts {
-            around: around.as_deref(),
+            record_context: stored.as_deref(),
             path: Path::default(),
             labels: Vec::new(),
         };
@@ -595,25 +595,25 @@ impl LabelSource for StoredLabels {
 /// value as a context.
 pub(crate) type LabelContext = (&'static str, ContextPiece<'static>);
 
-/// What a record of a typed output stores around itself: its labelled path
-/// segments and its labels, read once for the record.
+/// The context that a record of a typed output stores once, over its
+/// fields: its labelled path segments and its labels.
 ///
 /// Each value inside the record shares one copy through an [`Arc`]. So a
 /// value inside does not copy the segments or the labels.
-pub(crate) struct StoredAround {
+pub(crate) struct StoredRecordContext {
     /// The labelled path segments, outermost first, each as a context.
     path: Vec<ContextPiece<'static>>,
     /// The labels, outermost first.
     labels: Vec<LabelContext>,
 }
 
-impl StoredAround {
+impl StoredRecordContext {
     /// The labelled path segments `path` and the labels `labels` of a
     /// record, after what `outer` stores, if anything. So the segments and
     /// labels of an outer record come first, as
     /// [`in_record`](OuterContext::in_record) puts the paths of an outer
     /// record first.
-    fn inside(outer: Option<&StoredAround>, path: Path, labels: Vec<LabelContext>) -> Self {
+    fn inside(outer: Option<&StoredRecordContext>, path: Path, labels: Vec<LabelContext>) -> Self {
         let (outer_path, outer_labels) = outer.map_or((&[][..], &[][..]), |outer| {
             (&outer.path[..], &outer.labels[..])
         });
@@ -631,7 +631,7 @@ fn segment_context(segment: PathSegment) -> ContextPiece<'static> {
 }
 
 /// The labels of one value of a typed output as context pieces, each under
-/// its key. The labels stored around the value come first, outermost
+/// its key. The labels of the stored record context come first, outermost
 /// first, and then the value's own. The stored path is one of them, under
 /// `path`, when it has a segment.
 ///
@@ -647,8 +647,8 @@ fn segment_context(segment: PathSegment) -> ContextPiece<'static> {
 /// output as their own types, and the path as an `output::Path`, never as
 /// context pieces.
 struct OutputLabelContexts<'a> {
-    /// What is stored around the value, if anything.
-    around: Option<&'a StoredAround>,
+    /// The context that a record stores over the value, if any.
+    record_context: Option<&'a StoredRecordContext>,
     /// The labelled path segments of the value, outermost first.
     path: Path,
     /// The labels of the value, outermost first.
@@ -656,22 +656,23 @@ struct OutputLabelContexts<'a> {
 }
 
 impl OutputLabelContexts<'_> {
-    /// The labelled path segments stored around the value.
-    fn path_around(&self) -> &[ContextPiece<'static>] {
-        self.around.map_or(&[], |around| &around.path)
+    /// The labelled path segments that a record stores over the value.
+    fn record_path(&self) -> &[ContextPiece<'static>] {
+        self.record_context.map_or(&[], |stored| &stored.path)
     }
 
-    /// Each label: the labels stored around the value, then its own.
+    /// Each label: the labels that a record stores over the value, then
+    /// its own.
     fn all_labels(&self) -> impl Iterator<Item = &LabelContext> {
-        let around = self.around.map_or(&[][..], |around| &around.labels);
-        around.iter().chain(&self.labels)
+        let stored = self.record_context.map_or(&[][..], |stored| &stored.labels);
+        stored.iter().chain(&self.labels)
     }
 
     /// The label of the path: the list of its segments, as the tree route
     /// stores it. `None` when the path has no segment.
     fn label_of_the_path(&self) -> Option<ContextPiece<'static>> {
         let own = self.path.segments().iter().cloned().map(segment_context);
-        let segments: Vec<_> = self.path_around().iter().cloned().chain(own).collect();
+        let segments: Vec<_> = self.record_path().iter().cloned().chain(own).collect();
         (!segments.is_empty()).then_some(ContextPiece::List(segments))
     }
 }
@@ -694,8 +695,8 @@ impl LabelSource for OutputLabelContexts<'_> {
         }
     }
 
-    /// The path that the value stores, with the segments stored around
-    /// it first. A declaration that labels no path segment refuses it.
+    /// The path that the value stores, with the segments of the stored
+    /// record context first. A declaration that labels no path segment refuses it.
     fn unlabelled_path(&self) -> Option<ContextPiece<'static>> {
         self.label_of_the_path()
     }
@@ -706,12 +707,12 @@ impl LabelSource for OutputLabelContexts<'_> {
         &self,
         declared: &[ContextPiece<'static>],
     ) -> Result<Option<ContextPiece<'static>>, Reason> {
-        let around = self.path_around();
+        let record = self.record_path();
         let own = self.path.segments();
         let is_own = |(declared, own): (&ContextPiece<'static>, &PathSegment)| matches!(declared, ContextPiece::Text(text) if text.as_ref() == own.as_str());
-        let is_declared = declared.len() == around.len() + own.len()
-            && declared[..around.len()] == *around
-            && declared[around.len()..].iter().zip(own).all(is_own)
+        let is_declared = declared.len() == record.len() + own.len()
+            && declared[..record.len()] == *record
+            && declared[record.len()..].iter().zip(own).all(is_own)
             && !self.all_labels().any(|(name, _)| *name == PATH);
         match is_declared {
             true => Ok(None),
@@ -1508,9 +1509,9 @@ mod tests {
                 .in_record(users)
         }
 
-        /// What a record stores around its field: the segment `users`, and
-        /// the tenant `tenant`.
-        fn stored_around(outer: OuterContext, tenant: &'static str) -> OuterContext {
+        /// The context that a record stores over its field: the segment
+        /// `users`, and the tenant `tenant`.
+        fn stored_record_context(outer: OuterContext, tenant: &'static str) -> OuterContext {
             outer.inside_stored(stored_path(["users"]), vec![(TENANT_ID, tenant_of(tenant))])
         }
 
@@ -1521,7 +1522,7 @@ mod tests {
 
         #[test]
         fn passes_the_labels_stored_around_and_the_own_path() {
-            let outer = stored_around(field_of_a_record(), "42")
+            let outer = stored_record_context(field_of_a_record(), "42")
                 .with_typed_labels_read(stored_path(["email"]), Vec::new());
 
             assert!(outer.check().is_ok(), "the stored labels should pass");
@@ -1541,7 +1542,7 @@ mod tests {
 
         #[test]
         fn refuses_another_own_segment() {
-            let outer = stored_around(field_of_a_record(), "42")
+            let outer = stored_record_context(field_of_a_record(), "42")
                 .with_typed_labels_read(stored_path(["name"]), Vec::new());
 
             assert!(
@@ -1564,7 +1565,7 @@ mod tests {
 
         #[test]
         fn refuses_one_more_segment() {
-            let outer = stored_around(field_of_a_record(), "42")
+            let outer = stored_record_context(field_of_a_record(), "42")
                 .with_typed_labels_read(stored_path(["email", "work"]), Vec::new());
 
             assert!(
@@ -1575,7 +1576,7 @@ mod tests {
 
         #[test]
         fn refuses_one_segment_fewer() {
-            let outer = stored_around(field_of_a_record(), "42")
+            let outer = stored_record_context(field_of_a_record(), "42")
                 .with_typed_labels_read(Path::default(), Vec::new());
 
             assert!(
@@ -1587,7 +1588,7 @@ mod tests {
         #[test]
         fn refuses_a_label_named_path_beside_the_segments() {
             let path = ContextPiece::List(vec![text("users"), text("email")]);
-            let outer = stored_around(field_of_a_record(), "42")
+            let outer = stored_record_context(field_of_a_record(), "42")
                 .with_typed_labels_read(stored_path(["email"]), vec![(PATH, path)]);
 
             let refused = outer.check();
@@ -1599,7 +1600,7 @@ mod tests {
 
         #[test]
         fn refuses_another_tenant_stored_around() {
-            let outer = stored_around(field_of_a_record(), "7")
+            let outer = stored_record_context(field_of_a_record(), "7")
                 .expecting(tenant("42"))
                 .with_typed_labels_read(stored_path(["email"]), Vec::new());
 
@@ -1670,12 +1671,14 @@ mod tests {
 
         #[test]
         fn shares_what_is_stored_around_with_each_clone() {
-            let outer = stored_around(field_of_a_record(), "42");
+            let outer = stored_record_context(field_of_a_record(), "42");
 
             let clone = outer.clone();
 
-            let (Some(first), Some(second)) = (&outer.stored_around, &clone.stored_around) else {
-                panic!("both should have what the record stores around its fields");
+            let (Some(first), Some(second)) =
+                (&outer.stored_record_context, &clone.stored_record_context)
+            else {
+                panic!("both should have the context that the record stores");
             };
             assert!(
                 Arc::ptr_eq(first, second),

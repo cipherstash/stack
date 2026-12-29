@@ -16,6 +16,9 @@
 //!   declaration states on it once: labels and labelled path segments. No
 //!   value inside has a copy of that context.
 //!
+//! A [`Tree`] states the same shapes as variants, for an output whose shape
+//! is read when the code runs. It can also state a value in the clear.
+//!
 //! The ciphertext of an encrypted value is its sealed *leaf*: the bytes that
 //! the cipher wrote for one plaintext. A typed output also records the type
 //! of that plaintext in the type of its ciphertext, such as a sealed
@@ -44,7 +47,7 @@
 //!
 //! | Trait | Implement it to | It is given |
 //! |---|---|---|
-//! | [`Visitor`] | build the stored form of a whole output | each shape: an encrypted value, a sequence, or a record |
+//! | [`Visitor`] | build the stored form of a whole output | each shape: an encrypted value, a sequence, a record, or a value in the clear |
 //! | [`OutputVisitor`] | build the stored form of one encrypted value | the parts of that value: the leaf of its ciphertext, its path, its labels, and its terms |
 //! | [`EntryVisitor`] | read the fields of one record | each field: its key and its shape |
 //!
@@ -210,13 +213,16 @@
 //! them are private:
 //!
 //! - `shape`: `Encrypted`, `IntoLeaf`, `UnderContext`, `Map`, and `Entry`;
+//! - `ciphertext`: `Ciphertext`, `CiphertextOfKind`, and `SealedLeaf`;
 //! - `path`: `Path`, `PathSegment`, `SegmentError`, and `PathError`;
 //! - `term`: `Term`, `TermList`, and `MaybeTerm`;
 //! - `label`: `Label`, `LabelList`, `AnyLabel`, and `DeserializeLabel`;
+//! - `tree`: `Tree`;
 //! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, `Transcode`,
 //!   and `UnsupportedShape`;
 //! - `read`: `Reader`, `OutputsReader`, `SequenceReader`, and `MapReader`,
-//!   with their impls in `read::context`;
+//!   with their impls in `read::context`, and the impls for a `Tree` in
+//!   `read::context::tree`;
 //! - `hlist`: `HNil`, `HCons`, `Concat`, `Push`, `Get`, and the two list
 //!   macros.
 
@@ -227,18 +233,20 @@ mod path;
 mod read;
 mod shape;
 mod term;
+mod tree;
 mod visitor;
 
 #[cfg(test)]
 mod tests;
 
-pub use ciphertext::{Ciphertext, SealedLeaf};
+pub use ciphertext::{Ciphertext, CiphertextOfKind, SealedLeaf};
 pub use hlist::{Concat, Get, HCons, HNil, Push};
 pub use label::{AnyLabel, DeserializeLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
 pub use shape::{Encrypted, Entry, IntoLeaf, Map, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};
+pub use tree::Tree;
 pub use visitor::{EntryVisitor, OutputVisitor, Transcode, UnsupportedShape, Visitor};
 
 /// The type of a list: `HList![A, B]` is `HCons<A, HCons<B, HNil>>`.

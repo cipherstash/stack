@@ -707,7 +707,7 @@
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), or [`ore_block::<T>()`](ore_block()), alone or beside a ciphertext | A `T`, or a reference to one. An index of `String` takes a `&str` too | As for `equality()` |
 //! | [`matching()`], alone or beside a ciphertext | Text: a `String`, a `&str`, or a `&String` | As for `equality()` |
 //! | [`json_tree()`] | A `serde_json::Value`, a [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a struct or a map inside [`AsJson`](crate::AsJson), or an `Option` of one. In a field of a record, a struct or a map needs no `AsJson` | A `serde_json::Value`, a `JsonPlaintext`, or a `String`, or an `Option` of one |
-//! | A declaration that is data | A value of any shape | Any type |
+//! | A dynamic declaration, a `DynamicDeclaration` | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277
 //! use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
@@ -731,11 +731,11 @@
 //!   code runs.
 //! - The value of each element of a sequence. The declaration given to
 //!   `each(..)` checks each element when the code runs.
-//! - A value given to a declaration that is data. A ciphertext in the data
+//! - A value given to a dynamic declaration. A ciphertext in the data
 //!   refuses a value that is not a scalar or a null, when the code runs. A
 //!   passthrough in the data takes every shape.
-//! - The type that a [`passthrough()`], or a declaration that is data,
-//!   decrypts into. The decrypt checks the value against that type when
+//! - The type that a [`passthrough()`], or a dynamic declaration, decrypts
+//!   into. The decrypt checks the value against that type when
 //!   the code runs.
 //!
 //! A function that returns a declaration as `impl EncryptionDeclaration`
@@ -863,6 +863,7 @@ pub use operations::{
 pub use record::{
     record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
 };
+pub(crate) use stated_plaintext::StatedPlaintext;
 pub use stated_plaintext::Unstated;
 #[doc(hidden)]
 pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};

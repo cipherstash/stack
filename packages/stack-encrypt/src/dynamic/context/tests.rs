@@ -368,8 +368,8 @@ fn an_integer_is_read_at_its_own_width() {
     }
 }
 
-/// The value of a partition or a bind in the data form of a declaration
-/// reads every width. The context of a dynamic call still refuses a width
+/// The value of a partition or a bind in a dynamic declaration reads every
+/// width. The context of a dynamic call still refuses a width
 /// other than 32 or 64 bits, as the conformance cases say.
 #[test]
 fn an_integer_of_8_16_or_128_bits_is_still_refused_when_the_value_reads_it() {

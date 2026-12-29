@@ -3,8 +3,10 @@
 use super::{
     list, AnyLabel, Concat, Encrypted, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
     Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError, PathSegment,
-    Push, Reader, SegmentError, SequenceReader, Term, UnderContext, UnsupportedShape, Visitor,
+    Push, Reader, SegmentError, SequenceReader, Term, Tree, UnderContext, UnsupportedShape,
+    Visitor,
 };
+use crate::frame::PassthroughFrame;
 use std::marker::PhantomData;
 
 /// The leaf of these tests: the sealed bytes of one value, as text.
@@ -207,6 +209,10 @@ impl Visitor<Sealed> for Log {
         let mut calls = entries.calls;
         calls.push("end map".to_owned());
         Ok(calls)
+    }
+
+    fn passthrough(self, frame: PassthroughFrame) -> Result<Vec<String>, Refused> {
+        Ok(vec![format!("passthrough {:?}", frame.0)])
     }
 }
 
@@ -990,6 +996,194 @@ mod given_lists_filled_when_the_code_runs {
                 "label region=\"us\""
             ])),
             "a Vec of one kind should give each label, in order",
+        );
+    }
+}
+
+mod given_a_tree {
+    use super::*;
+
+    /// A tree with lists filled when the code runs.
+    type Dynamic = Tree<Sealed, Vec<DynamicTerm>, Vec<DynamicLabel>>;
+
+    /// The email of `email()`, as one value of a tree.
+    fn dynamic_email() -> Dynamic {
+        Tree::Value(Encrypted::from_parts(
+            Sealed("ada"),
+            segments(&["email", "address"]),
+            vec![
+                DynamicTerm::Equality(EqualityTerm(vec![1])),
+                DynamicTerm::Match(MatchTerm(vec![2, 3])),
+            ],
+            vec![
+                DynamicLabel::UniqueId(UniqueId(7)),
+                DynamicLabel::Region(Region("eu")),
+            ],
+        ))
+    }
+
+    /// `inner` under `depth` nested `Tree::UnderContext` variants, each with
+    /// a segment and a tenant of its depth.
+    fn nested(depth: u64, inner: Dynamic) -> Dynamic {
+        (0..depth).rev().fold(inner, |inner, level| {
+            Tree::UnderContext(UnderContext::new(
+                Path::from_texts([format!("level{level}")]).expect("the segment follows the rule"),
+                vec![DynamicLabel::TenantId(TenantId(level))],
+                Box::new(inner),
+            ))
+        })
+    }
+
+    #[test]
+    fn reads_as_the_typed_output_of_the_same_shape() {
+        let typed = UnderContext::new(
+            segments(&["app"]),
+            list![Region("ap")],
+            UnderContext::new(segments(&["users", "row"]), list![TenantId(42)], email()),
+        );
+        let tree: Dynamic = Tree::UnderContext(UnderContext::new(
+            segments(&["app"]),
+            vec![DynamicLabel::Region(Region("ap"))],
+            Box::new(Tree::UnderContext(UnderContext::new(
+                segments(&["users", "row"]),
+                vec![DynamicLabel::TenantId(TenantId(42))],
+                Box::new(dynamic_email()),
+            ))),
+        ));
+
+        assert_eq!(
+            tree.read(Log::default()),
+            typed.read(Log::default()),
+            "a visitor should be given the same calls from a tree as from a typed output",
+        );
+    }
+
+    #[test]
+    fn gives_every_label_and_the_full_path_outermost_first_at_any_depth() {
+        let leaf = Tree::Value(Encrypted::from_parts(
+            Sealed("ada"),
+            segments(&["email"]),
+            Vec::new(),
+            Vec::new(),
+        ));
+
+        let read = nested(4, leaf).read(Log::default());
+
+        assert_eq!(
+            read,
+            Ok(calls(&[
+                "ciphertext ada",
+                "path level0.level1.level2.level3.email",
+                "label tenant_id=0",
+                "label tenant_id=1",
+                "label tenant_id=2",
+                "label tenant_id=3",
+            ])),
+            "each `Tree::UnderContext` should give its segment and its label, outermost first",
+        );
+    }
+
+    #[test]
+    fn reads_a_record_inside_a_sequence_under_a_context() {
+        let row = |sealed| {
+            Tree::Map(vec![(
+                "email".to_owned(),
+                Tree::Value(Encrypted::from_parts(
+                    Sealed(sealed),
+                    segments(&["email"]),
+                    Vec::new(),
+                    Vec::new(),
+                )),
+            )])
+        };
+        let rows: Dynamic = nested(1, Tree::Sequence(vec![row("ada"), row("grace")]));
+
+        assert_eq!(
+            rows.read(Log::default()),
+            Ok(calls(&[
+                "sequence",
+                "map",
+                "entry email",
+                "ciphertext ada",
+                "path level0.email",
+                "label tenant_id=0",
+                "end map",
+                "map",
+                "entry email",
+                "ciphertext grace",
+                "path level0.email",
+                "label tenant_id=0",
+                "end map",
+                "end sequence",
+            ])),
+            "each value in each row should be given what the `Tree::UnderContext` states",
+        );
+    }
+
+    #[test]
+    fn inside_a_typed_shape_is_read_under_what_is_outside_it() {
+        let rows: UnderContext<HList![Region], Vec<Dynamic>> = UnderContext::new(
+            segments(&["app"]),
+            list![Region("ap")],
+            vec![nested(1, dynamic_email())],
+        );
+
+        assert_eq!(
+            rows.read(Log::default()),
+            Ok(calls(&[
+                "sequence",
+                "ciphertext ada",
+                "path app.level0.email.address",
+                "label region=\"ap\"",
+                "label tenant_id=0",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+                "end sequence",
+            ])),
+            "the typed context should come first, then each `Tree::UnderContext`, then the value's own",
+        );
+    }
+
+    #[test]
+    fn gives_a_value_in_the_clear_its_frame() {
+        let tree: Dynamic = Tree::Passthrough(PassthroughFrame(vec![1, 2]));
+
+        assert_eq!(
+            tree.read(Log::default()),
+            Ok(calls(&["passthrough [1, 2]"])),
+            "a value in the clear should be given its frame",
+        );
+    }
+
+    #[test]
+    fn a_visitor_that_stores_no_value_in_the_clear_refuses_it() {
+        let tree: Dynamic = nested(2, Tree::Passthrough(PassthroughFrame(vec![1])));
+
+        assert_eq!(
+            tree.read(Nothing),
+            Err(UnsupportedShape),
+            "the default of `passthrough` should refuse the shape",
+        );
+    }
+
+    #[test]
+    fn a_refusal_inside_a_map_stops_the_reading() {
+        let tree: Dynamic = Tree::Map(vec![
+            ("email".to_owned(), dynamic_email()),
+            (
+                "id".to_owned(),
+                Tree::Passthrough(PassthroughFrame(vec![1])),
+            ),
+        ]);
+
+        assert_eq!(
+            tree.read(Log {
+                refuse: Some("match")
+            }),
+            Err(Refused::Term("match")),
+            "the error of the visitor of a field should come back from the map",
         );
     }
 }

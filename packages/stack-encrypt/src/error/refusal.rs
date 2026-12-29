@@ -1405,6 +1405,11 @@ reasons! {
         /// are a list, a number, a string, a boolean, or the JSON `null`.
         /// [`Error::found`] returns the kind.
         JsonVarsNotObject => "json_vars_not_object", "the vars of a match must be a JSON object";
+        /// A dynamic declaration was asked for a typed output, and its
+        /// ciphertext states no plaintext. A typed output has the kind of
+        /// its value in its type, so it needs the `plaintext` of the
+        /// ciphertext, such as `{ "kind": "uint32" }`.
+        NoPlaintext => "no_plaintext", "the ciphertext states no plaintext, and a typed output needs one";
     }
 }
 

@@ -31,8 +31,10 @@ uuid = "1.8"
 # The JSON index's wire form is JSON: the `json_wire_decode` harness reads it.
 serde_json = "1"
 # The transport codec of a ciphertext tree: the `ciphertext_decode` harness
-# decodes with it, and writes back what it decoded.
-recipher-frame = { path = "../../recipher-frame", version = "0.10.0" }
+# decodes with it, and writes back what it decoded. `serde`: the
+# `dynamic_declaration` harness reads a declaration from a frame, and
+# writes it back.
+recipher-frame = { path = "../../recipher-frame", version = "0.10.0", features = ["serde"] }
 
 [dependencies.stack-encrypt]
 path = ".."
@@ -41,7 +43,8 @@ path = ".."
 default-features = false
 # `dynamic`: the record plan and preflight the `check_record` target drives.
 # `fuzz`: the reader of a label's value, which is crate-private, for the
-# `label_value` and `ciphertext_decode` targets.
+# `label_value` and `ciphertext_decode` targets. `dynamic` is also the
+# reader of a dynamic declaration, for the `dynamic_declaration` target.
 features = ["dynamic", "fuzz"]
 
 [[bin]]
@@ -97,6 +100,13 @@ bench = false
 [[bin]]
 name = "label_value"
 path = "fuzz_targets/label_value.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dynamic_declaration"
+path = "fuzz_targets/dynamic_declaration.rs"
 test = false
 doc = false
 bench = false

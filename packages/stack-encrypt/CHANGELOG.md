@@ -551,9 +551,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     default of the parameter is the new `encrypt::Unstated`, the plaintext
     of a ciphertext that states none. `ciphertext()` states none, and
     takes the same values as before. So does `CiphertextSink`.
-  - A declaration that states its plaintext has no form as data.
-    `DynamicDeclaration::from_declaration` refuses it with
-    `NotDynamic::Kind`.
+  - A dynamic declaration states the plaintext too (#2210), with the
+    `dynamic` feature. The key `plaintext` of its ciphertext names the
+    kind, and whether it can be null:
+    `"plaintext": { "kind": "uint32", "nullable": true }` is
+    `of::<Option<u32>>()`. The key is optional: with no `plaintext`, the
+    data takes a scalar of any kind, as `ciphertext()` does.
+    - `DynamicDeclaration::from_declaration` writes the key for a
+      ciphertext that states its plaintext. It refused such a declaration
+      with `NotDynamic::Kind` before.
+    - The name of the kind is read with `ValueKind`'s `FromStr`. A kind
+      that no Rust type has is refused when the data is read: `uint8`,
+      `array`, `object`, and `json`.
+    - The dynamic declaration checks each value as the static declaration
+      does, before any key request, with the same reasons. A value of
+      another kind, and a null for a plaintext that is never null, are
+      refused with `field_type`. The null of a host is sealed as the null
+      of the stated kind.
+    - Decryption checks the opened value against the stated plaintext,
+      after the leaf is authenticated. It refuses with `Error::OpenedType`
+      a value of another kind, such as an `i32` for the data of a `uint32`.
+      It refuses a null for a plaintext that is never null too. A static
+      declaration refuses them when it compiles, by the type it opens into.
+    - A static declaration written as a dynamic declaration and read back
+      takes and refuses the same values. The data of the data states the
+      same plaintext.
 
 - **The typed output of a declaration (#2207).** A declaration of one
   value returns an output whose type lists its labels.
@@ -723,6 +745,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `output::AsValueKind` is re-exported from `recipher-aead`. It names
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
+
+- **A dynamic declaration returns the typed output (#2210).** These items
+  are in the `dynamic` feature.
+  - `DynamicDeclaration::encrypt(..).typed()` returns a
+    `dynamic::DynamicOutput`. It is an `output::Tree` of the same structs
+    as a static declaration returns. The value is an
+    `output::CiphertextOfKind`, with the kind that the data states.
+  - Only a ciphertext that states its plaintext has a typed output. Data
+    with no `plaintext` is refused with the new reason `no_plaintext`,
+    before any key request.
+  - A term of the dynamic output is a `dynamic::DynamicTerm`, with the
+    real term inside. An order term has an `OrderTerms`, with one variant
+    for each type that an order index takes. A label is a
+    `dynamic::DynamicLabel`: `Tenant` or `Unique`. All three enums are
+    `#[non_exhaustive]`.
+  - The value of a label of the dynamic output serializes as the value of
+    the same label of a static declaration does, in every format. A
+    visitor writes `7` to JSON for the tenant 7, from a `TenantId<u32>`
+    and from a `TenantId<DynamicValue>`.
+  - One visitor reads the output of a static declaration and the dynamic
+    output of the same declaration.
+  - `DynamicDeclaration::decrypt_typed` opens a `DynamicOutput`, with the
+    checks and the key requests of the typed route. It refuses a value of
+    another kind than the data states with `field_type`, before any key
+    request. It reads a path and labels stored over a value in a
+    `Tree::UnderContext`, as a static record does. It refuses a
+    `Tree::UnderContext` over a passthrough with `not_passthrough`.
+  - After the leaf is authenticated, `decrypt_typed` refuses with
+    `Error::OpenedType` an opened value that is not of the stated
+    plaintext. A `CiphertextOfKind` built by hand can state a kind that
+    its leaf does not have.
+  - `output::Tree` and `output::CiphertextOfKind` are re-exported from
+    `recipher-aead`.
+  - The tree route does not change. No stored byte changes.
 
 ### Changed
 

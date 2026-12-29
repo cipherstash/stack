@@ -15,8 +15,8 @@ use crate::context::named;
 use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext, PathSegment};
 use crate::ContextPiece;
 
-/// A value of a context that is a label. In Rust, only [`label`] makes
-/// one.
+/// A value of a context that is a label. In a static declaration, only
+/// [`label`] makes one.
 ///
 /// A value is not a label until [`label`] takes it. A plain
 /// [`TenantId`](crate::context::TenantId) does not have this trait. A

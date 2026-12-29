@@ -1045,6 +1045,53 @@ fn a_typed_sequence_of_records_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// A dynamic declaration seals each element of a sequence on the typed
+/// route, as a static declaration does. The dynamic declaration opens
+/// its own output. Neither step leaves plaintext on the heap.
+#[test]
+fn the_typed_route_of_data_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::{label, TenantId};
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::dynamic::DynamicDeclaration;
+    use stack_encrypt::encrypt::{
+        ciphertext, sequence, Declaration as _, EncryptionDeclaration as _,
+    };
+    use stack_encrypt::segment;
+
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+    let emails = sequence().each(
+        DynamicDeclaration::from_declaration(
+            ciphertext()
+                .of::<String>()
+                .path(label(segment!("users")))
+                .partition(label(TenantId(42u64))),
+        )
+        .unwrap(),
+    );
+
+    let values = vec![marked("data row 0"), marked("data row 1")];
+    let stored = watched("a sequence of data (encrypt)", || {
+        rt.block_on(async {
+            emails
+                .clone()
+                .encrypt(values, &keyset)
+                .typed()
+                .await
+                .unwrap()
+        })
+    });
+    let opened: Vec<String> = watched("a sequence of data (decrypt)", || {
+        rt.block_on(async { emails.decrypt_typed(stored, &cipher).await.unwrap() })
+    });
+    assert_eq!(
+        opened,
+        [marked("data row 0"), marked("data row 1")],
+        "the watched data should open the values that it sealed"
+    );
+}
+
 /// A declaration with an order index walks a value once, into the sink of
 /// its ciphertext and the sink of each term. The order sink keeps the order
 /// encoding of the text in a wrapper that wipes it, until the term is

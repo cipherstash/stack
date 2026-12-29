@@ -258,7 +258,7 @@ mod tests {
             assert_eq!(
                 frame_of(&text("acme")).ok().map(|frame| frame.0),
                 Some(frame_in_rust("acme")),
-                "text should have the frame of the same text in Rust"
+                "text should have the frame of the same text in a static declaration"
             );
         }
 
@@ -269,7 +269,7 @@ mod tests {
             assert_eq!(
                 frame_of(&bytes).ok().map(|frame| frame.0),
                 Some(frame_in_rust(vec![1u8, 2, 3])),
-                "bytes should have the frame of the same bytes in Rust"
+                "bytes should have the frame of the same bytes in a static declaration"
             );
         }
 

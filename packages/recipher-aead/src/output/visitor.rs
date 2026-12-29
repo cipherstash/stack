@@ -9,6 +9,7 @@ use super::label::Label;
 use super::path::Path;
 use super::read::{MapReader, OutputsReader, Reader, SequenceReader};
 use super::term::Term;
+use crate::frame::PassthroughFrame;
 
 /// The refusal of a shape that a visitor does not store.
 ///
@@ -172,6 +173,24 @@ pub trait Visitor<LEAF>: Sized {
     ///
     /// Refuses with [`UnsupportedShape`] unless overridden.
     fn map<READER: MapReader<LEAF>>(self, _: READER) -> Result<Self::Value, Self::Error> {
+        Err(UnsupportedShape.into())
+    }
+
+    /// A value in the clear, as the frame of the value: a field that a
+    /// declaration stores with no encryption, such as the `id` of a row.
+    ///
+    /// The reader of a [`Tree`](crate::output::Tree) calls it for the
+    /// variant [`Tree::Passthrough`](crate::output::Tree::Passthrough). The
+    /// output of a dynamic declaration has that variant for a value in the
+    /// clear. No typed shape gives a frame.
+    ///
+    /// The frame is not encrypted, and nothing authenticates it. The reader
+    /// gives it as the tree has it.
+    ///
+    /// # Errors
+    ///
+    /// Refuses with [`UnsupportedShape`] unless overridden.
+    fn passthrough(self, _: PassthroughFrame) -> Result<Self::Value, Self::Error> {
         Err(UnsupportedShape.into())
     }
 }

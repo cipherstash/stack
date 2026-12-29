@@ -8,12 +8,13 @@ use crate::context::{
     labelled_segment_preceding, segment_preceding, IntoPath, Labelled, OuterContext, SegmentError,
     PATH,
 };
+use crate::error::refusal;
 
 /// The paths of a context, as a list of segments: one segment or more,
 /// each of them a segment by the rule of [`PathSegment`](crate::context::PathSegment). `segment!`
 /// applies the same rule when the program compiles.
 ///
-/// A declaration in Rust has one segment for each call of `path`, and
+/// A static declaration has one segment for each call of `path`, and
 /// each call changes the type of the declaration. The data has a list
 /// whose length is known only when the program runs. So the list is one
 /// value, and one call of `path` takes it.
@@ -41,13 +42,13 @@ impl TryFrom<Vec<String>> for Paths {
 
 /// Why a list of segments is not a path.
 ///
-/// The data form of a declaration has its path as a list of segments.
+/// A dynamic declaration has its path as a list of segments.
 /// The list has one segment or more, and each segment follows the rule of
 /// [`PathSegment`](crate::context::PathSegment). This error says which of the two the list breaks:
 ///
 /// - When the data is read, serde refuses a list that breaks them, and
 ///   gives this message.
-/// - When a declaration in Rust is written as data,
+/// - When a static declaration is written as a dynamic declaration,
 ///   [`NotDynamic::Path`](super::NotDynamic::Path) has this error.
 ///
 /// The message names the rule and the place of the segment, never its
@@ -75,6 +76,19 @@ impl From<Paths> for Vec<String> {
     }
 }
 
+impl Paths {
+    /// These segments as the path that a typed output stores.
+    ///
+    /// # Errors
+    ///
+    /// [`refusal::Error::Internal`] when a segment breaks the rule of a
+    /// segment. `Paths` checks each segment with the same rule when it is
+    /// made, so this refusal is a fault of this crate.
+    pub(super) fn to_output_path(&self) -> Result<crate::output::Path, refusal::Error> {
+        crate::output::Path::from_texts(self.0.clone()).map_err(|_| refusal::Error::Internal)
+    }
+}
+
 impl PrivateTrait for Paths {}
 
 /// Each segment is one path, in the order of the list. So the list gives
@@ -82,7 +96,7 @@ impl PrivateTrait for Paths {}
 ///
 /// Each segment is added by the function that adds a
 /// [`segment!`](crate::segment). So a segment of the data is in the
-/// context as a segment in Rust is.
+/// context as a segment of a static declaration is.
 impl IntoPath for Paths {
     fn preceding(self, outer: OuterContext) -> OuterContext {
         // Each path goes before everything that `outer` has. So the last
@@ -96,8 +110,8 @@ impl IntoPath for Paths {
 /// A labelled list of segments is a label. The node of a path is under
 /// `path`.
 ///
-/// A path in Rust is a label when each of its segments is one. The list
-/// is one value, so the list as a whole is labelled.
+/// The path of a static declaration is a label when each of its segments
+/// is one. The list is one value, so the list as a whole is labelled.
 impl crate::context::Label for Labelled<Paths> {
     const KEY: &'static str = PATH;
 }
@@ -304,7 +318,7 @@ mod tests {
 
     /// The rule is `SegmentError::for_text` of `recipher-aead`. `segment!`
     /// calls the same function when the program compiles. The fixture
-    /// checks that the data form reads each segment by that rule.
+    /// checks that a dynamic declaration reads each segment by that rule.
     mod given_the_shared_fixture {
         use super::*;
 
@@ -374,7 +388,7 @@ mod tests {
                     .preceding(OuterContext::empty())
                     .ciphertext(),
                 in_rust.ciphertext(),
-                "the data should give the context of the segments in Rust"
+                "the data should give the context of the segments of the static declaration"
             );
         }
     }

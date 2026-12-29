@@ -44,12 +44,40 @@ use crate::{ContextPiece, IntoContext, IntoNonEmpty, NonEmpty};
 /// writes the frame of its value beside the ciphertext. A frame has room
 /// for no more lists. So a deeper value is refused when it is read.
 ///
-/// A partition or a bind in Rust takes a type of the caller's own too.
+/// A partition or a bind of a static declaration takes a type of the
+/// caller's own too.
 /// The context of that type can have a part with no form as data. The
 /// unit context `()` in a tuple is one. A declaration with such a value
 /// is refused when it is written, to a frame and to JSON.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
-pub struct DynamicValue(#[non_sensitive] NonEmpty<ContextPiece<'static>>);
+pub struct DynamicValue(#[non_sensitive] LabelForm);
+
+/// The value of a label of the dynamic output, as a visitor writes it: the
+/// [`Label::value`](crate::output::Label::value) of a
+/// `TenantId<DynamicValue>` or a `UniqueId<DynamicValue>`.
+///
+/// A [`DynamicValue`] has two rules for serde, one for each place that it
+/// is in:
+///
+/// - Inside a `DynamicDeclaration`, it is written only in a form that
+///   reads back as the same value. So `7u32` is refused in JSON. JSON has
+///   no width, and `7` reads back as a `u64`. A `u64` gives another
+///   context.
+/// - As a label given to a visitor, it is written `7`, as a
+///   `TenantId<u32>` writes it. So a static declaration and a dynamic
+///   declaration store the same JSON.
+///
+/// `LabelForm` is the second rule, the same in every format. It writes an
+/// integer with its width, text as a string, bytes as bytes, and a list as
+/// a sequence. A visitor reads a label back by the
+/// rule of its type: see
+/// [`DeserializeLabel`](crate::output::DeserializeLabel).
+///
+/// The type is public only because the `LabelValue` trait names it. Only
+/// the dynamic output makes one.
+#[doc(hidden)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LabelForm(NonEmpty<ContextPiece<'static>>);
 
 impl DynamicValue {
     /// `piece` as a value, or `None` when it is empty or has more lists
@@ -58,7 +86,7 @@ impl DynamicValue {
         NonEmpty::new(piece.clone())
             .ok()
             .filter(|piece| in_a_frame(piece.get()))
-            .map(Self)
+            .map(|piece| Self(LabelForm(piece)))
     }
 }
 
@@ -81,23 +109,27 @@ impl PrivateTrait for DynamicValue {}
 
 /// A value read from data has a form beside the ciphertext. The reader
 /// takes text, bytes, an integer of each width, or a list of those, and
-/// each of them has a form there. So a labelled partition or bind in Rust
-/// takes it.
+/// each of them has a form there. So a labelled partition or bind of a
+/// static declaration takes it.
+///
+/// Its form is a `LabelForm`. So a visitor writes it as it writes the
+/// value of the same label of a static declaration, such as a
+/// `TenantId<u32>`.
 impl crate::context::LabelValue for DynamicValue {
-    type Form = DynamicValue;
+    type Form = LabelForm;
 
-    fn form(&self) -> &DynamicValue {
-        self
+    fn form(&self) -> &LabelForm {
+        &self.0
     }
 }
 
-/// The value was checked when it was read. So a partition or a bind in
-/// Rust takes it, as it takes a [`NonEmpty`] value.
+/// The value was checked when it was read. So a partition or a bind of a
+/// static declaration takes it, as it takes a [`NonEmpty`] value.
 impl IntoNonEmpty for DynamicValue {
     type Value = ContextPiece<'static>;
 
     fn into_non_empty(self) -> NonEmpty<ContextPiece<'static>> {
-        self.0
+        self.0 .0
     }
 }
 
@@ -106,7 +138,7 @@ impl IntoNonEmpty for DynamicValue {
 /// data at each call, as it gives a `NonEmpty` value.
 impl IntoContext<'static> for DynamicValue {
     fn into_context(self) -> ContextPiece<'static> {
-        self.0.into_context()
+        self.0 .0.into_context()
     }
 }
 
@@ -122,7 +154,7 @@ impl<'de> Deserialize<'de> for DynamicValue {
             .map_err(|_| D::Error::custom("the value of a partition or a bind is empty"))
             .and_then(|piece| {
                 in_a_frame(piece.get())
-                    .then_some(Self(piece))
+                    .then_some(Self(LabelForm(piece)))
                     .ok_or_else(|| {
                         D::Error::custom(format_args!(
                             "the value of a partition or a bind nests too deep: \
@@ -138,23 +170,45 @@ impl Serialize for DynamicValue {
     where
         S: Serializer,
     {
-        Piece(self.0.get()).serialize(serializer)
+        Piece(self.0 .0.get(), Rule::Data).serialize(serializer)
     }
 }
 
-/// One piece of a context, as serde writes it.
+/// One piece of a context, as serde writes it, by a [`Rule`].
 ///
-/// A piece is written only in a form that reads back as the same piece.
-/// A format that is human readable, such as JSON, is taken to have no
-/// width for an integer, and no bytes. Any other format, such as a frame,
-/// is taken to keep both.
+/// By [`Rule::Data`], a piece is written only in a form that reads back as
+/// the same piece. A format that is human readable, such as JSON, is taken
+/// to have no width for an integer, and no bytes. Any other format, such
+/// as a frame, is taken to keep both. By [`Rule::Label`], each piece is
+/// written with its width, in every format, as the label of a static
+/// declaration writes it.
 ///
 /// Two kinds of piece have no form as data: the unit context `()` and an
 /// encoded context. A value can hold one in a list, such as a tuple of
 /// the caller's own type with `()` in it. Such a value is made with no
 /// check, and refused here, when it is written to a frame or to JSON. So
 /// the `match` below is the one list of the pieces that have a form.
-struct Piece<'a>(&'a ContextPiece<'static>);
+struct Piece<'a>(&'a ContextPiece<'static>, Rule);
+
+/// The rule that a [`Piece`] is written by.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// The value of a declaration: written only in a form that reads back
+    /// as the same value.
+    Data,
+    /// The value of a label of an output: written as the value of the
+    /// same label of a static declaration is, in every format.
+    Label,
+}
+
+impl Serialize for LabelForm {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        Piece(self.0.get(), Rule::Label).serialize(serializer)
+    }
+}
 
 /// The refusal of a piece that a frame keeps, and JSON does not.
 const NOT_IN_JSON: &str = "this value of a partition or a bind has no form in JSON: \
@@ -168,8 +222,9 @@ impl Serialize for Piece<'_> {
     where
         S: Serializer,
     {
-        let keeps_widths = !serializer.is_human_readable();
-        match self.0 {
+        let Self(piece, rule) = *self;
+        let keeps_widths = matches!(rule, Rule::Label) || !serializer.is_human_readable();
+        match piece {
             ContextPiece::Text(text) => serializer.serialize_str(text),
             ContextPiece::U64(value) => serializer.serialize_u64(*value),
             ContextPiece::I64(value) if keeps_widths || *value < 0 => {
@@ -178,7 +233,7 @@ impl Serialize for Piece<'_> {
             ContextPiece::List(pieces) => {
                 let mut list = serializer.serialize_seq(Some(pieces.len()))?;
                 for piece in pieces {
-                    list.serialize_element(&Piece(piece))?;
+                    list.serialize_element(&Piece(piece, rule))?;
                 }
                 list.end()
             }
@@ -207,7 +262,8 @@ impl Serialize for Piece<'_> {
             // those bytes would go into a context with no check.
             ContextPiece::Unit | ContextPiece::Encoded(_) => Err(S::Error::custom(NO_FORM)),
             // `ContextPiece` is `#[non_exhaustive]`. A kind that vitaminc
-            // adds later is refused until the data form has a form for it.
+            // adds later is refused until a dynamic declaration has a form
+            // for it.
             _ => Err(S::Error::custom(NO_FORM)),
         }
     }
@@ -361,6 +417,74 @@ mod tests {
                 piece,
                 "the value should keep the width of the integer"
             );
+        }
+    }
+
+    mod given_the_value_of_a_label {
+        use super::*;
+        use crate::context::LabelValue as _;
+
+        /// The JSON of the value as data, and of its form as a label.
+        fn json_of(piece: ContextPiece<'static>) -> (Option<String>, Option<String>) {
+            let value = DynamicValue::new(&piece).expect("the piece is not empty");
+            (
+                serde_json::to_string(&value).ok(),
+                serde_json::to_string(value.form()).ok(),
+            )
+        }
+
+        #[test]
+        fn writes_each_width_to_json_as_a_label_in_rust_does() {
+            for piece in seven_at_each_width() {
+                assert_eq!(
+                    json_of(piece.clone()).1.as_deref(),
+                    Some("7"),
+                    "the form of {piece:?} should be written as the number"
+                );
+            }
+        }
+
+        #[test]
+        fn writes_bytes_to_json_as_a_label_in_rust_does() {
+            let in_rust =
+                serde_json::to_string(serde_bytes::Bytes::new(&[1, 2])).expect("bytes are written");
+
+            assert_eq!(
+                json_of(ContextPiece::Bytes(vec![1, 2].into())).1,
+                Some(in_rust),
+                "the form of bytes should be written as the bytes of a label of a static declaration"
+            );
+        }
+
+        #[test]
+        fn writes_as_data_only_what_reads_back() {
+            assert_eq!(
+                json_of(ContextPiece::U32(7)).0,
+                None,
+                "a u32 as data should not be written to JSON"
+            );
+            assert_eq!(
+                json_of(ContextPiece::U64(7)).0.as_deref(),
+                Some("7"),
+                "a u64 as data should be written to JSON"
+            );
+        }
+
+        #[test]
+        fn writes_the_same_frame_as_the_value() {
+            use vitaminc_protected::Controlled as _;
+
+            for piece in seven_at_each_width() {
+                let value = DynamicValue::new(&piece).expect("the piece is not empty");
+                let of_form = recipher_frame::serde::to_vec(value.form()).expect("it is written");
+                let of_value = recipher_frame::serde::to_vec(&value).expect("it is written");
+
+                assert_eq!(
+                    of_form.risky_ref(),
+                    of_value.risky_ref(),
+                    "the form of {piece:?} should have the frame of the value"
+                );
+            }
         }
     }
 

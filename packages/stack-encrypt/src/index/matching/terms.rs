@@ -44,7 +44,7 @@ pub(super) const MATCH_WORD_DOMAIN: &[u8] = b"stack-encrypt/sem/match/word/v1";
 /// Every option is part of the index's identity: a stored filter and a query
 /// filter agree only when both were cut under the same options. So a query
 /// takes its options from the field it queries: a field reference from the
-/// field's type, and a plan that is data from the plan.
+/// field's type, and a dynamic plan from the plan.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MatchOptions {
     /// How text splits into tokens.
@@ -213,7 +213,7 @@ impl MatchOptions {
 /// keeps the query's short words only when its whole text is shorter than
 /// one n-gram.
 ///
-/// A plan that is data has one match index per field. The plan's stored
+/// A dynamic plan has one match index per field. The plan's stored
 /// filter and its query both read that index's options.
 pub trait MatchConfig: Send + Sync + 'static {
     fn options() -> MatchOptions;

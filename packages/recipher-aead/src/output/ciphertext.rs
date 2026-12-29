@@ -1,6 +1,10 @@
-//! [`Ciphertext<T, LEAF>`]: the sealed leaf of a typed output, with the
-//! type of its plaintext, and [`SealedLeaf`], what the leaf says without
-//! its key.
+//! The ciphertext of an output, and what its leaf says without the key.
+//!
+//! - [`Ciphertext<T, LEAF>`] is a sealed leaf with the type of its
+//!   plaintext.
+//! - [`CiphertextOfKind`] is a sealed leaf with the kind of its plaintext as
+//!   a value.
+//! - [`SealedLeaf`] is what the leaf says without its key.
 
 use core::marker::PhantomData;
 
@@ -95,6 +99,39 @@ pub struct Ciphertext<T, LEAF> {
     plaintext: PhantomData<fn() -> T>,
 }
 
+/// A copy of the leaf, with the same plaintext type. A host copies an
+/// output to store it in two places, or to keep it after a visitor reads
+/// it.
+impl<T, LEAF> Clone for Ciphertext<T, LEAF>
+where
+    LEAF: Clone,
+{
+    fn clone(&self) -> Self {
+        Self {
+            leaf: self.leaf.clone(),
+            plaintext: PhantomData,
+        }
+    }
+}
+
+/// Two ciphertexts of one plaintext type are equal when their sealed
+/// leaves are equal.
+///
+/// A sealed leaf is stored in the clear, so the comparison does not need
+/// constant time. Equal ciphertexts are equal stored bytes. The comparison
+/// never says whether two plaintexts are equal: two encryptions of one
+/// plaintext give different leaves.
+impl<T, LEAF> PartialEq for Ciphertext<T, LEAF>
+where
+    LEAF: PartialEq,
+{
+    fn eq(&self, other: &Self) -> bool {
+        self.leaf == other.leaf
+    }
+}
+
+impl<T, LEAF> Eq for Ciphertext<T, LEAF> where LEAF: Eq {}
+
 impl<T: AsValueKind, LEAF: SealedLeaf> Ciphertext<T, LEAF> {
     /// `leaf`, as the sealed leaf of a plaintext of the type `T`. An error
     /// when the leaf is not a leaf of a value of `T`.
@@ -107,17 +144,28 @@ impl<T: AsValueKind, LEAF: SealedLeaf> Ciphertext<T, LEAF> {
     /// read. The error of [`SealedLeaf::length_error`] when no value of
     /// `T` seals to a leaf of its length.
     pub fn try_from_leaf(leaf: LEAF) -> Result<Self, LEAF::Error> {
-        if let (Some(len), Some(expected)) = (leaf.unsealed_len()?, T::KIND.fixed_leaf_len()) {
-            let plain_null = T::NULLABLE && len == PLAIN_NULL_LEN;
-            if len != expected && !plain_null {
-                return Err(LEAF::length_error(T::KIND, len));
-            }
-        }
+        check_leaf_len(&leaf, T::KIND, T::NULLABLE)?;
         Ok(Self {
             leaf,
             plaintext: PhantomData,
         })
     }
+}
+
+/// Checks the length of `leaf` before it was sealed against `kind`. See
+/// [What a `Ciphertext` checks](Ciphertext#what-a-ciphertext-checks).
+/// `nullable` says whether the plaintext can be null, as for an `Option`.
+fn check_leaf_len<LEAF>(leaf: &LEAF, kind: ValueKind, nullable: bool) -> Result<(), LEAF::Error>
+where
+    LEAF: SealedLeaf,
+{
+    if let (Some(len), Some(expected)) = (leaf.unsealed_len()?, kind.fixed_leaf_len()) {
+        let plain_null = nullable && len == PLAIN_NULL_LEN;
+        if len != expected && !plain_null {
+            return Err(LEAF::length_error(kind, len));
+        }
+    }
+    Ok(())
 }
 
 /// A visitor is given the sealed leaf, without the type of its plaintext.
@@ -146,13 +194,187 @@ where
     }
 }
 
+/// The sealed leaf of one value, with the kind of its plaintext as a value.
+/// It is the [`Ciphertext`] of an output whose types are read when the code
+/// runs.
+///
+/// A [`Ciphertext<T, LEAF>`](Ciphertext) states its plaintext in its type.
+/// A program that reads a declaration from JSON has no Rust type for the
+/// plaintext, such as a `uint32` that can be null. So it
+/// stores a `CiphertextOfKind`, with the kind `uint32` and the fact that it
+/// can be null.
+///
+/// The engine that encrypts such a declaration makes one, with
+/// [`try_from_leaf`](Self::try_from_leaf) or
+/// [`try_from_nullable_leaf`](Self::try_from_nullable_leaf). Each makes the
+/// checks that [`Ciphertext::try_from_leaf`] makes, with the same code. A
+/// typed `Ciphertext` converts to one with [`From`], with no check. A
+/// program turns one back into a typed `Ciphertext` with
+/// [`into_typed`](Self::into_typed).
+///
+/// A visitor is given the leaf, as from a typed `Ciphertext`
+/// ([`IntoLeaf`]). So one visitor reads both.
+///
+/// ```
+/// use recipher_aead::output::{Ciphertext, CiphertextOfKind, IntoLeaf, SealedLeaf};
+/// use recipher_aead::plaintext::ValueKind;
+///
+/// /// A leaf whose bytes are the leaf before it was sealed. A real leaf
+/// /// type, such as `SealedValue` in `stack-encrypt`, is sealed.
+/// #[derive(Debug, PartialEq)]
+/// struct Leaf(Vec<u8>);
+///
+/// impl SealedLeaf for Leaf {
+///     type Error = String;
+///
+///     fn unsealed_len(&self) -> Result<Option<usize>, String> {
+///         Ok(Some(self.0.len()))
+///     }
+///
+///     fn length_error(kind: ValueKind, len: usize) -> String {
+///         format!("a leaf of {len} bytes is not a leaf of a value of `{kind}`")
+///     }
+/// }
+///
+/// // A `uint32` seals to a leaf of five bytes: its tag and four bytes.
+/// let age = CiphertextOfKind::try_from_nullable_leaf(Leaf(vec![0; 5]), ValueKind::UInt32)
+///     .expect("five bytes should be a leaf of a uint32");
+/// assert_eq!(age.kind(), ValueKind::UInt32, "the kind should be the one that was given");
+/// assert!(age.is_nullable(), "the plaintext should be able to be null");
+///
+/// // The kind and the nullness match `Option<u32>`, so it turns back
+/// // into a typed `Ciphertext`.
+/// let typed: Ciphertext<Option<u32>, Leaf> = age.into_typed().expect("the kinds should match");
+/// assert_eq!(typed.into_leaf(), Leaf(vec![0; 5]), "the leaf should come back as it went in");
+///
+/// // A leaf of nine bytes is the leaf of a 64-bit value.
+/// let refused = CiphertextOfKind::try_from_leaf(Leaf(vec![0; 9]), ValueKind::UInt32).err();
+/// assert_eq!(
+///     refused.as_deref(),
+///     Some("a leaf of 9 bytes is not a leaf of a value of `uint32`"),
+///     "the leaf of a 64-bit value should be refused as a uint32",
+/// );
+/// ```
+///
+/// `Debug` prints the kind, whether it can be null, and the leaf. A leaf
+/// hides its sealed bytes in its own `Debug`.
+#[derive(Clone, PartialEq, Eq, OpaqueDebug)]
+pub struct CiphertextOfKind<LEAF> {
+    #[non_sensitive]
+    leaf: LEAF,
+    #[non_sensitive]
+    kind: ValueKind,
+    #[non_sensitive]
+    nullable: bool,
+}
+
+impl<LEAF> CiphertextOfKind<LEAF>
+where
+    LEAF: SealedLeaf,
+{
+    /// `leaf`, as the sealed leaf of a value of `kind` that is never null.
+    /// The checks are those of [`Ciphertext::try_from_leaf`] for a type of
+    /// `kind`, such as `u32` for [`ValueKind::UInt32`].
+    ///
+    /// # Errors
+    ///
+    /// The error of [`SealedLeaf::unsealed_len`] when the leaf cannot be
+    /// read. The error of [`SealedLeaf::length_error`] when no value of
+    /// `kind` seals to a leaf of its length.
+    pub fn try_from_leaf(leaf: LEAF, kind: ValueKind) -> Result<Self, LEAF::Error> {
+        Self::checked(leaf, kind, false)
+    }
+
+    /// `leaf`, as the sealed leaf of a value of `kind` or a null. The
+    /// checks are those of [`Ciphertext::try_from_leaf`] for an `Option` of
+    /// a type of `kind`, such as `Option<u32>` for [`ValueKind::UInt32`].
+    ///
+    /// # Errors
+    ///
+    /// As for [`try_from_leaf`](Self::try_from_leaf). The plain null leaf,
+    /// one byte long, is taken here.
+    pub fn try_from_nullable_leaf(leaf: LEAF, kind: ValueKind) -> Result<Self, LEAF::Error> {
+        Self::checked(leaf, kind, true)
+    }
+
+    fn checked(leaf: LEAF, kind: ValueKind, nullable: bool) -> Result<Self, LEAF::Error> {
+        check_leaf_len(&leaf, kind, nullable)?;
+        Ok(Self {
+            leaf,
+            kind,
+            nullable,
+        })
+    }
+}
+
+impl<LEAF> CiphertextOfKind<LEAF> {
+    /// The kind of the plaintext, such as [`ValueKind::UInt32`].
+    pub fn kind(&self) -> ValueKind {
+        self.kind
+    }
+
+    /// Whether the plaintext can be null, as for an `Option`.
+    pub fn is_nullable(&self) -> bool {
+        self.nullable
+    }
+
+    /// This ciphertext as a [`Ciphertext<T, LEAF>`](Ciphertext), when `T`
+    /// states the same plaintext: the same kind, and `Option` exactly when
+    /// this plaintext can be null. `u32` and `Option<u32>` are two
+    /// plaintexts.
+    ///
+    /// The leaf is not checked again. The checks for the kind ran when
+    /// this ciphertext was made.
+    ///
+    /// # Errors
+    ///
+    /// This ciphertext, as it was, when `T` states another plaintext.
+    pub fn into_typed<T>(self) -> Result<Ciphertext<T, LEAF>, Self>
+    where
+        T: AsValueKind,
+    {
+        if self.kind == T::KIND && self.nullable == T::NULLABLE {
+            Ok(Ciphertext {
+                leaf: self.leaf,
+                plaintext: PhantomData,
+            })
+        } else {
+            Err(self)
+        }
+    }
+}
+
+/// A typed `Ciphertext` has passed the checks for the kind of `T`. So the
+/// conversion makes none.
+impl<T, LEAF> From<Ciphertext<T, LEAF>> for CiphertextOfKind<LEAF>
+where
+    T: AsValueKind,
+{
+    fn from(ciphertext: Ciphertext<T, LEAF>) -> Self {
+        Self {
+            leaf: ciphertext.leaf,
+            kind: T::KIND,
+            nullable: T::NULLABLE,
+        }
+    }
+}
+
+/// A visitor is given the sealed leaf, as from a typed `Ciphertext`.
+impl<LEAF> IntoLeaf for CiphertextOfKind<LEAF> {
+    type Leaf = LEAF;
+
+    fn into_leaf(self) -> LEAF {
+        self.leaf
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A test leaf whose bytes are the leaf before it was sealed. No
     /// encryption takes place.
-    #[derive(Debug, PartialEq)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
     struct Leaf(Vec<u8>);
 
     /// A test leaf of a scheme that pads, so its length says nothing.
@@ -211,6 +433,24 @@ mod tests {
                 ciphertext.into_leaf(),
                 Leaf(vec![7; 5]),
                 "the leaf should come back as it went in"
+            );
+        }
+
+        #[test]
+        fn is_equal_to_its_copy_and_not_to_another_leaf() {
+            let ciphertext = Ciphertext::<i32, _>::try_from_leaf(Leaf(vec![7; 5]))
+                .expect("five bytes should be a leaf of an i32");
+            let other = Ciphertext::<i32, _>::try_from_leaf(Leaf(vec![8; 5]))
+                .expect("five bytes should be a leaf of an i32");
+
+            assert_eq!(
+                ciphertext.clone(),
+                ciphertext,
+                "a copy should be equal to the ciphertext"
+            );
+            assert_ne!(
+                ciphertext, other,
+                "a ciphertext of another leaf should not be equal"
             );
         }
 
@@ -288,6 +528,131 @@ mod tests {
                     "a padded leaf of {len} bytes should be taken, because its length says nothing"
                 );
             }
+        }
+    }
+
+    mod given_a_kind_as_a_value {
+        use super::*;
+
+        #[test]
+        fn makes_the_checks_of_the_type_of_the_kind() {
+            for len in [1, 5, 9] {
+                assert_eq!(
+                    CiphertextOfKind::try_from_leaf(Leaf(vec![0; len]), ValueKind::Int32).err(),
+                    Ciphertext::<i32, _>::try_from_leaf(Leaf(vec![0; len])).err(),
+                    "a leaf of {len} bytes should be refused as the kind exactly when it is refused as the type"
+                );
+                assert_eq!(
+                    CiphertextOfKind::try_from_nullable_leaf(Leaf(vec![0; len]), ValueKind::Int32)
+                        .err(),
+                    Ciphertext::<Option<i32>, _>::try_from_leaf(Leaf(vec![0; len])).err(),
+                    "a leaf of {len} bytes should be refused as a kind that can be null exactly when it is refused as the Option"
+                );
+            }
+        }
+
+        #[test]
+        fn is_equal_to_its_copy_and_not_to_another_kind() {
+            let int32 = CiphertextOfKind::try_from_leaf(Leaf(vec![7; 5]), ValueKind::Int32)
+                .expect("five bytes should be a leaf of an int32");
+            let uint32 = CiphertextOfKind::try_from_leaf(Leaf(vec![7; 5]), ValueKind::UInt32)
+                .expect("five bytes should be a leaf of a uint32");
+
+            assert_eq!(int32.clone(), int32, "a copy should be equal");
+            assert_ne!(
+                int32, uint32,
+                "the same leaf as another kind should not be equal"
+            );
+        }
+
+        #[test]
+        fn refuses_bytes_that_are_not_a_leaf_with_the_error_of_the_leaf() {
+            assert_eq!(
+                CiphertextOfKind::try_from_leaf(Leaf(Vec::new()), ValueKind::Int32).err(),
+                Some(LeafError::Empty),
+                "bytes that are no leaf should be refused by the leaf type"
+            );
+        }
+
+        #[test]
+        fn returns_the_kind_and_whether_it_can_be_null() {
+            let never = CiphertextOfKind::try_from_leaf(Leaf(vec![0; 5]), ValueKind::Int32)
+                .expect("five bytes should be a leaf of an int32");
+            let nullable =
+                CiphertextOfKind::try_from_nullable_leaf(Leaf(vec![0; 5]), ValueKind::Int32)
+                    .expect("five bytes should be a leaf of an int32");
+
+            assert_eq!(
+                never.kind(),
+                ValueKind::Int32,
+                "the kind should be the one given"
+            );
+            assert!(
+                !never.is_nullable(),
+                "a leaf of a value should not be nullable"
+            );
+            assert!(nullable.is_nullable(), "a nullable leaf should be nullable");
+        }
+
+        #[test]
+        fn turns_into_the_type_of_the_same_plaintext_only() {
+            let int32 = || {
+                CiphertextOfKind::try_from_leaf(Leaf(vec![7; 5]), ValueKind::Int32)
+                    .expect("five bytes should be a leaf of an int32")
+            };
+
+            let typed = int32().into_typed::<i32>().ok().map(IntoLeaf::into_leaf);
+            assert_eq!(
+                typed,
+                Some(Leaf(vec![7; 5])),
+                "an int32 should turn into a Ciphertext of i32 with its leaf"
+            );
+            assert!(
+                int32().into_typed::<u32>().is_err(),
+                "an int32 should not turn into a Ciphertext of u32"
+            );
+            assert!(
+                int32().into_typed::<Option<i32>>().is_err(),
+                "a plaintext that is never null should not turn into a Ciphertext of an Option"
+            );
+        }
+
+        #[test]
+        fn a_typed_ciphertext_converts_with_its_kind() {
+            let typed = Ciphertext::<Option<u16>, _>::try_from_leaf(Leaf(vec![0; 3]))
+                .expect("three bytes should be a leaf of a u16");
+
+            let of_kind = CiphertextOfKind::from(typed);
+
+            assert_eq!(
+                of_kind.kind(),
+                ValueKind::UInt16,
+                "the kind should be the kind of u16"
+            );
+            assert!(
+                of_kind.is_nullable(),
+                "an Option should convert as nullable"
+            );
+            assert_eq!(
+                of_kind.into_leaf(),
+                Leaf(vec![0; 3]),
+                "the leaf should come back as it went in"
+            );
+        }
+
+        #[test]
+        fn shows_the_kind_and_the_debug_of_its_leaf() {
+            let of_kind = CiphertextOfKind::try_from_leaf(Leaf(vec![7; 5]), ValueKind::Int32)
+                .expect("five bytes should be a leaf of an int32");
+            let shown = format!("{of_kind:?}");
+            assert!(
+                shown.contains("leaf: Leaf("),
+                "the Debug should show the leaf: {shown}"
+            );
+            assert!(
+                shown.contains("kind: Int32"),
+                "the Debug should show the kind: {shown}"
+            );
         }
     }
 

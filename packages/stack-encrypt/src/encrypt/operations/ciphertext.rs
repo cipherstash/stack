@@ -20,7 +20,7 @@ use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptFold,
     EncryptOutputFold, Encrypts, IntoStoredPath, LabelContexts, OpensInto, PathDeclaration,
-    PathLabelling, StatedKind, Unstated, ValueOf, WalkError,
+    PathLabelling, StatedKind, StatedPlaintext, Unstated, ValueOf, WalkError,
 };
 use crate::error::refusal;
 use crate::kms::MaybeSend;
@@ -69,9 +69,9 @@ impl Ciphertext {
     /// with the reason `field_type`, before any key request. So is a null
     /// for a `T` that is not an `Option`.
     ///
-    /// A declaration that states its plaintext has no form as data. With
-    /// the `dynamic` feature, `DynamicDeclaration::from_declaration`
-    /// refuses it with `NotDynamic::Kind`.
+    /// The data of the declaration states the plaintext too, with the
+    /// `dynamic` feature. The data of `of::<Option<u32>>()` has
+    /// `"plaintext": { "kind": "uint32", "nullable": true }`.
     pub fn of<T: AsValueKind>(self) -> Ciphertext<T> {
         Ciphertext(PhantomData)
     }
@@ -107,7 +107,7 @@ impl Ciphertext {
 /// | The value given to [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) | When the program compiles |
 /// | The value of a record's field | When the code runs. The error names the field |
 /// | An element of a sequence | When the code runs. The error names the element, and the field of the sequence |
-/// | A value given to a declaration that is data | When the code runs |
+/// | A value given to a dynamic declaration | When the code runs |
 ///
 /// A refusal when the code runs has the reason `not_a_scalar`. No key is
 /// requested.
@@ -126,9 +126,9 @@ pub fn ciphertext() -> Ciphertext {
 
 impl<T> PrivateTrait for Ciphertext<T> {}
 
-/// A ciphertext that states its plaintext has no form as data. The data
-/// has no place for the plaintext, and a declaration read back from it
-/// would take a value of any kind.
+/// The data of a ciphertext states its plaintext, when the ciphertext
+/// states one. A declaration read back from the data takes the same
+/// values.
 impl<T: StatedKind> Declaration for Ciphertext<T> {
     type GivenPartitions = ();
     type GivenBinds = ();
@@ -138,10 +138,7 @@ impl<T: StatedKind> Declaration for Ciphertext<T> {
         self,
         outer: OuterContext,
     ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
-        if T::KIND.is_some() {
-            return Err(crate::dynamic::NotDynamic::Kind);
-        }
-        crate::dynamic::DynamicCiphertext::from_outer(&outer)
+        crate::dynamic::DynamicCiphertext::from_outer(&outer, StatedPlaintext::of::<T>())
             .map(crate::dynamic::DynamicDeclaration::Ciphertext)
     }
 }
@@ -156,7 +153,19 @@ impl<T: StatedKind> Declaration for Ciphertext<T> {
 /// To encrypt a sequence, use [`sequence()`](crate::encrypt::sequence()).
 /// To encrypt a value with named fields, use
 /// [`record()`](crate::encrypt::record()).
-pub struct CiphertextSink<T = Unstated>(PhantomData<fn() -> T>);
+///
+/// The sink checks each value against the plaintext that the declaration
+/// states. A static declaration states it in its type. A dynamic
+/// declaration states it in its data.
+pub struct CiphertextSink(StatedPlaintext);
+
+#[cfg(feature = "dynamic")]
+impl CiphertextSink {
+    /// The sink of a ciphertext of `plaintext`.
+    pub(crate) fn of(plaintext: StatedPlaintext) -> Self {
+        Self(plaintext)
+    }
+}
 
 /// What a ciphertext keeps from the walk of its value, until it seals it.
 ///
@@ -202,7 +211,7 @@ pub(crate) fn wrong_type() -> WalkError {
 /// A ciphertext takes a scalar or a null. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a scalar.
-impl<T: StatedKind> Sink for CiphertextSink<T> {
+impl Sink for CiphertextSink {
     type Ok = CiphertextStaged;
     type Error = WalkError;
     type Checked = Checked<Self, ScalarOrNullOnly>;
@@ -218,16 +227,16 @@ impl<T: StatedKind> Sink for CiphertextSink<T> {
 ///
 /// A host walks its null as the scalar `(None, Physical::Null)`. A
 /// ciphertext of a stated type takes it as a call to `null`.
-impl<T: StatedKind> TakesScalar for CiphertextSink<T> {
+impl TakesScalar for CiphertextSink {
     fn scalar(
         self,
         ty: Option<Logical>,
         value: Physical<'_>,
     ) -> Result<CiphertextStaged, WalkError> {
-        if T::KIND.is_some() && ty.is_none() && matches!(value, Physical::Null) {
+        if self.0.kind().is_some() && ty.is_none() && matches!(value, Physical::Null) {
             return self.null();
         }
-        if !T::takes(ty, &value) {
+        if !self.0.takes(ty, &value) {
             return Err(wrong_type());
         }
         EncryptSink::<Unspecified>::new()
@@ -241,10 +250,10 @@ impl<T: StatedKind> TakesScalar for CiphertextSink<T> {
 /// with no type of its own as the null of the stated kind. So the null of
 /// a fixed-width kind is as long as its value. The typed null of another
 /// type is refused.
-impl<T: StatedKind> TakesNull for CiphertextSink<T> {
+impl TakesNull for CiphertextSink {
     fn null(self) -> Result<CiphertextStaged, WalkError> {
         let sink = EncryptSink::<Unspecified>::new();
-        match T::untyped_null() {
+        match self.0.untyped_null() {
             Some(SealedNull::Plain) => sink.null(),
             Some(SealedNull::Typed(ty)) => sink.typed_null(ty),
             None => return Err(wrong_type()),
@@ -253,7 +262,7 @@ impl<T: StatedKind> TakesNull for CiphertextSink<T> {
     }
 
     fn typed_null(self, ty: FixedType) -> Result<CiphertextStaged, WalkError> {
-        if !T::takes_typed_null(ty) {
+        if !self.0.takes_typed_null(ty) {
             return Err(wrong_type());
         }
         EncryptSink::<Unspecified>::new()
@@ -265,10 +274,10 @@ impl<T: StatedKind> TakesNull for CiphertextSink<T> {
 impl<T: StatedKind> EncryptFold for Ciphertext<T> {
     /// The plaintext of the one scalar or null.
     type StagedPlaintext = CiphertextStaged;
-    type Sink<'s> = CiphertextSink<T>;
+    type Sink<'s> = CiphertextSink;
 
-    fn sink(&self) -> CiphertextSink<T> {
-        CiphertextSink(PhantomData)
+    fn sink(&self) -> CiphertextSink {
+        CiphertextSink(StatedPlaintext::of::<T>())
     }
 
     fn fold_encrypt<'a, K>(
@@ -407,7 +416,6 @@ where
         K: 'static,
         Self::Output: MaybeSend + 'a,
     {
-        let CiphertextStaged(plaintext) = staged;
         let EnclosingContext {
             context,
             path,
@@ -415,26 +423,14 @@ where
             ..
         } = enclosing;
         let path = path.into_stored_path();
-        Under::new(context)
-            .map(|under| {
-                seal_pending(
-                    cipher,
-                    CipherText::Single(plaintext),
-                    under.aad,
-                    under.descriptor,
-                )
-                .under_context(under.context.clone(), under.context)
-                .try_map(move |sealed| match sealed {
-                    // The sink took only a value of `T`, so the leaf of
-                    // the seal has the length of `T`. A refusal here is a
-                    // fault of the engine.
-                    CipherText::Single(scalar) => crate::output::Ciphertext::try_from_leaf(scalar)
-                        .map(|scalar| Encrypted::from_parts(scalar, path, HNil, labels))
-                        .map_err(|_| refusal::Error::Internal.into()),
-                    _ => Err(refusal::Error::Internal.into()),
-                })
+        self.seal_scalar(staged, cipher, context)
+            .try_map(move |scalar| {
+                // The sink took only a value of `T`, so the leaf has the
+                // length of `T`. A refusal here is a fault of the engine.
+                crate::output::Ciphertext::try_from_leaf(scalar)
+                    .map(|scalar| Encrypted::from_parts(scalar, path, HNil, labels))
+                    .map_err(|_| refusal::Error::Internal.into())
             })
-            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -457,11 +453,73 @@ where
         K: 'a,
     {
         let (sealed, path, HNil, labels) = stored.into_parts();
-        Under::new(outer.with_typed_labels_read(path, labels.into_contexts()))
+        self.open_scalar(
+            sealed.into_leaf(),
+            cipher,
+            outer.with_typed_labels_read(path, labels.into_contexts()),
+        )
+    }
+}
+
+/// The steps of the typed route that do not depend on the plaintext. The
+/// typed routes of a static and of a dynamic declaration both call them.
+/// So the two seal under the same descriptor and AAD, and make the same key
+/// requests.
+impl<T> Ciphertext<T> {
+    /// The leaf that `staged` seals into, under the context of `outer`.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of the context, before any key request. See `Under::new`.
+    pub(crate) fn seal_scalar<'a, K>(
+        self,
+        staged: CiphertextStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, SealedValue, K>
+    where
+        K: 'static,
+    {
+        let CiphertextStaged(plaintext) = staged;
+        Under::new(outer)
+            .map(|under| {
+                seal_pending(
+                    cipher,
+                    CipherText::Single(plaintext),
+                    under.aad,
+                    under.descriptor,
+                )
+                .under_context(under.context.clone(), under.context)
+                .try_map(|sealed| match sealed {
+                    CipherText::Single(scalar) => Ok(scalar),
+                    // One plaintext seals into one leaf.
+                    _ => Err(refusal::Error::Internal.into()),
+                })
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+
+    /// The plaintext of `sealed`, opened under the context of `outer`.
+    /// `outer` has each label of the typed output read already.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of the context and of each label, before any key
+    /// request. See `Under::new`.
+    pub(crate) fn open_scalar<'a, K>(
+        self,
+        sealed: SealedValue,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        Under::new(outer)
             .map(|under| {
                 open_plaintext_pending(
                     cipher.clone(),
-                    CipherText::Single(sealed.into_leaf()),
+                    CipherText::Single(sealed),
                     under.aad,
                     under.descriptor,
                 )

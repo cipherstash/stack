@@ -1,4 +1,4 @@
-//! A declaration in Rust, written as data.
+//! A static declaration, written as a dynamic declaration.
 //!
 //! Each adapter adds its own to an `OuterContext` and asks the declaration
 //! inside it, as the adapters do for encryption. A `ciphertext()` then
@@ -12,7 +12,7 @@ use super::{DynamicDeclaration, PathError};
 use crate::context::OuterContext;
 use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
 
-/// Why a declaration in Rust has no form as data.
+/// Why a static declaration has no form as a dynamic declaration.
 ///
 /// No variant is for the value of a partition or a bind. The data takes
 /// an integer of each width, text, bytes, and a list of those. A value
