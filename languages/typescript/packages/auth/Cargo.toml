@@ -27,7 +27,7 @@ jsonwebtoken = { workspace = true }
 mocktail = "0.3.0"
 serde_json = "1"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 url = "2"
 
 [build-dependencies]
