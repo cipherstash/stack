@@ -26,12 +26,13 @@ pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, Wi
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    AtMostFour, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
+    AtMostFour, FieldValues, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
 };
 use crate::encrypt::{
     passthrough, Bind, BindDeclaration, Declaration, Partition, PartitionDeclaration, Path,
     PathDeclaration, PathLabelling,
 };
+use crate::Error;
 
 /// The start of a record. [`record()`] returns it.
 ///
@@ -133,7 +134,7 @@ pub struct Record;
 /// To decrypt, the record compares the copies of each of its labels,
 /// before any key is requested. A stored record with two values for one
 /// label is refused with
-/// [`Error::ContextMismatch`](crate::Error::ContextMismatch). So a field
+/// [`Error::ContextMismatch`]. So a field
 /// that was moved from the record of another tenant does not open, also
 /// when the caller says no tenant. The record must have another copy of
 /// the label for that: in another ciphertext field, or in another element
@@ -272,9 +273,9 @@ pub struct Record;
 ///   not in the value. To open a field, open the record that it is in.
 /// - Each label of the record is stored once, so there are no copies to
 ///   compare. A field moved from the row of another tenant is not refused
-///   with [`Error::ContextMismatch`](crate::Error::ContextMismatch) before
+///   with [`Error::ContextMismatch`] before
 ///   any key is requested. It does not open: the AAD of the field has the
-///   tenant, so it fails with [`Error::Aead`](crate::Error::Aead), after
+///   tenant, so it fails with [`Error::Aead`], after
 ///   the key is requested.
 /// - A [`passthrough()`](crate::encrypt::passthrough()) field with no
 ///   `of`, and a [`json_tree()`](crate::encrypt::json_tree()) field, have
@@ -502,6 +503,20 @@ pub trait RecordBase: Declaration {
     /// `outer` for a field of this record: with the partition and the
     /// bind of the record, and with its paths.
     fn for_a_field(self, outer: OuterContext) -> OuterContext;
+
+    /// `outer` with the value of each partition and bind of this record
+    /// that is read from a field, from `fields`. The fold calls it before
+    /// [`for_a_field`](Self::for_a_field), which takes each value.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a value, as
+    /// [`from_field`](crate::context::from_field()) lists them.
+    fn with_field_values(
+        &self,
+        outer: OuterContext,
+        fields: &FieldValues<'_>,
+    ) -> Result<OuterContext, Error>;
 }
 
 impl<A, P> RecordBase for Path<A, P>
@@ -513,6 +528,15 @@ where
 
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         outer.in_record(self.preceding(OuterContext::empty()))
+    }
+
+    /// A path is not read from a field.
+    fn with_field_values(
+        &self,
+        outer: OuterContext,
+        _: &FieldValues<'_>,
+    ) -> Result<OuterContext, Error> {
+        Ok(outer)
     }
 }
 
@@ -530,6 +554,18 @@ where
         let (record, outer) = self.inside(outer);
         record.for_a_field(outer)
     }
+
+    fn with_field_values(
+        &self,
+        outer: OuterContext,
+        fields: &FieldValues<'_>,
+    ) -> Result<OuterContext, Error> {
+        let outer = self.0.with_field_values(outer, fields)?;
+        Ok(match self.1.read_from(fields)? {
+            Some(value) => outer.with_partition_from_a_field(value, self.1.label()),
+            None => outer,
+        })
+    }
 }
 
 impl<A, B> RecordBase for Bind<A, B>
@@ -545,5 +581,17 @@ where
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         let (record, outer) = self.inside(outer);
         record.for_a_field(outer)
+    }
+
+    fn with_field_values(
+        &self,
+        outer: OuterContext,
+        fields: &FieldValues<'_>,
+    ) -> Result<OuterContext, Error> {
+        let outer = self.0.with_field_values(outer, fields)?;
+        Ok(match self.1.read_from(fields)? {
+            Some(value) => outer.with_bind_from_a_field(value, self.1.label()),
+            None => outer,
+        })
     }
 }

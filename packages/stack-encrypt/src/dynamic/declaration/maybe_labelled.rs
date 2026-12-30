@@ -13,7 +13,8 @@ use super::path::Paths;
 use super::DynamicValue;
 use crate::__private::PrivateTrait;
 use crate::context::{
-    IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, TenantId, UniqueId, LABEL,
+    IntoBind, IntoPartition, IntoPath, Labelled, NotReadFromAField, OuterContext, TenantId,
+    UniqueId, LABEL,
 };
 use crate::ContextPiece;
 
@@ -68,6 +69,7 @@ impl IntoPath for MaybeLabelled<Paths> {
 /// a label. The data has the value of both, so no call gives one.
 impl IntoPartition for MaybeLabelled<TenantId<DynamicValue>> {
     type Given<Inner> = Inner;
+    type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
@@ -89,6 +91,7 @@ impl IntoPartition for MaybeLabelled<TenantId<DynamicValue>> {
 /// label. The data has the value of both, so no call gives one.
 impl IntoBind for MaybeLabelled<UniqueId<DynamicValue>> {
     type Given<Inner> = Inner;
+    type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {

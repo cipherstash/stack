@@ -1,0 +1,404 @@
+//! A partition or a bind of a record whose value is a field of the
+//! plaintext: [`from_field`].
+
+use core::any::Any;
+use core::marker::PhantomData;
+
+use recipher_aead::{Decrypt, OwnedFrame};
+
+use crate::__private::PrivateTrait;
+use crate::context::{IntoBind, IntoPartition, Label, LabelValue, Labelled, TenantId, UniqueId};
+use crate::encrypt::operations::value_in_frame;
+use crate::encrypt::outputs::passthrough_in;
+use crate::encrypt::record::RecordBase;
+use crate::error::refusal::{self, Reason};
+use crate::{ContextPiece, Error, IntoContext, IntoNonEmpty, PassthroughFrame, StackCipherText};
+
+/// A partition or a bind of a record, whose value is a passthrough field of
+/// the record. [`from_field`] returns it.
+///
+/// `K` is the kind of the partition or the bind, such as `UniqueId<u64>`.
+pub struct FromField<K> {
+    /// The name of the passthrough field.
+    field: &'static str,
+    /// The kind of the partition or the bind.
+    kind: PhantomData<fn() -> K>,
+}
+
+impl<K> Clone for FromField<K> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<K> Copy for FromField<K> {}
+
+impl<K> PrivateTrait for FromField<K> {}
+
+/// The partition or the bind of a record whose value is the passthrough
+/// field `field` of each plaintext.
+///
+/// A record binds each value to its own ID with it. The caller gives no
+/// value, so a batch of records takes it too:
+///
+/// ```
+/// use stack_encrypt::context::{from_field, given, TenantId, UniqueId};
+/// use stack_encrypt::encrypt::{ciphertext, passthrough, record};
+/// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+/// use stack_encrypt::segment;
+///
+/// // For the account with the `id` 7, the context of `email` is
+/// // `((accounts, email), (tenant_id, tenant), (unique_id, 7))`.
+/// let account = record()
+///     .path(segment!("accounts"))
+///     .partition(given::<TenantId<u64>>())
+///     .bind(from_field::<UniqueId<u64>>("id"))
+///     .field("id", passthrough().of::<u64>())
+///     .field("email", ciphertext().of::<String>().path(segment!("email")));
+/// # let _ = account;
+/// ```
+///
+/// # Where the value comes from
+///
+/// | Step | The value |
+/// |---|---|
+/// | Encryption | The field `id` of the plaintext |
+/// | Decryption | The passthrough field `id` of the stored record |
+///
+/// For the account with the `id` 7, each field has the key context and the
+/// additional authenticated data (AAD) of the same record with
+/// `.bind(given::<UniqueId<u64>>())` and `.with_bind(UniqueId(7u64))`.
+///
+/// The record reads the value after the walk of the plaintext, and before
+/// it seals its first field. At decryption, it reads the value before any
+/// key is requested. A [`label`](crate::context::label()) in front stores
+/// the value beside each sealed field too. Decryption then compares that
+/// label with the passthrough field.
+///
+/// # What the caller gives
+///
+/// - At encryption, the caller gives no value. A call with
+///   `with_partition(..)` or `with_bind(..)` for this part does not
+///   compile.
+/// - At decryption, a bind takes no `expect(..)`, because each record has
+///   its own value.
+/// - At decryption, a partition takes `expect(..)` with the tenant that
+///   the caller expects, such as `expect(TenantId(42u64))`. A record of
+///   another tenant is refused with [`Error::ContextMismatch`] before any
+///   key is requested. A call with no `expect(..)` for the tenant is
+///   refused the same way. A typed call with no `expect(..)` does not
+///   compile.
+///
+/// # What a bind read from a field protects
+///
+/// A passthrough field is not encrypted and not authenticated. The bind
+/// puts its value in the key context of each sealed field. So:
+///
+/// - A sealed field moved to a record with another `id` does not open.
+/// - A changed `id`, or two `id`s that change places, stop the sealed
+///   fields from opening.
+/// - A whole record copied over another record opens as the record that it
+///   copies. It has the `id` and the sealed fields of that record.
+/// - Two records with one `id` have one key context. So read the bind from
+///   a unique field, such as the primary key.
+///
+/// # Refusals
+///
+/// A record refuses these values before any key is requested. Each refusal
+/// names the field.
+///
+/// These are refusals of the declaration:
+///
+/// - `field_missing` when the record has no field of the name;
+/// - `not_passthrough` when the field is encrypted;
+/// - `field_type` when the value is not of the type of the kind.
+///
+/// The derive checks the name, the passthrough, and the type when the code
+/// compiles. So a stored record that the derive writes never meets these
+/// three.
+///
+/// On the tree route, decryption reads the value from the encrypted
+/// record. These are refusals of the record to decrypt:
+///
+/// - `field_missing` when the record to decrypt lacks the field;
+/// - `outputs_not_map` when the field is not a map of outputs;
+/// - `no_passthrough_node` when the field has no node under `passthrough`;
+/// - `repeated_key` when the field has more than one node under
+///   `passthrough`;
+/// - `not_passthrough` when that node is not a value in the clear, or is
+///   not the frame of one value;
+/// - `field_type` when the value is not of the type of the kind.
+///
+/// # Only in a record
+///
+/// A value read from a field goes on a record. It goes after the paths of
+/// the record and before its fields. That record can be the declaration
+/// inside `sequence().each(..)`. Then each record of the sequence reads
+/// its own field.
+///
+/// It does not compile with `partition(..)` or `bind(..)` anywhere else. A
+/// ciphertext alone has no fields to read. A JSON document has none
+/// either. A field of a record takes the partition and the bind of its
+/// record:
+///
+/// ```compile_fail
+/// use stack_encrypt::context::{from_field, UniqueId};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let note = ciphertext()
+///     .of::<String>()
+///     .path(segment!("notes"))
+///     .bind(from_field::<UniqueId<u64>>("id"));
+/// ```
+///
+/// The compiler says "a value read from a field is for the partition or
+/// the bind of a record".
+pub fn from_field<K>(field: &'static str) -> FromField<K> {
+    FromField {
+        field,
+        kind: PhantomData,
+    }
+}
+
+impl<K> FromField<K> {
+    /// The kind, with the value of the field from `fields`.
+    ///
+    /// # Errors
+    ///
+    /// As [`FieldValues::value_of`] refuses the value.
+    pub(crate) fn read<V>(&self, fields: &FieldValues<'_>, kind: fn(V) -> K) -> Result<K, Error>
+    where
+        V: Decrypt + Clone + 'static,
+    {
+        fields.value_of(self.field).map(kind)
+    }
+}
+
+/// A tenant read from a field. The caller gives none.
+impl<V> IntoPartition for FromField<TenantId<V>>
+where
+    V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+{
+    type Given<Inner> = Inner;
+    type Source = ReadFromAField;
+    type GivenAtDecryption<Inner> = Inner;
+
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        None
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        self.read(fields, TenantId)
+            .map(|tenant| Some(tenant.into_context()))
+    }
+}
+
+/// A unique ID read from a field. The caller gives none.
+impl<V> IntoBind for FromField<UniqueId<V>>
+where
+    V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+{
+    type Given<Inner> = Inner;
+    type Source = ReadFromAField;
+    type GivenAtDecryption<Inner> = Inner;
+
+    fn into_declared(self) -> Option<ContextPiece<'static>> {
+        None
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        self.read(fields, UniqueId)
+            .map(|id| Some(id.into_context()))
+    }
+}
+
+/// Where the value of a partition or a bind comes from: a field of the
+/// record. [`from_field`] makes such a part.
+pub struct ReadFromAField;
+
+/// Where the value of a partition or a bind comes from: the declaration,
+/// or the caller.
+pub struct NotReadFromAField;
+
+/// A source of the value of a partition or a bind that the declaration `D`
+/// takes.
+///
+/// Every declaration that takes a partition or a bind takes a value from
+/// the declaration or the caller. Only a record before its fields takes a
+/// value read from a field. A ciphertext alone has no fields to read. A
+/// field of a record takes the partition and the bind of its record.
+///
+/// `partition(..)` and `bind(..)` are bounded by this trait, for the
+/// [`IntoPartition::Source`] or the [`IntoBind::Source`] of the part. So
+/// the compiler refuses `from_field` anywhere else, with the text of this
+/// trait.
+#[diagnostic::on_unimplemented(
+    message = "a value read from a field is for the partition or the bind of a record",
+    label = "this value is read from a field, and this declaration has no fields",
+    note = "put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>(\"id\"))`",
+    note = "a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record"
+)]
+pub trait PartOf<D> {}
+
+impl<D> PartOf<D> for NotReadFromAField {}
+
+/// A value read from a field is a part of a record before its fields.
+#[diagnostic::do_not_recommend]
+impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
+
+/// A labelled tenant read from a field is a label under `tenant_id`.
+impl<T> Label for Labelled<FromField<TenantId<T>>>
+where
+    T: LabelValue,
+{
+    const KEY: &'static str = <Labelled<TenantId<T>> as Label>::KEY;
+}
+
+/// A labelled unique ID read from a field is a label under `unique_id`.
+impl<T> Label for Labelled<FromField<UniqueId<T>>>
+where
+    T: LabelValue,
+{
+    const KEY: &'static str = <Labelled<UniqueId<T>> as Label>::KEY;
+}
+
+/// The value of each passthrough field of one record, as the fold of the
+/// record finds it. A field that is not a passthrough field is there too,
+/// so that a refusal can say that the field is encrypted.
+///
+/// The fold of a record adds each field as it goes down to the part of the
+/// record before its first field. That part reads the value of a partition
+/// or a bind from a field here.
+///
+/// The type is `pub` because a method of `IntoPartition` and `IntoBind`
+/// takes it. Its module is private, so code outside this crate cannot name
+/// it.
+pub struct FieldValues<'r>(Vec<(&'static str, FieldValue<'r>)>);
+
+/// The value of one field of a record, where a fold finds it.
+pub(crate) enum FieldValue<'r> {
+    /// A field that is not a passthrough field.
+    Sealed,
+    /// The staged value of a passthrough field, at encryption. It is the
+    /// value itself for a passthrough of a stated plaintext, and an
+    /// [`OwnedFrame`] for one that states none.
+    Staged(&'r dyn Any),
+    /// The typed output of a passthrough field, at decryption: an
+    /// [`output::Passthrough`](crate::output::Passthrough) of the value.
+    Output(&'r dyn Any),
+    /// The stored outputs of a passthrough field, at decryption on the tree
+    /// route. `None` when the stored record lacks the field.
+    Stored(Option<&'r StackCipherText>),
+}
+
+impl<'r> FieldValue<'r> {
+    /// The staged value of a field: `staged` for a passthrough field.
+    pub(crate) fn staged(passthrough: bool, staged: &'r dyn Any) -> Self {
+        if passthrough {
+            Self::Staged(staged)
+        } else {
+            Self::Sealed
+        }
+    }
+
+    /// The typed output of a field: `output` for a passthrough field.
+    pub(crate) fn output(passthrough: bool, output: &'r dyn Any) -> Self {
+        if passthrough {
+            Self::Output(output)
+        } else {
+            Self::Sealed
+        }
+    }
+
+    /// The stored outputs of a field: `stored` for a passthrough field.
+    pub(crate) fn stored(passthrough: bool, stored: Option<&'r StackCipherText>) -> Self {
+        if passthrough {
+            Self::Stored(stored)
+        } else {
+            Self::Sealed
+        }
+    }
+}
+
+impl<'r> FieldValues<'r> {
+    /// No field yet: the start of the fold of a record.
+    pub(crate) fn none() -> Self {
+        Self(Vec::new())
+    }
+
+    /// These fields and the field `name`, with `value`.
+    pub(crate) fn with_field(mut self, name: &'static str, value: FieldValue<'r>) -> Self {
+        self.0.push((name, value));
+        self
+    }
+
+    /// The value of the passthrough field `name`, as a `V`.
+    ///
+    /// # Errors
+    ///
+    /// - `field_missing`, as a refusal of the declaration, when the record
+    ///   has no field `name`;
+    /// - `not_passthrough`, as a refusal of the declaration, when the field
+    ///   is not a passthrough field;
+    /// - `field_type`, as a refusal of the declaration, when the staged
+    ///   value or the typed output is not a `V`;
+    /// - `field_missing`, as a refusal of the stored record, when the stored
+    ///   record lacks the field;
+    /// - the reason of [`passthrough_in`], as a refusal of the stored
+    ///   record, when the stored outputs have no one passthrough frame;
+    /// - `not_passthrough`, as a refusal of the stored record, when that
+    ///   frame is not the frame of one value;
+    /// - `field_type`, as a refusal of the stored record, when the stored
+    ///   value is not a `V`.
+    pub(crate) fn value_of<V>(&self, name: &'static str) -> Result<V, Error>
+    where
+        V: Decrypt + Clone + 'static,
+    {
+        let in_the_declaration = |reason| refusal::Error::bad_plan(reason).in_field(name);
+        let in_the_record = |reason| refusal::Error::bad_record(reason).in_field(name);
+        let value = self
+            .0
+            .iter()
+            .find(|(field, _)| *field == name)
+            .map(|(_, value)| value)
+            .ok_or_else(|| in_the_declaration(Reason::FieldMissing))?;
+        match value {
+            FieldValue::Sealed => Err(in_the_declaration(Reason::NotPassthrough).into()),
+            FieldValue::Staged(staged) => match staged.downcast_ref::<V>() {
+                Some(value) => Ok(value.clone()),
+                None => staged
+                    .downcast_ref::<OwnedFrame>()
+                    .ok_or_else(|| in_the_declaration(Reason::FieldType).into())
+                    .and_then(|frame| {
+                        let frame = PassthroughFrame(frame.frame().as_bytes().to_vec());
+                        read_frame(&frame, name, || in_the_declaration(Reason::FieldType))
+                    }),
+            },
+            FieldValue::Output(output) => output
+                .downcast_ref::<crate::output::Passthrough<V>>()
+                .map(|output| output.value().clone())
+                .ok_or_else(|| in_the_declaration(Reason::FieldType).into()),
+            FieldValue::Stored(None) => Err(in_the_record(Reason::FieldMissing).into()),
+            FieldValue::Stored(Some(stored)) => passthrough_in(stored)
+                .map_err(|reason| in_the_record(reason).into())
+                .and_then(|frame| read_frame(frame, name, || in_the_record(Reason::FieldType))),
+        }
+    }
+}
+
+/// The value in `frame`, the frame of the field `name`, as a `V`. A value
+/// of another type is refused with `wrong_type`.
+fn read_frame<V>(
+    frame: &PassthroughFrame,
+    name: &'static str,
+    wrong_type: impl FnOnce() -> refusal::Error,
+) -> Result<V, Error>
+where
+    V: Decrypt,
+{
+    value_in_frame(frame).map_err(|error| match error {
+        Error::Input(refused) => (*refused).in_field(name).into(),
+        _ => wrong_type().into(),
+    })
+}

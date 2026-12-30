@@ -143,6 +143,10 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// width of an integer. JSON reads a number as a `u64`, or as an `i64` when
 /// it is negative.
 ///
+/// The data has the value of each. A ciphertext alone has no fields, so
+/// neither value is read from a field, as
+/// [`from_field`](crate::context::from_field()) is on a record.
+///
 /// Each of the three can be a [label](crate::context::label()). A label
 /// is the same data under the key `label`:
 ///

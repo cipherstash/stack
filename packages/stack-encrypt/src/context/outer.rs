@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::context::partition::tenant_id_value;
 use crate::context::path::PATH;
 use crate::context::{frame_of, named, value_in, GivenComponents};
 use crate::encrypt::outputs::StoredLabels;
@@ -169,8 +170,25 @@ impl OuterContext {
     ///   declaration, or from what the caller expects;
     /// - an internal error when a component has no value.
     pub(crate) fn check(&self) -> Result<(), Error> {
+        if self.refusal.is_none() && self.lacks_a_value() {
+            return Err(refusal::Error::Internal.into());
+        }
+        self.check_refusal()
+    }
+
+    /// The refusal that this outer context has, as an error.
+    ///
+    /// Unlike [`check`](Self::check), a component with no value is not
+    /// refused. On the tree route, a label has no value until a ciphertext
+    /// reads it. So a record checks this before its fields, even when it
+    /// has no ciphertext field to open.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`check`](Self::check), for a refusal that this outer
+    /// context has.
+    pub(crate) fn check_refusal(&self) -> Result<(), Error> {
         match &self.refusal {
-            None if self.lacks_a_value() => Err(refusal::Error::Internal.into()),
             None => Ok(()),
             Some(Refusal::MissingValue) => Err(refusal::Error::Internal.into()),
             Some(Refusal::NoLabel(reason)) => Err(refusal::Error::bad_record(*reason).into()),
@@ -246,6 +264,59 @@ impl OuterContext {
         };
         outer.binds.push(Component { value, label });
         outer
+    }
+
+    /// This outer context with `value`, a partition that a record read from
+    /// one of its fields. `label` is the key of its label, when it is one.
+    ///
+    /// The partition takes `value` as it takes a value that the caller
+    /// gives. At decryption, a label reads its value from the encrypted
+    /// value, and `value` is what the label must be.
+    ///
+    /// At decryption, the caller must expect the tenant `value`. This outer
+    /// context is refused when the caller expects no tenant, or another
+    /// one. So a record of another tenant does not open.
+    pub(crate) fn with_partition_from_a_field(
+        mut self,
+        value: ContextPiece<'static>,
+        label: Option<&'static str>,
+    ) -> Self {
+        if self.decrypting && !self.expects_only(&value) {
+            self = self.refused(Refusal::LabelDiffers(value.clone()));
+        }
+        if self.reads(label) {
+            self.expecting(value)
+        } else {
+            self.given_partitions.push(value);
+            self
+        }
+    }
+
+    /// This outer context with `value`, a bind that a record read from one
+    /// of its fields. See
+    /// [`with_partition_from_a_field`](Self::with_partition_from_a_field).
+    /// The caller expects no value for it.
+    pub(crate) fn with_bind_from_a_field(
+        mut self,
+        value: ContextPiece<'static>,
+        label: Option<&'static str>,
+    ) -> Self {
+        if self.reads(label) {
+            self.expecting(value)
+        } else {
+            self.given_binds.push(value);
+            self
+        }
+    }
+
+    /// Whether the caller expects `tenant`, and no other tenant.
+    fn expects_only(&self, tenant: &ContextPiece<'static>) -> bool {
+        let mut tenants = self
+            .expected
+            .iter()
+            .filter(|piece| tenant_id_value(piece).is_some())
+            .peekable();
+        tenants.peek().is_some() && tenants.all(|piece| piece == tenant)
     }
 
     /// Whether the value of a component with `label` is read from the

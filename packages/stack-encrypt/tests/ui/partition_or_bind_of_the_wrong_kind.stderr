@@ -9,7 +9,14 @@ error[E0277]: `u64` cannot be a partition
    = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
    = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
 help: the following other types implement trait `IntoPartition`
-  --> src/context/partition/tenant_id.rs
+  --> src/context/from_field.rs
+   |
+   | / impl<V> IntoPartition for FromField<TenantId<V>>
+   | | where
+   | |     V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+   | |_______________________________________________________________________^ `FromField<TenantId<V>>`
+   |
+  ::: src/context/partition/tenant_id.rs
    |
    | / impl<'c, V> IntoPartition for TenantId<V>
    | | where
@@ -62,6 +69,13 @@ help: the following other types implement trait `IntoBind`
    | |     T: IntoNonEmpty + IntoContext<'static>,
    | |___________________________________________^ `Given<UniqueId<T>>`
    |
+  ::: src/context/from_field.rs
+   |
+   | / impl<V> IntoBind for FromField<UniqueId<V>>
+   | | where
+   | |     V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+   | |_______________________________________________________________________^ `FromField<UniqueId<V>>`
+   |
   ::: src/context/label/mod.rs
    |
    | / impl<B> IntoBind for Labelled<B>
@@ -89,7 +103,14 @@ error[E0277]: `UniqueId<u64>` cannot be a partition
    = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
    = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
 help: the following other types implement trait `IntoPartition`
-  --> src/context/partition/tenant_id.rs
+  --> src/context/from_field.rs
+   |
+   | / impl<V> IntoPartition for FromField<TenantId<V>>
+   | | where
+   | |     V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+   | |_______________________________________________________________________^ `FromField<TenantId<V>>`
+   |
+  ::: src/context/partition/tenant_id.rs
    |
    | / impl<'c, V> IntoPartition for TenantId<V>
    | | where
@@ -167,6 +188,13 @@ help: the following other types implement trait `IntoBind`
    | | where
    | |     T: IntoNonEmpty + IntoContext<'static>,
    | |___________________________________________^ `Given<UniqueId<T>>`
+   |
+  ::: src/context/from_field.rs
+   |
+   | / impl<V> IntoBind for FromField<UniqueId<V>>
+   | | where
+   | |     V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+   | |_______________________________________________________________________^ `FromField<UniqueId<V>>`
    |
   ::: src/context/label/mod.rs
    |

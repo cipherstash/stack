@@ -153,6 +153,8 @@ error[E0277]: this value cannot be a label
    |
    = note: a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those two
    = help: the following other types implement trait `stack_encrypt::context::Label`:
+             Labelled<FromField<TenantId<T>>>
+             Labelled<FromField<UniqueId<T>>>
              Labelled<Given<TenantId<T>>>
              Labelled<Given<UniqueId<T>>>
              Labelled<TenantId<T>>
@@ -178,6 +180,8 @@ error[E0277]: this value cannot be a label
    |
    = note: a label is a path segment, a `TenantId`, a `UniqueId`, or a `given` one of those two
    = help: the following other types implement trait `stack_encrypt::context::Label`:
+             Labelled<FromField<TenantId<T>>>
+             Labelled<FromField<UniqueId<T>>>
              Labelled<Given<TenantId<T>>>
              Labelled<Given<UniqueId<T>>>
              Labelled<TenantId<T>>
@@ -288,6 +292,13 @@ help: the following other types implement trait `IntoBind`
    | | where
    | |     T: IntoNonEmpty + IntoContext<'static>,
    | |___________________________________________^ `Given<UniqueId<T>>`
+   |
+  ::: src/context/from_field.rs
+   |
+   | / impl<V> IntoBind for FromField<UniqueId<V>>
+   | | where
+   | |     V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+   | |_______________________________________________________________________^ `FromField<UniqueId<V>>`
    = note: required for `Labelled<TenantId<u64>>` to implement `IntoBind`
 
 error[E0277]: `UniqueId<u64>` cannot be a partition
@@ -299,13 +310,12 @@ error[E0277]: `UniqueId<u64>` cannot be a partition
    = note: a partition is a `TenantId`: `TenantId(42u64)`, `TenantId(nonempty!("acme"))` or `given::<TenantId<u64>>()`
    = note: a `UniqueId` is different for each value. As a partition, no two values would have equal terms, so a search would find nothing. Use `.bind(..)` for a `UniqueId`
 help: the following other types implement trait `IntoPartition`
-  --> src/context/label/mod.rs
+  --> src/context/from_field.rs
    |
-   | / impl<P> IntoPartition for Labelled<P>
+   | / impl<V> IntoPartition for FromField<TenantId<V>>
    | | where
-   | |     P: IntoPartition,
-   | |     Self: Label,
-   | |________________^ `Labelled<P>`
+   | |     V: IntoNonEmpty + IntoContext<'static> + Decrypt + Clone + 'static,
+   | |_______________________________________________________________________^ `FromField<TenantId<V>>`
    |
   ::: src/context/partition/tenant_id.rs
    |
@@ -319,6 +329,14 @@ help: the following other types implement trait `IntoPartition`
    | | where
    | |     T: IntoNonEmpty + IntoContext<'static>,
    | |___________________________________________^ `Given<TenantId<T>>`
+   |
+  ::: src/context/label/mod.rs
+   |
+   | / impl<P> IntoPartition for Labelled<P>
+   | | where
+   | |     P: IntoPartition,
+   | |     Self: Label,
+   | |________________^ `Labelled<P>`
    = note: required for `Labelled<UniqueId<u64>>` to implement `IntoPartition`
 
 error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition

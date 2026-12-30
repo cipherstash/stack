@@ -13,7 +13,7 @@ use zeroize::Zeroize;
 
 use super::ciphertext::{not_a_scalar, wrong_type};
 use crate::__private::PrivateTrait;
-use crate::cipher::CipherRef;
+use crate::cipher::{walk_opened, CipherRef};
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
 use crate::encrypt::traits::StageError;
@@ -381,6 +381,20 @@ fn frame_of_staged(staged: OwnedFrame) -> PassthroughFrame {
 /// The refusal of bytes that are not the frame of one value.
 fn not_a_value() -> Error {
     Error::from(refusal::Error::bad_record(Reason::NotPassthrough))
+}
+
+/// The value in `frame`, as a `V`. A record reads a partition or a bind
+/// from a passthrough field with it.
+///
+/// # Errors
+///
+/// - `not_passthrough` when the bytes are not the frame of one value;
+/// - [`Error::OpenedType`] when the value is not a `V`.
+pub(crate) fn value_in_frame<V>(frame: &PassthroughFrame) -> Result<V, Error>
+where
+    V: Decrypt,
+{
+    plaintext_of(frame).and_then(walk_opened)
 }
 
 /// Read the value in `frame` into a tree of plaintext. A decrypted value

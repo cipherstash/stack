@@ -449,4 +449,9 @@ impl<T> Passthrough<T> {
     pub fn into_value(self) -> T {
         self.0
     }
+
+    /// Returns a reference to the value.
+    pub fn value(&self) -> &T {
+        &self.0
+    }
 }

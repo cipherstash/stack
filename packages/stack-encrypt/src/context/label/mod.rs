@@ -12,8 +12,8 @@ use vitaminc_protected::OpaqueDebug;
 use crate::__private::PrivateTrait;
 #[cfg(feature = "dynamic")]
 use crate::context::named;
-use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext, PathSegment};
-use crate::ContextPiece;
+use crate::context::{FieldValues, IntoBind, IntoPartition, IntoPath, OuterContext, PathSegment};
+use crate::{ContextPiece, Error};
 
 /// A value of a context that is a label. In a static declaration, only
 /// [`label`] makes one.
@@ -41,6 +41,7 @@ use crate::ContextPiece;
 /// |---|---|---|
 /// | Has its value in the declaration | The value is written | The label must be that value |
 /// | Is [`given`](crate::context::given()) | The caller gives the value, and it is written | The label gives the value. The caller gives nothing |
+/// | Is read from a field, with [`from_field`](crate::context::from_field()) | The record reads the value from the plaintext, and it is written | The label must be the value of the passthrough field. The caller expects a tenant, and gives nothing for a unique ID |
 ///
 /// A label is not authenticated before the ciphertext opens under it. So
 /// a caller says what it expects with
@@ -51,7 +52,9 @@ use crate::ContextPiece;
 /// A labelled partition or bind of a [record](crate::encrypt::record())
 /// is a label of every ciphertext field. Each one stores a copy. The record
 /// refuses a stored record whose copies have two values, before any key is
-/// requested. The docs of `record()` say what that check does not find.
+/// requested. The docs of `record()` say what that check does not find. A
+/// record compares a label read from a field with that field too, before
+/// any key is requested.
 ///
 /// [`label`] makes a label from these values:
 ///
@@ -61,6 +64,7 @@ use crate::ContextPiece;
 /// | A [`TenantId`](crate::context::TenantId) whose value has [`LabelValue`] | Yes |
 /// | A [`UniqueId`](crate::context::UniqueId) whose value has [`LabelValue`] | Yes |
 /// | A [`given`](crate::context::given()) one of those | Yes |
+/// | A `TenantId` or a `UniqueId` whose value has `LabelValue`, read from a field of a record with [`from_field`](crate::context::from_field()) | Yes |
 /// | A `TenantId` or a `UniqueId` of a type of the caller's own | No. See [`LabelValue`] |
 /// | Any other value | No |
 ///
@@ -510,6 +514,7 @@ where
     Self: Label,
 {
     type Given<Inner> = P::Given<Inner>;
+    type Source = P::Source;
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
@@ -518,6 +523,10 @@ where
 
     fn label(&self) -> Option<&'static str> {
         Some(<Self as Label>::KEY)
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        self.0.read_from(fields)
     }
 }
 
@@ -528,6 +537,7 @@ where
     Self: Label,
 {
     type Given<Inner> = B::Given<Inner>;
+    type Source = B::Source;
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
@@ -536,6 +546,10 @@ where
 
     fn label(&self) -> Option<&'static str> {
         Some(<Self as Label>::KEY)
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        self.0.read_from(fields)
     }
 }
 

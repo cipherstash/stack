@@ -164,16 +164,16 @@ note: required by a bound in `field`
    |         D: FieldDeclaration<Self::PathLabel>
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
 
-error[E0277]: a field of a record has no `given` value of its own
+error[E0277]: a field of a record has no `given` value of its own, and reads no field
   --> tests/ui/sequence_misuse.rs:49:24
    |
 49 |         .field("tags", sequence().each(tag().partition(given::<TenantId<u64>>())));
-   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
+   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is not in the declaration
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `stack_encrypt::encrypt::record::field::InTheDeclaration` is not implemented for `Given<TenantId<u64>>`
-   = note: put the `given` partition or bind on the record, before its fields
+   = note: put the partition or the bind on the record, before its fields
 help: the following other types implement trait `stack_encrypt::encrypt::record::field::InTheDeclaration`
   --> src/encrypt/record/field.rs
    |

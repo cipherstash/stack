@@ -92,16 +92,16 @@ note: required by a bound in `field`
    |         D: FieldDeclaration<Self::PathLabel>
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
 
-error[E0277]: a field of a record has no `given` value of its own
+error[E0277]: a field of a record has no `given` value of its own, and reads no field
   --> tests/ui/record_field_misuse.rs:33:25
    |
 33 |         .field("email", email.partition(given::<TenantId<u64>>()));
-   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is not in the declaration
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `stack_encrypt::encrypt::record::field::InTheDeclaration` is not implemented for `Given<TenantId<u64>>`
-   = note: put the `given` partition or bind on the record, before its fields
+   = note: put the partition or the bind on the record, before its fields
 help: the following other types implement trait `stack_encrypt::encrypt::record::field::InTheDeclaration`
   --> src/encrypt/record/field.rs
    |
@@ -123,16 +123,16 @@ note: required by a bound in `field`
    |         D: FieldDeclaration<Self::PathLabel>
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
 
-error[E0277]: a field of a record has no `given` value of its own
+error[E0277]: a field of a record has no `given` value of its own, and reads no field
   --> tests/ui/record_field_misuse.rs:38:25
    |
 38 |         .field("email", email.bind(given::<UniqueId<u128>>()));
-   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
+   |          -----          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is not in the declaration
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `stack_encrypt::encrypt::record::field::InTheDeclaration` is not implemented for `Given<UniqueId<u128>>`
-   = note: put the `given` partition or bind on the record, before its fields
+   = note: put the partition or the bind on the record, before its fields
 help: the following other types implement trait `stack_encrypt::encrypt::record::field::InTheDeclaration`
   --> src/encrypt/record/field.rs
    |

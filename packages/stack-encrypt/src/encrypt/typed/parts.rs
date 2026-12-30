@@ -9,9 +9,13 @@
 
 use recipher_aead::output::{HCons, HNil};
 
-use crate::context::{Given, IntoPath, LabelValue, Labelled, PathSegment, TenantId, UniqueId};
+use recipher_aead::Decrypt;
+
+use crate::context::{
+    FieldValues, FromField, Given, IntoPath, LabelValue, Labelled, PathSegment, TenantId, UniqueId,
+};
 use crate::output::Label;
-use crate::{ContextPiece, IntoContext, IntoNonEmpty};
+use crate::{ContextPiece, Error, IntoContext, IntoNonEmpty};
 
 /// A path segment, and what it adds to the path that a typed output
 /// stores.
@@ -141,6 +145,9 @@ pub trait OutputLabels {
 ///
 /// Each adapter calls it as it folds, so the values reach the adapters in
 /// the order of the declaration, as their own types.
+///
+/// A partition or a bind read from a field takes its value as a given one
+/// does. Only a record puts that value in the list.
 pub trait TakesGiven<VALUES>: OutputLabels {
     /// The list of the given values that are left for the adapters inside.
     type Rest;
@@ -236,6 +243,149 @@ macro_rules! a_kind_takes_given_values {
 
 a_kind_takes_given_values!(TenantId);
 a_kind_takes_given_values!(UniqueId);
+
+/// A tenant read from a field adds no label. A typed decrypt call expects
+/// the tenant: the record compares it with the field of each stored record.
+impl<VALUE> OutputLabels for FromField<TenantId<VALUE>> {
+    type Labels = HNil;
+    type Expected = HCons<TenantId<VALUE>, HNil>;
+}
+
+/// A labelled one adds its kind, and a typed decrypt call expects it.
+impl<VALUE> OutputLabels for Labelled<FromField<TenantId<VALUE>>> {
+    type Labels = HCons<TenantId<VALUE>, HNil>;
+    type Expected = HCons<TenantId<VALUE>, HNil>;
+}
+
+/// A unique ID read from a field adds no label. Each record has its own,
+/// so a call expects none.
+impl<VALUE> OutputLabels for FromField<UniqueId<VALUE>> {
+    type Labels = HNil;
+    type Expected = HNil;
+}
+
+/// A labelled one adds its kind. The record compares the label with the
+/// field, so a call expects none.
+impl<VALUE> OutputLabels for Labelled<FromField<UniqueId<VALUE>>> {
+    type Labels = HCons<UniqueId<VALUE>, HNil>;
+    type Expected = HNil;
+}
+
+/// A partition or a bind of a record, and the given values of a typed call
+/// with the value that it reads from a field of the record.
+///
+/// `VALUES` is the list of the given values that no adapter outside has
+/// taken. A part read from a field puts its value in front. Its
+/// [`TakesGiven`] then takes that value, as a given part takes the value of
+/// the caller. Every other part leaves the list as it is.
+///
+/// For `bind(from_field::<UniqueId<u64>>("id"))` and a record with the `id`
+/// 7, the bind is given `VALUES = ()`, and makes `(UniqueId<u64>, ())` with
+/// the value 7.
+pub trait WithFieldValue<VALUES> {
+    /// The given values, with the value of the field in front when this
+    /// part reads one.
+    type Values;
+
+    /// `values`, with the value of the field from `fields` in front when
+    /// this part reads one.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the value of the field, as
+    /// [`from_field`](crate::context::from_field()) lists them.
+    fn with_field_value(
+        &self,
+        values: VALUES,
+        fields: &FieldValues<'_>,
+    ) -> Result<Self::Values, Error>;
+}
+
+/// A kind in the declaration reads no field.
+macro_rules! a_kind_reads_no_field {
+    ($($kind:ident),*) => {$(
+        impl<VALUE, VALUES> WithFieldValue<VALUES> for $kind<VALUE> {
+            type Values = VALUES;
+
+            fn with_field_value(&self, values: VALUES, _: &FieldValues<'_>) -> Result<VALUES, Error> {
+                Ok(values)
+            }
+        }
+    )*};
+}
+
+a_kind_reads_no_field!(TenantId, UniqueId, Given);
+
+/// A label reads its value as the part inside it does.
+impl<PART, VALUES> WithFieldValue<VALUES> for Labelled<PART>
+where
+    PART: WithFieldValue<VALUES>,
+{
+    type Values = PART::Values;
+
+    fn with_field_value(
+        &self,
+        values: VALUES,
+        fields: &FieldValues<'_>,
+    ) -> Result<PART::Values, Error> {
+        self.0.with_field_value(values, fields)
+    }
+}
+
+/// A kind read from a field puts the value of the field in front, and takes
+/// it as a given kind takes its value.
+macro_rules! a_kind_reads_a_field {
+    ($kind:ident) => {
+        impl<VALUE, VALUES> WithFieldValue<VALUES> for FromField<$kind<VALUE>>
+        where
+            VALUE: Decrypt + Clone + 'static,
+        {
+            type Values = ($kind<VALUE>, VALUES);
+
+            fn with_field_value(
+                &self,
+                values: VALUES,
+                fields: &FieldValues<'_>,
+            ) -> Result<Self::Values, Error> {
+                self.read(fields, $kind).map(|value| (value, values))
+            }
+        }
+
+        impl<VALUE, REST> TakesGiven<($kind<VALUE>, REST)> for FromField<$kind<VALUE>>
+        where
+            $kind<VALUE>: IntoContext<'static>,
+        {
+            type Rest = REST;
+
+            fn take_given(
+                self,
+                values: ($kind<VALUE>, REST),
+            ) -> (ContextPiece<'static>, HNil, REST) {
+                let (value, rest) = values;
+                (value.into_context(), HNil, rest)
+            }
+        }
+
+        impl<VALUE, REST> TakesGiven<($kind<VALUE>, REST)> for Labelled<FromField<$kind<VALUE>>>
+        where
+            VALUE: Clone,
+            $kind<VALUE>: IntoContext<'static>,
+        {
+            type Rest = REST;
+
+            fn take_given(
+                self,
+                values: ($kind<VALUE>, REST),
+            ) -> (ContextPiece<'static>, Self::Labels, REST) {
+                let (label, rest) = values;
+                (label.clone().into_context(), HCons(label, HNil), rest)
+            }
+        }
+    };
+}
+
+a_kind_reads_a_field!(TenantId);
+a_kind_reads_a_field!(UniqueId);
 
 /// A list of the labels of a typed output, as the context pieces that
 /// decryption checks.

@@ -10,8 +10,8 @@ use zeroize::Zeroize;
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{
-    AtMostFour, Given, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
-    TenantId, UniqueId,
+    AtMostFour, FieldValue, FieldValues, FromField, Given, IntoBind, IntoPartition, IntoPath,
+    Labelled, OuterContext, PathSegment, TenantId, UniqueId,
 };
 use crate::decrypt::{
     DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition, WalkOpened,
@@ -29,7 +29,7 @@ use crate::encrypt::{
     OutputLabels, Partition, PartitionDeclaration, Passthrough, Path, PathLabelling, WalkError,
 };
 use crate::index::json::JsonTree;
-use crate::{CipherText, ContextPiece, KeysetCipher, Pending, StackCipherText};
+use crate::{CipherText, ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 
 /// A record with one more field.
 /// [`field`](crate::encrypt::RecordDeclaration::field) returns it.
@@ -154,12 +154,18 @@ pub trait UnderAFieldPath<PathLabel>: Declaration + FieldContext {}
 /// method.
 #[doc(hidden)]
 pub trait FieldContext {
+    /// Whether the field is a passthrough field. A partition or a bind of
+    /// the record reads its value from a passthrough field only.
+    const PASSTHROUGH: bool = false;
+
     /// The context of the ciphertext of this field, under `outer`. `None`
     /// for a field in the clear: it has no context.
     fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>>;
 }
 
 impl<T> FieldContext for Passthrough<T> {
+    const PASSTHROUGH: bool = true;
+
     fn field_context(&self, _: OuterContext) -> Option<ContextPiece<'static>> {
         None
     }
@@ -272,6 +278,11 @@ impl<T> InTheDeclaration for TenantId<T> {}
 impl<T> InTheDeclaration for UniqueId<T> {}
 
 impl<V> InTheDeclaration for Labelled<V> where V: InTheDeclaration {}
+
+/// A value read from a field is not `given`. A field of a record never
+/// has one: [`PartOf`](crate::context::PartOf) refuses it on the
+/// declaration of the field, with its own text.
+impl<K> InTheDeclaration for FromField<K> {}
 
 /// A field that takes the partition of its record. `Partition` says
 /// whether the record has one.
@@ -419,16 +430,24 @@ pub trait RecordEncryptFold: Declaration {
     /// [`FieldNotStaged`] for the first field with nothing staged.
     fn staged(&self, slots: Self::Slots) -> Result<Self::Staged, FieldNotStaged>;
 
-    /// Fold each field, in the order of the declaration.
+    /// Fold each field, in the order of the declaration. `fields` has the
+    /// staged value of each field after this record, for a partition or a
+    /// bind that is read from a field.
     ///
     /// The folded fields have `outer` as each field gets it: with the
     /// partition, the bind, and the paths of the record.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a value read from a field, before any field is
+    /// folded.
     fn fold_encrypt_fields<'a, K>(
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> FoldedFields<'a, StackCipherText, K>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedFields<'a, StackCipherText, K>, Error>
     where
         K: 'static;
 }
@@ -458,11 +477,13 @@ where
         (): (),
         _: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> FoldedFields<'a, StackCipherText, K>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedFields<'a, StackCipherText, K>, Error>
     where
         K: 'static,
     {
-        FoldedFields::empty(self.for_a_field(outer))
+        let outer = self.with_field_values(outer, &fields)?;
+        Ok(FoldedFields::empty(self.for_a_field(outer)))
     }
 }
 
@@ -507,7 +528,7 @@ impl<S> Slot<S> for &mut FieldSlot<S> {
 impl<A, D> RecordEncryptFold for WithField<A, D>
 where
     A: RecordEncryptFold,
-    D: EncryptFold,
+    D: EncryptFold + FieldContext,
 {
     type Slots = (A::Slots, FieldSlot<D::StagedPlaintext>);
     type Staged = (A::Staged, D::StagedPlaintext);
@@ -560,15 +581,17 @@ where
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
-    ) -> FoldedFields<'a, StackCipherText, K>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedFields<'a, StackCipherText, K>, Error>
     where
         K: 'static,
     {
         let WithField(record, name, field) = self;
         let (before, staged) = staged;
-        let folded = record.fold_encrypt_fields(before, cipher, outer);
+        let fields = fields.with_field(name, FieldValue::staged(D::PASSTHROUGH, &staged));
+        let folded = record.fold_encrypt_fields(before, cipher, outer, fields)?;
         let pending = field.fold_encrypt(staged, cipher, folded.outer.clone());
-        folded.with_field(name, pending)
+        Ok(folded.with_field(name, pending))
     }
 }
 
@@ -587,13 +610,21 @@ pub trait RecordDecryptFold: Declaration {
     /// order. A field that `stored` lacks is not folded. So no key is
     /// requested for it. The opened map has no entry for it either.
     ///
-    /// The folded fields have `outer` as each field gets it.
+    /// The folded fields have `outer` as each field gets it. `fields` has
+    /// the stored outputs of each field after this record, for a partition
+    /// or a bind that is read from a field.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a value read from a field, before any field is
+    /// folded.
     fn fold_decrypt_fields<'a, K>(
         self,
         stored: StoredFields,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> FoldedFields<'a, Node<Plaintext>, K>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
     where
         K: 'a;
 }
@@ -610,18 +641,24 @@ where
         _: StoredFields,
         _: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> FoldedFields<'a, Node<Plaintext>, K>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
     where
         K: 'a,
     {
-        FoldedFields::empty(self.for_a_field(outer))
+        // A tenant read from a field that the caller does not expect is
+        // refused here. A stored record can lack every ciphertext field,
+        // so no field may check it later.
+        let outer = self.with_field_values(outer, &fields)?;
+        outer.check_refusal()?;
+        Ok(FoldedFields::empty(self.for_a_field(outer)))
     }
 }
 
 impl<A, D> RecordDecryptFold for WithField<A, D>
 where
     A: RecordDecryptFold,
-    D: DecryptFold,
+    D: DecryptFold + FieldContext,
 {
     type DecryptPartitions = A::DecryptPartitions;
     type DecryptBinds = A::DecryptBinds;
@@ -631,24 +668,26 @@ where
         stored: StoredFields,
         cipher: CipherRef<'a, K>,
         outer: OuterContext,
-    ) -> FoldedFields<'a, Node<Plaintext>, K>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedFields<'a, Node<Plaintext>, K>, Error>
     where
         K: 'a,
     {
         let WithField(record, name, field) = self;
         let (before, outputs) = stored.split_last();
-        let folded = record.fold_decrypt_fields(before, cipher.clone(), outer);
+        let fields = fields.with_field(name, FieldValue::stored(D::PASSTHROUGH, outputs.as_ref()));
+        let folded = record.fold_decrypt_fields(before, cipher.clone(), outer, fields)?;
         // A database query can select some of the columns of a row. So a
         // stored record can lack a field. The record opens the fields that
         // it has. The type that the caller names decides what a missing
         // field means.
-        match outputs {
+        Ok(match outputs {
             Some(outputs) => {
                 let pending = field.fold_decrypt(outputs, cipher, folded.outer.clone());
                 folded.with_field(name, pending)
             }
             None => folded,
-        }
+        })
     }
 }
 
@@ -766,11 +805,10 @@ where
     {
         self.declared()
             .check_fields()
-            .map(|()| {
-                self.fold_encrypt_fields(staged, cipher, outer)
-                    .into_stored(cipher)
-            })
-            .unwrap_or_else(|refused| Pending::failed(cipher, refused.into()))
+            .map_err(Error::from)
+            .and_then(|()| self.fold_encrypt_fields(staged, cipher, outer, FieldValues::none()))
+            .map(|folded| folded.into_stored(cipher))
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -824,7 +862,7 @@ where
     ///
     /// - `duplicate_field` when two fields have one name;
     /// - `shared_identity` when two ciphertext fields have one context;
-    /// - [`Error::ContextMismatch`](crate::Error::ContextMismatch) when two
+    /// - [`Error::ContextMismatch`] when two
     ///   copies of one label of the record differ;
     /// - `not_an_object` when the encrypted value is not a map;
     /// - `repeated_key` when the map has a field twice;
@@ -848,10 +886,10 @@ where
             .map_err(crate::Error::from)
             .and_then(|()| StoredRecord::new(encrypted).check_label_copies(&declared))
             .and_then(|checked| checked.into_fields(&declared))
-            .map(|stored| {
-                self.fold_decrypt_fields(stored, cipher.clone(), outer)
-                    .into_opened(cipher.clone())
+            .and_then(|stored| {
+                self.fold_decrypt_fields(stored, cipher.clone(), outer, FieldValues::none())
             })
+            .map(|folded| folded.into_opened(cipher.clone()))
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
@@ -896,6 +934,22 @@ where
     A: RecordBase,
 {
     type Expected = <Labelled<Given<TenantId<T>>> as OutputLabels>::Expected;
+}
+
+/// A tenant read from a field. The call expects the tenant of each stored
+/// record.
+impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, FromField<TenantId<T>>>
+where
+    A: RecordBase,
+{
+    type Expected = <FromField<TenantId<T>> as OutputLabels>::Expected;
+}
+
+impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<FromField<TenantId<T>>>>
+where
+    A: RecordBase,
+{
+    type Expected = <Labelled<FromField<TenantId<T>>> as OutputLabels>::Expected;
 }
 
 /// The bind of a record is after its partition.

@@ -3,7 +3,7 @@
 use crate::__private::PrivateTrait;
 #[cfg(feature = "dynamic")]
 use crate::context::OuterContext;
-use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath};
+use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath, PartOf};
 use crate::encrypt::adapters::{
     Bind, IndexDeclaration, IndexPlaintext, Indexed, OneIndexForEachOperator, Partition, Path,
     TakesAnIndex,
@@ -266,6 +266,7 @@ pub trait Declaration: Sized + PrivateTrait {
     where
         Self: PartitionDeclaration,
         P: IntoPartition,
+        P::Source: PartOf<Self>,
         P::Given<Self::GivenPartitions>: AtMostFour,
     {
         Partition(self, partition)
@@ -337,6 +338,7 @@ pub trait Declaration: Sized + PrivateTrait {
     where
         Self: BindDeclaration,
         B: IntoBind,
+        B::Source: PartOf<Self>,
         B::Given<Self::GivenBinds>: AtMostFour,
     {
         Bind(self, bind)
