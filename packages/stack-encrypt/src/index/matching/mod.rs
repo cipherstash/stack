@@ -9,6 +9,7 @@
 //! | File | What it has |
 //! |---|---|
 //! | `mod.rs` | [`matching()`], [`MatchIndex`] and its methods, and the token filters |
+//! | `data.rs` | A [`MatchIndex`] as data, with the `dynamic` feature |
 //! | `encrypt.rs` | The traits of [`encrypt`](crate::encrypt) for [`MatchIndex`]: its sink, what it stages, and its fold |
 //! | `query.rs` | A query of the match index, and the verifier of the rows that it finds |
 //! | `verifier.rs` | [`MatchVerifier`]: the check of a decrypted row that a query finds |
@@ -16,6 +17,8 @@
 //! | `tokenize.rs` | [`Tokenizer`]: how text is split into tokens |
 //! | `terms.rs` | The older match index: [`MatchOptions`], [`MatchConfig`], [`MatchTerms`], [`MatchQuery`], [`QueryTokens`], and the Bloom filter |
 
+#[cfg(feature = "dynamic")]
+mod data;
 mod encrypt;
 mod query;
 mod terms;
@@ -23,6 +26,8 @@ mod text;
 mod tokenize;
 mod verifier;
 
+#[cfg(feature = "dynamic")]
+pub(crate) use encrypt::MatchStaged;
 #[doc(hidden)]
 pub use encrypt::MatchText;
 pub(crate) use terms::match_limit;
@@ -91,7 +96,35 @@ pub fn matching() -> MatchIndex {
 ///
 /// The docs of [`matching()`] list the options and their defaults. The
 /// docs of [`index`](crate::index) say what the terms reveal.
+///
+/// Two match indexes are equal when they have the same options and the same
+/// prior. The order of the token filters changes no term, so it does not
+/// count.
+///
+/// # As data
+///
+/// With the `dynamic` feature, the index is read and written with serde. The
+/// data has one key for each method that sets an option. A missing key is
+/// the default of [`matching()`], and an option that has its default is not
+/// written.
+///
+/// | Key | Method | The data |
+/// |---|---|---|
+/// | `tokenizer` | [`with_tokenizer`](Self::with_tokenizer) | `"standard"`, or `{ "ngram": 4 }` |
+/// | `filters` | [`with_filter`](Self::with_filter), once for each | A list of `"downcase"` and `"short_words"` |
+/// | `bloom_filter` | [`with_bloom_filter`](Self::with_bloom_filter) | `{ "k": 6, "m": 2048 }` |
+/// | `expected_tokens` | [`with_expected_tokens`](Self::with_expected_tokens) | A number |
+///
+/// A key or a filter with another name is refused when the data is read. So
+/// is a null, and so are options that are not a map.
+/// Options that the index cannot use are refused when a value is encrypted,
+/// as for an index made in Rust.
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "dynamic",
+    derive(serde::Serialize),
+    serde(into = "data::MatchingData")
+)]
 pub struct MatchIndex {
     tokenizer: Tokenizer,
     /// The token filters, each one once, in the order that they were
@@ -198,6 +231,14 @@ impl MatchIndex {
     }
 }
 
+impl PartialEq for MatchIndex {
+    fn eq(&self, other: &Self) -> bool {
+        self.options() == other.options() && self.expected_tokens == other.expected_tokens
+    }
+}
+
+impl Eq for MatchIndex {}
+
 /// A token filter of the match index: a step that changes the tokens of
 /// text, or adds to them. [`downcase()`] and [`short_words()`] make one,
 /// and [`MatchIndex::with_filter`] adds it to an index.
@@ -205,6 +246,26 @@ impl MatchIndex {
 /// Only this crate makes a new filter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TokenFilter(Filter);
+
+/// The name of each filter in the data of a dynamic declaration: the name of
+/// the function that makes the filter.
+#[cfg(feature = "dynamic")]
+impl TokenFilter {
+    /// The name of this filter: `downcase` or `short_words`.
+    pub(crate) const fn name(self) -> &'static str {
+        match self.0 {
+            Filter::Downcase => "downcase",
+            Filter::ShortWords => "short_words",
+        }
+    }
+
+    /// The filter whose name is `name`.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        [downcase(), short_words()]
+            .into_iter()
+            .find(|filter| filter.name() == name)
+    }
+}
 
 /// The filter that a [`TokenFilter`] is. The enum is private, so only this
 /// crate adds one.
@@ -303,6 +364,27 @@ mod tests {
     }
 
     #[test]
+    fn is_equal_when_the_options_and_the_prior_are_equal() {
+        let index = matching()
+            .with_filter(downcase())
+            .with_filter(short_words());
+
+        assert_eq!(
+            index,
+            matching()
+                .with_filter(short_words())
+                .with_filter(downcase()),
+            "the order of the filters should not count"
+        );
+        assert_ne!(index, matching(), "the filters should count");
+        assert_ne!(
+            index,
+            index.clone().with_expected_tokens(20),
+            "the prior should count"
+        );
+    }
+
+    #[test]
     fn has_each_token_filter_once() {
         let index = matching()
             .with_filter(downcase())
@@ -313,6 +395,24 @@ mod tests {
             index.filters,
             vec![downcase(), short_words()],
             "a filter added twice should be in the list once"
+        );
+    }
+
+    #[cfg(feature = "dynamic")]
+    #[test]
+    fn each_token_filter_is_found_by_its_name() {
+        for (filter, name) in [(downcase(), "downcase"), (short_words(), "short_words")] {
+            assert_eq!(filter.name(), name, "the name of the function");
+            assert_eq!(
+                TokenFilter::named(name),
+                Some(filter),
+                "`{name}` should name its filter"
+            );
+        }
+        assert_eq!(
+            TokenFilter::named("upcase"),
+            None,
+            "another name should name no filter"
         );
     }
 

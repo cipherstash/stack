@@ -39,15 +39,17 @@ pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 #[cfg(feature = "dynamic")]
 pub(crate) use ciphertext::{CiphertextSink, CiphertextStaged};
 pub use equality::equality;
+#[cfg(feature = "dynamic")]
+pub(crate) use equality::EqualityStaged;
 pub use json::json_tree;
 #[doc(hidden)]
 pub use json::{DocumentText, DocumentValue};
 pub use json_query::JsonTreeQuery;
 #[doc(hidden)]
 pub use json_query::{JsonTreeOperator, JsonTreeQueryValue, PathText, QuerySink};
-#[cfg(feature = "dynamic")]
-pub(crate) use order::OrderScheme;
 pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
+#[cfg(feature = "dynamic")]
+pub(crate) use order::{order_value_types, OrderScheme, OrderStaged};
 #[doc(hidden)]
 pub use order::{OrderValueOf, QueryValueOf};
 pub use passthrough::{passthrough, Passthrough};

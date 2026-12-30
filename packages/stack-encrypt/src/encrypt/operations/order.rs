@@ -36,6 +36,18 @@ use crate::op::{
 };
 use crate::output::Term as _;
 use crate::target::{Encryption, Index, IndexSpec, Ope, Ore, OreBlock, WipeSource};
+#[cfg(feature = "rust_decimal")]
+use crate::value::Decimal;
+#[cfg(feature = "jiff")]
+use crate::value::{Date, Timestamp};
+#[cfg(feature = "dynamic")]
+use crate::{
+    dynamic::DynamicIndex,
+    encrypt::{
+        adapters::{plaintext_of_type_with, IndexStatedPlaintext},
+        StatedPlaintext,
+    },
+};
 use crate::{Encrypt, Error, KeysetCipher, Label, Orderable, Pending, StackCipherText};
 
 /// Derive the ORE term of a value of the type `T`: the order index [`Ore`],
@@ -149,7 +161,7 @@ pub struct OrderIndex<S, T> {
 
 impl<S, T> OrderIndex<S, T> {
     /// The order index of `scheme` over values of `T`.
-    fn new(scheme: S) -> Self {
+    pub(crate) fn new(scheme: S) -> Self {
         Self {
             scheme,
             value: PhantomData,
@@ -479,26 +491,64 @@ pub trait OrderValue:
     type Declared: OrderValue;
 }
 
+/// The one list of the types that an order index is declared over. It gives
+/// the list to the macro `$callback`.
+///
+/// Each entry is `Variant: type`. The variant is the name of the
+/// `ValueKind` of the type. An entry has the `cfg` of the feature that the
+/// type needs, if it needs one. The list names each type by its short name,
+/// so a module that uses the list imports the types.
+///
+/// These are written from the list:
+///
+/// - the impls of [`OrderValue`];
+/// - with the `dynamic` feature, the enum `OrderTerms`, and the match from a
+///   `ValueKind` to the type of an order index.
+///
+/// Bytes and a uuid are not in the list.
+macro_rules! order_value_types {
+    ($callback:ident) => {
+        $callback! {
+            Int16: i16,
+            UInt16: u16,
+            Int32: i32,
+            UInt32: u32,
+            Int64: i64,
+            UInt64: u64,
+            Int128: i128,
+            UInt128: u128,
+            Float32: f32,
+            Float64: f64,
+            String: String,
+            #[cfg(feature = "jiff")]
+            Date: Date,
+            #[cfg(feature = "jiff")]
+            Timestamp: Timestamp,
+            #[cfg(feature = "rust_decimal")]
+            Decimal: Decimal,
+        }
+    };
+}
+#[cfg(feature = "dynamic")]
+pub(crate) use order_value_types;
+
 /// Each type in the list is an [`OrderValue`]. The compiler checks the
 /// bounds of the trait for each one: the sink stages a scalar at its
 /// target, the target says what equal encodings mean, and the type has
-/// [`Zeroize`]. Bytes and a uuid are not in the list.
+/// [`Zeroize`].
 ///
 /// The list is written out, and not a blanket impl over [`Orderable`]. For
 /// a blanket impl, the compiler gives the message of a bound of the impl,
 /// such as `Orderable`, and not the message of this trait.
 macro_rules! order_values {
-    ($($value:ty),+ $(,)?) => {$(
+    ($($(#[$gate:meta])? $variant:ident: $value:ty),+ $(,)?) => {$(
+        $(#[$gate])?
         impl OrderValue for $value {
             type Declared = $value;
         }
     )+};
 }
-order_values!(i16, u16, i32, u32, i64, u64, i128, u128, f32, f64, String);
-#[cfg(feature = "jiff")]
-order_values!(crate::value::Date, crate::value::Timestamp);
-#[cfg(feature = "rust_decimal")]
-order_values!(crate::value::Decimal);
+order_value_types!(order_values);
 
 /// A value that an order index over `T` takes: a `T`, or a reference to
 /// one. An order index over `String` takes a `&str` too.
@@ -753,6 +803,11 @@ where
         self.scheme.spec()
     }
 
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic_index(&self) -> Option<DynamicIndex> {
+        DynamicIndex::order(&self.scheme.spec(), T::KIND)
+    }
+
     /// As [`fold_encrypt`](EncryptFold::fold_encrypt), but a query of a
     /// null is refused with [`TermError::NoOrderTerm`]. No query takes a
     /// null: a query of an order index takes no `Option`.
@@ -867,6 +922,21 @@ where
     T: OrderValue,
 {
     type Plaintext = Option<T>;
+}
+
+/// Each type that an order index over `T` has an impl of [`IndexPlaintext`]
+/// for.
+#[cfg(feature = "dynamic")]
+impl<S, T> IndexStatedPlaintext for OrderIndex<S, T>
+where
+    S: OrderScheme,
+    T: OrderValue,
+{
+    fn plaintext_with(stated: StatedPlaintext) -> Option<StatedPlaintext> {
+        plaintext_of_type_with::<Self, Unstated>(stated)
+            .or_else(|| plaintext_of_type_with::<Self, T>(stated))
+            .or_else(|| plaintext_of_type_with::<Self, Option<T>>(stated))
+    }
 }
 
 /// An order index over `T` takes a value of `T`, or a reference to one,

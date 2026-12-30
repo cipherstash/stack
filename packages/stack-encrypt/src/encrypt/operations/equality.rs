@@ -22,6 +22,11 @@ use crate::encrypt::{
 use crate::field_reference::QueryInput;
 use crate::index::{equality_of_normalized, EqualityTerm, TermError};
 use crate::target::{Equality, IndexSpec};
+#[cfg(feature = "dynamic")]
+use crate::{
+    dynamic::DynamicIndex,
+    encrypt::{adapters::IndexStatedPlaintext, StatedPlaintext},
+};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Derive the equality term of the value: the equality index, as a
@@ -224,6 +229,14 @@ impl<PLAINTEXT: StatedKind> IndexPlaintext<PLAINTEXT> for Equality {
     type Plaintext = PLAINTEXT;
 }
 
+/// The one impl of [`IndexPlaintext`] takes every plaintext unchanged.
+#[cfg(feature = "dynamic")]
+impl IndexStatedPlaintext for Equality {
+    fn plaintext_with(stated: StatedPlaintext) -> Option<StatedPlaintext> {
+        Some(stated)
+    }
+}
+
 /// The equality index takes one scalar, or an `Option` of one, under every
 /// plaintext.
 impl<VALUE: ScalarOrNull, PLAINTEXT> PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> for Equality {}
@@ -236,6 +249,11 @@ impl IndexDeclaration for Equality {
 
     fn spec(&self) -> IndexSpec {
         IndexSpec::Equality
+    }
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic_index(&self) -> Option<DynamicIndex> {
+        Some(DynamicIndex::Equality)
     }
 
     /// The walk has refused every value that the index refuses. So the

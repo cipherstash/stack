@@ -1083,9 +1083,52 @@ impl<T> AnswersEachOperator for T where
 /// A term's answer to an operator, as a type: [`Yes`] or [`No`].
 pub trait Answer: answer_sealed::Sealed {}
 mod answer_sealed {
-    pub trait Sealed {}
-    impl Sealed for super::Yes {}
-    impl Sealed for super::No {}
+    pub trait Sealed {
+        /// The answer as a value: whether the term answers the operator.
+        #[cfg(feature = "dynamic")]
+        const ANSWERS: bool;
+    }
+    impl Sealed for super::Yes {
+        #[cfg(feature = "dynamic")]
+        const ANSWERS: bool = true;
+    }
+    impl Sealed for super::No {
+        #[cfg(feature = "dynamic")]
+        const ANSWERS: bool = false;
+    }
+}
+
+/// The operators that `INDEX` answers, from its [`OperatorAnswer`] for each
+/// operator that the indexes of a field take.
+///
+/// The indexes of a dynamic declaration are known only when the code runs.
+/// So the data is checked with these lists. The compiler checks a static
+/// declaration with the same answers, as types.
+#[cfg(feature = "dynamic")]
+pub(crate) fn operators_answered_by<INDEX>() -> Vec<Op>
+where
+    INDEX: AnswersEachOperator,
+{
+    fn answers<INDEX, OPERATOR>() -> bool
+    where
+        INDEX: OperatorAnswer<OPERATOR>,
+        OPERATOR: Operator,
+    {
+        <INDEX::Answer as answer_sealed::Sealed>::ANSWERS
+    }
+
+    [
+        (Op::Eq, answers::<INDEX, Eq>()),
+        (Op::Lt, answers::<INDEX, Lt>()),
+        (Op::Lte, answers::<INDEX, Lte>()),
+        (Op::Gt, answers::<INDEX, Gt>()),
+        (Op::Gte, answers::<INDEX, Gte>()),
+        (Op::Between, answers::<INDEX, Between>()),
+        (Op::Matches, answers::<INDEX, Matches>()),
+    ]
+    .into_iter()
+    .filter_map(|(operator, answers)| answers.then_some(operator))
+    .collect()
 }
 
 /// The term answers the operator ([`OperatorAnswer`]).
@@ -1444,6 +1487,35 @@ mod tests {
             each::<OreBlock, OreBlockTerm<u32>>(OreBlock::OPERATORS, PhantomData),
             none,
             "the block ORE index should answer the operators it declares, and no other"
+        );
+    }
+
+    #[cfg(feature = "dynamic")]
+    #[test]
+    fn the_operators_answered_by_an_index_are_its_yes_answers() {
+        use crate::encrypt::{MatchIndex, OrderIndex};
+
+        const ORDERINGS: [Op; 5] = [Op::Lt, Op::Lte, Op::Gt, Op::Gte, Op::Between];
+
+        assert_eq!(
+            operators_answered_by::<Equality>(),
+            [Op::Eq],
+            "the equality index should answer `eq` alone"
+        );
+        assert_eq!(
+            operators_answered_by::<MatchIndex>(),
+            [Op::Matches],
+            "the match index should answer `matches` alone"
+        );
+        assert_eq!(
+            operators_answered_by::<OrderIndex<Ore, String>>(),
+            ORDERINGS,
+            "an order index over text should answer the orderings alone"
+        );
+        assert_eq!(
+            operators_answered_by::<OrderIndex<Ore, u32>>(),
+            [Op::Eq].into_iter().chain(ORDERINGS).collect::<Vec<_>>(),
+            "an order index over a number should answer `eq` and the orderings"
         );
     }
 

@@ -115,7 +115,9 @@ mod tests {
 
     use super::*;
     use crate::context::{given, label, SegmentError, TenantId, UniqueId};
-    use crate::encrypt::{ciphertext, equality, json_tree, ore, passthrough};
+    use crate::encrypt::{
+        ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
+    };
     use crate::{segment, ContextPiece, NonEmpty};
 
     mod given_a_declaration_in_rust {
@@ -219,13 +221,7 @@ mod tests {
             );
         }
 
-        // An index has no form as data yet. These tests check what that
-        // form must give: the declaration has data, and its JSON reads back
-        // as the same data. Until then, the tests of the refusal below
-        // check the behaviour of today.
-
         #[test]
-        #[ignore = "an index has no form as data yet"]
         fn is_written_and_read_back_with_an_index() {
             let in_rust = ciphertext()
                 .index(equality())
@@ -236,7 +232,6 @@ mod tests {
         }
 
         #[test]
-        #[ignore = "an order index has no form as data yet"]
         fn is_written_and_read_back_with_an_order_index() {
             let in_rust = ciphertext()
                 .index(ore::<u32>())
@@ -244,6 +239,70 @@ mod tests {
                 .path(segment!("age"));
 
             assert_written_and_read_back(in_rust);
+        }
+
+        #[test]
+        fn is_written_with_each_index_in_the_order_of_the_calls() {
+            let in_rust = ciphertext()
+                .of::<Option<String>>()
+                .index(ope::<String>())
+                .index(
+                    matching()
+                        .with_filter(downcase())
+                        .with_bloom_filter(6, 2048)
+                        .with_expected_tokens(20),
+                )
+                .index(equality())
+                .path(segment!("users"))
+                .partition(TenantId(42u64))
+                .bind(UniqueId(9u64));
+
+            assert_eq!(
+                serde_json::to_value(&in_rust).ok(),
+                Some(json!({ "ciphertext": {
+                    "path": ["users"],
+                    "partition": { "tenant_id": 42 },
+                    "bind": { "unique_id": 9 },
+                    "plaintext": { "kind": "string", "nullable": true },
+                    "index": [
+                        { "ope": "string" },
+                        { "matching": {
+                            "filters": ["downcase"],
+                            "bloom_filter": { "k": 6, "m": 2048 },
+                            "expected_tokens": 20,
+                        } },
+                        "equality",
+                    ],
+                } })),
+                "the data should have each index, with its kind and its options"
+            );
+            assert_written_and_read_back(in_rust);
+        }
+
+        #[test]
+        fn is_written_with_an_order_index_of_each_scheme() {
+            fn index<D>(in_rust: D) -> Option<serde_json::Value>
+            where
+                D: Declaration + Serialize,
+            {
+                let data = serde_json::to_value(in_rust).ok()?;
+                Some(data["ciphertext"]["index"].clone())
+            }
+            let age = segment!("age");
+
+            assert_eq!(
+                [
+                    index(ciphertext().index(ore::<u32>()).path(age)),
+                    index(ciphertext().index(ope::<i64>()).path(age)),
+                    index(ciphertext().index(ore_block::<f64>()).path(age)),
+                ],
+                [
+                    Some(json!([{ "ore": "uint32" }])),
+                    Some(json!([{ "ope": "int64" }])),
+                    Some(json!([{ "ore_block": "float64" }])),
+                ],
+                "each scheme should be written under its name, with its own kind"
+            );
         }
 
         #[test]
@@ -396,50 +455,15 @@ mod tests {
             );
         }
 
-        // The refusal is the behaviour until an index has a form as data.
-        // `is_written_and_read_back_with_an_index` is the test of that form.
         #[test]
-        fn says_that_an_index_has_none_yet() {
-            let in_rust = ciphertext()
-                .index(equality())
-                .path(segment!("users"))
-                .path(segment!("email"));
+        fn says_that_the_term_of_an_index_alone_has_none() {
+            let in_rust = equality().path(segment!("users"));
 
             let refused = DynamicDeclaration::from_declaration(in_rust).err();
-            let as_json = serde_json::to_string(&in_rust).err().map(|e| e.to_string());
 
             assert!(
                 matches!(refused, Some(NotDynamic::Kind)),
                 "expected `NotDynamic::Kind`, got: {refused:?}"
-            );
-            assert_eq!(
-                as_json.as_deref(),
-                Some("this kind of declaration has no form as data yet"),
-                "the declaration with an index should not be written as JSON"
-            );
-        }
-
-        // The refusal is the behaviour until an order index has a form as
-        // data. `is_written_and_read_back_with_an_order_index` is the test
-        // of that form.
-        #[test]
-        fn says_that_an_order_index_has_none_yet() {
-            let in_rust = ciphertext()
-                .index(ore::<u32>())
-                .path(segment!("users"))
-                .path(segment!("age"));
-
-            let refused = DynamicDeclaration::from_declaration(in_rust).err();
-            let as_json = serde_json::to_string(&in_rust).err().map(|e| e.to_string());
-
-            assert!(
-                matches!(refused, Some(NotDynamic::Kind)),
-                "expected `NotDynamic::Kind`, got: {refused:?}"
-            );
-            assert_eq!(
-                as_json.as_deref(),
-                Some("this kind of declaration has no form as data yet"),
-                "the declaration with an order index should not be written as JSON"
             );
         }
 

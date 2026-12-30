@@ -1495,3 +1495,398 @@ mod given_a_visitor_that_writes_json {
         );
     }
 }
+
+/// A dynamic declaration with indexes, read from JSON as a language SDK
+/// sends it.
+mod given_data_with_indexes {
+    use super::*;
+    use serde_json::json;
+    use stack_encrypt::dynamic::{DynamicTerm, OrderTerms};
+    use stack_encrypt::encrypt::{downcase, ope, short_words};
+    use stack_encrypt::index::{TermError, Tokenizer};
+    use stack_encrypt::output::{HCons, HNil};
+
+    fn read(data: serde_json::Value) -> Result<DynamicDeclaration, String> {
+        serde_json::from_value(data).map_err(|refused| refused.to_string())
+    }
+
+    /// The data of a ciphertext of `kind` with the list `index`, under the
+    /// path `name`, the tenant 42, and the unique ID 9.
+    fn name_data(kind: serde_json::Value, index: serde_json::Value) -> DynamicDeclaration {
+        read(json!({ "ciphertext": {
+            "path": { "label": ["name"] },
+            "partition": { "label": { "tenant_id": 42 } },
+            "bind": { "unique_id": 9 },
+            "plaintext": kind,
+            "index": index,
+        } }))
+        .expect("the data should be read")
+    }
+
+    /// The typed output of the static declaration `$with_indexes` under the
+    /// context of `name_data`.
+    macro_rules! typed_in_rust {
+        ($with_indexes:expr, $value:expr, $keyset:expr) => {
+            $with_indexes
+                .path(label(segment!("name")))
+                .partition(label(TenantId(42u64)))
+                .bind(UniqueId(9u64))
+                .encrypt($value, $keyset)
+                .typed()
+                .await
+                .expect("the static declaration should seal the value")
+        };
+    }
+
+    /// The terms of the one value of `output`.
+    fn terms(output: DynamicOutput) -> Vec<DynamicTerm> {
+        match output {
+            Tree::Value(value) => value.into_parts().2,
+            other => panic!("the output of one value should be a `Tree::Value`, got: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn one_visitor_writes_the_same_value_from_the_data_and_from_rust() {
+        let (cipher, sent) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let string = json!({ "kind": "string" });
+
+        let data: DynamicOutput = name_data(
+            string.clone(),
+            json!(["equality", { "ore": "string" }, "matching"]),
+        )
+        .encrypt("Ada", &keyset)
+        .typed()
+        .await
+        .expect("the data should seal the value");
+        let reversed: DynamicOutput =
+            name_data(string, json!(["matching", { "ope": "string" }, "equality"]))
+                .encrypt("Ada", &keyset)
+                .typed()
+                .await
+                .expect("the data should seal the value");
+        let typed = typed_in_rust!(
+            ciphertext()
+                .of::<String>()
+                .index(equality())
+                .index(ore::<String>())
+                .index(matching()),
+            "Ada",
+            &keyset
+        );
+        let typed_reversed = typed_in_rust!(
+            ciphertext()
+                .of::<String>()
+                .index(matching())
+                .index(ope::<String>())
+                .index(equality()),
+            "Ada",
+            &keyset
+        );
+
+        let written = data
+            .read(Written::without_sealed_bytes())
+            .expect("the visitor should read the data");
+        assert!(
+            written[0].starts_with("sealed at name tenant_id=2a EqualityTerm=")
+                && written[0].contains(" OreTerm<String>=")
+                && written[0].contains(" MatchTerms=["),
+            "the visitor should be given each term as its real type, got: {written:?}"
+        );
+        assert_eq!(
+            Ok(written),
+            typed.read(Written::without_sealed_bytes()),
+            "each term should be the term of the static declaration, in the order of the data"
+        );
+        assert_eq!(
+            reversed.read(Written::without_sealed_bytes()),
+            typed_reversed.read(Written::without_sealed_bytes()),
+            "another order of the data should give that order of the terms"
+        );
+        let descriptors = sent.lock().expect("the lock").generated();
+        assert!(
+            descriptors.len() == 4 && descriptors.iter().all(|sent| *sent == descriptors[0]),
+            "an index should request no data key of its own, got: {descriptors:?}"
+        );
+    }
+
+    /// For each kind, the order term of each scheme from the data and from
+    /// the static declaration of the same index.
+    macro_rules! each_order_kind {
+        ($keyset:expr, $($variant:ident $name:literal $ty:ty: $value:expr, $other:expr;)*) => {$(
+            let kind = json!({ "kind": $name });
+            // CLLW terms are deterministic, so the visitor writes the same
+            // bytes.
+            let from_data = [
+                name_data(kind.clone(), json!([{ "ore": $name }])),
+                name_data(kind.clone(), json!([{ "ope": $name }])),
+            ];
+            let mut written = Vec::new();
+            for data in from_data {
+                let output: DynamicOutput = data
+                    .encrypt($value, $keyset)
+                    .typed()
+                    .await
+                    .expect("the data should seal the value");
+                written.push(output.read(Written::without_sealed_bytes()));
+            }
+            let of_ore =
+                typed_in_rust!(ciphertext().of::<$ty>().index(ore::<$ty>()), $value, $keyset);
+            let of_ope =
+                typed_in_rust!(ciphertext().of::<$ty>().index(ope::<$ty>()), $value, $keyset);
+            assert_eq!(
+                written,
+                [
+                    of_ore.read(Written::without_sealed_bytes()),
+                    of_ope.read(Written::without_sealed_bytes()),
+                ],
+                "the ORE and OPE terms over {} should be the terms of the static declaration",
+                $name
+            );
+
+            // Two block ORE terms of one value have other bytes, so the
+            // scheme compares them.
+            let output: DynamicOutput = name_data(kind, json!([{ "ore_block": $name }]))
+                .encrypt($value, $keyset)
+                .typed()
+                .await
+                .expect("the data should seal the value");
+            let of_data = match terms(output).pop() {
+                Some(DynamicTerm::OreBlock(OrderTerms::$variant(term))) => term,
+                other => panic!("expected a block ORE term over {}, got: {other:?}", $name),
+            };
+            let (_, _, HCons(same, HNil), _) =
+                typed_in_rust!(ciphertext().of::<$ty>().index(ore_block::<$ty>()), $value, $keyset)
+                    .into_parts();
+            let (_, _, HCons(other, HNil), _) =
+                typed_in_rust!(ciphertext().of::<$ty>().index(ore_block::<$ty>()), $other, $keyset)
+                    .into_parts();
+            assert!(
+                of_data == same && of_data != other,
+                "the block ORE term over {} should equal the term of the same value alone",
+                $name
+            );
+        )*};
+    }
+
+    #[tokio::test]
+    async fn each_order_index_derives_the_term_of_the_static_index_over_its_kind() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let date = |day| Date::new(jiff::civil::date(2026, 12, day));
+        let timestamp = |second| {
+            Timestamp::new(jiff::Timestamp::new(second, 5).expect("in range")).expect("in range")
+        };
+        let decimal = |cents| Decimal::new(rust_decimal::Decimal::new(cents, 2));
+
+        each_order_kind!(
+            &keyset,
+            Int16 "int16" i16: -7i16, 7i16;
+            UInt16 "uint16" u16: 7u16, 8u16;
+            Int32 "int32" i32: -7i32, 7i32;
+            UInt32 "uint32" u32: 7u32, 8u32;
+            Int64 "int64" i64: -7i64, 7i64;
+            UInt64 "uint64" u64: 7u64, 8u64;
+            Int128 "int128" i128: -7i128, 7i128;
+            UInt128 "uint128" u128: 7u128, 8u128;
+            Float32 "float32" f32: 1.5f32, 2.5f32;
+            Float64 "float64" f64: 1.5f64, 2.5f64;
+            String "string" String: "Ada", "Bob";
+            Date "date" Date: date(27), date(28);
+            Timestamp "timestamp" Timestamp: timestamp(1), timestamp(2);
+            Decimal "decimal" Decimal: decimal(12_345), decimal(12_346);
+        );
+    }
+
+    #[tokio::test]
+    async fn a_match_index_has_the_options_of_the_data() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let data: DynamicOutput = name_data(
+            json!({ "kind": "string" }),
+            json!([{ "matching": {
+                "tokenizer": { "ngram": 4 },
+                "filters": ["downcase", "short_words"],
+                "bloom_filter": { "k": 6, "m": 2048 },
+            } }]),
+        )
+        .encrypt("Ada Ng", &keyset)
+        .typed()
+        .await
+        .expect("the data should seal the value");
+        let typed = typed_in_rust!(
+            ciphertext().of::<String>().index(
+                matching()
+                    .with_tokenizer(Tokenizer::Ngram { length: 4 })
+                    .with_filter(downcase())
+                    .with_filter(short_words())
+                    .with_bloom_filter(6, 2048)
+            ),
+            "Ada Ng",
+            &keyset
+        );
+        let default = typed_in_rust!(
+            ciphertext().of::<String>().index(matching()),
+            "Ada Ng",
+            &keyset
+        );
+
+        let written = data.read(Written::without_sealed_bytes());
+        assert_eq!(
+            written,
+            typed.read(Written::without_sealed_bytes()),
+            "the terms should be cut under the options of the data"
+        );
+        assert_ne!(
+            written,
+            default.read(Written::without_sealed_bytes()),
+            "the terms should not be cut under the default options"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_null_has_an_equality_term_alone_as_in_rust() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let data: DynamicOutput = name_data(
+            json!({ "kind": "string", "nullable": true }),
+            json!([{ "ore": "string" }, "equality", "matching"]),
+        )
+        .encrypt(None::<String>, &keyset)
+        .typed()
+        .await
+        .expect("the data should seal the null");
+        let typed = typed_in_rust!(
+            ciphertext()
+                .of::<Option<String>>()
+                .index(ore::<String>())
+                .index(equality())
+                .index(matching()),
+            None::<String>,
+            &keyset
+        );
+
+        assert_eq!(
+            data.clone().read(Written::without_sealed_bytes()),
+            typed.read(Written::without_sealed_bytes()),
+            "one visitor should write the same null from both"
+        );
+        assert!(
+            matches!(terms(data)[..], [DynamicTerm::Equality(_)]),
+            "a null should have no order term and no match terms"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_data_opens_its_own_output_with_its_terms_and_without_them() {
+        let (cipher, _) = recording_cipher().await;
+        let data = || {
+            name_data(
+                json!({ "kind": "string" }),
+                json!(["equality", { "ore_block": "string" }]),
+            )
+        };
+        let output: DynamicOutput = data()
+            .encrypt("Ada", &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the data should seal the value");
+        let Tree::Value(value) = output.clone() else {
+            panic!("the output of one value should be a `Tree::Value`");
+        };
+        let (sealed, path, _, labels) = value.into_parts();
+        let without_terms = Tree::Value(DynamicEncrypted::from_parts(
+            sealed,
+            path,
+            Vec::new(),
+            labels,
+        ));
+
+        for stored in [output, without_terms] {
+            let opened: String = data()
+                .decrypt_typed(stored, &cipher)
+                .await
+                .expect("the data should open the value");
+
+            assert_eq!(
+                opened, "Ada",
+                "a term should not change how the value opens"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn refuses_options_that_the_index_cannot_use_as_rust_does() {
+        let (cipher, sent) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        fn cause<T>(result: Result<T, Error>) -> Option<TermError> {
+            match result {
+                Err(Error::Input(refusal)) => match *refusal {
+                    stack_encrypt::error::refusal::Error::IndexRefused { cause, .. } => Some(cause),
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+
+        let of_data = name_data(
+            json!({ "kind": "string" }),
+            json!([{ "matching": { "bloom_filter": { "k": 3, "m": 100 } } }]),
+        )
+        .encrypt("Ada", &keyset)
+        .typed()
+        .await;
+        let of_rust = ciphertext()
+            .of::<String>()
+            .index(matching().with_bloom_filter(3, 100))
+            .path(segment!("name"))
+            .encrypt("Ada", &keyset)
+            .typed()
+            .await;
+
+        let (of_data, of_rust) = (cause(of_data), cause(of_rust));
+        assert!(
+            matches!(of_data, Some(TermError::InvalidOptions(_)))
+                && format!("{of_data:?}") == format!("{of_rust:?}"),
+            "both should refuse the options, got: {of_data:?} and {of_rust:?}"
+        );
+        assert_eq!(key_requests(&sent), 0, "no key should be requested");
+    }
+
+    /// Each of these does not compile on a static declaration.
+    #[test]
+    fn refuses_what_a_static_declaration_refuses_when_the_data_is_read() {
+        let refused = |plaintext: serde_json::Value, index: serde_json::Value| {
+            let mut data = json!({ "path": ["age"], "index": index });
+            if !plaintext.is_null() {
+                data["plaintext"] = plaintext;
+            }
+            read(json!({ "ciphertext": data })).err()
+        };
+        let none = || json!(null);
+
+        assert_eq!(
+            [
+                refused(none(), json!(["equality", "equality"])),
+                refused(none(), json!([{ "ore": "string" }, { "ope": "string" }])),
+                refused(none(), json!(["equality", { "ore": "uint32" }])),
+                refused(none(), json!(["matching", { "matching": {} }])),
+                refused(none(), json!([{ "ore": "bool" }])),
+                refused(json!({ "kind": "string" }), json!([{ "ore": "uint32" }])),
+                refused(json!({ "kind": "uint32" }), json!(["matching"])),
+            ],
+            [
+                "the indexes `equality` and `equality` both answer the operator `eq`",
+                "the indexes `ore` and `ope` both answer the operator `lt`",
+                "the indexes `equality` and `ore` both answer the operator `eq`",
+                "the indexes `matching` and `matching` both answer the operator `matches`",
+                "an order index is not declared over `bool`",
+                "the index `ore` does not take the plaintext `string`",
+                "the index `matching` does not take the plaintext `uint32`",
+            ]
+            .map(|message| Some(message.to_owned())),
+            "each should be refused when the data is read, with its reason"
+        );
+    }
+}

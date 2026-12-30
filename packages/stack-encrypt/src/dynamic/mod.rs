@@ -129,6 +129,7 @@ pub mod value;
 /// the engine through this module.
 pub use crate::index::json::JsonPlaintext;
 pub use context::{borrowed, context};
+pub(crate) use declaration::DynamicIndex;
 #[doc(hidden)]
 pub use declaration::LabelForm;
 pub use declaration::{DynamicCiphertext, DynamicDeclaration, DynamicValue, NotDynamic, PathError};
@@ -146,6 +147,7 @@ pub use recipher_aead::plaintext::{ParseValueKindError, ValueKind};
 pub use record::planned::{DynamicQuery, FieldHandle, Planned, QueryPlan, QueryValue};
 pub use record::{FieldPlan, NullMode, Output, Plan};
 pub use target::{NoTargets, TargetDescriptor, TargetError, TargetOptions, TargetResolver};
+pub(crate) use term::TokenizerWire;
 pub use term::{term, TermBytes};
 pub use typed_output::{DynamicEncrypted, DynamicLabel, DynamicOutput, DynamicTerm, OrderTerms};
 

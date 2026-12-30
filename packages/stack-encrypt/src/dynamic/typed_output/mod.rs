@@ -15,7 +15,9 @@
 //!   states.
 //! - Each term is a [`DynamicTerm`], with one variant for each kind. A
 //!   visitor is given the real type of the term, such as `EqualityTerm` or
-//!   `OreTerm<String>`.
+//!   `OreTerm<String>`. The terms are in the order of the indexes in the
+//!   data. A null has no order term and no match terms, so the list has none
+//!   for it.
 //! - Each label is a [`DynamicLabel`]. A visitor is given a
 //!   `TenantId<DynamicValue>` or a `UniqueId<DynamicValue>`, with the key
 //!   of its kind. The value of the label serializes as the value of the

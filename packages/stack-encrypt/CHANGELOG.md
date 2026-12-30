@@ -425,10 +425,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The view of a call (`Pending::context`) shows the context of a term
     beside the context of the ciphertext that it is stored with.
   - The match index and the JSON tree are not declarations yet. The order
-    indexes are: see the next entry. A declaration with an index has no
-    form as data yet:
-    `DynamicDeclaration::from_declaration` refuses it with
-    `NotDynamic::Kind`.
+    indexes are: see the next entry.
   - `Declaration::zip`, with `encrypt::Zip` and `encrypt::ZipDeclaration`,
     is removed. The method was added after the last release, so no
     released code used it. A term joins a ciphertext with `index(..)`, and
@@ -491,9 +488,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     implement `Encrypt`: `Self: Encrypts<V>` is the bound. That is what
     lets a query take a pair. A record still refuses its fields before
     its sink takes the value: `Encrypts::stage` gives that refusal now.
-  - A declaration with an order index has no form as data yet:
-    `DynamicDeclaration::from_declaration` refuses it with
-    `NotDynamic::Kind`.
 
 - **A declaration takes the match index: `matching()` (#2160).** A
   search of text could not find a value that a declaration encrypted.
@@ -546,9 +540,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     when it is dropped.
   - Decryption does not read the terms. A stored value with no terms
     decrypts.
-  - A declaration with the match index has no form as data yet:
-    `DynamicDeclaration::from_declaration` refuses it with
-    `NotDynamic::Kind`.
 
 - **A declaration encrypts and decrypts a JSON document: `json_tree`
   (#2162).** A declaration could not seal a document as the JSON tree, so
@@ -992,6 +983,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `output::AsValueKind` is re-exported from `recipher-aead`. It names
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
+
+- **A dynamic ciphertext has indexes (#2197).** With the `dynamic`
+  feature, the data of a ciphertext takes the key `index`: a list of the
+  indexes that a static declaration adds with `index(..)`.
+  - Each index has the name of its function: `"equality"`, `"matching"`,
+    `{ "ore": "uint32" }`, `{ "ope": "string" }`, or
+    `{ "ore_block": "date" }`. An order index names its own kind. It does
+    not take the kind from `plaintext`.
+  - `"matching"` alone is `matching()`, with no token filter. The options
+    have the names of the methods:
+    `{ "matching": { "tokenizer": { "ngram": 4 }, "filters": ["downcase", "short_words"], "bloom_filter": { "k": 6, "m": 2048 }, "expected_tokens": 20 } }`.
+  - `MatchIndex` implements `Serialize` and `Deserialize` with those keys,
+    with the `dynamic` feature. It implements `PartialEq` and `Eq` without
+    that feature too. The order of the token filters does not count.
+  - Each term is the term of the static declaration with that index. A
+    typed output has a `dynamic::DynamicTerm` for each index, in the order
+    of the data. A null has no order term and no match terms, so the list
+    has none for it.
+  - The rules that the compiler checks on a static declaration are checked
+    when the data is read. Two indexes that answer one operator, an order
+    index over a kind such as `bool`, and an index that does not take the
+    stated plaintext are refused.
+  - `DynamicDeclaration::from_declaration` writes the indexes of a static
+    ciphertext. It refused such a declaration with `NotDynamic::Kind`
+    before.
 
 - **A dynamic declaration returns the typed output (#2210).** These items
   are in the `dynamic` feature.
