@@ -250,6 +250,83 @@ impl<K> KeysetCipher<'_, K> {
     /// `bind(UniqueId<u64> = field(id))`. A field alone takes that value
     /// from the caller. The field alone has no other field to read it from.
     ///
+    /// Here an UPDATE of one column encrypts the email of the user 7 alone.
+    /// The email has the path, the tenant, and the bind that it has in the
+    /// whole record. So it opens as the email of the stored record of the
+    /// user 7.
+    ///
+    /// ```
+    /// use stack_encrypt::context::{TenantId, UniqueId};
+    /// use stack_encrypt::index::EqualityTerm;
+    /// use stack_encrypt::output::stored::TranscodeError;
+    /// use stack_encrypt::output::Path;
+    /// use stack_encrypt::target::EncryptTarget;
+    /// use stack_encrypt::{Decrypt, Encrypt, SealedValue, StackCipher};
+    ///
+    /// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+    /// struct User {
+    ///     id: u64,
+    ///     email: String,
+    /// }
+    ///
+    /// /// An email as a field of a record stores it.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(plaintext = String, error = TranscodeError)]
+    /// struct Email {
+    ///     #[stash(default = Self::VERSION)]
+    ///     version: u8,
+    ///     path: Path,
+    ///     sealed: SealedValue,
+    ///     tenant: TenantId<u64>,
+    ///     hash: EqualityTerm,
+    /// }
+    ///
+    /// impl Email {
+    ///     /// The version of each stored email.
+    ///     const VERSION: u8 = 1;
+    /// }
+    ///
+    /// /// A user as a stored record of `users`. The caller gives the tenant.
+    /// /// Each field is bound to the ID of the user, read from the field `id`.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+    /// #[stash(bind(UniqueId<u64> = field(id)))]
+    /// struct EncryptedUser {
+    ///     #[stash(passthrough)]
+    ///     id: u64,
+    ///     email: Email,
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let email: Email = cipher
+    ///     .default_keyset()
+    ///     .encrypt_with(EncryptedUser::EMAIL, String::from("ada@ada.org"))
+    ///     .with_partition(TenantId(42u64))
+    ///     .with_bind(UniqueId(7u64))
+    ///     .await?;
+    ///
+    /// let segments: Vec<&str> = email.path.segments().iter().map(|s| s.as_str()).collect();
+    /// assert_eq!(segments, ["users", "email"], "the email should store its whole path");
+    /// assert_eq!(email.tenant, TenantId(42), "the email should store the tenant");
+    ///
+    /// // Later, the program reads the stored record of the user 7.
+    /// let stored = EncryptedUser { id: 7, email };
+    /// let user: User = cipher
+    ///     .decrypt_stored(stored)
+    ///     .expect(TenantId(42u64))
+    ///     .await?;
+    /// assert_eq!(user.email, "ada@ada.org", "the record should open to the new email");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
     /// # Errors
     ///
     /// The awaited call resolves to the errors of

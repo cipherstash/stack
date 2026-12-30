@@ -1543,6 +1543,144 @@ On a stored record, the refusal of a fixed value that is not an integer
 names `= field(name)` too. So does the refusal of the grammar of the older
 derive.
 
+### One field alone
+
+The derive writes a field reference for each encrypted field of a stored
+record. It is a constant of the record, with the name of the field in
+capitals and the visibility of the field. `EncryptedUser::EMAIL` is the
+field `email`. A passthrough field has no field reference.
+
+A field reference is the first argument of `encrypt_with` and
+`decrypt_with`. These calls encrypt and decrypt one field alone, as an
+`UPDATE` of one column does. The field has the path, the partition, and
+the bind that it has in the whole record. So a value encrypted alone
+opens as that field of the whole record, and a field of the whole record
+opens alone. `query::<Op>()` gives the query of the field.
+
+```rust
+use stack_encrypt::context::{TenantId, UniqueId};
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::stored::TranscodeError;
+use stack_encrypt::output::Path;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::{Decrypt, Encrypt, SealedValue, StackCipher};
+
+#[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+struct User {
+    id: u64,
+    email: String,
+}
+
+/// An email as a field of a record stores it.
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct Email {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    path: Path,
+    sealed: SealedValue,
+    tenant: TenantId<u64>,
+    hash: EqualityTerm,
+}
+
+impl Email {
+    /// The version of each stored email.
+    const VERSION: u8 = 1;
+}
+
+/// A user as a stored record of `users`. The caller gives the tenant.
+/// Each field is bound to the ID of the user, read from the field `id`.
+#[derive(EncryptTarget)]
+#[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+#[stash(bind(UniqueId<u64> = field(id)))]
+struct EncryptedUser {
+    #[stash(passthrough)]
+    id: u64,
+    email: Email,
+}
+
+# tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+// `with_detected_credentials` reads the credentials from the environment,
+// or from the profile that `npx stash auth login` writes.
+# async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+let cipher = StackCipher::with_detected_credentials().await?;
+# drop(cipher); Ok(()) }
+# let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+// An UPDATE of the email of the user 7.
+let email: Email = cipher
+    .default_keyset()
+    .encrypt_with(EncryptedUser::EMAIL, String::from("ada@ada.org"))
+    .with_partition(TenantId(42u64))
+    .with_bind(UniqueId(7u64))
+    .await?;
+
+// The new email opens alone, and as the email of the user 7.
+let stored = EncryptedUser { id: 7, email };
+let user: User = cipher
+    .decrypt_stored(stored)
+    .expect(TenantId(42u64))
+    .await?;
+assert_eq!(user.email, "ada@ada.org", "the record should open to the new email");
+# Ok::<(), stack_encrypt::Error>(())
+# }).unwrap();
+```
+
+The `let` names the stored type, such as `Email`, or an EQL type such as
+`TextEq`. A field alone takes from the caller each value that the record
+takes from the caller. It also takes from the caller each value that the
+record reads from a field. A field alone has no other field to read it
+from.
+
+| The record has | `encrypt_with` takes | `decrypt_with` takes |
+|---|---|---|
+| `partition(label, TenantId<u64>)` | `with_partition(..)` | `expect(..)` |
+| `partition(TenantId<u64>)` | `with_partition(..)` | `with_partition(..)` |
+| `partition(TenantId<u64> = 7)` | nothing | nothing |
+| `bind(UniqueId<u64>)` | `with_bind(..)` | `with_bind(..)` |
+| `bind(UniqueId<u64> = field(id))` | `with_bind(..)` | `with_bind(..)` |
+| `bind(label, UniqueId<u64> = field(id))` | `with_bind(..)` | `expect(..)` |
+
+A call that lacks one does not compile. The error names the value and
+the method that gives it: "the call lacks a partition of the type
+`TenantId<u64>`: give it with `.with_partition(..)`". A label that
+differs from the value in `expect(..)` is refused with
+`Error::ContextMismatch`, before any key request. A value that is not a label is checked only by the key. So
+an unlabelled partition of another tenant fails as `Error::Aead`, after
+the key request.
+
+These do not compile:
+
+- a field alone into a type that is not built from its output, such as
+  an `Age` from the field reference of an email;
+- a plaintext of another type than the field, such as a `u32` for an
+  email;
+- the field reference of a passthrough field, such as
+  `EncryptedUser::ID`;
+- `query::<op::Gt>()` of a field with no order index;
+- `encrypt_with` or `decrypt_with` of a declaration that cannot encrypt
+  or decrypt, such as `ciphertext().of::<String>()` with no path;
+- `field_alone(..)` by hand, under a record that reads a partition or a
+  bind from a field, such as `bind(from_field::<UniqueId<u64>>("id"))`.
+  Write `given::<UniqueId<u64>>()` in its place, and give the value at
+  each call;
+- a constant of the record with the name of a field reference, such as
+  `EncryptedUser::EMAIL` written by hand.
+
+These are the limits of a field alone:
+
+- `encrypt_with` takes any declaration that the stored type is built
+  from. It does not check that the stored type states that declaration.
+  So a `Note` encrypted under another path compiles. `decrypt_stored`
+  then refuses it: with `Error::ContextMismatch` when the note stores its
+  path, and with `Error::Aead` when it does not.
+- A field alone has no form for the dynamic interface.
+- A query of a field encrypts into a `StackCipherText`, and not into a
+  stored type.
+- A field with no typed output, such as a JSON tree, has no field
+  reference, and `encrypt_with` and `decrypt_with` refuse it. Written by
+  hand, `field_alone(..)` gives its field alone: the tree route seals and
+  opens it, and `query::<op::Contains>()` gives its query.
+
 ### What a stored record checks
 
 When the program compiles:

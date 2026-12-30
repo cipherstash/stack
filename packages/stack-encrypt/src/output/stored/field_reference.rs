@@ -70,6 +70,74 @@ where
 ///
 /// The field reference of [`crate::FieldReference`] is a field of a record
 /// target, for a query. This one is a field of a stored record.
+///
+/// Here the program finds the users of the tenant 42 with an email. The
+/// query of the email derives the term that the stored record of each
+/// user stores for its email.
+///
+/// ```
+/// use stack_encrypt::context::{TenantId, UniqueId};
+/// use stack_encrypt::encrypt::EncryptionDeclaration as _;
+/// use stack_encrypt::index::EqualityTerm;
+/// use stack_encrypt::output::stored::TranscodeError;
+/// use stack_encrypt::output::Path;
+/// use stack_encrypt::target::EncryptTarget;
+/// use stack_encrypt::{op, Decrypt, Encrypt, SealedValue, StackCipher, StackCipherText};
+///
+/// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+/// struct User {
+///     id: u64,
+///     email: String,
+/// }
+///
+/// /// An email as a field of a record stores it.
+/// #[derive(EncryptTarget)]
+/// #[stash(plaintext = String, error = TranscodeError)]
+/// struct Email {
+///     #[stash(default = Self::VERSION)]
+///     version: u8,
+///     path: Path,
+///     sealed: SealedValue,
+///     tenant: TenantId<u64>,
+///     hash: EqualityTerm,
+/// }
+///
+/// impl Email {
+///     /// The version of each stored email.
+///     const VERSION: u8 = 1;
+/// }
+///
+/// /// A user as a stored record of `users`. The caller gives the tenant.
+/// /// Each field is bound to the ID of the user, read from the field `id`.
+/// #[derive(EncryptTarget)]
+/// #[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+/// #[stash(bind(UniqueId<u64> = field(id)))]
+/// struct EncryptedUser {
+///     #[stash(passthrough)]
+///     id: u64,
+///     email: Email,
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// assert_eq!(EncryptedUser::EMAIL.name(), "email");
+///
+/// // A query has no bind. It takes the tenant, as the record does.
+/// let query: StackCipherText = EncryptedUser::EMAIL
+///     .query::<op::Eq>()
+///     .encrypt("ada@example.com", &cipher.default_keyset())
+///     .with_partition(TenantId(42u64))
+///     .await?;
+/// # drop(query);
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
 pub struct FieldReference<DECLARATION> {
     /// The name of the field in the record.
     name: &'static str,

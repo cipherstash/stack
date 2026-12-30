@@ -258,6 +258,50 @@ in storage is not detected. A plan names a passthrough field explicitly; a
 field the plan does not name is an error, in either direction.
 _Avoid_: plaintext field, skipped field, excluded field
 
+**Stored struct**:
+The struct that a program writes for one encrypted value, such as one
+column of a database row. `#[derive(EncryptTarget)]` with
+`#[stash(plaintext = T)]` writes both ways of it. It is built from the
+typed output of its declaration, and gives that output back.
+
+The type of each field says what the field stores: the sealed value, the
+path, one term, or one label. With a path, `encrypt_stored` and
+`decrypt_stored` run its declaration. With no path, it is the type of an
+encrypted field of a stored record.
+_Avoid_: record (that is a value with named fields), row (that is where a
+database stores the value)
+
+**Stored record**:
+A stored struct with one field for each field of a plaintext struct:
+`#[stash(record = User, path = "users")]`. Its declaration is a record
+with the path of the struct. An encrypted field stores the encrypted form
+of the plaintext field of the same name. Its type is a stored struct, such
+as `Email`.
+
+A passthrough field stores its plaintext field as it is. The partition
+and the bind of a stored record are on the record. So each encrypted
+field has the context of the record, then its own segment.
+_Avoid_: row (that is where a database stores a stored record),
+field-by-field record (that is what the older `struct = T` derive
+produces)
+
+**Field alone**:
+One field of a record, encrypted, decrypted, or queried without the other
+fields (`FieldAlone`). It has the context that it has in the whole
+record. So a value sealed alone opens as that field of the whole record,
+and a field of the whole record opens alone.
+
+`record()` and then `field_alone(field)` declares one by hand. The call
+comes after the path, the partition, or the bind of the record, and
+before any field. The path of the field is the path that its declaration
+states. The derive of a stored record builds one for each encrypted
+field, in its field reference.
+
+The output of a field alone has the labels of the record, then the labels
+of the field. A record that reads a partition or a bind from a field has
+no field alone: the caller gives that value.
+_Avoid_: column, single field, field handle (that is the dynamic form)
+
 **Reader**:
 An operation that reads its plaintext through a reference: sealing a
 ciphertext, deriving a term, the JSON index, and a query's value. A
@@ -336,6 +380,16 @@ operator through the one index that answers it. A nullable field answers
 what a present value answers. A record field's reference reaches the inner
 record's field references with `.field(..)`, under the outer field's context.
 `#[stash(query = T)]` gives a field reference the type its queries take.
+
+The older `struct = T` derive writes `stack_encrypt::FieldReference`, the
+type that the paragraphs above describe. Two types have the name until
+that derive is removed.
+
+The second type is `stack_encrypt::output::stored::FieldReference`. The
+derive of a stored record writes one as a constant for each encrypted
+field, such as `EncryptedUser::EMAIL`. It names the field and builds its
+field alone. It is the first argument of `encrypt_with` and
+`decrypt_with`, and `query::<Op>()` gives the query of the field.
 _Avoid_: field marker (its old name), field handle (that is the dynamic form),
 column, accessor
 

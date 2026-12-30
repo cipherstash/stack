@@ -9,6 +9,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One field of a stored record is encrypted, decrypted, or queried
+  alone.** The derive of a stored record writes a field reference for
+  each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant
+  with the name of the field in capitals. It has the visibility of the
+  field. Its type is `output::stored::FieldReference<FieldAlone<..>>`. A passthrough
+  field has none. Part of #2028.
+  - `keyset.encrypt_with(EncryptedUser::EMAIL, email)` encrypts the field
+    alone, into the type that the `let` names: a stored struct, or an EQL
+    type. `cipher.decrypt_with(EncryptedUser::EMAIL, stored)` opens it, on
+    `StackCipher` and on `KeysetCipher`. The `KeysetCipher` call refuses a
+    value of another keyset. `EncryptedUser::EMAIL.query::<op::Eq>()` is
+    the query of the field. It has the path of the record and the
+    partition of the record.
+  - A field alone has the key context of the same field of the whole
+    record. A value encrypted alone opens in the whole record, and a field
+    of the whole record opens alone. An EQL type stores the table and the
+    column of the field in `i`.
+  - A field alone takes from the caller each value that its record reads
+    from a field, such as the ID of `bind(UniqueId<u64> = field(id))`.
+  - `encrypt_with` and `decrypt_with` take any declaration with a typed
+    output, through the trait `output::stored::IntoDeclaration`. The
+    declaration can encrypt, or decrypt, as for `encrypt` and `decrypt`:
+    a ciphertext with no path does not compile.
+    `encrypt_stored` and `decrypt_stored` are these calls, with the
+    declaration that the stored struct states.
+  - `RecordDeclaration::field_alone(declaration)` declares a field alone
+    by hand, as `encrypt::FieldAlone`. The path of the field is the path
+    that the declaration states. The field alone is the only field of its
+    record: after `field(..)`, it does not compile. Under a record that
+    reads a partition or a bind from a field, it does not compile either.
+  - A stored call that lacks a `given` value names the value and the
+    method that gives it. An example is "the call lacks a partition of
+    the type `TenantId<u64>`: give it with `.with_partition(..)`". The
+    messages are on the new traits `context::PartitionToGive` and
+    `context::BindToGive`. No type implements either.
+  - `StoredDecryptCall` has a new first type parameter: the declaration
+    that the call opens the value with.
+  - The limits: `encrypt_with` does not check that the stored type states
+    the declaration, so a stored struct encrypted under another path is
+    refused by `decrypt_stored`. A field alone has no form for the dynamic
+    interface. A query encrypts into a `StackCipherText`.
 - **The derive writes a stored record.** A struct with
   `#[stash(record = User, path = "users")]` stores the encrypted form of
   one plaintext struct, field by field. The type of each encrypted field
@@ -453,7 +494,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     decrypts.
   - A field of a record can have an index. The term of a field of a
     record is derived under the paths and the partitions of the record
-    too. The query of a field of a record is not built yet.
+    too. The query of a field of a record is the query of its field
+    alone, `field_alone(..).query::<Op>()`, or of its field reference,
+    `FieldReference::query`.
   - The view of a call (`Pending::context`) shows the context of a term
     beside the context of the ciphertext that it is stored with.
   - The match index and the JSON tree are not declarations yet. The order
