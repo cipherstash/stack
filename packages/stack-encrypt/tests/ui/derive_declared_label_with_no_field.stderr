@@ -22,13 +22,9 @@ note: required for `Note` to implement `stack_encrypt::output::Transcode<SealedV
 note: required by a bound in `check_declared`
   --> src/output/stored/components.rs
    |
-   |   pub fn check_declared<STORED, PLAINTEXT>()
-   |          -------------- required by a bound in this function
-...
-   |           + Transcode<
-   |  ___________^
-   | |             SealedValue,
-   | |             <<STORED as Declared<PLAINTEXT>>::Declaration as DeclaredOutput<HNil, HNil>>::Output,
-   | |         >,
-   | |_________^ required by this bound in `check_declared`
+   | pub fn check_declared<STORED, PLAINTEXT>()
+   |        -------------- required by a bound in this function
+   | where
+   |     STORED: Declared<PLAINTEXT> + Transcode<SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>,
+   |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `check_declared`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

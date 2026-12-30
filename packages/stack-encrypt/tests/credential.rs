@@ -1562,3 +1562,85 @@ async fn audit_metadata_and_the_credential_arrive_together() {
     assert_eq!(source.take(), vec![with(Call::Generate, BOB); 4]);
     assert_eq!(source.audited(), 6);
 }
+
+/// A stored struct of the stored-call test below: a token with a path
+/// alone.
+mod stored {
+    use stack_encrypt::output::stored::TranscodeError;
+    use stack_encrypt::target::EncryptTarget;
+    use stack_encrypt::SealedValue;
+
+    #[derive(EncryptTarget)]
+    #[stash(plaintext = String, error = TranscodeError)]
+    #[stash(path = "tokens")]
+    pub struct Token {
+        #[stash(default = Self::VERSION)]
+        pub version: u8,
+        sealed: SealedValue,
+    }
+
+    impl Token {
+        /// The version of each stored token.
+        pub const VERSION: u8 = 1;
+    }
+}
+
+/// A stored call made a `Pending` takes audit metadata and a credential,
+/// in either order. Both arrive on its key request: on encryption, and on
+/// decryption through the client and through a keyset.
+#[tokio::test]
+async fn stored_calls_send_audit_metadata_and_the_credential_through_their_pending() {
+    let (shared, source) = loaded().await;
+    let keyset = shared.default_keyset();
+    let purpose = |why: &str| AuditMetadata::new().with("purpose", why);
+    let seal = || {
+        keyset
+            .encrypt_stored::<stored::Token, _>(String::from("sk_live_1234"))
+            .pending()
+            .audit(purpose("store api key"))
+            .with_credential(bob())
+    };
+
+    let token = seal().await.expect("the stored call should seal the token");
+    assert_eq!(
+        token.version,
+        stored::Token::VERSION,
+        "the token should have the version"
+    );
+    let through_the_client: String = shared
+        .decrypt_stored(token)
+        .pending()
+        .with_credential(bob())
+        .audit(purpose("read api key"))
+        .await
+        .expect("the client should open the token");
+    let token = seal().await.expect("the stored call should seal the token");
+    let through_the_keyset: String = keyset
+        .decrypt_stored(token)
+        .pending()
+        .audit(purpose("read api key"))
+        .with_credential(bob())
+        .await
+        .expect("the keyset should open the token");
+
+    assert_eq!(
+        (through_the_client.as_str(), through_the_keyset.as_str()),
+        ("sk_live_1234", "sk_live_1234"),
+        "each stored call should open the token"
+    );
+    assert_eq!(
+        source.take(),
+        vec![
+            with(Call::Generate, BOB),
+            with(Call::Retrieve, BOB),
+            with(Call::Generate, BOB),
+            with(Call::Retrieve, BOB),
+        ],
+        "each key request should carry the credential of its call"
+    );
+    assert_eq!(
+        source.audited(),
+        4,
+        "each key request should carry the audit metadata of its call"
+    );
+}

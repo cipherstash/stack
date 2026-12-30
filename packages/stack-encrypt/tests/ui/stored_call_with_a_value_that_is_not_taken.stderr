@@ -1,0 +1,41 @@
+error[E0277]: `TenantId<u64>` does not match the components that the declaration takes from the caller
+  --> tests/ui/stored_call_with_a_value_that_is_not_taken.rs:35:10
+   |
+35 |         .await?;
+   |          ^^^^^ the trait `GivenValues<()>` is not implemented for `TenantId<u64>`
+   |
+   = note: give one value for one `given` component, or a tuple of the values in the order of the declaration
+   = note: a declaration with no `given` component of this kind takes no value
+   = note: a decrypt call takes no value for a label: the encrypted value has it. Say what it must be with `expect(..)`
+help: the following other types implement trait `GivenValues<Slots>`
+  --> src/context/given.rs
+   |
+   | /         impl<$($value),+> GivenValues<$slots> for $values
+   | |         where
+   | |             $($value: IntoContext<'static>),+
+   | |                                          ^
+   | |                                          |
+   | |                                          `(A, B)` implements `GivenValues<(B, (A, ()))>`
+   | |__________________________________________`(A, B, C)` implements `GivenValues<(C, (B, (A, ())))>`
+   |                                            `(A, B, C, D)` implements `GivenValues<(D, (C, (B, (A, ()))))>`
+...
+   |   given_values!((A, B), (B, (A, ())), [A, B], 0, 1);
+   |   ------------------------------------------------- in this macro invocation
+   |   given_values!((A, B, C), (C, (B, (A, ()))), [A, B, C], 0, 1, 2);
+   |   --------------------------------------------------------------- in this macro invocation
+   | / given_values!(
+   | |     (A, B, C, D),
+   | |     (D, (C, (B, (A, ())))),
+   | |     [A, B, C, D],
+...  |
+   | |     3
+   | | );
+   | |_- in this macro invocation
+   = note: required for `()` to implement `TakesPartitions<(TenantId<u64>,)>`
+   = note: required for `StoredEncryptCall<'_, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Token, FakeDataKeySource, (TenantId<u64>,), ()>` to implement `IntoFuture`
+   = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: remove the `.await`
+   |
+35 -         .await?;
+35 +         ?;
+   |

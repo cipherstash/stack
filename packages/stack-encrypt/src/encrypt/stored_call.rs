@@ -1,0 +1,293 @@
+//! The [`StoredEncryptCall`]: one call of
+//! [`encrypt_stored`](KeysetCipher::encrypt_stored), before it is awaited.
+
+use std::future::IntoFuture;
+
+use recipher_aead::output::HNil;
+
+use crate::context::{NothingGiven, TakesBinds, TakesPartitions};
+use crate::encrypt::{
+    Declaration, DeclaredOutput, EncryptFold, EncryptOutputFold, Encrypts, TypedEncryptCall,
+};
+use crate::kms::MaybeSend;
+use crate::output::stored::{
+    Declared, DeclaredOutputOf, StoredDeclarationOf, TypedOutputOf, VisitorErrorOf,
+};
+use crate::output::{Reader, Transcode};
+use crate::{Error, KeysetCipher, Pending, SealedValue};
+
+impl<K> KeysetCipher<'_, K> {
+    /// Encrypts `plaintext` into the stored struct that the `let` names.
+    ///
+    /// The stored struct states its declaration with attributes, and
+    /// `#[derive(EncryptTarget)]` writes it as a
+    /// [`Declared`] impl. The call folds
+    /// that declaration on the typed route, and builds the struct from the
+    /// typed output. A `Vec` of plaintexts encrypts into a `Vec` of stored
+    /// structs. The call makes one request to generate the keys of the
+    /// whole batch.
+    ///
+    /// `plaintext` has a type that the struct states in
+    /// `#[stash(plaintext = ..)]`, such as a `String` and not a `&str`. The
+    /// call walks it into the declaration at once, as
+    /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) does. So
+    /// a call that is dropped before it is awaited wipes the plaintext.
+    ///
+    /// The call returns a [`StoredEncryptCall`]. The returned call takes the
+    /// value of each partition and bind that the caller gives, with
+    /// [`with_partition`](StoredEncryptCall::with_partition) and
+    /// [`with_bind`](StoredEncryptCall::with_bind). A call that lacks a
+    /// value does not compile.
+    ///
+    /// ```
+    /// use stack_encrypt::context::{TenantId, UniqueId};
+    /// use stack_encrypt::index::EqualityTerm;
+    /// use stack_encrypt::output::stored::TranscodeError;
+    /// use stack_encrypt::target::EncryptTarget;
+    /// use stack_encrypt::{SealedValue, StackCipher};
+    ///
+    /// /// A note as a row stores it. The caller gives the tenant and the ID
+    /// /// of the note at each call. The note stores both as labels.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(plaintext = String, error = TranscodeError)]
+    /// #[stash(path = "notes")]
+    /// #[stash(partition(label, TenantId<u64>), bind(label, UniqueId<u64>))]
+    /// struct Note {
+    ///     #[stash(default = Self::VERSION)]
+    ///     version: u8,
+    ///     body: SealedValue,
+    ///     tenant: TenantId<u64>,
+    ///     id: UniqueId<u64>,
+    ///     hash: EqualityTerm,
+    /// }
+    ///
+    /// impl Note {
+    ///     /// The version of each stored note.
+    ///     const VERSION: u8 = 1;
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    ///
+    /// let note: Note = keyset
+    ///     .encrypt_stored(String::from("call Ada"))
+    ///     .with_partition(TenantId(42u64))
+    ///     .with_bind(UniqueId(7u64))
+    ///     .await?;
+    /// assert_eq!(note.tenant, TenantId(42), "the note should store the tenant");
+    /// assert_eq!(note.id, UniqueId(7), "the note should store its ID");
+    /// assert_eq!(note.version, Note::VERSION, "the note should have the version");
+    ///
+    /// // Later, the program reads the note back and opens it. Each label is
+    /// // checked against what the caller expects.
+    /// let text: String = cipher
+    ///     .decrypt_stored(note)
+    ///     .expect(TenantId(42u64))
+    ///     .expect(UniqueId(7u64))
+    ///     .await?;
+    /// assert_eq!(text, "call Ada", "the note should open to the text");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The awaited call resolves to an error of the typed route, as
+    /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) gives
+    /// it. A refusal of the stored struct is [`Error::Other`]. Its box contains
+    /// the error of the struct: downcast the box to the type in
+    /// `#[stash(error = ..)]`. That error is not the `source()` of
+    /// `Error::Other`.
+    pub fn encrypt_stored<STORED, PLAINTEXT>(
+        &self,
+        plaintext: PLAINTEXT,
+    ) -> StoredEncryptCall<'_, StoredDeclarationOf<STORED, PLAINTEXT>, STORED, K, (), ()>
+    where
+        STORED: Declared<PLAINTEXT> + Transcode<SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>,
+        StoredDeclarationOf<STORED, PLAINTEXT>: Encrypts<PLAINTEXT>,
+        DeclaredOutputOf<STORED, PLAINTEXT>: Reader<SealedValue>,
+        VisitorErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
+            std::error::Error + Send + Sync + 'static,
+    {
+        let declaration = STORED::declaration();
+        let staged = declaration.stage(plaintext).map_err(Error::from);
+        StoredEncryptCall {
+            declaration,
+            staged,
+            build: |output| {
+                output
+                    .transcode::<STORED>()
+                    .map_err(|refused| Error::Other(Box::new(refused)))
+            },
+            keyset: self,
+            partitions: (),
+            binds: (),
+        }
+    }
+}
+
+/// One call of [`encrypt_stored`](KeysetCipher::encrypt_stored), before
+/// it is awaited.
+///
+/// `STORED` is the stored struct, or a `Vec` of them. The `let` names it.
+/// `DECLARATION` is its declaration. The call walks the plaintext into the
+/// declaration when the call is made, as a typed call does. Nothing is sent
+/// before the call is awaited, or made a [`Pending`].
+///
+/// `PARTITIONS` and `BINDS` are the values that the call gives. Each
+/// starts as `()`. [`with_partition`](Self::with_partition) makes
+/// `PARTITIONS` a tuple of its one value. [`with_bind`](Self::with_bind)
+/// does the same for `BINDS`. The call can be awaited when it gives each
+/// value that the declaration takes, as [`TakesPartitions`] and
+/// [`TakesBinds`] check.
+///
+/// The call is awaited as its `Pending`. To send audit metadata or a
+/// credential with the key request, make the call a `Pending` with
+/// [`pending`](Self::pending). Then attach them to the `Pending` last:
+/// audit metadata with [`Pending::audit`], and a credential with
+/// [`Pending::with_credential`].
+#[must_use = "a `StoredEncryptCall` does nothing until it is awaited, or until its `Pending` is"]
+pub struct StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+where
+    DECLARATION: EncryptFold + DeclaredOutput<HNil, HNil>,
+{
+    declaration: DECLARATION,
+    /// What the walk staged, or why the walk refused the value.
+    staged: Result<DECLARATION::StagedPlaintext, Error>,
+    /// Builds the stored value from the typed output.
+    build: fn(TypedOutputOf<DECLARATION>) -> Result<STORED, Error>,
+    keyset: &'a KeysetCipher<'a, K>,
+    /// What the call gives for the given partitions.
+    partitions: PARTITIONS,
+    /// What the call gives for the given binds.
+    binds: BINDS,
+}
+
+impl<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+    StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+where
+    DECLARATION: EncryptFold + DeclaredOutput<HNil, HNil>,
+{
+    /// This call with the values of the given partitions of the
+    /// declaration. Give one value, or a tuple of them in the order of the
+    /// declaration.
+    ///
+    /// A value of another type does not compile. Nor does a second
+    /// `with_partition`.
+    pub fn with_partition<VALUE>(
+        self,
+        values: VALUE,
+    ) -> StoredEncryptCall<'a, DECLARATION, STORED, K, (VALUE,), BINDS>
+    where
+        PARTITIONS: NothingGiven,
+    {
+        StoredEncryptCall {
+            declaration: self.declaration,
+            staged: self.staged,
+            build: self.build,
+            keyset: self.keyset,
+            partitions: (values,),
+            binds: self.binds,
+        }
+    }
+
+    /// This call with the values of the given binds of the declaration.
+    /// Give one value, or a tuple of them in the order of the declaration.
+    ///
+    /// A value of another type does not compile. Nor does a second
+    /// `with_bind`.
+    pub fn with_bind<VALUE>(
+        self,
+        values: VALUE,
+    ) -> StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, (VALUE,)>
+    where
+        BINDS: NothingGiven,
+    {
+        StoredEncryptCall {
+            declaration: self.declaration,
+            staged: self.staged,
+            build: self.build,
+            keyset: self.keyset,
+            partitions: self.partitions,
+            binds: (values,),
+        }
+    }
+}
+
+impl<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+    StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+where
+    DECLARATION: Declaration
+        + DeclaredOutput<HNil, HNil>
+        + EncryptOutputFold<
+            HNil,
+            HNil,
+            (
+                <DECLARATION as Declaration>::GivenPartitions,
+                <DECLARATION as Declaration>::GivenBinds,
+            ),
+        >,
+    <DECLARATION as Declaration>::GivenPartitions: TakesPartitions<PARTITIONS>,
+    <DECLARATION as Declaration>::GivenBinds: TakesBinds<BINDS>,
+    TypedOutputOf<DECLARATION>: MaybeSend + 'a,
+    STORED: MaybeSend + 'a,
+    K: 'static,
+{
+    /// This call as a [`Pending`] of the stored value, to merge with other
+    /// calls, or to attach audit metadata or a credential to.
+    ///
+    /// The declaration makes its key request when this method is called.
+    /// Nothing is sent until the `Pending` is awaited. The key descriptor
+    /// and the AAD are the ones that the typed route uses for the same
+    /// declaration and values.
+    pub fn pending(self) -> Pending<'a, STORED, K> {
+        TypedEncryptCall::new(
+            self.declaration,
+            self.staged,
+            self.keyset,
+            <<DECLARATION as Declaration>::GivenPartitions as TakesPartitions<PARTITIONS>>::typed_list(
+                self.partitions,
+            ),
+            <<DECLARATION as Declaration>::GivenBinds as TakesBinds<BINDS>>::typed_list(self.binds),
+        )
+        .pending()
+        .try_map(self.build)
+    }
+}
+
+/// A call that gives each value of the declaration is awaited as its
+/// [`Pending`].
+impl<'a, DECLARATION, STORED, K, PARTITIONS, BINDS> IntoFuture
+    for StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+where
+    DECLARATION: Declaration
+        + DeclaredOutput<HNil, HNil>
+        + EncryptOutputFold<
+            HNil,
+            HNil,
+            (
+                <DECLARATION as Declaration>::GivenPartitions,
+                <DECLARATION as Declaration>::GivenBinds,
+            ),
+        >,
+    <DECLARATION as Declaration>::GivenPartitions: TakesPartitions<PARTITIONS>,
+    <DECLARATION as Declaration>::GivenBinds: TakesBinds<BINDS>,
+    TypedOutputOf<DECLARATION>: MaybeSend + 'a,
+    STORED: MaybeSend + 'a,
+    K: 'static,
+    Pending<'a, STORED, K>: IntoFuture,
+{
+    type Output = <Pending<'a, STORED, K> as IntoFuture>::Output;
+    type IntoFuture = <Pending<'a, STORED, K> as IntoFuture>::IntoFuture;
+
+    fn into_future(self) -> Self::IntoFuture {
+        self.pending().into_future()
+    }
+}

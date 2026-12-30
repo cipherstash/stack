@@ -941,6 +941,134 @@ fn a_typed_declaration_leaves_no_plaintext_on_the_heap() {
     );
 }
 
+/// A stored struct of the heap tests: an email with an equality term and a
+/// tenant that the caller gives.
+mod stored_email {
+    use stack_encrypt::context::TenantId;
+    use stack_encrypt::index::EqualityTerm;
+    use stack_encrypt::output::stored::TranscodeError;
+    use stack_encrypt::target::EncryptTarget;
+    use stack_encrypt::SealedValue;
+
+    #[derive(EncryptTarget)]
+    #[stash(plaintext = String, error = TranscodeError)]
+    #[stash(path = "emails", partition(label, TenantId<u64>))]
+    pub struct Email {
+        #[stash(default = Self::VERSION)]
+        pub version: u8,
+        sealed: SealedValue,
+        tenant: TenantId<u64>,
+        hm: EqualityTerm,
+    }
+
+    impl Email {
+        /// The version of each stored email.
+        pub const VERSION: u8 = 1;
+    }
+}
+
+/// The stored calls run the typed route under the derived declaration, and
+/// build the struct from its output. So the stored struct, and the value
+/// that it opens to, leave no plaintext on the heap.
+#[test]
+fn a_stored_struct_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::TenantId;
+    use stored_email::Email;
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+
+    let value = marked("stored struct");
+    let stored: Email = watched("stored struct (encrypt)", || {
+        rt.block_on(async {
+            keyset
+                .encrypt_stored(value)
+                .with_partition(TenantId(42u64))
+                .await
+                .unwrap()
+        })
+    });
+    assert_eq!(
+        stored.version,
+        Email::VERSION,
+        "the email should have the version"
+    );
+
+    let opened: String = watched("stored struct (decrypt)", || {
+        rt.block_on(async {
+            cipher
+                .decrypt_stored(stored)
+                .expect(TenantId(42u64))
+                .await
+                .unwrap()
+        })
+    });
+    assert_eq!(
+        opened,
+        marked("stored struct"),
+        "the watched call should open the value that it sealed"
+    );
+}
+
+/// A stored encrypt call walks the plaintext into its declaration when it
+/// is made, as a typed call does. So a call that is dropped before it is
+/// awaited leaves no plaintext on the heap: none freed unwiped, and none
+/// left live.
+#[test]
+fn a_stored_call_dropped_before_it_is_awaited_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::TenantId;
+    use stored_email::Email;
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+
+    let value = marked("stored call dropped");
+    watched_for_leaks("stored call dropped before it is awaited", || {
+        let call = keyset
+            .encrypt_stored::<Email, String>(value)
+            .with_partition(TenantId(42u64));
+        drop(call);
+    });
+}
+
+/// A batch of stored structs runs the typed route of `sequence().each(..)`.
+/// So the stored structs, and the values that they open to, leave no
+/// plaintext on the heap.
+#[test]
+fn a_batch_of_stored_structs_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::context::TenantId;
+    use stored_email::Email;
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+
+    let values = vec![marked("stored batch one"), marked("stored batch two")];
+    let stored: Vec<Email> = watched("stored batch (encrypt)", || {
+        rt.block_on(async {
+            keyset
+                .encrypt_stored(values)
+                .with_partition(TenantId(42u64))
+                .await
+                .unwrap()
+        })
+    });
+
+    let opened: Vec<String> = watched("stored batch (decrypt)", || {
+        rt.block_on(async {
+            cipher
+                .decrypt_stored(stored)
+                .expect(TenantId(42u64))
+                .await
+                .unwrap()
+        })
+    });
+    assert_eq!(
+        opened,
+        [marked("stored batch one"), marked("stored batch two")],
+        "the watched batch should open the values that it sealed"
+    );
+}
+
 /// The typed route with an index derives the term from the same staged
 /// plaintext as the tree route, and moves the rest into the seal. So the
 /// typed output, its term, and the value that it opens leave no plaintext

@@ -1,0 +1,20 @@
+error[E0277]: this call gives no bind, and the stored struct takes the binds `(UniqueId<u64>, ())`
+  --> tests/ui/stored_call_without_a_given_bind.rs:25:10
+   |
+25 |         .await?;
+   |          ^^^^^ add `.with_bind(..)` before this
+   |
+   = note: the attribute `bind(..)` with no value says that the caller gives the bind at each call
+help: the trait `TakesBinds<()>` is not implemented for `(UniqueId<u64>, ())`
+      but it is implemented for `()`
+  --> src/context/given.rs
+   |
+   | impl TakesBinds<()> for () {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `()`, found `(UniqueId<u64>, ())`
+   = note: required for `StoredDecryptCall<'_, Note, std::string::String, FakeDataKeySource, HNil, (), ()>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+25 -         .await?;
+25 +         ?;
+   |

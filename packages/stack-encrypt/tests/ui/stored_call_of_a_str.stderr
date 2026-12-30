@@ -1,0 +1,25 @@
+error[E0277]: `Note` is not encrypted from a `&str`
+  --> tests/ui/stored_call_of_a_str.rs:25:10
+   |
+25 |         .encrypt_stored("call Ada")
+   |          ^^^^^^^^^^^^^^ `Note` is not a stored struct with a path and `#[stash(plaintext = &str)]`
+   |
+   = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`
+   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts, when the struct takes no bind from the caller
+   = note: an EQL type alone has no table and no column, so it has no impl
+help: the trait `Declared<&str>` is not implemented for `Note`
+      but trait `Declared<std::string::String>` is implemented for it
+  --> tests/ui/stored_call_of_a_str.rs:13:10
+   |
+13 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `&str`
+note: required by a bound in `encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_stored`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn encrypt_stored<STORED, PLAINTEXT>(
+   |            -------------- required by a bound in this associated function
+...
+   |         STORED: Declared<PLAINTEXT> + Transcode<SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>,
+   |                 ^^^^^^^^^^^^^^^^^^^ required by this bound in `encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_stored`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
