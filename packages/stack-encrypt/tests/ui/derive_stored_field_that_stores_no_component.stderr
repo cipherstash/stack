@@ -10,14 +10,14 @@ error[E0277]: `std::string::String` does not store a component of an encrypted `
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
    = help: the following other types implement trait `Stores<PLAINTEXT>`:
              `EqualityTerm` implements `Stores<PLAINTEXT>`
+             `MatchTerms<C>` implements `Stores<std::string::String>`
              `Nothing` implements `Stores<PLAINTEXT>`
              `OpeTerm<T>` implements `Stores<T>`
              `OreBlockTerm<T>` implements `Stores<T>`
              `OreTerm<T>` implements `Stores<T>`
              `SealedValue` implements `Stores<PLAINTEXT>`
              `TenantId<VALUE>` implements `Stores<PLAINTEXT>`
-             `UniqueId<VALUE>` implements `Stores<PLAINTEXT>`
-             `stack_encrypt::output::Path` implements `Stores<PLAINTEXT>`
+           and $N others
 
 error[E0277]: `std::string::String` does not store a component of an encrypted `std::string::String`
   --> tests/ui/derive_stored_field_that_stores_no_component.rs:11:10
@@ -31,12 +31,12 @@ error[E0277]: `std::string::String` does not store a component of an encrypted `
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
    = help: the following other types implement trait `Stores<PLAINTEXT>`:
              `EqualityTerm` implements `Stores<PLAINTEXT>`
+             `MatchTerms<C>` implements `Stores<std::string::String>`
              `Nothing` implements `Stores<PLAINTEXT>`
              `OpeTerm<T>` implements `Stores<T>`
              `OreBlockTerm<T>` implements `Stores<T>`
              `OreTerm<T>` implements `Stores<T>`
              `SealedValue` implements `Stores<PLAINTEXT>`
              `TenantId<VALUE>` implements `Stores<PLAINTEXT>`
-             `UniqueId<VALUE>` implements `Stores<PLAINTEXT>`
-             `stack_encrypt::output::Path` implements `Stores<PLAINTEXT>`
+           and $N others
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

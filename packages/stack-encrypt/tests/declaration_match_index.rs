@@ -8,6 +8,9 @@
 //! | `.query::<op::Matches>()` of a declaration with the match index | `match` | The context of the terms of the declaration |
 //! | The same, when the path and a partition are labels | `path`, then `tenant_id`, then `match` | The context of the terms of the declaration |
 //!
+//! `matching().under::<C>()` stores and queries as `matching()` with the
+//! options of `C` set by its methods. Its terms are `MatchTerms<C>`.
+//!
 //! The stored terms are the terms that the older index derives for a field
 //! with the same label and options. The query sends the filter that the
 //! older query sends, and `with_result_verifier()` gives the
@@ -32,6 +35,7 @@ use stack_encrypt::index::{
 };
 use stack_encrypt::kms::FakeDataKeySource;
 use stack_encrypt::op::Probabilistic as _;
+use stack_encrypt::output::HList;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{
     op, segment, CipherText, Decrypt, Encrypt, EncryptInto, Encrypted, Error, KeysetCipher, Label,
@@ -772,6 +776,29 @@ mod given_a_value_that_the_index_refuses {
         );
     }
 
+    #[tokio::test]
+    async fn refuses_options_of_a_type_that_it_cannot_use_before_any_key_is_requested() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = ciphertext()
+            .index(matching().under::<BadSize>())
+            .path(segment!("users"))
+            .encrypt("Ada", &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the call should fail before any key is requested");
+        assert!(
+            matches!(
+                index_refused(refused),
+                Some((place, None, TermError::InvalidOptions(_))) if place.is_empty()
+            ),
+            "options of the type that the index cannot use should be refused at the root"
+        );
+    }
+
     /// In a record, the refusal of text names the field.
     #[tokio::test]
     async fn names_the_field_of_text_with_no_normal_form() {
@@ -1292,6 +1319,111 @@ mod given_the_older_derivation {
         assert_older_terms::<Prior>(matching().with_expected_tokens(20)).await;
     }
 
+    /// The terms of `matching().under::<O>()` for each text of [`TEXTS`],
+    /// on the tree route and on the typed route. They are the older terms
+    /// under `O`. They are the terms of `chained` too: the index with the
+    /// options of `O` set by its methods.
+    async fn assert_terms_under<O: MatchConfig>(chained: MatchIndex) {
+        type Typed<O> = stack_encrypt::output::Encrypted<String, HList![MatchTerms<O>]>;
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let name = || {
+            ciphertext()
+                .of::<String>()
+                .index(matching().under::<O>())
+                .path(segment!("users"))
+                .path(segment!("name"))
+        };
+
+        for text in TEXTS {
+            let older = older::<O>(&keyset, text).await;
+            let tree: MatchTerms<O> = match_terms(&stored(&keyset, name(), text).await);
+            let typed: Typed<O> = name()
+                .encrypt(text, &keyset)
+                .typed()
+                .await
+                .expect("the typed route should derive the terms");
+
+            assert_eq!(
+                tree, older,
+                "the terms of {text:?} should be the older terms"
+            );
+            assert_eq!(
+                tree,
+                declared::<O>(&keyset, chained.clone(), text).await,
+                "the terms of {text:?} should be the terms of the chained options"
+            );
+            assert_eq!(
+                typed.term::<MatchTerms<O>, _>(),
+                &older,
+                "the typed terms of {text:?} should be the older terms"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn derives_the_terms_of_a_type_with_the_options_of_matching() {
+        assert_terms_under::<NoFilter>(matching()).await;
+    }
+
+    #[tokio::test]
+    async fn derives_the_terms_of_a_type_with_the_older_default_options() {
+        assert_terms_under::<DefaultMatch>(downcased()).await;
+    }
+
+    #[tokio::test]
+    async fn derives_the_terms_of_a_type_with_both_filters() {
+        assert_terms_under::<ShortWords>(short_words_downcased()).await;
+    }
+
+    #[tokio::test]
+    async fn derives_the_terms_of_a_type_with_the_standard_tokenizer() {
+        assert_terms_under::<Words>(words()).await;
+    }
+
+    #[tokio::test]
+    async fn derives_the_terms_of_a_type_with_every_option() {
+        assert_terms_under::<Example>(
+            matching()
+                .with_tokenizer(Tokenizer::Ngram { length: 4 })
+                .with_filter(downcase())
+                .with_filter(short_words())
+                .with_bloom_filter(6, 2048),
+        )
+        .await;
+    }
+
+    /// The prior of a type changes no term.
+    #[tokio::test]
+    async fn derives_the_terms_of_a_type_with_a_prior() {
+        assert_terms_under::<Prior>(matching().with_expected_tokens(20)).await;
+    }
+
+    /// The options of the type replace the options set before `under`.
+    #[tokio::test]
+    async fn derives_the_terms_of_the_type_and_not_of_the_options_before_it() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let terms: MatchTerms<NoFilter> = match_terms(
+            &stored(
+                &keyset,
+                ciphertext()
+                    .index(short_words_downcased().under::<NoFilter>())
+                    .path(segment!("users"))
+                    .path(segment!("name")),
+                "Mike Ng",
+            )
+            .await,
+        );
+
+        assert_eq!(
+            terms,
+            older::<NoFilter>(&keyset, "Mike Ng").await,
+            "the terms should be those of the options of the type"
+        );
+    }
+
     /// The older index refuses the same options, with the same message.
     #[tokio::test]
     async fn refuses_the_options_that_the_older_index_refuses() {
@@ -1635,6 +1767,95 @@ mod given_a_query_of_matches {
         assert!(
             matches!(refused, Some(Error::Term(TermError::InvalidOptions(_)))),
             "options that the index cannot use should be refused, got: {refused:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_options_of_a_type_that_it_cannot_use_before_any_key_is_requested() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = ciphertext()
+            .index(matching().under::<BadSize>())
+            .path(segment!("users"))
+            .path(segment!("name"))
+            .query::<op::Matches>()
+            .encrypt("Ada", &keyset)
+            .pending();
+
+        let failed = call.context().has_failed();
+        let refused = call.await.err();
+
+        assert!(failed, "the query should fail before any key is requested");
+        assert!(
+            matches!(refused, Some(Error::Term(TermError::InvalidOptions(_)))),
+            "options of the type that the index cannot use should be refused, got: {refused:?}"
+        );
+    }
+
+    /// The query of `matching().under::<ShortWords>()` sends the filter of
+    /// the query of the chained options. Its verifier verifies as theirs
+    /// does.
+    #[tokio::test]
+    async fn sends_the_filter_of_the_chained_options_under_the_options_of_a_type() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        for text in ["Ng", "Mike Ng", "lovelace"] {
+            let (chained, chained_verifier) = query(&keyset, short_words_downcased(), text).await;
+            let (sent, verifier) = ciphertext()
+                .index(matching().under::<ShortWords>())
+                .path(segment!("users"))
+                .path(segment!("name"))
+                .query::<op::Matches>()
+                .encrypt(text, &keyset)
+                .with_result_verifier()
+                .await
+                .expect("the query should be derived");
+
+            assert_eq!(
+                (keys(&sent), term(&sent, "match")),
+                (keys(&chained), term(&chained, "match")),
+                "the query of {text:?} should send the filter of the chained options"
+            );
+            for row in ["Ada Lovelace", "Mike Ng", "Mike Nguyen", "Ng"] {
+                assert_eq!(
+                    verifier.verify(row),
+                    chained_verifier.verify(row),
+                    "the query {text:?} should verify {row:?} as the chained options do"
+                );
+            }
+        }
+    }
+
+    /// The verifier sizes a fetch by the prior of the type.
+    #[tokio::test]
+    async fn sizes_a_fetch_by_the_prior_of_a_type() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let (_, chained) = query(&keyset, matching().with_expected_tokens(20), "lovelace").await;
+        let (_, verifier) = ciphertext()
+            .index(matching().under::<Prior>())
+            .path(segment!("users"))
+            .path(segment!("name"))
+            .query::<op::Matches>()
+            .encrypt("lovelace", &keyset)
+            .with_result_verifier()
+            .await
+            .expect("the query should be derived");
+        let (_, no_prior) = query(&keyset, matching(), "lovelace").await;
+
+        // No filter has been measured, so only the prior sizes the fetch.
+        let stats = op::Stats::declared(1_000_000);
+        assert_eq!(
+            verifier.target_limit(10, &stats),
+            chained.target_limit(10, &stats),
+            "the verifier should size a fetch as the chained prior does"
+        );
+        assert_ne!(
+            verifier.target_limit(10, &stats),
+            no_prior.target_limit(10, &stats),
+            "the prior of the type should change the fetch"
         );
     }
 

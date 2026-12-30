@@ -1442,6 +1442,88 @@ fn match_index_leaves_no_plaintext_on_the_heap(
     );
 }
 
+/// A stored struct of the heap tests: a bio with the match terms of the
+/// options of [`long_tokens`].
+mod stored_bio {
+    use stack_encrypt::index::{MatchConfig, MatchOptions, MatchTerms, Tokenizer};
+    use stack_encrypt::output::stored::TranscodeError;
+    use stack_encrypt::target::EncryptTarget;
+    use stack_encrypt::SealedValue;
+
+    /// The options of [`long_tokens`](super::long_tokens): 12-grams, and
+    /// the short words beside them, after the case is folded.
+    pub struct LongTokens;
+
+    impl MatchConfig for LongTokens {
+        fn options() -> MatchOptions {
+            MatchOptions {
+                tokenizer: Tokenizer::Ngram { length: 12 },
+                short_words: true,
+                ..MatchOptions::default()
+            }
+        }
+    }
+
+    #[derive(EncryptTarget)]
+    #[stash(plaintext = String, error = TranscodeError)]
+    #[stash(path = "bios")]
+    pub struct Bio {
+        sealed: SealedValue,
+        words: MatchTerms<LongTokens>,
+    }
+}
+
+/// The match index under the options of a type tokenizes as `matching()`
+/// does. A stored struct with match terms leaves no plaintext on the heap.
+/// Its query and the value that it opens to leave none either.
+/// The first token of [`match_text`] contains [`TOKEN_MARK`] whole, so the
+/// watch sees a token buffer that is freed unwiped.
+#[test]
+fn a_stored_struct_with_match_terms_leaves_no_plaintext_on_the_heap() {
+    use stack_encrypt::encrypt::{
+        ciphertext, matching, Declaration as _, EncryptionDeclaration as _,
+    };
+    use stack_encrypt::{op, segment};
+    use stored_bio::{Bio, LongTokens};
+    let rt = runtime();
+    let cipher = rt.block_on(common::stack_cipher());
+    let keyset = cipher.default_keyset();
+
+    let value = match_text();
+    let stored: Bio = watched("stored struct with match terms (encrypt)", || {
+        rt.block_on(async { keyset.encrypt_stored(value).await.unwrap() })
+    });
+
+    // The caller's own text stays alive across the watch: the query works
+    // on its copy.
+    let query = match_text();
+    let bio = ciphertext()
+        .of::<String>()
+        .index(matching().under::<LongTokens>())
+        .path(segment!("bios"));
+    watched("match index of a type (query to verify)", || {
+        let (_, verifier) = rt
+            .block_on(async {
+                bio.query::<op::Matches>()
+                    .encrypt(query.as_str(), &keyset)
+                    .with_result_verifier()
+                    .await
+            })
+            .unwrap();
+        drop(verifier);
+    });
+    drop(query);
+
+    let opened: String = watched("stored struct with match terms (decrypt)", || {
+        rt.block_on(async { cipher.decrypt_stored(stored).await.unwrap() })
+    });
+    assert_eq!(
+        opened,
+        match_text(),
+        "the watched call should open the value that it sealed"
+    );
+}
+
 /// A JSON tree moves a `serde_json::Value` or a parsed document in, or
 /// builds the document from the walk of a value in `AsJson`. It seals it.
 /// A parsed document in a field of a record, or in a member of a struct,
