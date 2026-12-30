@@ -3751,6 +3751,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A dynamic declaration is read from a map, and a key has a value
+  (#2243).** With the `dynamic` feature, `DynamicDeclaration` and
+  `DynamicCiphertext` took two forms that the docs do not describe. Both
+  are refused when the data is read, from JSON and from a frame.
+  - **Breaking:** a null under a key is refused. `"partition": null` was
+    read as no partition, so the value was encrypted with less context and
+    no error. `"bind": null` and `"plaintext": null` were read the same
+    way. Leave the key out instead.
+  - **Breaking:** a list in place of a map is refused, such as
+    `{ "ciphertext": [["users"]] }` and `"plaintext": ["string", true]`.
+    JSON took the values in the order of the fields of a Rust struct. A
+    frame with such a list was refused before too.
+  - **Breaking:** `{ "passthrough": null }` is refused. The one form is
+    `"passthrough"`.
+  - **Breaking:** the tokenizer `{ "standard": null }` of a match index is
+    refused. The one form is `"standard"`. A record plan takes both forms.
+  - The path in an error from a frame has a position in place of the names
+    `ciphertext` and `ngram`. An error under `partition` is at
+    `{0}.partition`, where it was at `ciphertext.partition`. So `field()`
+    on that error is `partition`, where it was `ciphertext`. It is `None`
+    when the path has no other name. The message says what the reader
+    expected, as before.
+
 - **A JSON document of any depth is wiped without running out of stack.**
   The wipe of a document called itself once for each level of the
   document. The walk refuses a document deeper than 127 levels, and the

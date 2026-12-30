@@ -117,6 +117,7 @@ pub mod record;
 pub mod guide {
     #![doc = include_str!("../../docs/language-integration.md")]
 }
+pub(crate) mod serde;
 mod target;
 mod term;
 #[cfg(test)]
@@ -170,8 +171,8 @@ pub use recipher_frame as frame;
 /// Bytes, written as a frame's bytes leaf rather than a list of integers.
 struct WireBytes<'a>(&'a [u8]);
 
-impl serde::Serialize for WireBytes<'_> {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+impl ::serde::Serialize for WireBytes<'_> {
+    fn serialize<S: ::serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_bytes(self.0)
     }
 }

@@ -127,11 +127,11 @@ mod given_data_that_is_not_an_index {
             ),
             (
                 json!({ "matching": null }),
-                "invalid type: null, expected a map",
+                "invalid type: null, expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`",
             ),
             (
                 json!({ "matching": [] }),
-                "invalid type: sequence, expected a map",
+                "invalid type: sequence, expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`",
             ),
             (
                 json!({ "ore": null }),

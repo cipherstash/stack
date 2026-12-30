@@ -18,8 +18,8 @@ use crate::context::{
     OuterContext, TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptCall, ExpectsBind, ExpectsPartition, TypedDecryptCall};
+use crate::dynamic::serde::{not_null, StrictMap};
 use crate::encrypt::{self as adapters, EncryptCall, TypedEncryptCall};
-use crate::index::matching::{present, read_map};
 use crate::{ContextPiece, Error};
 
 /// The key of a component that the caller gives, as data.
@@ -356,13 +356,17 @@ pub struct DynamicGivenValues(#[non_sensitive] ValuesData);
 
 /// The keys of [`DynamicGivenValues`].
 #[derive(Clone, Default, PartialEq, Eq, OpaqueDebug, Deserialize)]
-#[serde(deny_unknown_fields, default)]
+#[serde(
+    deny_unknown_fields,
+    default,
+    expecting = "a map with the optional keys `partition` and `bind`"
+)]
 struct ValuesData {
     #[non_sensitive]
-    #[serde(deserialize_with = "present")]
+    #[serde(deserialize_with = "not_null")]
     partition: Option<TenantId<DynamicValue>>,
     #[non_sensitive]
-    #[serde(deserialize_with = "present")]
+    #[serde(deserialize_with = "not_null")]
     bind: Option<UniqueId<DynamicValue>>,
 }
 
@@ -371,7 +375,7 @@ impl<'de> Deserialize<'de> for DynamicGivenValues {
     where
         D: Deserializer<'de>,
     {
-        read_map(deserializer).map(Self)
+        StrictMap::deserialize(deserializer).map(|StrictMap(values)| Self(values))
     }
 }
 
@@ -500,6 +504,7 @@ impl From<GivenError> for Error {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use vitaminc_protected::Controlled as _;
 
     use super::*;
 
@@ -511,6 +516,15 @@ mod tests {
         T: serde::de::DeserializeOwned,
     {
         serde_json::from_value(data).map_err(|refused| refused.to_string())
+    }
+
+    /// [`read`], from the frame of `data`.
+    fn read_frame<T>(data: &serde_json::Value) -> Result<T, String>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let frame = recipher_frame::serde::to_vec(data).expect("the data has a frame");
+        recipher_frame::serde::from_slice(frame.risky_ref()).map_err(|refused| refused.to_string())
     }
 
     fn tenant() -> TenantId<DynamicValue> {
@@ -637,12 +651,43 @@ mod tests {
                 json!({ "partition": { "given": "tenant_id" } }),
                 json!({ "tenant_id": 42 }),
             ] {
-                let refused = read::<DynamicGivenValues>(data.clone());
+                for refused in [read::<DynamicGivenValues>(data.clone()), read_frame(&data)] {
+                    assert!(
+                        refused.is_err(),
+                        "{data} should be refused, got: {refused:?}"
+                    );
+                }
+            }
+        }
 
-                assert!(
-                    refused.is_err(),
-                    "{data} should be refused, got: {refused:?}"
-                );
+        #[test]
+        fn says_which_form_it_expected() {
+            for (data, expected) in [
+                (
+                    json!([{ "tenant_id": 42 }, { "unique_id": 9 }]),
+                    "expected a map with the optional keys `partition` and `bind`",
+                ),
+                (
+                    json!(null),
+                    "expected a map with the optional keys `partition` and `bind`",
+                ),
+                (
+                    json!({ "partition": null }),
+                    "expected a map with the one key `tenant_id`",
+                ),
+                (
+                    json!({ "bind": null }),
+                    "expected a map with the one key `unique_id`",
+                ),
+            ] {
+                for refused in [read::<DynamicGivenValues>(data.clone()), read_frame(&data)] {
+                    assert!(
+                        refused
+                            .as_ref()
+                            .is_err_and(|message| message.contains(expected)),
+                        "{data} should be refused with `{expected}`, got: {refused:?}"
+                    );
+                }
             }
         }
     }
