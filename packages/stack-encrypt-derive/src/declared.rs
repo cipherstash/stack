@@ -504,6 +504,11 @@ impl ContextAttributes {
         self.path.segment.as_ref()
     }
 
+    /// True when the struct states a partition or a bind.
+    pub(crate) fn has_partition_or_bind(&self) -> bool {
+        !self.components.is_empty()
+    }
+
     /// True when the struct states a path, and so gets the `Declared`
     /// impls.
     pub(crate) fn is_declared(&self) -> bool {

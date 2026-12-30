@@ -1,0 +1,10 @@
+error[E0080]: evaluation panicked: the field `notes` has the type `Notes`, and `Notes` states a partition or a bind of its own. A field of a stored record takes the partition and the bind of its record. Give the field a type with no `partition(..)` or `bind(..)`, and state them on the record
+  --> tests/ui/derive_record_field_type_with_a_partition_of_its_own.rs:30:12
+   |
+27 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+30 |     notes: Notes,
+   |            ^^^^^ evaluation of `_` failed here
+   |
+   = note: this error originates in the macro `$crate::panic::panic_2021` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

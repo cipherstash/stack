@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `path`, encrypted alone, keeps its own path.
   - `StoredStruct` has a hidden associated constant, `SEGMENT`: the
     segment of `path` on the struct, or `None`. The derive writes it.
+  - A field takes the partition and the bind of its record. A field type
+    with a partition or a bind of its own does not compile. The derive
+    reads it from one more hidden constant of `StoredStruct`,
+    `HAS_PARTITION_OR_BIND`.
   - The error of a stored record is always `TranscodeError`. A stored
     record takes no `error` key.
   - The compiler checks the plaintext and each field. The plaintext is a

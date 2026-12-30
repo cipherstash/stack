@@ -1412,6 +1412,12 @@ of the record. A later field whose labels differ is refused with
 In a record with a labelled partition or bind, the type of each field
 stores the labels. The derive never drops a label.
 
+A field takes the partition and the bind of its record. So the type of
+an encrypted field states no `partition(..)` and no `bind(..)` of its
+own. A field type that does, such as a `Notes` with
+`partition(label, TenantId<u64>)`, does not compile. State the partition
+and the bind on the record, and give the field a type with neither.
+
 A `Vec` of stored records is a batch, as a `Vec` of stored structs is.
 Encryption of a batch makes one request to generate the keys. Decryption
 of a batch makes one request to retrieve the keys for each keyset that
@@ -1442,6 +1448,7 @@ When the program compiles:
 - A field type with no field for a label of the record does not compile.
 - A field with no `path` attribute, whose type states a path of another
   text than the name of the field, does not compile.
+- A field type with a partition or a bind of its own does not compile.
 - Each encrypted field stores the path, or none does.
 - `plaintext = User` on a stored struct does not compile when `User` is a
   struct. The message says that `User` is not the Rust type of a kind. A

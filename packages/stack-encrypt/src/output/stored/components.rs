@@ -435,6 +435,8 @@
 //!     type Error = TranscodeError;
 //!     // The segment of `path = "emails"`.
 //!     const SEGMENT: Option<&'static str> = Some("emails");
+//!     // The struct states a partition: `partition(label, TenantId<u64>)`.
+//!     const HAS_PARTITION_OR_BIND: bool = true;
 //!
 //!     fn try_into_components(self) -> Result<Self::Components, TranscodeError> {
 //!         let components = <NoComponents>::none();
@@ -1373,6 +1375,14 @@ pub trait StoredStruct<PLAINTEXT>: Sized {
     /// with a segment of another text does not compile there.
     #[doc(hidden)]
     const SEGMENT: Option<&'static str>;
+
+    /// True when the struct states `partition(..)` or `bind(..)`.
+    ///
+    /// The derive of a stored record reads it for each encrypted field. A
+    /// field type with a partition or a bind of its own does not compile
+    /// there. A field takes the partition and the bind of its record.
+    #[doc(hidden)]
+    const HAS_PARTITION_OR_BIND: bool;
 
     /// The component of each field.
     ///

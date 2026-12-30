@@ -624,6 +624,10 @@ impl StoredRecord {
     /// another text. The program could read the name as the segment, and
     /// the path of the type as the segment too.
     ///
+    /// A last check refuses an encrypted field whose type states a
+    /// partition or a bind. A field takes the partition and the bind of
+    /// its record.
+    ///
     /// Each token of the first check has the span of the name of the field.
     /// So the compiler points at that name when the plaintext lacks it, and
     /// at the segment check. The other checks point at the type of the
@@ -657,9 +661,26 @@ impl StoredRecord {
                         );
                     })
                 });
+                let message = format_text(&format!(
+                    "the field `{name}` has the type `{ty}`, and `{ty}` states a partition or a \
+                     bind of its own. A field of a stored record takes the partition and the bind \
+                     of its record. Give the field a type with no `partition(..)` or `bind(..)`, \
+                     and state them on the record",
+                    ty = written(ty),
+                ));
+                let own_labels = respanned(
+                    quote! {
+                        const _: () = ::core::assert!(
+                            !<#ty as #private::StoredStruct<#plaintext_field>>::HAS_PARTITION_OR_BIND,
+                            #message,
+                        );
+                    },
+                    ty.span(),
+                );
                 quote! {
                     const _: fn() = #stored;
                     #segment
+                    #own_labels
                 }
             }
             Stores::Passthrough(ty) => {
@@ -1284,7 +1305,7 @@ mod tests {
                 "only the two fields with no path attribute should be checked: {text}"
             );
             assert!(
-                !has(&text, "the field `note` has the type"),
+                !has(&text, "`Notes` states a path of its own"),
                 "the field `note` should not be checked: {text}"
             );
         }
@@ -1355,6 +1376,51 @@ mod tests {
             assert!(
                 has(&text, "segment ! (\"id\")"),
                 "a passthrough field has no segment, so the segment `id` should be free: {text}"
+            );
+        }
+    }
+
+    mod given_the_partition_and_the_bind_of_a_field_type {
+        use super::*;
+
+        #[test]
+        fn refuses_a_partition_or_a_bind_of_the_type_of_each_encrypted_field() {
+            let text = expand(users());
+
+            for (ty, entry) in [("Email", "email"), ("Text", "nickname"), ("Notes", "note")] {
+                assert!(
+                    has(
+                        &text,
+                        &format!(
+                            "const _ : () = :: core :: assert ! (! < {ty} as :: stack_encrypt :: \
+                             __private :: StoredStruct < :: stack_encrypt :: __private :: record \
+                             :: PlaintextFieldType < User , {{ :: stack_encrypt :: __private :: \
+                             record :: field_key (\"{entry}\") }} > >> :: HAS_PARTITION_OR_BIND ,"
+                        )
+                    ),
+                    "the field `{entry}` should refuse a partition or a bind of its type: {text}"
+                );
+                assert!(
+                    has(
+                        &text,
+                        &format!(
+                            "\"the field `{entry}` has the type `{ty}`, and `{ty}` states a \
+                             partition or a bind of its own."
+                        )
+                    ),
+                    "the refusal of `{entry}` should name the field and its type: {text}"
+                );
+            }
+        }
+
+        #[test]
+        fn does_not_check_a_passthrough_field() {
+            let text = expand(users());
+
+            assert_eq!(
+                squeezed(&text).matches("HAS_PARTITION_OR_BIND").count(),
+                3,
+                "only the three encrypted fields should be checked: {text}"
             );
         }
     }

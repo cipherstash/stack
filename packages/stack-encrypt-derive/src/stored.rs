@@ -861,6 +861,7 @@ impl Stored {
                 Some(text) => quote!(::core::option::Option::Some(#text)),
                 None => quote!(::core::option::Option::None),
             };
+            let has_partition_or_bind = self.context.has_partition_or_bind();
             quote! {
                 // The plaintext is a scalar type, or an `Option` of one.
                 const _: fn() = #check;
@@ -869,6 +870,7 @@ impl Stored {
                     type Components = #components_type;
                     type Error = #error;
                     const SEGMENT: ::core::option::Option<&'static ::core::primitive::str> = #segment;
+                    const HAS_PARTITION_OR_BIND: ::core::primitive::bool = #has_partition_or_bind;
 
                     fn try_into_components(self) -> ::core::result::Result<Self::Components, #error> {
                         let #components = #none;
@@ -1709,6 +1711,24 @@ mod tests {
                 "a struct with no path should state no segment: {text}"
             );
         }
+
+        #[test]
+        fn states_no_partition_or_bind() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "const HAS_PARTITION_OR_BIND : :: core :: primitive :: bool = false ;"
+                ),
+                "a struct with no partition or bind should state none: {text}"
+            );
+        }
     }
 
     mod given_the_plaintext_of_a_stored_struct {
@@ -1787,6 +1807,48 @@ mod tests {
                 2,
                 "each StoredStruct impl should state the segment of the path: {text}"
             );
+        }
+
+        #[test]
+        fn states_no_partition_or_bind_with_a_path_alone() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError, path = "notes")]
+                struct Note {
+                    body: SealedValue,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "const HAS_PARTITION_OR_BIND : :: core :: primitive :: bool = false ;"
+                ),
+                "a struct with a path alone should state no partition or bind: {text}"
+            );
+        }
+
+        #[test]
+        fn states_a_partition_or_a_bind_for_each_one() {
+            for attribute in [
+                quote!(partition(label, TenantId<u64>)),
+                quote!(bind(UniqueId<u64>)),
+            ] {
+                let text = expand(parse_quote! {
+                    #[stash(plaintext = String, error = StoredError, path = "notes", #attribute)]
+                    struct Note {
+                        body: SealedValue,
+                        tenant: TenantId<u64>,
+                    }
+                });
+
+                assert!(
+                    has(
+                        &text,
+                        "const HAS_PARTITION_OR_BIND : :: core :: primitive :: bool = true ;"
+                    ),
+                    "a struct with `{attribute}` should state a partition or a bind: {text}"
+                );
+            }
         }
     }
 
