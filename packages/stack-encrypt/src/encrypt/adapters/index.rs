@@ -20,6 +20,11 @@ use crate::op::{
     AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes,
 };
 use crate::target::IndexSpec;
+#[cfg(feature = "dynamic")]
+use crate::{
+    dynamic::{DynamicDeclaration, DynamicIndex, NotDynamic},
+    encrypt::StatedPlaintext,
+};
 use crate::{ContextPiece, Equality, KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with an index: the ciphertext of `A`, and the term of the
@@ -40,6 +45,16 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+
+    /// The data of `A`, with this index after the indexes of `A`.
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
+        let Self(inside, index) = self;
+        let index = index.to_dynamic_index().ok_or(NotDynamic::Kind)?;
+        inside
+            .to_dynamic(outer)
+            .and_then(|data| data.with_index(index))
+    }
 }
 
 /// An index that [`index`](Declaration::index) takes: an operation that
@@ -109,6 +124,13 @@ pub trait IndexDeclaration:
     /// `ope`, or `ore_block` for an order index.
     #[doc(hidden)]
     fn spec(&self) -> IndexSpec;
+
+    /// This index as an index of a dynamic declaration, with every option of
+    /// this index, and the kind of an order index. `None` when the data has
+    /// no form for it.
+    #[cfg(feature = "dynamic")]
+    #[doc(hidden)]
+    fn to_dynamic_index(&self) -> Option<DynamicIndex>;
 
     /// The term of what the walk staged, under the context of a term in
     /// `outer`. A value that the index refuses is refused here, before any
@@ -208,6 +230,33 @@ impl Nullness for MaybeNull {
 pub trait IndexPlaintext<PLAINTEXT>: PrivateTrait<IndexPlaintextOf<PLAINTEXT>> {
     /// The plaintext of the declaration with this index.
     type Plaintext: StatedKind;
+}
+
+/// The answer of [`IndexPlaintext`] for a plaintext that is known only when
+/// the code runs.
+///
+/// The compiler asks `IndexPlaintext` for one type. This trait asks it for
+/// each type that the index has an impl for. So an index takes a stated
+/// plaintext here only when it takes the type of that plaintext in a static
+/// declaration. Each impl is beside the impls of `IndexPlaintext`.
+#[cfg(feature = "dynamic")]
+pub(crate) trait IndexStatedPlaintext {
+    /// The plaintext of a declaration of `stated` with this index added.
+    /// `None` when the index does not take `stated`.
+    fn plaintext_with(stated: StatedPlaintext) -> Option<StatedPlaintext>;
+}
+
+/// The plaintext of a declaration of `PLAINTEXT` with `INDEX` added, when
+/// `stated` is what the type `PLAINTEXT` states. `None` otherwise.
+#[cfg(feature = "dynamic")]
+pub(crate) fn plaintext_of_type_with<INDEX, PLAINTEXT>(
+    stated: StatedPlaintext,
+) -> Option<StatedPlaintext>
+where
+    INDEX: IndexPlaintext<PLAINTEXT>,
+    PLAINTEXT: StatedKind,
+{
+    (stated == StatedPlaintext::of::<PLAINTEXT>()).then(StatedPlaintext::of::<INDEX::Plaintext>)
 }
 
 /// The index `Self` takes the value `VALUE` in a declaration whose
@@ -764,4 +813,102 @@ impl<D> OneOrderIndex for D where
         + LastIndexAlone<Gte>
         + LastIndexAlone<Between>
 {
+}
+
+#[cfg(all(test, feature = "dynamic"))]
+pub(super) mod tests {
+    use super::*;
+    use crate::encrypt::{MatchIndex, Unstated};
+    use crate::value::{Date, Decimal, Timestamp};
+
+    /// Whether `INDEX` implements `IndexPlaintext<PLAINTEXT>`, as the
+    /// constant `ANSWER`. Both types must be concrete.
+    ///
+    /// The compiler uses the constant of the type when the impl exists.
+    /// Otherwise it uses the constant of [`TakesNot`].
+    pub(crate) struct Takes<INDEX, PLAINTEXT>(PhantomData<(INDEX, PLAINTEXT)>);
+
+    pub(crate) trait TakesNot {
+        const ANSWER: bool = false;
+    }
+
+    impl<INDEX, PLAINTEXT> TakesNot for Takes<INDEX, PLAINTEXT> {}
+
+    impl<INDEX, PLAINTEXT> Takes<INDEX, PLAINTEXT>
+    where
+        INDEX: IndexPlaintext<PLAINTEXT>,
+    {
+        pub(crate) const ANSWER: bool = true;
+    }
+
+    /// The name of each plaintext in the list, what `$index` says of it when
+    /// the code runs, and what the compiler says of it.
+    macro_rules! answers {
+        ($index:ty, [$($plaintext:ty),* $(,)?]) => {
+            vec![$(
+                answers!(@one $index, $plaintext),
+                answers!(@one $index, Option<$plaintext>),
+            )*]
+        };
+        (@one $index:ty, $plaintext:ty) => {{
+            let stated = StatedPlaintext::of::<$plaintext>();
+            (
+                stringify!($plaintext),
+                <$index>::plaintext_with(stated),
+                <Takes<$index, $plaintext>>::ANSWER.then_some(stated),
+            )
+        }};
+        ($index:ty) => {
+            answers!(
+                $index,
+                [
+                    bool, i8, i16, u16, i32, u32, i64, u64, i128, u128, f32, f64, String,
+                    Vec<u8>, Date, Timestamp, Decimal,
+                ]
+            )
+        };
+    }
+
+    mod given_a_stated_plaintext {
+        use super::*;
+
+        #[test]
+        fn is_taken_when_the_code_runs_exactly_when_it_compiles() {
+            let indexes = [
+                ("equality", answers!(Equality)),
+                ("matching", answers!(MatchIndex)),
+            ];
+
+            for (index, answers) in indexes {
+                for (plaintext, when_it_runs, when_it_compiles) in answers {
+                    assert_eq!(
+                        when_it_runs, when_it_compiles,
+                        "`{index}` should take `{plaintext}` exactly when it compiles"
+                    );
+                }
+            }
+        }
+    }
+
+    mod given_no_stated_plaintext {
+        use super::*;
+
+        #[test]
+        fn is_text_that_is_never_null_with_the_match_index() {
+            assert_eq!(
+                MatchIndex::plaintext_with(StatedPlaintext::of::<Unstated>()),
+                Some(StatedPlaintext::of::<String>()),
+                "the match index should state `String`"
+            );
+        }
+
+        #[test]
+        fn stays_unstated_with_the_equality_index() {
+            assert_eq!(
+                Equality::plaintext_with(StatedPlaintext::of::<Unstated>()),
+                Some(StatedPlaintext::of::<Unstated>()),
+                "the equality index should state no plaintext"
+            );
+        }
+    }
 }

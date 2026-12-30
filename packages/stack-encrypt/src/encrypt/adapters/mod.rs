@@ -10,6 +10,10 @@ mod partition;
 mod path;
 
 pub use bind::{Bind, BindDeclaration};
+#[cfg(all(test, feature = "dynamic"))]
+pub(crate) use index::tests::{Takes, TakesNot};
+#[cfg(feature = "dynamic")]
+pub(crate) use index::{plaintext_of_type_with, IndexStatedPlaintext};
 #[doc(hidden)]
 pub use index::{
     AddIndex, AnswerBeside, Found, FoundIndex, FoundTwice, IndexAnswering, IndexPlaintext,

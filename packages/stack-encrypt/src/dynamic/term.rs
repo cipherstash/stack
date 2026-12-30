@@ -254,27 +254,18 @@ impl Serialize for IndexSpec {
         }
         #[derive(Serialize)]
         struct MatchOut {
-            tokenizer: TokenizerOut,
+            tokenizer: TokenizerWire,
             downcase: bool,
             #[serde(skip_serializing_if = "std::ops::Not::not")]
             short_words: bool,
             k: u64,
             m: u64,
         }
-        #[derive(Serialize)]
-        #[serde(rename_all = "lowercase")]
-        enum TokenizerOut {
-            Standard,
-            Ngram(u64),
-        }
         match self {
             IndexSpec::Equality => Out::Eq,
             IndexSpec::Match(options) if *options == MatchOptions::default() => Out::DefaultMatch,
             IndexSpec::Match(options) => Out::Match(MatchOut {
-                tokenizer: match options.tokenizer {
-                    Tokenizer::Standard => TokenizerOut::Standard,
-                    Tokenizer::Ngram { length } => TokenizerOut::Ngram(length as u64),
-                },
+                tokenizer: options.tokenizer.into(),
                 downcase: options.downcase,
                 short_words: options.short_words,
                 k: options.k as u64,
@@ -411,10 +402,7 @@ impl Default for MatchWire {
             m,
         } = MatchOptions::default();
         Self {
-            tokenizer: match tokenizer {
-                Tokenizer::Standard => TokenizerWire::Standard,
-                Tokenizer::Ngram { length } => TokenizerWire::Ngram(length as u64),
-            },
+            tokenizer: tokenizer.into(),
             downcase,
             short_words,
             k: k as u64,
@@ -423,12 +411,35 @@ impl Default for MatchWire {
     }
 }
 
-/// `"standard"`, or `{"ngram": <length>}`.
-#[derive(Deserialize)]
+/// A [`Tokenizer`] as data: `"standard"`, or `{"ngram": <length>}`. The
+/// match index of a record plan and of a dynamic declaration both use it.
+#[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum TokenizerWire {
+pub(crate) enum TokenizerWire {
     Standard,
     Ngram(u64),
+}
+
+impl From<Tokenizer> for TokenizerWire {
+    fn from(tokenizer: Tokenizer) -> Self {
+        match tokenizer {
+            Tokenizer::Standard => Self::Standard,
+            Tokenizer::Ngram { length } => Self::Ngram(length as u64),
+        }
+    }
+}
+
+impl TokenizerWire {
+    /// The tokenizer. `None` when the length of an n-gram is too wide for
+    /// this build.
+    pub(crate) fn tokenizer(self) -> Option<Tokenizer> {
+        match self {
+            Self::Standard => Some(Tokenizer::Standard),
+            Self::Ngram(length) => usize::try_from(length)
+                .ok()
+                .map(|length| Tokenizer::Ngram { length }),
+        }
+    }
 }
 
 impl MatchWire {
@@ -436,12 +447,7 @@ impl MatchWire {
     /// reason that names the option the scheme refuses.
     pub(super) fn options(self) -> Result<MatchOptions, Reason> {
         let options = MatchOptions {
-            tokenizer: match self.tokenizer {
-                TokenizerWire::Standard => Tokenizer::Standard,
-                TokenizerWire::Ngram(length) => Tokenizer::Ngram {
-                    length: usize::try_from(length).map_err(|_| Reason::MatchTokenizer)?,
-                },
-            },
+            tokenizer: self.tokenizer.tokenizer().ok_or(Reason::MatchTokenizer)?,
             downcase: self.downcase,
             short_words: self.short_words,
             k: usize::try_from(self.k).map_err(|_| Reason::MatchK)?,

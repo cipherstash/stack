@@ -3,12 +3,14 @@
 //! | File | What it has |
 //! |---|---|
 //! | `ciphertext` | A ciphertext and its context, as data |
+//! | `index` | The indexes of a ciphertext |
 //! | `path` | The paths, as a list of segments |
 //! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
 //! | `value` | The value of a partition or a bind, as data |
 //! | `serialize` | A static declaration, written as a dynamic declaration |
 
 mod ciphertext;
+mod index;
 mod maybe_labelled;
 mod path;
 mod plaintext;
@@ -23,6 +25,7 @@ use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
 pub use ciphertext::DynamicCiphertext;
+pub(crate) use index::DynamicIndex;
 pub use path::PathError;
 pub use serialize::NotDynamic;
 pub use value::DynamicValue;
@@ -81,7 +84,9 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// |---|---|---|
 /// | A rule is checked when the program compiles: the order of the context, the kind of a partition or a bind, a segment that follows the rule of [`segment!`](crate::segment), a value that is not empty | The same rules are checked when the data is read. serde refuses data that breaks one | The data does not exist before the program runs |
 /// | `path`, `partition` and `bind` add to the context | Those methods do not compile on the data | The data has its whole context. A method would add its value after the bind |
-/// | A ciphertext takes an index, with `index(..)` | `index(..)` does not compile on the data. The data has no form for an index yet | The form of an index as data is not built |
+/// | A ciphertext takes an index, with `index(..)` | `index(..)` does not compile on the data. The data has a list of its indexes, under `index` | The data is one value. A method would add an index after the context |
+/// | The compiler checks the indexes: each answers operators that no other answers, and each takes the stated plaintext | serde refuses data with indexes that break one of these rules | The data does not exist before the program runs |
+/// | A plaintext that can be null has an `Option` in its list of terms for each order index and match index. It is `None` for a null | The list of terms has no item for that index when the value is null | The list has no fixed length. A visitor is given no term from either |
 /// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
 /// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
@@ -110,12 +115,17 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | `path` | Yes | One or more segments. A segment is text that is not empty, with no control character, and with no whitespace at its start or end |
 /// | `partition` | No | One kind of partition, by its name, with its value |
 /// | `bind` | No | One kind of bind, by its name, with its value |
+/// | `plaintext` | No | The kind of the plaintext, and whether it can be null |
+/// | `index` | No | A list of indexes: `"equality"`, `"matching"`, or an order index with its kind, such as `{ "ore": "uint32" }` |
+///
+/// [`DynamicCiphertext`] says more of the last two.
 ///
 /// The data has no order to get wrong. A value in the clear has no place
 /// for a context.
 ///
-/// Each of the three can be a [label](crate::context::label()). A label
-/// is the same data under the key `label`:
+/// The path, the partition, and the bind can each be a
+/// [label](crate::context::label()). A label is the same data under the key
+/// `label`:
 ///
 /// ```json
 /// { "ciphertext": {
@@ -198,6 +208,26 @@ pub enum DynamicDeclaration {
     Ciphertext(#[non_sensitive] DynamicCiphertext),
     /// The value is kept in the clear. It has no context.
     Passthrough,
+}
+
+impl DynamicDeclaration {
+    /// This data with `index` after its other indexes. A static declaration
+    /// with an index is written so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data takes no such index. A passthrough
+    /// takes none. The compiler checks the rules of the indexes on a static
+    /// declaration, so its ciphertext takes each one.
+    pub(crate) fn with_index(self, index: DynamicIndex) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Ciphertext(data) => data
+                .with_index(index)
+                .map(Self::Ciphertext)
+                .map_err(|_| NotDynamic::Kind),
+            Self::Passthrough => Err(NotDynamic::Kind),
+        }
+    }
 }
 
 impl PrivateTrait for DynamicDeclaration {}

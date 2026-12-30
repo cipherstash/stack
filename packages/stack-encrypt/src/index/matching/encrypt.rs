@@ -24,6 +24,14 @@ use crate::error::refusal;
 use crate::index::TermError;
 use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, No, OperatorAnswer, Yes};
 use crate::target::IndexSpec;
+#[cfg(feature = "dynamic")]
+use crate::{
+    dynamic::DynamicIndex,
+    encrypt::{
+        adapters::{plaintext_of_type_with, IndexStatedPlaintext},
+        StatedPlaintext,
+    },
+};
 use crate::{Encrypt, KeysetCipher, Pending, StackCipherText};
 
 impl PrivateTrait for MatchIndex {}
@@ -342,6 +350,16 @@ impl IndexPlaintext<Option<String>> for MatchIndex {
     type Plaintext = Option<String>;
 }
 
+/// Each type that the match index has an impl of [`IndexPlaintext`] for.
+#[cfg(feature = "dynamic")]
+impl IndexStatedPlaintext for MatchIndex {
+    fn plaintext_with(stated: StatedPlaintext) -> Option<StatedPlaintext> {
+        plaintext_of_type_with::<Self, Unstated>(stated)
+            .or_else(|| plaintext_of_type_with::<Self, String>(stated))
+            .or_else(|| plaintext_of_type_with::<Self, Option<String>>(stated))
+    }
+}
+
 /// The match index takes text ([`MatchText`]) under every plaintext.
 impl<VALUE: MatchText, PLAINTEXT> TakesValue<VALUE, PLAINTEXT> for MatchIndex {}
 
@@ -387,6 +405,11 @@ impl IndexDeclaration for MatchIndex {
 
     fn spec(&self) -> IndexSpec {
         IndexSpec::Match(self.options())
+    }
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic_index(&self) -> Option<DynamicIndex> {
+        Some(DynamicIndex::Matching(self.clone()))
     }
 
     /// The terms of a query, or of a term alone. A query takes text only,

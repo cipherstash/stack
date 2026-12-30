@@ -9,7 +9,7 @@ use recipher_aead::output::{AnyLabel, Label, MaybeTerm, OutputVisitor};
 
 use crate::context::{TenantId, UniqueId};
 use crate::dynamic::DynamicValue;
-use crate::encrypt::operations::OrderScheme;
+use crate::encrypt::operations::{order_value_types, OrderScheme};
 use crate::encrypt::MatchIndex;
 use crate::index::{EqualityTerm, MatchTerms};
 use crate::target::{Ope, Ore, OreBlock};
@@ -112,11 +112,15 @@ impl MaybeTerm for DynamicTerm {
     }
 }
 
-/// The list of the types that an order index takes. The variant of each is
-/// the name of its [`ValueKind`](crate::dynamic::ValueKind), so a binding
-/// maps the kind of a value to its variant.
+/// Writes [`OrderTerms`] from the list of the types that an order index
+/// takes, [`order_value_types`]. The variant of each is the name of its
+/// [`ValueKind`](crate::dynamic::ValueKind), so a binding maps the kind of a
+/// value to its variant.
+///
+/// The `dynamic` feature turns on each feature that the list names. So the
+/// enum has every type in the list, and does not use the `cfg` of an entry.
 macro_rules! order_kinds {
-    ($($variant:ident: $value:ty),* $(,)?) => {
+    ($($(#[$gate:meta])? $variant:ident: $value:ty),* $(,)?) => {
         /// An order term of the scheme `SCHEME`, as its own type: one variant
         /// for each type that an order index takes.
         ///
@@ -153,19 +157,4 @@ macro_rules! order_kinds {
     };
 }
 
-order_kinds!(
-    Int16: i16,
-    UInt16: u16,
-    Int32: i32,
-    UInt32: u32,
-    Int64: i64,
-    UInt64: u64,
-    Int128: i128,
-    UInt128: u128,
-    Float32: f32,
-    Float64: f64,
-    String: String,
-    Date: Date,
-    Timestamp: Timestamp,
-    Decimal: Decimal,
-);
+order_value_types!(order_kinds);

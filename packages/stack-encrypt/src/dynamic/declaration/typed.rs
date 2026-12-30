@@ -13,6 +13,7 @@ use recipher_aead::decrypt::Either;
 use recipher_aead::output::{Encrypted, HNil, IntoLeaf as _, Tree};
 use recipher_aead::{Node, Plaintext};
 
+use super::index::StagedIndexes;
 use super::{DynamicCiphertext, DynamicDeclaration};
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
@@ -35,7 +36,8 @@ impl DeclaredOutput<HNil, HNil> for DynamicDeclaration {
 /// A ciphertext seals as a [`Ciphertext`](crate::encrypt::Ciphertext) of
 /// the stated plaintext does, under the context that the data has. The
 /// output is a [`Tree::Value`]. It stores the path when it is labelled, and
-/// each labelled partition and bind.
+/// each labelled partition and bind. It has the term of each index, in the
+/// order of the data.
 ///
 /// A passthrough is the frame of the tree route, as a
 /// [`Tree::Passthrough`].
@@ -139,10 +141,10 @@ impl DecryptOutputFold<HNil, HNil> for DynamicDeclaration {
 
 impl DynamicCiphertext {
     /// The typed output of `staged`, sealed under the context of this data
-    /// inside `outer`.
+    /// inside `outer`, with the term of each index.
     fn encrypt_output<'a, K>(
         self,
-        staged: CiphertextStaged,
+        staged: (CiphertextStaged, StagedIndexes),
         cipher: &'a KeysetCipher<'_, K>,
         outer: OuterContext,
     ) -> Pending<'a, DynamicEncrypted, K>
@@ -154,15 +156,20 @@ impl DynamicCiphertext {
             Err(refused) => return Pending::failed(cipher, refused),
         };
         let (ciphertext, outer) = self.inside(outer);
+        let (staged, indexes) = staged;
+        // Each term is derived under the same outer context, as in a static
+        // declaration with an index.
+        let terms = indexes.output_terms(cipher, &outer);
         ciphertext
             .seal_scalar(staged, cipher, outer)
-            .try_map(move |scalar| {
+            .zip(terms)
+            .try_map(move |(scalar, terms)| {
                 // The sink of the data took a value of the stated plaintext
                 // alone, so the leaf has its length. A refusal here is a
                 // fault of the engine.
                 plaintext
                     .ciphertext_of(scalar)
-                    .map(|scalar| Encrypted::from_parts(scalar, path, Vec::new(), labels))
+                    .map(|scalar| Encrypted::from_parts(scalar, path, terms, labels))
                     .map_err(|_| refusal::Error::Internal.into())
             })
     }

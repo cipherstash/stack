@@ -1,0 +1,1 @@
+0{"ciphertext":{"path":["bio"],"index":[{"matching":{"tokenizer":{"ngram":4},"filters":["downcase","short_words"],"bloom_filter":{"k":6,"m":2048},"expected_tokens":20}}]}}

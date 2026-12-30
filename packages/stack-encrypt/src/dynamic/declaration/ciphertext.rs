@@ -1,10 +1,12 @@
 //! A ciphertext and its context, as data: [`DynamicCiphertext`].
 
+use recipher_aead::plaintext::Tee;
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
+use super::index::{DynamicIndex, DynamicIndexes, IndexError, IndexSinks, StagedIndexes};
 use super::maybe_labelled::MaybeLabelled;
 use super::path::Paths;
 use super::plaintext::DynamicPlaintext;
@@ -20,7 +22,7 @@ use crate::dynamic::DynamicLabel;
 use crate::encrypt::operations::CiphertextSink;
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
-    ciphertext, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
+    ciphertext, outputs, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
     EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, StatedPlaintext, Unstated,
 };
 use crate::error::refusal::{self, Reason};
@@ -33,7 +35,8 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 ///   "path": ["users", "email"],
 ///   "partition": { "tenant_id": 42 },
 ///   "bind": { "unique_id": 9 },
-///   "plaintext": { "kind": "string" }
+///   "plaintext": { "kind": "string" },
+///   "index": ["equality", { "ore": "string" }, "matching"]
 /// }
 /// ```
 ///
@@ -43,6 +46,7 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// | `partition` | No | A [`TenantId`], under its name `tenant_id` |
 /// | `bind` | No | A [`UniqueId`], under its name `unique_id` |
 /// | `plaintext` | No | The kind of the plaintext, and whether it can be null, as [`of`](crate::encrypt::Ciphertext::of) states it. A typed output needs it |
+/// | `index` | No | A list of indexes, in the order of the [`index`](crate::encrypt::Declaration::index) calls of a static declaration |
 ///
 /// # The plaintext
 ///
@@ -64,6 +68,74 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 ///
 /// Without a plaintext, the ciphertext takes a scalar of any kind, or a
 /// null, as `ciphertext()` does. It has no typed output.
+///
+/// # The indexes
+///
+/// The name of an index is the name of the function that makes it in a
+/// static declaration:
+///
+/// | The data | In a static declaration |
+/// |---|---|
+/// | `"equality"` | `equality()` |
+/// | `"matching"` | `matching()`, which has no token filter |
+/// | `{ "ore": "uint32" }` | `ore::<u32>()` |
+/// | `{ "ope": "string" }` | `ope::<String>()` |
+/// | `{ "ore_block": "date" }` | `ore_block::<Date>()` |
+///
+/// An order index names its own kind. The kind is not taken from
+/// `plaintext`.
+///
+/// The options of a match index have the names of its methods. A key that is
+/// missing is the default of `matching()`:
+///
+/// ```json
+/// { "matching": {
+///   "tokenizer": { "ngram": 4 },
+///   "filters": ["downcase", "short_words"],
+///   "bloom_filter": { "k": 6, "m": 2048 },
+///   "expected_tokens": 20
+/// } }
+/// ```
+///
+/// Each index derives the term that it derives in a static declaration. The
+/// term is under the path and the partition. The bind is never in its
+/// context. A typed output has the terms in the order of the data.
+///
+/// The rules that the compiler checks on a static declaration are checked
+/// when the data is read. serde refuses:
+///
+/// - two indexes that answer one operator, such as `equality` twice, or
+///   `ore` beside `ope`;
+/// - `equality` beside an order index of a kind that is not text;
+/// - an order index over a kind that has no order index, such as `bool`;
+/// - an index that does not take the stated plaintext, such as `matching`
+///   for a `uint32`.
+///
+/// A static declaration with indexes is written as the same data:
+///
+/// ```
+/// use stack_encrypt::dynamic::DynamicDeclaration;
+/// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
+/// use stack_encrypt::segment;
+///
+/// let name: DynamicDeclaration = serde_json::from_str(
+///     r#"{ "ciphertext": {
+///         "path": ["name"],
+///         "plaintext": { "kind": "string" },
+///         "index": ["equality", { "ore": "string" }]
+///     } }"#,
+/// )?;
+/// let in_rust = ciphertext()
+///     .of::<String>()
+///     .index(equality())
+///     .index(ore::<String>())
+///     .path(segment!("name"));
+///
+/// assert_eq!(serde_json::to_string(&name)?, serde_json::to_string(&in_rust)?);
+/// # Ok::<(), serde_json::Error>(())
+/// ```
+///
+/// # The partition and the bind
 ///
 /// The partition and the bind are the types that a static declaration
 /// takes. The value of each is a [`DynamicValue`]: text, bytes, an integer
@@ -92,19 +164,67 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// today. So at decryption the label of the encrypted value must be that
 /// value.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "CiphertextData")]
 pub struct DynamicCiphertext {
     #[non_sensitive]
     path: MaybeLabelled<Paths>,
     #[non_sensitive]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     partition: Option<MaybeLabelled<TenantId<DynamicValue>>>,
     #[non_sensitive]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     bind: Option<MaybeLabelled<UniqueId<DynamicValue>>>,
     #[non_sensitive]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     plaintext: Option<DynamicPlaintext>,
+    #[non_sensitive]
+    #[serde(skip_serializing_if = "DynamicIndexes::is_empty")]
+    index: DynamicIndexes,
+}
+
+/// The data of a [`DynamicCiphertext`] as it is read. Each value is checked
+/// alone. The indexes are not checked against each other or against the
+/// plaintext.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CiphertextData {
+    path: MaybeLabelled<Paths>,
+    #[serde(default)]
+    partition: Option<MaybeLabelled<TenantId<DynamicValue>>>,
+    #[serde(default)]
+    bind: Option<MaybeLabelled<UniqueId<DynamicValue>>>,
+    #[serde(default)]
+    plaintext: Option<DynamicPlaintext>,
+    #[serde(default)]
+    index: Vec<DynamicIndex>,
+}
+
+/// Checks the rules of the indexes that a static declaration has.
+impl TryFrom<CiphertextData> for DynamicCiphertext {
+    type Error = IndexError;
+
+    fn try_from(data: CiphertextData) -> Result<Self, IndexError> {
+        let CiphertextData {
+            path,
+            partition,
+            bind,
+            plaintext,
+            index,
+        } = data;
+        Ok(Self {
+            path,
+            partition,
+            bind,
+            plaintext,
+            index: DynamicIndexes::new(stated(plaintext), index)?,
+        })
+    }
+}
+
+/// The plaintext that `plaintext` states, or the plaintext of `ciphertext()`
+/// when it is `None`.
+fn stated(plaintext: Option<DynamicPlaintext>) -> StatedPlaintext {
+    plaintext.map_or(StatedPlaintext::of::<Unstated>(), DynamicPlaintext::stated)
 }
 
 impl DynamicCiphertext {
@@ -156,14 +276,27 @@ impl DynamicCiphertext {
                 )
             }),
             plaintext: DynamicPlaintext::of(plaintext),
+            index: DynamicIndexes::default(),
+        })
+    }
+
+    /// This data with `index` after its other indexes.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the data with that index, as when it is read.
+    pub(super) fn with_index(self, index: DynamicIndex) -> Result<Self, IndexError> {
+        let stated = self.stated_plaintext();
+        Ok(Self {
+            index: self.index.with(stated, index)?,
+            ..self
         })
     }
 
     /// The plaintext that this data states, or the plaintext of
     /// `ciphertext()` when it states none.
     pub(super) fn stated_plaintext(&self) -> StatedPlaintext {
-        self.plaintext
-            .map_or(StatedPlaintext::of::<Unstated>(), DynamicPlaintext::stated)
+        stated(self.plaintext)
     }
 
     /// The plaintext, the stored path, and the labels of a typed output of
@@ -218,6 +351,10 @@ impl DynamicCiphertext {
     /// declaration. The adapters run in the order that a static declaration
     /// allows. The bind is outside the partition. The partition is outside
     /// the paths. Encryption calls it, and so does decryption.
+    ///
+    /// The indexes are not in what it returns. Decryption drops them, as a
+    /// static declaration does. Encryption takes them from what the walk
+    /// staged.
     pub(super) fn inside(self, outer: OuterContext) -> (Ciphertext, OuterContext) {
         let outer = match self.bind {
             Some(bind) => Bind((), bind).inside(outer).1,
@@ -248,26 +385,33 @@ impl PrivateTrait for DynamicCiphertext {}
 /// The data has each of its values. So no call gives a value. The data has
 /// no form for a [`given`](crate::context::given()) value.
 ///
-/// The data of the data is the data: the same context, and the same stated
-/// plaintext.
+/// The data of the data is the data: the same context, the same stated
+/// plaintext, and the same indexes.
 impl Declaration for DynamicCiphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
 
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         let plaintext = self.stated_plaintext();
+        let index = self.index.clone();
         let (_, outer) = self.inside(outer);
-        DynamicCiphertext::from_outer(&outer, plaintext).map(DynamicDeclaration::Ciphertext)
+        DynamicCiphertext::from_outer(&outer, plaintext)
+            .map(|data| DynamicDeclaration::Ciphertext(Self { index, ..data }))
     }
 }
 
-/// The steps of a [`ciphertext()`], under the context in the data.
+/// The steps of a [`ciphertext()`] with its indexes, under the context in the
+/// data. The outputs are those of the ciphertext, then the term of each
+/// index.
 impl EncryptFold for DynamicCiphertext {
-    type StagedPlaintext = <Ciphertext as EncryptFold>::StagedPlaintext;
-    type Sink<'s> = <Ciphertext as EncryptFold>::Sink<'s>;
+    type StagedPlaintext = (<Ciphertext as EncryptFold>::StagedPlaintext, StagedIndexes);
+    type Sink<'s> = Tee<<Ciphertext as EncryptFold>::Sink<'s>, IndexSinks<'s>>;
 
     fn sink(&self) -> Self::Sink<'_> {
-        CiphertextSink::of(self.stated_plaintext())
+        Tee(
+            CiphertextSink::of(self.stated_plaintext()),
+            self.index.sinks(),
+        )
     }
 
     fn fold_encrypt<'a, K>(
@@ -280,7 +424,14 @@ impl EncryptFold for DynamicCiphertext {
         K: 'static,
     {
         let (inside, outer) = self.inside(outer);
-        inside.fold_encrypt(staged, cipher, outer)
+        let (staged, indexes) = staged;
+        // Every side folds under the same outer context, as in a static
+        // declaration with an index.
+        let terms = indexes.fold_encrypt(cipher, &outer);
+        inside
+            .fold_encrypt(staged, cipher, outer)
+            .zip(terms)
+            .try_map(|(first, terms)| terms.into_iter().try_fold(first, outputs::join))
     }
 }
 
@@ -289,6 +440,9 @@ impl EncryptFold for DynamicCiphertext {
 /// of that plaintext. Otherwise decryption fails with
 /// [`Error::OpenedType`], as a static declaration fails to open into a type
 /// of another kind.
+///
+/// The indexes are not read, as a static declaration does not read them. So
+/// a value with no term decrypts.
 impl DecryptFold for DynamicCiphertext {
     type DecryptPartitions = ();
     type DecryptBinds = ();
@@ -525,6 +679,16 @@ mod tests {
         }
 
         #[test]
+        fn refuses_an_index_that_is_not_in_a_list() {
+            let refused = read(json!({ "path": ["users"], "index": "equality" }));
+
+            assert!(
+                refused.is_err(),
+                "an index alone should be refused, got: {refused:?}"
+            );
+        }
+
+        #[test]
         fn refuses_a_unique_id_as_the_partition() {
             let refused = read(json!({ "path": ["users"], "partition": { "unique_id": 9 } }));
 
@@ -751,6 +915,159 @@ mod tests {
                 again.ok(),
                 Some(DynamicDeclaration::Ciphertext(data)),
                 "the data of the data should state the same plaintext"
+            );
+        }
+    }
+
+    mod given_data_with_indexes {
+        use super::*;
+        use crate::encrypt::{equality, ore};
+        use crate::{segment, CipherText};
+
+        fn age() -> DynamicCiphertext {
+            read(json!({
+                "path": { "label": ["age"] },
+                "partition": { "tenant_id": 42 },
+                "bind": { "unique_id": 9 },
+                "plaintext": { "kind": "uint32", "nullable": true },
+                "index": [{ "ore": "uint32" }],
+            }))
+            .expect("the data is read")
+        }
+
+        /// The key of each output of `encrypted`, and the bytes of each term.
+        fn outputs(encrypted: StackCipherText) -> Vec<(String, Option<Vec<u8>>)> {
+            match encrypted {
+                CipherText::Map(outputs) => outputs
+                    .into_iter()
+                    .map(|(key, node)| match node {
+                        CipherText::Term(term) => (key, Some(term.into_bytes())),
+                        _ => (key, None),
+                    })
+                    .collect(),
+                other => panic!("expected a map of outputs, got: {other:?}"),
+            }
+        }
+
+        #[tokio::test]
+        async fn encrypts_to_the_tree_of_the_static_declaration() {
+            let cipher = cipher().await;
+            let keyset = cipher.default_keyset();
+            let data = read(json!({
+                "path": { "label": ["name"] },
+                "partition": { "tenant_id": 42 },
+                "bind": { "unique_id": 9 },
+                "index": [{ "ore": "string" }, "equality"],
+            }))
+            .expect("the data is read");
+            let in_rust = ciphertext()
+                .index(ore::<String>())
+                .index(equality())
+                .path(crate::context::label(segment!("name")))
+                .partition(TenantId(42u64))
+                .bind(UniqueId(9u64));
+
+            let from_data = data.encrypt("Ada", &keyset).await.expect("the data");
+            let from_rust = in_rust.encrypt("Ada", &keyset).await.expect("in Rust");
+
+            let from_data = outputs(from_data);
+            let keys: Vec<&str> = from_data.iter().map(|(key, _)| key.as_str()).collect();
+            assert_eq!(
+                keys,
+                ["c", "path", "ore", "eq"],
+                "each term should follow the ciphertext, in the order of the data"
+            );
+            assert_eq!(
+                from_data,
+                outputs(from_rust),
+                "the data should write the terms that the static declaration writes"
+            );
+        }
+
+        #[tokio::test]
+        async fn writes_no_order_term_for_a_null() {
+            let cipher = cipher().await;
+
+            let encrypted = age()
+                .encrypt(None::<u32>, &cipher.default_keyset())
+                .await
+                .expect("the data should seal the null");
+
+            let keys: Vec<String> = outputs(encrypted).into_iter().map(|(key, _)| key).collect();
+            assert_eq!(keys, ["c", "path"], "a null should have no order term");
+        }
+
+        #[tokio::test]
+        async fn decrypts_what_it_encrypted() {
+            let cipher = cipher().await;
+            let encrypted = age()
+                .encrypt(36u32, &cipher.default_keyset())
+                .await
+                .expect("the data should encrypt");
+
+            let opened: Result<Option<u32>, _> = age().decrypt(encrypted, &cipher).await;
+
+            assert_eq!(
+                opened.ok(),
+                Some(Some(36)),
+                "an index should not change how the value opens"
+            );
+        }
+
+        #[tokio::test]
+        async fn decrypts_a_value_with_no_term() {
+            let cipher = cipher().await;
+            let mut encrypted = age()
+                .encrypt(36u32, &cipher.default_keyset())
+                .await
+                .expect("the data should encrypt");
+            if let CipherText::Map(outputs) = &mut encrypted {
+                outputs.retain(|(key, _)| key != "ore");
+            }
+
+            let opened: Result<Option<u32>, _> = age().decrypt(encrypted, &cipher).await;
+
+            assert_eq!(
+                opened.ok(),
+                Some(Some(36)),
+                "decryption should not need the term, as for a static declaration"
+            );
+        }
+
+        #[test]
+        fn is_its_own_data() {
+            let data = age();
+
+            assert_eq!(
+                data.clone().to_dynamic(OuterContext::empty()).ok(),
+                Some(DynamicDeclaration::Ciphertext(data)),
+                "the data of the data should have the same indexes"
+            );
+        }
+
+        #[test]
+        fn refuses_an_index_that_does_not_take_the_plaintext() {
+            let refused = read(json!({
+                "path": ["age"],
+                "plaintext": { "kind": "string" },
+                "index": [{ "ore": "uint32" }],
+            }));
+
+            assert_eq!(
+                refused.err().as_deref(),
+                Some("the index `ore` does not take the plaintext `string`"),
+                "the pair should be refused when the data is read"
+            );
+        }
+
+        #[test]
+        fn takes_an_empty_list_as_no_index() {
+            let data = read(json!({ "path": ["age"], "index": [] })).expect("the data is read");
+
+            assert_eq!(
+                serde_json::to_value(data).ok(),
+                Some(json!({ "path": ["age"] })),
+                "a list with no index should be left out"
             );
         }
     }
