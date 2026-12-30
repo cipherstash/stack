@@ -229,8 +229,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     partition or a bind, the older target does not open the `c` of the
     declaration. The tests cover the minimum, the maximum, zero, minus zero, infinity,
     NaN, a date before 1970, and a time with a zone.
-  - The `Boolean` type does not get the typed half. Its terms would be
-    over a `bool`. A `bool` has no order term.
+- **The EQL `Boolean` type is built from the typed output of a
+  declaration, and the declaration opens it** (#2196, `stack-encrypt`
+  feature). As the number types do, `Boolean` gets the typed half of the
+  derives, with the visitor `BooleanVisitor<T>`.
+  - The declaration is `ciphertext().of::<bool>()`, with no index.
+    `Boolean` stores no term. `Boolean` is also built from
+    `of::<Option<bool>>()`. The declaration and the older target each
+    open the null of the other.
+  - A `bool` has a fixed width. So `into_output` refuses a `c` of
+    another width with `OutputError::SealedValue`, before any key
+    request.
+  - A declaration may state only the labelled path of the column. Then,
+    for one keyset, value, and column, its `Boolean` has the `v` and the
+    `i` of the older target. Each one opens the `c` of the other. A
+    declaration opens the `Boolean` values that the Go SDK stored in the
+    frozen fixture `stored_v4_rows_v1.json`.
 
 - **A stored `c` may start with `rc:1:`.** A reader takes `rc:1:` or
   `stack-encrypt:1:` before the base64 of the sealed leaf. With the same

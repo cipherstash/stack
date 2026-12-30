@@ -39,12 +39,21 @@ that breaks rows already stored fails instead of being regenerated away.
 
 - `tests/v4_types.rs` (`frozen_rows_the_go_sdk_stored_still_open`) parses
   every stored value as its v4 type and opens it to the row's plaintext.
+- `tests/v4_types.rs` (`frozen_rows_open_under_the_rc_prefix`) opens every
+  stored value to the row's plaintext with `rc:1:` as the prefix of each `c`.
+- `tests/scalars_from_typed_output.rs`
+  (`opens_the_frozen_active_column_that_the_go_sdk_stored`) builds the
+  typed output of each `active` value and opens it with a declaration.
 - `languages/golang/encrypt/eql_v4_test.go` (`TestFrozenV4RowsStillOpen`)
   seals the rows' plaintexts again and requires the same envelopes and
   terms (everything but each `c`), and opens every committed `c`.
+- `languages/golang/encrypt/eql_v4_test.go`
+  (`TestV4ValuesUnderTheRCPrefixOpen`) opens every row to its plaintexts
+  with `rc:1:` as the prefix of each `c`.
 
-Nothing writes this file and no environment variable redirects either test
-to another file. **If either test fails, the change broke stored data.** Do
+Nothing writes this file and no environment variable redirects any of these
+tests to another file. **If any of these tests fails, the change broke stored
+data.** Do
 not regenerate the file. Fix the change, or, for a deliberate change to the
 stored format, add `stored_v4_rows_v2.json` beside this one, keep v1, and
 say in the CHANGELOG how v1 rows migrate.

@@ -761,10 +761,11 @@ declaration; `targets::targets()` lists them, each with `producible` and, when i
 A declaration of Stack Encrypt names its path and its labels itself. It
 returns a typed output: the sealed value, the labelled path, the terms, and
 the labels, each as its own type. The stored scalar types of the families
-`text`, `smallint`, `integer`, `bigint`, `real`, `double`, `numeric`,
-`date`, and `timestamp` are built from it. The `i` of the value is the
-labelled path: the table, then the column. Each other label, such as the
-tenant of a partition, is stored in `l` as the JSON of its value.
+`text`, `boolean`, `smallint`, `integer`, `bigint`, `real`, `double`,
+`numeric`, `date`, and `timestamp` are built from it. The `i` of the
+value is the labelled path: the table, then the column. Each other label,
+such as the tenant of a partition, is stored in `l` as the JSON of its
+value.
 
 `eql-codegen` gives each of those types the attribute of the typed half
 of the `stack-encrypt` derives: `#[stash(error = OutputError)]`. The type of

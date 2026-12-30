@@ -2,9 +2,10 @@
 //! Stack Encrypt store them. Also the error of the visitor that the derive
 //! writes.
 //!
-//! `eql-codegen` gives each stored scalar type of the families `text`,
-//! `smallint`, `integer`, `bigint`, `real`, `double`, `numeric`, `date`,
-//! and `timestamp` the typed half of the derives. The derive writes the
+//! `eql-codegen` gives the typed half of the derives to each stored scalar
+//! type of a family in `eql_codegen::bindings::TYPED_OUTPUT_FAMILIES`. The
+//! families are `text`, `boolean`, `smallint`, `integer`, `bigint`, `real`,
+//! `double`, `numeric`, `date`, and `timestamp`. The derive writes the
 //! visitor of the type, such as `TextEqVisitor<T>`, its `Transcode` impl,
 //! and its `IntoOutput` impl. The type of each field says which encrypted
 //! component it stores, through [`Stores`]:
