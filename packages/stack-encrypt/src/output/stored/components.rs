@@ -592,11 +592,11 @@ use crate::context::{label, Labelled, PathSegment, TenantId, UniqueId};
 use crate::decrypt::Decrypts;
 use crate::encrypt::adapters::OneIndexForEachOperator;
 use crate::encrypt::{
-    ciphertext, equality, ope, ore, ore_block, Ciphertext, Declaration, DecryptOutputFold,
-    EncryptionDeclaration, Encrypts, IndexDeclaration, IndexPlaintext, Indexed, OrderIndex,
-    OrderValue, TakesAnIndex,
+    ciphertext, equality, matching, ope, ore, ore_block, Ciphertext, Declaration,
+    DecryptOutputFold, EncryptionDeclaration, Encrypts, IndexDeclaration, IndexPlaintext, Indexed,
+    MatchIndexUnder, OrderIndex, OrderValue, TakesAnIndex,
 };
-use crate::index::{EqualityTerm, OpeTerm, OreBlockTerm, OreTerm};
+use crate::index::{EqualityTerm, MatchConfig, MatchTerms, OpeTerm, OreBlockTerm, OreTerm};
 use crate::output::{
     AsValueKind, DeserializeLabel, HCons, HNil, Label, LabelList, Path, Push, Term, Transcode,
 };
@@ -926,6 +926,16 @@ macro_rules! order_terms {
 
 order_terms!(OreTerm, OpeTerm, OreBlockTerm);
 
+impl<C> PrivateTrait<FromStored> for MatchTerms<C> where C: MatchConfig {}
+
+/// The match terms under the options of `C`.
+impl<C> EncryptedComponent for MatchTerms<C>
+where
+    C: MatchConfig,
+{
+    type Kind = TermKind;
+}
+
 macro_rules! labels {
     ($($label:ident),*) => {$(
         impl<VALUE> PrivateTrait<FromStored> for $label<VALUE> {}
@@ -994,6 +1004,24 @@ macro_rules! order_terms_store_themselves {
 }
 
 order_terms_store_themselves!(OreTerm, OpeTerm, OreBlockTerm);
+
+/// Match terms are stored as they are, for a plaintext of `String` only.
+/// The match index derives no terms for a null.
+impl<C> Stores<String> for MatchTerms<C>
+where
+    C: MatchConfig,
+{
+    type Component = Self;
+    type Error = Infallible;
+
+    fn from_component(terms: Self) -> Result<Self, Infallible> {
+        Ok(terms)
+    }
+
+    fn try_into_component(self) -> Result<Self, Infallible> {
+        Ok(self)
+    }
+}
 
 macro_rules! labels_store_themselves {
     ($($label:ident),*) => {$(
@@ -1407,7 +1435,8 @@ pub type LabelsOf<STORED, PLAINTEXT> =
 /// A field whose encrypted component is a term adds this index to the
 /// declaration of its struct. So a field of the type `EqualityTerm` adds
 /// `equality()`, and so does a field type of another crate whose component
-/// is an `EqualityTerm`.
+/// is an `EqualityTerm`. A field of the type `MatchTerms<C>` adds
+/// `matching().under::<C>()`.
 pub trait TermIndex: Term + PrivateTrait<FromStored> {
     /// The index that derives this term.
     type Index: IndexDeclaration<Term = Self>;
@@ -1442,6 +1471,19 @@ macro_rules! order_term_index {
 }
 
 order_term_index!(OreTerm: Ore by ore, OpeTerm: Ope by ope, OreBlockTerm: OreBlock by ore_block);
+
+/// The match index under the options of `C` derives the match terms of
+/// `C`.
+impl<C> TermIndex for MatchTerms<C>
+where
+    C: MatchConfig,
+{
+    type Index = MatchIndexUnder<C>;
+
+    fn index() -> MatchIndexUnder<C> {
+        matching().under::<C>()
+    }
+}
 
 /// The indexes of a list of terms. `Self` is the list. `Indexed` is
 /// `DECLARATION` with the index of each term, in the order of the list.

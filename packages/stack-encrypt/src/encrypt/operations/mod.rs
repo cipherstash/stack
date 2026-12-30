@@ -33,7 +33,9 @@ mod sequence;
 
 #[doc(hidden)]
 pub use crate::index::matching::MatchText;
-pub use crate::index::matching::{downcase, matching, short_words, MatchIndex, TokenFilter};
+pub use crate::index::matching::{
+    downcase, matching, short_words, MatchIndex, MatchIndexUnder, TokenFilter,
+};
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};
 #[cfg(feature = "dynamic")]

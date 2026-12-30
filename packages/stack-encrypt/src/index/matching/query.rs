@@ -4,7 +4,7 @@
 use zeroize::Zeroizing;
 
 use super::encrypt::{MatchStaged, MatchText};
-use super::{MatchIndex, MatchOptions, MatchVerifier, TokenizedText};
+use super::{MatchConfig, MatchIndex, MatchIndexUnder, MatchOptions, MatchVerifier, TokenizedText};
 use crate::__private::PrivateTrait;
 use crate::encrypt::operations::{PreparesQuery, QueryOf, QueryStaged, TakesQuery};
 use crate::encrypt::traits::StageError;
@@ -44,6 +44,37 @@ impl PreparesQuery<Matches, String> for MatchIndex {
             Ok(tokens) => QueryStaged::Staged(MatchStaged::query(tokens, self.expected_tokens())),
             Err(refused) => QueryStaged::Refused(refused.into()),
         })
+    }
+}
+
+impl<C, V: MatchText> PrivateTrait<QueryOf<V>> for MatchIndexUnder<C> {}
+
+/// A query of its `MatchIndex`, with the options and the prior of
+/// `C`.
+impl<C, V> TakesQuery<V> for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+    V: MatchText,
+{
+    type Value = String;
+    type Via = MatchIndex;
+
+    fn via(&self) -> &MatchIndex {
+        &self.index
+    }
+
+    fn into_value(value: V) -> String {
+        value.into_text()
+    }
+}
+
+/// As for `matching()`.
+impl<C> PreparesQuery<Matches, String> for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+{
+    fn prepare_query(&self, text: String) -> Result<QueryStaged<MatchStaged>, StageError> {
+        self.index.prepare_query(text)
     }
 }
 

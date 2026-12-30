@@ -864,7 +864,7 @@ pub use call::EncryptCall;
 pub use operations::{
     ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
     sequence, short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, JsonTreeQuery,
-    MatchIndex, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
+    MatchIndex, MatchIndexUnder, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
     record, FieldAlone, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField,

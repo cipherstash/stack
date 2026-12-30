@@ -225,6 +225,11 @@ impl MatchOptions {
 ///
 /// A dynamic plan has one match index per field. The plan's stored
 /// filter and its query both read that index's options.
+///
+/// A declaration names a configuration with
+/// [`matching().under::<O>()`](crate::encrypt::MatchIndex::under). Its
+/// terms are `MatchTerms<O>`. So a stored struct with a field of that type
+/// adds that index to its declaration.
 pub trait MatchConfig: Send + Sync + 'static {
     fn options() -> MatchOptions;
 
@@ -410,7 +415,8 @@ impl<O> From<MatchTerms<O>> for Vec<u8> {
 /// A visitor names `O` to get this type with
 /// [`downcast`](crate::output::Term::downcast). The terms of
 /// [`matching()`](crate::encrypt::matching()) are
-/// `MatchTerms<MatchIndex>`.
+/// `MatchTerms<MatchIndex>`. The terms of `matching().under::<C>()` are
+/// `MatchTerms<C>`.
 impl<O: 'static> crate::output::Term for MatchTerms<O> {
     const KEY: &'static str = "match";
 
