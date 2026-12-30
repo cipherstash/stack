@@ -1,0 +1,5 @@
+error: the field `tenant` stores the label of the partition, and the field `row` above it stores the label of the bind. The label fields are in the order of the labels: the label of the partition, then the label of the bind. Move the field `tenant` above the field `row`
+  --> tests/ui/derive_declared_label_fields_in_another_order.rs:17:5
+   |
+17 |     tenant: TenantId<u64>,
+   |     ^^^^^^

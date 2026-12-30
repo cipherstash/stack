@@ -16,8 +16,9 @@
 //! A stored struct can have the older half too. It has it when a field is
 //! marked `#[stash(context_field)]`, an attribute that only the older half
 //! reads. Each half then ignores the attributes of the other. The older
-//! half is given the struct without `error` ([`older_half`]), so its code
-//! is the code of that struct. An EQL type is such a struct: the older
+//! half is given the struct without `error`, `path`, `partition`, and
+//! `bind` ([`older_half`]), so its code is the code of that struct. An EQL
+//! type is such a struct: the older
 //! target and the typed output both build it.
 //!
 //! `DecryptSource` writes the decrypt code of the older half of such a
@@ -27,10 +28,10 @@
 //! The type of each field says which encrypted component the field stores,
 //! through `<F as Stores<T>>::Component`. So the derive never reads a type
 //! by its name, and a field needs no attribute for its component. The code
-//! that the derive writes is generic over the plaintext `T`, but for one
-//! impl for each plaintext: `StoredStruct<T>`. That impl names the
-//! components of the fields, so the compiler reports a field that does not
-//! fit there, once.
+//! that the derive writes is generic over the plaintext `T`, but for the
+//! impls written for each plaintext: `StoredStruct<T>`, and `Declared<T>`
+//! on a struct with a `path`. `StoredStruct<T>` names the components of the
+//! fields, so the compiler reports a field that does not fit there, once.
 
 use proc_macro2::{Delimiter, Group, Span, TokenStream, TokenTree};
 use quote::{format_ident, quote, quote_spanned, ToTokens};
@@ -40,16 +41,28 @@ use syn::parse::{ParseBuffer, ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Expr, Fields, Ident, LitStr, Result, Token, Type};
 
+use crate::declared::{ContextAttributes, Item};
 use crate::names::Names;
 
-/// The key of the typed half on the struct. The older half does not read
-/// it.
+/// The key on the struct that gives it the typed half. The older half does
+/// not read it.
 const TYPED_STRUCT_KEY: &str = "error";
+
+/// The keys of the typed half on the struct. The older half refuses
+/// `error`, `path`, and `partition`, and reads `bind` in a grammar of its
+/// own. So the older half of a struct with both halves is given the struct
+/// without these keys.
+const TYPED_STRUCT_KEYS: [&str; 4] = [TYPED_STRUCT_KEY, "path", "partition", "bind"];
 
 /// The keys that a field of a stored struct took before the type of the
 /// field said its encrypted component. The typed half refuses each one, and says to
 /// remove it.
 const REMOVED_FIELD_KEYS: [&str; 4] = ["ciphertext", "path", "labels", "label"];
+
+/// The keys on the struct that only a declaration reads. A struct with one
+/// of them and no `error` is refused. `bind` is not one of them, because
+/// the older half reads `bind` too.
+const DECLARATION_KEYS: [&str; 2] = ["path", "partition"];
 
 /// The key on a field that only the older half reads. A stored struct with
 /// it gets both halves.
@@ -84,7 +97,14 @@ impl Halves {
     /// stored struct. A field key that the typed half took before, such as
     /// `ciphertext`, starts the typed half too. Its refusal says to remove
     /// the key.
-    pub(crate) fn of(input: &DeriveInput) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a struct with `path` or `partition(..)` and no
+    /// `error`. Only a stored struct has a declaration, and a stored struct
+    /// names its error. The older half would refuse each key as a key that
+    /// it does not know. That refusal does not say what is missing.
+    pub(crate) fn of(input: &DeriveInput) -> Result<Self> {
         let field_has = |key: &str| {
             field_attributes(input).any(|attr| {
                 stash_items(attr).iter().any(
@@ -92,21 +112,38 @@ impl Halves {
                 )
             })
         };
-        let struct_has_error = input
-            .attrs
-            .iter()
-            .filter(|attr| attr.path().is_ident("stash"))
-            .any(|attr| {
-                stash_items(attr).iter().any(|item| {
-                    matches!(item.first(), Some(TokenTree::Ident(ident)) if ident == TYPED_STRUCT_KEY)
+        let struct_key = |keys: &[&str]| {
+            input
+                .attrs
+                .iter()
+                .filter(|attr| attr.path().is_ident("stash"))
+                .flat_map(stash_items)
+                .find_map(|item| match item.first() {
+                    Some(TokenTree::Ident(ident)) if keys.iter().any(|key| ident == key) => {
+                        Some(ident.clone())
+                    }
+                    _ => None,
                 })
-            });
+        };
+        let struct_has_error = struct_key(&[TYPED_STRUCT_KEY]).is_some();
+        if !struct_has_error {
+            if let Some(key) = struct_key(&DECLARATION_KEYS) {
+                return Err(syn::Error::new(
+                    key.span(),
+                    format!(
+                        "`{key}` needs `error` on the struct: a struct with a declaration is a \
+                         stored struct, and a stored struct names the error of its visitor. Add \
+                         `error = ..`, such as `#[stash(error = TranscodeError)]`"
+                    ),
+                ));
+            }
+        }
         let typed = struct_has_error || REMOVED_FIELD_KEYS.iter().any(|key| field_has(key));
-        match (typed, field_has(OLDER_FIELD_KEY)) {
+        Ok(match (typed, field_has(OLDER_FIELD_KEY)) {
             (false, _) => Halves::Older,
             (true, false) => Halves::Typed,
             (true, true) => Halves::Both,
-        }
+        })
     }
 }
 
@@ -215,25 +252,28 @@ fn without_keys(attrs: &[Attribute], keys: &[&str]) -> Vec<Attribute> {
         .collect()
 }
 
-/// `input` without `#[stash(error = E)]`: the input of the older half of a
-/// struct with [`Halves::Both`].
+/// `input` without the keys of the typed half on the struct: the input of
+/// the older half of a struct with [`Halves::Both`].
 ///
-/// The older half refuses `error`, the one key of the typed half. Given
-/// this input, it writes the code of the struct as it is without it. A
-/// field has no key of the typed half: its type says its component.
+/// The older half refuses `error`, `path`, and `partition`, and reads
+/// `bind` in a grammar of its own. Given this input, it writes the code of
+/// the struct as it is without them. A field has no key of the typed half:
+/// its type says its component.
 pub(crate) fn older_half(input: &DeriveInput) -> DeriveInput {
     let mut older = input.clone();
-    older.attrs = without_keys(&input.attrs, &[TYPED_STRUCT_KEY]);
+    older.attrs = without_keys(&input.attrs, &TYPED_STRUCT_KEYS);
     older
 }
 
 /// The code of `#[derive(EncryptTarget)]` for a stored struct: both ways of
 /// the typed half. The code is the visitor, the `Transcode` impl, one
-/// `StoredStruct` impl for each plaintext, and the `IntoOutput` impl.
+/// `StoredStruct` impl for each plaintext, and the `IntoOutput` impl. A
+/// struct with a `path` also gets one `Declared` impl for each plaintext.
 pub(crate) fn encrypt_target(input: &DeriveInput) -> Result<TokenStream> {
     let stored = Stored::parse(input)?;
     let mut code = stored.visitor(input);
     code.extend(stored.output_impls(input));
+    code.extend(stored.declared_impls(input));
     Ok(code)
 }
 
@@ -300,13 +340,16 @@ pub(crate) struct Stored {
     plaintexts: Vec<Type>,
     /// The error of the struct, from `#[stash(error = E)]`.
     error: Type,
+    /// The path, the partition, and the bind of the declaration.
+    context: ContextAttributes,
     /// Each field, in the order of the struct.
     fields: Vec<StoredField>,
 }
 
 /// The keys that a stored struct takes on the struct.
 const STORED_CONTAINER_KEYS: &str = "unsupported attribute for a stored struct: a struct with \
-     `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, and `crate = \"..\"`";
+     `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, `path = \"..\"`, \
+     `partition(..)`, `bind(..)`, and `crate = \"..\"`";
 
 /// The keys that a stored struct takes on a field.
 const STORED_FIELD_KEYS: &str = "unsupported attribute on a field of a stored struct: a field \
@@ -345,8 +388,12 @@ impl Stored {
         let mut krate: Option<syn::Path> = None;
         let mut plaintexts: Vec<Type> = Vec::new();
         let mut error: Option<Type> = None;
+        let mut context = ContextAttributes::default();
         for attr in input.attrs.iter().filter(|a| a.path().is_ident("stash")) {
             attr.parse_nested_meta(|meta| {
+                if context.read(&meta)? == Item::Read {
+                    return Ok(());
+                }
                 if meta.path.is_ident("crate") {
                     if krate.is_some() {
                         return Err(meta.error("`crate` is given twice"));
@@ -386,7 +433,7 @@ impl Stored {
             })?;
         }
 
-        let halves = Halves::of(input);
+        let halves = Halves::of(input)?;
         let fields = named
             .named
             .iter()
@@ -403,6 +450,14 @@ impl Stored {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+
+        context.check()?;
+        context.check_label_order(
+            fields
+                .iter()
+                .filter(|field| matches!(field.component, Component::Stored))
+                .map(|field| (&field.ident, &field.ty)),
+        )?;
 
         let error = error.ok_or_else(|| {
             syn::Error::new_spanned(
@@ -427,6 +482,7 @@ impl Stored {
             krate: krate.unwrap_or_else(|| syn::parse_quote!(::stack_encrypt)),
             plaintexts,
             error,
+            context,
             fields,
         })
     }
@@ -822,6 +878,61 @@ impl Stored {
             }
         }
     }
+
+    /// One `Declared` impl for each plaintext, when the struct has a
+    /// `path`. Each impl has a `const` item beside it that checks that the
+    /// struct and the declaration agree.
+    ///
+    /// The derive cannot see which field is a term, or which stores the
+    /// path. So the code names what the fields add through the
+    /// `StoredStruct` impl of the same plaintext. `IndexedOf` names the
+    /// indexes, and `SegmentOf` names a segment of the path.
+    fn declared_impls(&self, input: &DeriveInput) -> TokenStream {
+        if !self.context.is_declared() {
+            return TokenStream::new();
+        }
+        let private = self.private();
+        let declared = quote!(#private::declared);
+        let name = &input.ident;
+
+        let impls = self.plaintexts.iter().map(|each| {
+            let components = quote! {
+                <<#name as #private::StoredStruct<#each>>::Components as #declared::DeclaredComponents<#each>>
+            };
+            let declaration_type = self.context.declaration_type(
+                &declared,
+                quote!(#declared::IndexedOf<#name, #each>),
+                &quote!(#declared::SegmentOf<#name, #each>),
+            );
+            let declaration = self.context.declaration_value(
+                &declared,
+                quote!(#components::indexed_ciphertext()),
+                &quote!(#components::segment),
+            );
+            let check = quote_spanned!(name.span()=> #declared::check_declared::<#name, #each>);
+
+            // A fixed partition or bind is built with its numbered field,
+            // as in `TenantId::<u64> { 0: 7 }`, so that a type alias of a
+            // kind compiles. The form has the spans of the attribute in the
+            // program. So Clippy's `init_numbered_fields` lint warns on it.
+            quote! {
+                #[allow(clippy::type_complexity, clippy::init_numbered_fields)]
+                impl #declared::Declared<#each> for #name {
+                    type Declaration = #declaration_type;
+
+                    fn declaration() -> Self::Declaration {
+                        #declaration
+                    }
+                }
+
+                // The struct is built from the typed output of its
+                // declaration.
+                const _: fn() = #check;
+            }
+        });
+
+        quote!(#(#impls)*)
+    }
 }
 
 /// `tokens` with each identifier `Self` replaced by `name`, the name of the
@@ -993,8 +1104,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Typed,
+                Halves::of(&input).ok(),
+                Some(Halves::Typed),
                 "`error` on the struct should start the typed half"
             );
         }
@@ -1009,8 +1120,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Typed,
+                Halves::of(&input).ok(),
+                Some(Halves::Typed),
                 "the comma between `<` and `>` should not hide `error`"
             );
         }
@@ -1030,8 +1141,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Typed,
+                Halves::of(&input).ok(),
+                Some(Halves::Typed),
                 "a `ciphertext` key should start the typed half, with no `error`"
             );
         }
@@ -1046,8 +1157,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Typed,
+                Halves::of(&input).ok(),
+                Some(Halves::Typed),
                 "a `<` in a default expression should not hide the key after it"
             );
         }
@@ -1062,8 +1173,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Typed,
+                Halves::of(&input).ok(),
+                Some(Halves::Typed),
                 "the generic arguments of a default expression should not hide the key"
             );
         }
@@ -1105,8 +1216,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Both,
+                Halves::of(&input).ok(),
+                Some(Halves::Both),
                 "a context field should start both halves"
             );
             let text = match crate::encrypt_target(input) {
@@ -1116,6 +1227,49 @@ mod tests {
             assert!(
                 has(&text, "remove `#[stash(path)]`"),
                 "the typed half should refuse the key first: {text}"
+            );
+        }
+    }
+
+    mod given_a_key_of_a_declaration_and_no_error {
+        use super::*;
+
+        #[test]
+        fn refuses_path_and_partition_and_says_to_add_error() {
+            for input in [
+                parse_quote! {
+                    #[stash(plaintext = String)]
+                    #[stash(path = "notes")]
+                    struct Note { c: SealedValue }
+                },
+                parse_quote! {
+                    #[stash(plaintext = String, partition(TenantId<u64>))]
+                    struct Note { c: SealedValue }
+                },
+            ] {
+                let refused = match Halves::of(&input) {
+                    Ok(halves) => panic!("the struct should be refused, not take {halves:?}"),
+                    Err(error) => error.to_string(),
+                };
+
+                assert!(
+                    has(&refused, "Add `error = ..`"),
+                    "the refusal should say to add `error`: {refused}"
+                );
+            }
+        }
+
+        #[test]
+        fn takes_the_older_half_with_bind_alone() {
+            let input: DeriveInput = parse_quote! {
+                #[stash(plaintext = String, bind(field = "id"))]
+                struct Note { c: StackCipherText, id: String }
+            };
+
+            assert_eq!(
+                Halves::of(&input).ok(),
+                Some(Halves::Older),
+                "`bind` alone is a key of the older half, so the struct should take it"
             );
         }
     }
@@ -1135,8 +1289,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Older,
+                Halves::of(&input).ok(),
+                Some(Halves::Older),
                 "a struct with no `error` should take the older half"
             );
         }
@@ -1148,8 +1302,8 @@ mod tests {
             };
 
             assert_eq!(
-                Halves::of(&input),
-                Halves::Older,
+                Halves::of(&input).ok(),
+                Some(Halves::Older),
                 "an enum should take the older half"
             );
         }
@@ -1320,6 +1474,172 @@ mod tests {
         }
     }
 
+    mod given_a_struct_with_a_path {
+        use super::*;
+
+        fn note() -> DeriveInput {
+            parse_quote! {
+                #[stash(plaintext = String, plaintext = Option<String>, error = StoredError)]
+                #[stash(path = "notes", partition(label, TenantId<u64>), bind(UniqueId<u64>))]
+                struct Note {
+                    body: SealedValue,
+                    tenant: TenantId<u64>,
+                    hash: EqualityTerm,
+                }
+            }
+        }
+
+        #[test]
+        fn writes_one_declared_impl_for_each_plaintext() {
+            let text = expand(note());
+
+            assert_eq!(
+                squeezed(&text)
+                    .matches("impl::stack_encrypt::__private::declared::Declared<")
+                    .count(),
+                2,
+                "each plaintext should get one Declared impl: {text}"
+            );
+            assert_eq!(
+                squeezed(&text).matches("check_declared::<Note,").count(),
+                2,
+                "each impl should have its check: {text}"
+            );
+        }
+
+        #[test]
+        fn reads_the_indexes_from_the_stored_struct_impl_of_the_plaintext() {
+            let text = expand(note());
+
+            assert!(
+                has(
+                    &text,
+                    "type Declaration = :: stack_encrypt :: __private :: declared :: Bind < :: \
+                     stack_encrypt :: __private :: declared :: Partition < :: stack_encrypt :: \
+                     __private :: declared :: Path < :: stack_encrypt :: __private :: declared :: \
+                     IndexedOf < Note , String > ,"
+                ),
+                "the type should start from the indexes that the fields add: {text}"
+            );
+            assert!(
+                has(
+                    &text,
+                    "< < Note as :: stack_encrypt :: __private :: StoredStruct < String > > :: \
+                     Components as :: stack_encrypt :: __private :: declared :: \
+                     DeclaredComponents < String > > :: indexed_ciphertext ()"
+                ),
+                "the value should start from the indexes that the fields add: {text}"
+            );
+        }
+
+        #[test]
+        fn reads_each_segment_through_the_fields() {
+            let text = expand(note());
+
+            assert!(
+                has(
+                    &text,
+                    ", :: stack_encrypt :: __private :: declared :: SegmentOf < Note , String >"
+                ),
+                "the type of a segment should come from the fields: {text}"
+            );
+            assert!(
+                has(
+                    &text,
+                    "DeclaredComponents < String > > :: segment (:: stack_encrypt :: __private :: \
+                     declared :: segment ! (\"notes\"))"
+                ),
+                "the value of a segment should come from the fields: {text}"
+            );
+        }
+
+        #[test]
+        fn calls_each_method_of_the_declaration_by_its_path() {
+            let text = expand(note());
+            let squeezed = squeezed(&text);
+            let body = squeezed
+                .split("fndeclaration()")
+                .nth(1)
+                .and_then(|rest| rest.split("const_").next())
+                .unwrap_or_else(|| panic!("the impl should have a declaration: {text}"));
+
+            for method in ["path", "partition", "bind"] {
+                assert!(
+                    !body.contains(&format!(".{method}(")),
+                    "`{method}` should be called by its path, not as a method: {body}"
+                );
+                assert!(
+                    body.contains(&format!("::declared::Declaration::{method}(")),
+                    "`{method}` should be called through `Declaration`: {body}"
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_label_fields_in_another_order() {
+            let refused = refusal(parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                #[stash(path = "notes", partition(label, TenantId<u64>), bind(label, UniqueId<u64>))]
+                struct Note {
+                    body: SealedValue,
+                    row: UniqueId<u64>,
+                    tenant: TenantId<u64>,
+                }
+            });
+
+            assert!(
+                refused.contains("Move the field `tenant` above the field `row`"),
+                "the label fields should be refused in the other order: {refused}"
+            );
+        }
+
+        #[test]
+        fn the_older_half_reads_the_struct_without_the_context_attributes() {
+            let input: DeriveInput = parse_quote! {
+                #[stash(plaintext = String, error = E, path = "users", bind(UniqueId<u64>))]
+                struct Email {
+                    #[stash(context_field)]
+                    i: Identifier,
+                    c: Ciphertext,
+                }
+            };
+            let plain: DeriveInput = parse_quote! {
+                #[stash(plaintext = String)]
+                struct Email {
+                    #[stash(context_field)]
+                    i: Identifier,
+                    c: Ciphertext,
+                }
+            };
+
+            assert_eq!(
+                older_half(&input).into_token_stream().to_string(),
+                plain.into_token_stream().to_string(),
+                "the older half should not see `path`, `partition`, or `bind` on the struct"
+            );
+        }
+    }
+
+    mod given_a_struct_with_no_path {
+        use super::*;
+
+        #[test]
+        fn writes_no_declared_impl() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                    hm: EqualityTerm,
+                }
+            });
+
+            assert!(
+                !has(&text, "Declared"),
+                "a struct with no path should get no Declared impl: {text}"
+            );
+        }
+    }
+
     mod given_a_raw_field_name {
         use super::*;
 
@@ -1436,8 +1756,8 @@ mod tests {
         #[test]
         fn takes_both_halves() {
             assert_eq!(
-                Halves::of(&text_eq()),
-                Halves::Both,
+                Halves::of(&text_eq()).ok(),
+                Some(Halves::Both),
                 "a context field beside `error` should start both halves"
             );
         }

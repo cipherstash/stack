@@ -1,0 +1,59 @@
+error[E0277]: two indexes of this declaration answer `stack_encrypt::op::Eq`
+  --> tests/ui/derive_declared_two_terms_of_one_kind.rs:13:10
+   |
+13 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ a declaration has at most one index for each operator
+   |
+   = help: the trait `TwoIndexes<stack_encrypt::op::Eq, stack_encrypt::Equality>` is not implemented for `stack_encrypt::Equality`
+   = note: `stack_encrypt::Equality` answers `stack_encrypt::op::Eq`, and an index before it does too: remove one of the two
+help: the trait `TermIndexes<DECLARATION>` is implemented for `HCons<TERM, REST>`
+  --> src/output/stored/components.rs
+   |
+   | / impl<DECLARATION, TERM, REST> TermIndexes<DECLARATION> for HCons<TERM, REST>
+   | | where
+   | |     DECLARATION: TakesAnIndex<With<TERM::Index> = Indexed<DECLARATION, TERM::Index>>,
+   | |     TERM: TermIndex,
+   | |     TERM::Index: IndexPlaintext<DECLARATION::Plaintext>,
+   | |     Indexed<DECLARATION, TERM::Index>: OneIndexForEachOperator,
+   | |     REST: TermIndexes<Indexed<DECLARATION, TERM::Index>>,
+   | |_________________________________________________________^
+   = note: required for `stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>` to implement `TakesIndex<stack_encrypt::op::Eq, stack_encrypt::Equality>`
+   = note: required for `Yes` to implement `AnswerBeside<stack_encrypt::op::Eq, stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>, stack_encrypt::Equality>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `LastIndexAlone<stack_encrypt::op::Eq>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `OneIndexForEachOperator`
+   = note: required for `HCons<EqualityTerm, HNil>` to implement `TermIndexes<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: two indexes of this declaration answer `stack_encrypt::op::Eq`
+  --> tests/ui/derive_declared_two_terms_of_one_kind.rs:13:10
+   |
+13 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ a declaration has at most one index for each operator
+   |
+   = help: the trait `TwoIndexes<stack_encrypt::op::Eq, stack_encrypt::Equality>` is not implemented for `stack_encrypt::Equality`
+   = note: `stack_encrypt::Equality` answers `stack_encrypt::op::Eq`, and an index before it does too: remove one of the two
+help: the following other types implement trait `DeclaredComponents<PLAINTEXT>`
+  --> src/output/stored/components.rs
+   |
+   | / impl<PLAINTEXT, TERMS, LABELS> DeclaredComponents<PLAINTEXT>
+   | |     for ComponentsSoFar<SealedValue, Missing, TERMS, LABELS>
+   | | where
+   | |     PLAINTEXT: AsValueKind,
+   | |     TERMS: TermIndexes<Ciphertext<PLAINTEXT>>,
+   | |______________________________________________^ `ComponentsSoFar<SealedValue, Missing, TERMS, LABELS>`
+...
+   | / impl<PLAINTEXT, TERMS, LABELS> DeclaredComponents<PLAINTEXT>
+   | |     for ComponentsSoFar<SealedValue, Path, TERMS, LABELS>
+   | | where
+   | |     PLAINTEXT: AsValueKind,
+   | |     TERMS: TermIndexes<Ciphertext<PLAINTEXT>>,
+   | |______________________________________________^ `ComponentsSoFar<SealedValue, stack_encrypt::output::Path, TERMS, LABELS>`
+   = note: required for `stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>` to implement `TakesIndex<stack_encrypt::op::Eq, stack_encrypt::Equality>`
+   = note: required for `Yes` to implement `AnswerBeside<stack_encrypt::op::Eq, stack_encrypt::encrypt::adapters::Found<stack_encrypt::Equality>, stack_encrypt::Equality>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `LastIndexAlone<stack_encrypt::op::Eq>`
+   = note: required for `Indexed<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::Equality>` to implement `OneIndexForEachOperator`
+   = note: required for `HCons<EqualityTerm, HNil>` to implement `TermIndexes<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `HCons<EqualityTerm, HCons<EqualityTerm, HNil>>` to implement `TermIndexes<stack_encrypt::encrypt::Ciphertext<std::string::String>>`
+   = note: required for `ComponentsSoFar<SealedValue, Missing, HCons<EqualityTerm, HCons<EqualityTerm, HNil>>, Listed<HNil>>` to implement `DeclaredComponents<std::string::String>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

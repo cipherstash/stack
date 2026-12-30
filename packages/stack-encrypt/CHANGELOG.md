@@ -88,13 +88,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Such a struct derives both names. `EncryptTarget` writes the encrypt
     code of the older half, and both ways of the typed half.
     `DecryptSource` writes the decrypt code of the older half.
-  - The older half reads the struct without `error`. Its code is the code
-    of the struct without it.
+  - The older half reads the struct without `error`, `path`, `partition`,
+    and `bind`. Its code is the code of the struct without them.
   - The typed half ignores `context_field` and `default`. So each field
     stores an encrypted component. The version field of an EQL type, marked
     `#[stash(default)]` for the older half, has a type whose component is
     `output::stored::Nothing`. That type leaves with the older interface.
   - With no `context_field`, a stored struct gets the typed half only.
+- **The derive writes the declaration of a stored struct** (#2079). A
+  stored struct with `#[stash(path = "notes")]` gets one
+  `output::stored::Declared<T>` impl for each `#[stash(plaintext = T)]`.
+  `path` takes one segment: a stored struct with a `path` is a value of
+  its own, with no parent in its context. The derive refuses a list, such
+  as `path = ["users", "note"]`.
+  `<Note as Declared<String>>::declaration()` is a static declaration. It
+  is `ciphertext().of::<String>()` with one index for each term field, in
+  the order of the fields. Then come the path, the partition, and the
+  bind.
+  - The index of a term field comes from its encrypted component.
+    `EqualityTerm` adds `equality()`, and `OreBlockTerm<String>` adds
+    `ore_block::<String>()`. A field type of another crate whose component
+    is an `EqualityTerm` adds `equality()` too.
+  - The segment of the path is a label when a field stores the `Path`.
+  - `#[stash(partition(TenantId<u64>))]` takes the value from the caller.
+    `#[stash(partition(TenantId<u64> = 7))]` fixes it to an integer
+    literal. `label` in front stores the value as a label too. The kind can
+    be a type alias. `bind(..)` takes the same forms.
+  - The derive refuses a value read from a field of the plaintext,
+    `= field(name)`. It refuses the grammar of the older derive, such as
+    `bind(field = "id")`, with a message that says what to write. It
+    refuses a partition or a bind with no `path`, and a `path` or a
+    `partition(..)` with no `error`.
+  - The derive does not check the segment. It makes the segment with
+    `segment!`, at the span of the string. So `segment!` refuses a segment
+    that breaks its rule when the program compiles, and
+    `SegmentError::for_text` stays the one copy of the rule.
+  - The compiler checks that the struct stores the typed output of its
+    declaration. A labelled partition with no field for its label does not
+    compile. Nor does a field of a label with no labelled partition or bind
+    of its kind. A declaration gives at most one label of each kind, so a
+    second label field of one kind does not compile either.
+  - A declaration refuses two indexes that answer one operator. So two
+    term fields of one kind, such as two `EqualityTerm` fields, do not
+    compile with `path`. The visitor still takes them without `path`.
+  - A stored struct with no `path` gets no impl, and its code is as
+    before. No stored byte changes.
 - **`output::IntoOutput`.** The crate re-exports the trait of
   `recipher-aead`. A stored type gives back the typed output that it was
   built from, for `decrypt_typed`.

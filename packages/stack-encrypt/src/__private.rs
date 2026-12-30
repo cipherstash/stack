@@ -49,6 +49,18 @@ pub use crate::output::{
 };
 pub use crate::SealedValue;
 
+/// The names that the `Declared` impl of a stored struct uses. Some of them
+/// have the names of other items of this module, such as `Path`. So they
+/// have a module of their own.
+pub mod declared {
+    pub use crate::context::{given, label, Given, Labelled};
+    pub use crate::encrypt::{Bind, Declaration, Partition, Path};
+    pub use crate::output::stored::{
+        check_declared, Declared, DeclaredComponents, IndexedOf, SegmentOf,
+    };
+    pub use crate::segment;
+}
+
 pub(crate) use only_this_crate::PrivateTrait;
 
 /// What only this crate can implement.

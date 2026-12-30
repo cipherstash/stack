@@ -1,0 +1,34 @@
+error[E0277]: the output has the labels `HNil`, and the fields of the struct store the labels `Listed<HCons<TenantId<u64>, HNil>>`
+  --> tests/ui/derive_declared_label_field_with_no_label.rs:16:8
+   |
+16 | struct Note {
+   |        ^^^^ the labels of the output do not match the fields
+   |
+   = help: the trait `SameLabels<Listed<HCons<TenantId<u64>, HNil>>>` is not implemented for `HNil`
+   = note: a struct with a field for each label is built from an output with those labels, in the order of the fields
+help: the trait `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Note as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>` is implemented for `Note`
+  --> tests/ui/derive_declared_label_field_with_no_label.rs:13:10
+   |
+13 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+note: required for `Note` to implement `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>>>`
+  --> tests/ui/derive_declared_label_field_with_no_label.rs:13:10
+   |
+13 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ unsatisfied trait bound introduced in this `derive` macro
+...
+16 | struct Note {
+   |        ^^^^
+note: required by a bound in `check_declared`
+  --> src/output/stored/components.rs
+   |
+   |   pub fn check_declared<STORED, PLAINTEXT>()
+   |          -------------- required by a bound in this function
+...
+   |           + Transcode<
+   |  ___________^
+   | |             SealedValue,
+   | |             <<STORED as Declared<PLAINTEXT>>::Declaration as DeclaredOutput<HNil, HNil>>::Output,
+   | |         >,
+   | |_________^ required by this bound in `check_declared`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
