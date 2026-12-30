@@ -55,6 +55,18 @@ impl MatchConfig for ZeroGram {
     }
 }
 
+/// A match configuration the index cannot use: an n-gram length far above
+/// the limit.
+struct LongGram;
+impl MatchConfig for LongGram {
+    fn options() -> MatchOptions {
+        MatchOptions {
+            tokenizer: Tokenizer::Ngram { length: 1_000 },
+            ..Default::default()
+        }
+    }
+}
+
 /// A match configuration with the smallest filter allowed, so a long value
 /// sets nearly every bit and false positives are easy to find.
 struct Tiny;
@@ -189,6 +201,14 @@ struct PriorNote {
 #[allow(dead_code)]
 struct ZeroGramNote {
     body: Encrypted<MatchTerms<ZeroGram>>,
+}
+
+/// A note under n-grams longer than the match index takes.
+#[derive(EncryptTarget)]
+#[stash(struct = Note, scope = "notes")]
+#[allow(dead_code)]
+struct LongGramNote {
+    body: Encrypted<MatchTerms<LongGram>>,
 }
 
 #[derive(Clone, Zeroize)]
@@ -1080,6 +1100,34 @@ async fn a_match_query_under_invalid_options_is_refused_not_tokenised() {
         "{:?}",
         stored.err()
     );
+}
+
+/// A record whose match index cannot use its options is refused before any
+/// request: no keyset is loaded and no data key is generated, whether or not
+/// the cipher has loaded the keyset. A query of its field is refused the
+/// same way.
+#[tokio::test]
+async fn invalid_match_options_are_refused_before_any_key_request() {
+    let (cipher, requests) = counted_cipher().await;
+    let not_loaded = cipher.keyset(IdentifiedBy::Name("tenant".to_string().into()));
+
+    for keyset in [cipher.default_keyset(), not_loaded] {
+        let zero: Result<ZeroGramNote, Error> = note("alice").encrypt_into(&keyset).await;
+        let long: Result<LongGramNote, Error> = note("alice").encrypt_into(&keyset).await;
+        let query = LongGramNote::BODY.matches("alice").encrypt(&keyset).await;
+
+        for (what, refused) in [
+            ("an n-gram length of 0", zero.err()),
+            ("an n-gram length above the limit", long.err()),
+            ("a query above the limit", query.err()),
+        ] {
+            assert!(
+                matches!(refused, Some(Error::Term(TermError::InvalidOptions(_)))),
+                "{what} should be refused, got: {refused:?}"
+            );
+        }
+        assert_eq!(requests.total(), 0, "no key should be requested");
+    }
 }
 
 /// An ordering query sends the index's own term for the value: this

@@ -3197,6 +3197,23 @@
       }
     },
     {
+      "id": "match-invalid-ngram-high",
+      "input": {
+        "json": {
+          "value": {
+            "context": ["users", "value"],
+            "outputs": [{ "match": { "tokenizer": { "ngram": 17 } } }],
+            "type": "string"
+          }
+        }
+      },
+      "accepted": false,
+      "expected_error": {
+        "code": "stack_encrypt::dynamic_plan",
+        "fields": { "reason": "match_tokenizer", "field": "value" }
+      }
+    },
+    {
       "id": "two-order-indexes",
       "input": {
         "json": {

@@ -38,8 +38,11 @@ pub(crate) use terms::MatchOption;
 pub use terms::MatchTerm;
 pub use terms::{DefaultMatch, MatchConfig, MatchOptions, MatchQuery, MatchTerms, QueryTokens};
 pub(crate) use text::TokenizedText;
+pub(crate) use tokenize::max_ngram_length;
 pub(crate) use tokenize::Side;
 pub use tokenize::Tokenizer;
+#[cfg(all(test, feature = "dynamic"))]
+pub(crate) use tokenize::MAX_NGRAM_LENGTH;
 pub use verifier::MatchVerifier;
 
 /// The match index: the filter of the tokens of text, under the key
@@ -140,6 +143,10 @@ pub struct MatchIndex {
 impl MatchIndex {
     /// This index, with `tokenizer` to split text into tokens. The default
     /// is 3-grams: `Tokenizer::Ngram { length: 3 }`.
+    ///
+    #[doc = concat!("The length of an n-gram must be from 1 to ", max_ngram_length!(), ".")]
+    /// Another length is refused when a value or a query is encrypted,
+    /// before any key is requested.
     pub fn with_tokenizer(mut self, tokenizer: Tokenizer) -> Self {
         self.tokenizer = tokenizer;
         self

@@ -883,6 +883,155 @@ async fn an_indexed_field_without_a_type_is_refused_at_build() {
     );
 }
 
+mod given_a_match_index_with_an_ngram_length {
+    use super::*;
+    use crate::index::matching::MAX_NGRAM_LENGTH;
+
+    /// The plan of one field, read from data, whose match index cuts
+    /// n-grams of `length`.
+    fn plan_of(length: usize) -> Result<Plan, Error> {
+        let index = obj(vec![(
+            "match",
+            obj(vec![(
+                "tokenizer",
+                obj(vec![("ngram", Tree::UInt64(length as u64))]),
+            )]),
+        )]);
+        plan(obj(vec![(
+            "nick",
+            obj(vec![
+                ("context", label("nick")),
+                ("outputs", Tree::Array(vec![s("c"), index])),
+                ("type", s("string")),
+            ]),
+        )]))
+    }
+
+    #[test]
+    fn reads_the_plan_at_the_limit() {
+        let plan = plan_of(MAX_NGRAM_LENGTH);
+
+        assert!(plan.is_ok(), "the limit should be accepted, got: {plan:?}");
+    }
+
+    /// A plan is read with no cipher, so its refusal requests no key.
+    #[test]
+    fn refuses_to_read_the_plan_above_the_limit() {
+        let refused = plan_of(MAX_NGRAM_LENGTH + 1).expect_err("above the limit");
+
+        assert_eq!(
+            refused.reason(),
+            Some(Reason::MatchTokenizer),
+            "the refusal should name the tokenizer, got: {refused:?}"
+        );
+        assert!(
+            refused
+                .to_string()
+                .contains(&format!("a length from 1 to {MAX_NGRAM_LENGTH}")),
+            "the message should name the limit, got: {refused}"
+        );
+    }
+}
+
+/// A plan built in Rust is not checked when it is built. The call that
+/// encrypts under it refuses the options.
+mod given_a_plan_built_by_hand_with_match_options_the_index_cannot_use {
+    use super::*;
+    use crate::index::matching::MAX_NGRAM_LENGTH;
+    use crate::index::{MatchOptions, TermError, Tokenizer};
+
+    /// One set of options for each rule of the index.
+    fn refused_options() -> [(&'static str, MatchOptions); 5] {
+        let defaults = MatchOptions::default;
+        let ngrams = |length| Tokenizer::Ngram { length };
+        [
+            (
+                "an n-gram length above the limit",
+                MatchOptions {
+                    tokenizer: ngrams(MAX_NGRAM_LENGTH + 1),
+                    ..defaults()
+                },
+            ),
+            (
+                "an n-gram length of 0",
+                MatchOptions {
+                    tokenizer: ngrams(0),
+                    ..defaults()
+                },
+            ),
+            (
+                "short words beside the standard tokenizer",
+                MatchOptions {
+                    tokenizer: Tokenizer::Standard,
+                    short_words: true,
+                    ..defaults()
+                },
+            ),
+            ("a k of 2", MatchOptions { k: 2, ..defaults() }),
+            (
+                "an m of 100",
+                MatchOptions {
+                    m: 100,
+                    ..defaults()
+                },
+            ),
+        ]
+    }
+
+    /// The plan of one field, with a ciphertext and a match index under
+    /// `options`.
+    fn plan_under(options: MatchOptions) -> Plan {
+        let field = FieldPlan::new(
+            "nick",
+            context(label("nick")).expect("context"),
+            vec![Output::Ciphertext, Output::Term(IndexSpec::Match(options))],
+        )
+        .and_then(|field| field.with_type(ValueKind::String))
+        .expect("the field");
+        Plan::new(vec![field]).expect("the plan")
+    }
+
+    /// Encrypt under each set of options through `keyset`, and check that
+    /// each is refused with no request for a data key.
+    async fn refuses_each_with_no_data_key(
+        cipher: &StackCipher<Counting>,
+        keyset: &KeysetCipher<'_, Counting>,
+    ) {
+        for (what, options) in refused_options() {
+            let plan = plan_under(options);
+
+            let refused = encrypt(keyset, obj(vec![("nick", s("Ada"))]), &plan)
+                .expect("the source fits the plan")
+                .await
+                .err();
+
+            assert!(
+                matches!(
+                    refused,
+                    Some(crate::Error::Term(TermError::InvalidOptions(_)))
+                ),
+                "{what} should be refused, got: {refused:?}"
+            );
+            assert_eq!(generates(cipher), 0, "{what} should request no data key");
+        }
+    }
+
+    #[tokio::test]
+    async fn requests_no_data_key_through_a_loaded_keyset() {
+        let cipher = cipher().await;
+
+        refuses_each_with_no_data_key(&cipher, &cipher.default_keyset()).await;
+    }
+
+    #[tokio::test]
+    async fn requests_no_data_key_through_a_keyset_that_is_not_loaded() {
+        let cipher = cipher().await;
+        let keyset = cipher.keyset(IdentifiedBy::Name("acme".to_string().into()));
+
+        refuses_each_with_no_data_key(&cipher, &keyset).await;
+    }
+}
+
 mod given_a_source_that_does_not_fit_the_plan {
     use super::*;
 

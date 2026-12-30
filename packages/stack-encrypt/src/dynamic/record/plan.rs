@@ -1065,15 +1065,16 @@ impl Plan {
     /// written before options had a wire form means what it always meant. In
     /// the object form each option is optional and defaults the same way; an
     /// unknown or repeated option, or a set the match scheme refuses (`k`
-    /// outside `3..=16`, `m` not a power of two in `32..=65536`, a zero n-gram
-    /// length, `short_words` beside the standard tokenizer or an n-gram length
-    /// under 3), is refused. The
+    /// outside `3..=16`, `m` not a power of two in `32..=65536`, an n-gram
+    /// length outside the range of [`Tokenizer::Ngram`], `short_words` beside
+    /// the standard tokenizer or an n-gram length under 3), is refused. The
     /// other three indexes have no options and no object form. A field names
     /// each output key at most once, so it carries at most one match index.
     /// [`IndexSpec`] serializes to this form and [`IndexSpec::from_frame`]
     /// reads it. `"passthrough"` is a field's only output when it has it.
     ///
     /// [`MatchOptions::default`]: crate::index::MatchOptions::default
+    /// [`Tokenizer::Ngram`]: crate::index::Tokenizer::Ngram
     ///
     /// `"type"` names a [`ValueKind`] (`"int64"`, `"string"`, …; see
     /// [`ValueKind::name`]): vitaminc's vocabulary, not one of this crate's. It

@@ -27,6 +27,25 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::MatchOptions;
 
+/// The value of [`MAX_NGRAM_LENGTH`], as a literal. The docs and the
+/// messages that name the limit are made with `concat!`, which takes no
+/// constant. So a change to this one number changes all of them.
+macro_rules! max_ngram_length {
+    () => {
+        16
+    };
+}
+pub(crate) use max_ngram_length;
+
+/// The greatest length of an n-gram, in characters.
+///
+/// The tokenizer copies each n-gram of a text into a string of its own. So
+/// the memory and the time that a text takes grow with its length times the
+/// length of an n-gram. An index can be declared as data, so the length of
+/// its n-grams can come from outside the program. The limit keeps the cost
+/// of a text in proportion to the length of the text.
+pub(crate) const MAX_NGRAM_LENGTH: usize = max_ngram_length!();
+
 /// How text is split into tokens before each token is run through the PRF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tokenizer {
@@ -44,6 +63,10 @@ pub enum Tokenizer {
     /// a query of a two-letter word cuts nothing under 3-grams. With
     /// [`MatchOptions::short_words`] on, each such word is also one token of
     /// its own.
+    ///
+    #[doc = concat!("`length` must be from 1 to ", max_ngram_length!(), ".")]
+    /// Another length is refused when a value or a query is encrypted
+    /// ([`TermError::InvalidOptions`](crate::index::TermError::InvalidOptions)).
     Ngram { length: usize },
     /// Split on the v1 match indexer's separator set — space, comma,
     /// semicolon, colon and exclamation mark — one token per run of

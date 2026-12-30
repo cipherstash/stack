@@ -1045,6 +1045,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the length of an n-gram in a match index is at most 16**
+  (#2241). Before, `Tokenizer::Ngram { length }` took any length of 1 or
+  more. The memory and the time to tokenize a text grow with its length
+  times the length of an n-gram. So one very long length, with one long
+  text, could use up the memory of a process.
+  - A greater length is refused with `TermError::InvalidOptions`, at the
+    same point as a length of 0. The message is `n-gram length must be at
+    most 16`.
+  - A record plan with a greater length is refused when it is read, with
+    the reason `match_tokenizer`. The text of that reason now gives the
+    range.
+  - Every option that a match index cannot use is now refused before any
+    key request. Before, a record with a `MatchTerms` field, or with a plan
+    built in Rust, requested a data key first when its keyset was not
+    loaded.
+  - A field whose index has a greater length can no longer be written or
+    queried. Its ciphertexts still decrypt. A record plan must have
+    another length, or no match index, before it can be read. To search the
+    field again, choose a length from 1 to 16, and encrypt the values
+    again.
+
 - **The `Debug` text of a term or a query shows none of its bytes.** No
   stored byte, no term byte, and no sent byte changes.
   - The text of `EqualityTerm`, `OreTerm`, `OpeTerm`, `MatchTerms`, and
