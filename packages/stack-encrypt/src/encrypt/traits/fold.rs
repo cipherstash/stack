@@ -41,6 +41,7 @@ pub trait EncryptFold: Declaration {
     /// |---|---|
     /// | A `ciphertext()`, an index | Returns the plaintext of the one scalar or null |
     /// | A `passthrough()` | Returns the frame of the value |
+    /// | A `passthrough().of::<T>()` | Returns the value, as a `T` |
     /// | `a.index(i)` | Gives the walk to the sinks of `a` and of `i`, and returns the pair of what they return |
     /// | A query | Returns what the sink of its index returns |
     /// | A record | Returns what the sink of each field returns, once the walk has given every field |

@@ -107,6 +107,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An EQL type is the type of a field of a stored record**
+  (`stack-encrypt` feature). A struct with
+  `#[stash(record = User, path = "users")]` can have a field of an EQL
+  type, such as `email: TextEq`. The record gives each field its whole
+  path, so `i` stores the table `users` and the column `email`.
+  - `OutputError` converts into `TranscodeError` with
+    `TranscodeError::field`. `TranscodeError` is the error of every stored
+    record. The `OutputError` is the `source()` of the result.
+
 - **An EQL text type is built from the typed output of a declaration,
   and the declaration opens it** (#2196, `stack-encrypt` feature).
   `eql-codegen` gives the types the attribute of the typed half of the

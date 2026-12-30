@@ -41,12 +41,18 @@ use syn::parse::{ParseBuffer, ParseStream, Parser};
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Expr, Fields, Ident, LitStr, Result, Token, Type};
 
-use crate::declared::{ContextAttributes, Item};
+use crate::declared::{ContextAttributes, Item, PathItem};
 use crate::names::Names;
 
 /// The key on the struct that gives it the typed half. The older half does
 /// not read it.
 const TYPED_STRUCT_KEY: &str = "error";
+
+/// The key of `#[stash(..)]` on the struct that makes it a stored record:
+/// `record`, as in `#[stash(record = User)]`. A key is a name inside
+/// `#[stash(..)]`. A stored record takes no `error`. A struct with
+/// `record` is a stored record, whatever its other keys are.
+const RECORD_STRUCT_KEY: &str = "record";
 
 /// The keys of the typed half on the struct. The older half refuses
 /// `error`, `path`, and `partition`, and reads `bind` in a grammar of its
@@ -80,6 +86,10 @@ pub(crate) enum Halves {
     /// `EncryptTarget` writes both ways of it. `DecryptSource` has nothing
     /// to write, so `DecryptSource` refuses the struct.
     Typed,
+    /// The struct has `#[stash(record = T)]`: a stored record.
+    /// `EncryptTarget` writes both ways of it, in `record`. `DecryptSource`
+    /// has nothing to write, so `DecryptSource` refuses the struct.
+    Record,
     /// The struct has `#[stash(error = E)]`. A field is marked
     /// `#[stash(context_field)]`. The struct gets the older half and the
     /// typed half. `EncryptTarget` writes the encrypt code of the older
@@ -100,9 +110,10 @@ impl Halves {
     ///
     /// # Errors
     ///
-    /// The refusal of a struct with `path` or `partition(..)` and no
-    /// `error`. Only a stored struct has a declaration, and a stored struct
-    /// names its error. The older half would refuse each key as a key that
+    /// The refusal of a struct with `path` or `partition(..)`, and neither
+    /// `error` nor `record`. Only a stored struct or a stored record has a
+    /// declaration. A stored struct names its error, and a stored record
+    /// names the struct of its plaintext. The older half would refuse each key as a key that
     /// it does not know. That refusal does not say what is missing.
     pub(crate) fn of(input: &DeriveInput) -> Result<Self> {
         let field_has = |key: &str| {
@@ -125,15 +136,19 @@ impl Halves {
                     _ => None,
                 })
         };
+        if struct_key(&[RECORD_STRUCT_KEY]).is_some() {
+            return Ok(Halves::Record);
+        }
         let struct_has_error = struct_key(&[TYPED_STRUCT_KEY]).is_some();
         if !struct_has_error {
             if let Some(key) = struct_key(&DECLARATION_KEYS) {
                 return Err(syn::Error::new(
                     key.span(),
                     format!(
-                        "`{key}` needs `error` on the struct: a struct with a declaration is a \
-                         stored struct, and a stored struct names the error of its visitor. Add \
-                         `error = ..`, such as `#[stash(error = TranscodeError)]`"
+                        "`{key}` needs `error` on the struct: a stored struct with a declaration \
+                         names the error of its visitor. Add `error = ..`, such as \
+                         `#[stash(error = TranscodeError)]`. A stored record takes \
+                         `record = ..` in place of `error`"
                     ),
                 ));
             }
@@ -351,6 +366,11 @@ const STORED_CONTAINER_KEYS: &str = "unsupported attribute for a stored struct: 
      `#[stash(error = Type)]` takes `plaintext = Type`, `error = Type`, `path = \"..\"`, \
      `partition(..)`, `bind(..)`, and `crate = \"..\"`";
 
+/// The refusal of `passthrough` on a field of a stored struct.
+const PASSTHROUGH_ON_A_STORED_STRUCT: &str = "`passthrough` marks a field of a stored record: a \
+     struct with `#[stash(record = Type)]`. A stored struct stores one value, and takes no \
+     `passthrough`";
+
 /// The keys that a stored struct takes on a field.
 const STORED_FIELD_KEYS: &str = "unsupported attribute on a field of a stored struct: a field \
      takes `default`, or no attribute. The type of a field says which component of the output it \
@@ -391,7 +411,7 @@ impl Stored {
         let mut context = ContextAttributes::default();
         for attr in input.attrs.iter().filter(|a| a.path().is_ident("stash")) {
             attr.parse_nested_meta(|meta| {
-                if context.read(&meta)? == Item::Read {
+                if context.read(&meta, PathItem::StoredStruct)? == Item::Read {
                     return Ok(());
                 }
                 if meta.path.is_ident("crate") {
@@ -412,7 +432,11 @@ impl Stored {
                     return Ok(());
                 }
                 if meta.path.is_ident("plaintext") {
-                    let plaintext: Type = meta.value()?.parse()?;
+                    // The derive writes the plaintext in `const` items too,
+                    // where `Self` names nothing. So each `Self` names the
+                    // struct.
+                    let written: Type = meta.value()?.parse()?;
+                    let plaintext: Type = syn::parse2(self_named(written.to_token_stream(), name))?;
                     if let Type::Reference(_) = plaintext {
                         return Err(syn::Error::new_spanned(
                             &plaintext,
@@ -832,10 +856,21 @@ impl Stored {
                     );
                 }
             });
+            let check = quote_spanned!(each.span()=> #private::check_stored_plaintext::<#each>);
+            let segment = match self.context.segment() {
+                Some(text) => quote!(::core::option::Option::Some(#text)),
+                None => quote!(::core::option::Option::None),
+            };
+            let has_partition_or_bind = self.context.has_partition_or_bind();
             quote! {
+                // The plaintext is a scalar type, or an `Option` of one.
+                const _: fn() = #check;
+
                 impl #private::StoredStruct<#each> for #name {
                     type Components = #components_type;
                     type Error = #error;
+                    const SEGMENT: ::core::option::Option<&'static ::core::primitive::str> = #segment;
+                    const HAS_PARTITION_OR_BIND: ::core::primitive::bool = #has_partition_or_bind;
 
                     fn try_into_components(self) -> ::core::result::Result<Self::Components, #error> {
                         let #components = #none;
@@ -864,7 +899,6 @@ impl Stored {
             {
                 type Error = #error;
 
-                #[allow(clippy::type_complexity)]
                 fn into_output(self) -> ::core::result::Result<#output, #error> {
                     let (#leaf, #path, #terms, #labels) = #private::OutputComponents::into_components(
                         #private::StoredStruct::<#plaintext>::try_into_components(self)?,
@@ -911,12 +945,7 @@ impl Stored {
             );
             let check = quote_spanned!(name.span()=> #declared::check_declared::<#name, #each>);
 
-            // A fixed partition or bind is built with its numbered field,
-            // as in `TenantId::<u64> { 0: 7 }`, so that a type alias of a
-            // kind compiles. The form has the spans of the attribute in the
-            // program. So Clippy's `init_numbered_fields` lint warns on it.
             quote! {
-                #[allow(clippy::type_complexity, clippy::init_numbered_fields)]
                 impl #declared::Declared<#each> for #name {
                     type Declaration = #declaration_type;
 
@@ -936,7 +965,7 @@ impl Stored {
 }
 
 /// `tokens` with each identifier `Self` replaced by `name`, the name of the
-/// stored struct.
+/// stored struct or of the stored record.
 ///
 /// The derive copies each field type and each default expression into the
 /// visitor, where `Self` is the visitor. So `PhantomData<Self>` and
@@ -953,7 +982,7 @@ impl Stored {
 /// `{ struct L; impl L { fn make() -> Self { L } } L::make() }`. An item
 /// starts at `impl`, `trait`, `struct`, `enum`, or `union` and a name. The
 /// item ends after its body in braces, or after a `;`.
-fn self_named(tokens: TokenStream, name: &Ident) -> TokenStream {
+pub(crate) fn self_named(tokens: TokenStream, name: &Ident) -> TokenStream {
     let mut named = Vec::new();
     // A `!` after an identifier starts a macro call, and the next group is
     // its tokens.
@@ -1055,6 +1084,9 @@ fn parse_component(ident: &Ident, attrs: &[syn::Attribute], halves: Halves) -> R
             }
             if both && meta.path.is_ident(OLDER_FIELD_KEY) {
                 return Ok(());
+            }
+            if meta.path.is_ident("passthrough") {
+                return Err(meta.error(PASSTHROUGH_ON_A_STORED_STRUCT));
             }
             Err(meta.error(STORED_FIELD_KEYS))
         })?;
@@ -1307,6 +1339,27 @@ mod tests {
                 "an enum should take the older half"
             );
         }
+
+        #[test]
+        fn takes_a_stored_record_for_the_key_record_with_any_other_key() {
+            for input in [
+                parse_quote! {
+                    #[stash(record = User, path = "users")]
+                    struct EncryptedUser { email: Email }
+                },
+                parse_quote! {
+                    #[stash(record = User, error = TranscodeError, path = "users")]
+                    struct EncryptedUser { email: Email }
+                },
+            ] {
+                let input: DeriveInput = input;
+                assert_eq!(
+                    Halves::of(&input).ok(),
+                    Some(Halves::Record),
+                    "the key `record` should make a stored record, so that its refusals apply"
+                );
+            }
+        }
     }
 
     mod given_a_stored_struct {
@@ -1365,14 +1418,14 @@ mod tests {
 
             assert_eq!(
                 squeezed(&text)
-                    .matches("::stack_encrypt::__private::Transcode<")
+                    .matches("impl<T,LABELS>::stack_encrypt::__private::Transcode<")
                     .count(),
                 1,
                 "the struct should get one Transcode impl: {text}"
             );
             assert_eq!(
                 squeezed(&text)
-                    .matches("::stack_encrypt::__private::IntoOutput<")
+                    .matches("impl<T,LABELS>::stack_encrypt::__private::IntoOutput<")
                     .count(),
                 1,
                 "the struct should get one IntoOutput impl: {text}"
@@ -1634,9 +1687,168 @@ mod tests {
             });
 
             assert!(
-                !has(&text, "Declared"),
+                !has(&text, "Declared <"),
                 "a struct with no path should get no Declared impl: {text}"
             );
+        }
+
+        #[test]
+        fn states_no_segment_of_its_own() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                    hm: EqualityTerm,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "const SEGMENT : :: core :: option :: Option < & 'static :: core :: \
+                     primitive :: str > = :: core :: option :: Option :: None ;"
+                ),
+                "a struct with no path should state no segment: {text}"
+            );
+        }
+
+        #[test]
+        fn states_no_partition_or_bind() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "const HAS_PARTITION_OR_BIND : :: core :: primitive :: bool = false ;"
+                ),
+                "a struct with no partition or bind should state none: {text}"
+            );
+        }
+    }
+
+    mod given_the_plaintext_of_a_stored_struct {
+        use super::*;
+
+        #[test]
+        fn checks_each_plaintext_at_its_attribute() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, plaintext = Option<String>, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                }
+            });
+
+            for plaintext in ["String", "Option < String >"] {
+                assert!(
+                    has(
+                        &text,
+                        &format!(
+                            "const _ : fn () = :: stack_encrypt :: __private :: \
+                             check_stored_plaintext :: < {plaintext} > ;"
+                        )
+                    ),
+                    "the plaintext `{plaintext}` should be checked: {text}"
+                );
+            }
+        }
+
+        #[test]
+        fn names_the_struct_in_place_of_self() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = <Self as HasText>::Text, error = StoredError)]
+                #[stash(path = "notes")]
+                struct Note {
+                    sealed: SealedValue,
+                }
+            });
+
+            for fragment in [
+                "const _ : fn () = :: stack_encrypt :: __private :: check_stored_plaintext :: < < \
+                 Note as HasText > :: Text > ;",
+                "impl :: stack_encrypt :: __private :: StoredStruct < < Note as HasText > :: Text \
+                 > for Note",
+                ":: stack_encrypt :: __private :: declared :: check_declared :: < Note , < Note \
+                 as HasText > :: Text >",
+            ] {
+                assert!(
+                    has(&text, fragment),
+                    "the derive should name the struct in `{fragment}`: {text}"
+                );
+            }
+            assert!(
+                !has(&text, "Self as HasText"),
+                "the derive should write no `Self` from the plaintext: {text}"
+            );
+        }
+    }
+
+    mod given_a_struct_with_a_path_of_its_own {
+        use super::*;
+
+        #[test]
+        fn states_the_segment_of_its_path_for_each_plaintext() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, plaintext = Option<String>, error = StoredError)]
+                #[stash(path = "notes")]
+                struct Note {
+                    body: SealedValue,
+                }
+            });
+
+            assert_eq!(
+                squeezed(&text)
+                    .matches("constSEGMENT:::core::option::Option<&'static::core::primitive::str>=::core::option::Option::Some(\"notes\");")
+                    .count(),
+                2,
+                "each StoredStruct impl should state the segment of the path: {text}"
+            );
+        }
+
+        #[test]
+        fn states_no_partition_or_bind_with_a_path_alone() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError, path = "notes")]
+                struct Note {
+                    body: SealedValue,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "const HAS_PARTITION_OR_BIND : :: core :: primitive :: bool = false ;"
+                ),
+                "a struct with a path alone should state no partition or bind: {text}"
+            );
+        }
+
+        #[test]
+        fn states_a_partition_or_a_bind_for_each_one() {
+            for attribute in [
+                quote!(partition(label, TenantId<u64>)),
+                quote!(bind(UniqueId<u64>)),
+            ] {
+                let text = expand(parse_quote! {
+                    #[stash(plaintext = String, error = StoredError, path = "notes", #attribute)]
+                    struct Note {
+                        body: SealedValue,
+                        tenant: TenantId<u64>,
+                    }
+                });
+
+                assert!(
+                    has(
+                        &text,
+                        "const HAS_PARTITION_OR_BIND : :: core :: primitive :: bool = true ;"
+                    ),
+                    "a struct with `{attribute}` should state a partition or a bind: {text}"
+                );
+            }
         }
     }
 
@@ -2038,8 +2250,8 @@ mod tests {
             });
 
             assert!(
-                has(&text, "unsupported attribute on a field of a stored struct"),
-                "the refusal should list the attributes of a stored struct: {text}"
+                has(&text, "`passthrough` marks a field of a stored record"),
+                "the refusal should say where `passthrough` goes: {text}"
             );
         }
 

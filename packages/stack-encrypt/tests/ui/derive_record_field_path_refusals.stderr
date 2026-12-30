@@ -1,0 +1,23 @@
+error: a passthrough field has no path: its value is stored in the clear, with no key context. Remove `path`, or remove `passthrough` to encrypt the field
+  --> tests/ui/derive_record_field_path_refusals.rs:25:33
+   |
+25 |     #[stash(passthrough, path = "id")]
+   |                                 ^^^^
+
+error: `path` takes one string: a field of a stored record has one segment. The record states the segment of the parent. Name the field with one segment, such as `path = "email"`
+  --> tests/ui/derive_record_field_path_refusals.rs:33:20
+   |
+33 |     #[stash(path = ["profile", "email"])]
+   |                    ^^^^^^^^^^^^^^^^^^^^
+
+error: `path` is a string, such as `path = "notes"`
+  --> tests/ui/derive_record_field_path_refusals.rs:40:20
+   |
+40 |     #[stash(path = email)]
+   |                    ^^^^^
+
+error: `path` is given twice: a field of a stored record has one segment. Keep one
+  --> tests/ui/derive_record_field_path_refusals.rs:47:29
+   |
+47 |     #[stash(path = "email", path = "mail")]
+   |                             ^^^^

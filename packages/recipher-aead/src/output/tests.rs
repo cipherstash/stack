@@ -2,11 +2,13 @@
 
 use super::{
     list, AnyLabel, Concat, Encrypted, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
-    IntoOutput, Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError,
-    PathSegment, Push, Reader, SegmentError, SequenceReader, Term, Transcode, Tree, UnderContext,
-    UnsupportedShape, Visitor,
+    IntoOutput, Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Passthrough, Path,
+    PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term, Transcode, Tree,
+    UnderContext, UnsupportedShape, Visitor,
 };
 use crate::frame::PassthroughFrame;
+use crate::plaintext::Sink as _;
+use crate::{Decrypt as _, Encrypt, OwnedFrame};
 use std::marker::PhantomData;
 
 /// The leaf of these tests: the sealed bytes of one value, as text.
@@ -211,8 +213,37 @@ impl Visitor<Sealed> for Log {
         Ok(calls)
     }
 
-    fn passthrough(self, frame: PassthroughFrame) -> Result<Vec<String>, Refused> {
-        Ok(vec![format!("passthrough {:?}", frame.0)])
+    /// Writes down the type of the value. A typed output gives the value as
+    /// its own type, and a tree gives its frame.
+    fn passthrough<VALUE>(self, _: VALUE) -> Result<Vec<String>, Refused>
+    where
+        VALUE: Encrypt,
+    {
+        Ok(vec![format!("passthrough {}", short_type_name::<VALUE>())])
+    }
+}
+
+/// The name of `VALUE` without its module path, such as `u64` or
+/// `PassthroughFrame`.
+fn short_type_name<VALUE>() -> &'static str {
+    let name = core::any::type_name::<VALUE>();
+    name.rsplit("::").next().unwrap_or(name)
+}
+
+/// Reads a value in the clear as a `u64`, and refuses every other shape.
+struct ReadsU64;
+
+impl Visitor<Sealed> for ReadsU64 {
+    type Value = u64;
+    type Error = UnsupportedShape;
+
+    fn passthrough<VALUE>(self, value: VALUE) -> Result<u64, UnsupportedShape>
+    where
+        VALUE: Encrypt,
+    {
+        value
+            .visit(u64::sink().checked())
+            .map_err(|_| UnsupportedShape)
     }
 }
 
@@ -664,6 +695,76 @@ mod given_a_record_inside_a_sequence_inside_a_context {
             }),
             Err(Refused::Term("match")),
             "an error of a value deep inside should come back from the read",
+        );
+    }
+}
+
+mod given_a_record_with_a_passthrough_field {
+    use super::*;
+
+    type Record = Map<HList![Entry<Passthrough<u64>>, Entry<Email>]>;
+
+    fn record() -> UnderContext<HList![TenantId], Record> {
+        UnderContext::new(
+            segments(&["users"]),
+            list![TenantId(42)],
+            Map::new(list![
+                Entry::new("id", Passthrough::new(7u64)),
+                Entry::new("email", email())
+            ]),
+        )
+    }
+
+    #[test]
+    fn gives_the_passthrough_field_its_value_and_no_context() {
+        assert_eq!(
+            record().read(Log::default()),
+            Ok(calls(&[
+                "map",
+                "entry id",
+                "passthrough u64",
+                "entry email",
+                "ciphertext ada",
+                "path users.email.address",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+                "end map",
+            ])),
+            "the passthrough field should be given its `u64`, and the email its context",
+        );
+    }
+}
+
+mod given_a_passthrough_alone {
+    use super::*;
+
+    #[test]
+    fn gives_the_value_as_its_own_type() {
+        assert_eq!(
+            Passthrough::new(7u64).read(Log::default()),
+            Ok(calls(&["passthrough u64"])),
+            "the visitor should be given the `u64`, and no frame",
+        );
+    }
+
+    #[test]
+    fn a_visitor_that_builds_a_u64_reads_the_value() {
+        assert_eq!(
+            Passthrough::new(7u64).read(ReadsU64),
+            Ok(7),
+            "the walk of the value should build the `u64`",
+        );
+    }
+
+    #[test]
+    fn a_visitor_without_the_passthrough_method_refuses_it() {
+        assert_eq!(
+            Passthrough::new(7u64).read(OnlyEncrypted),
+            Err(UnsupportedShape),
+            "a value in the clear should be refused by default",
         );
     }
 }
@@ -1152,8 +1253,20 @@ mod given_a_tree {
 
         assert_eq!(
             tree.read(Log::default()),
-            Ok(calls(&["passthrough [1, 2]"])),
+            Ok(calls(&["passthrough PassthroughFrame"])),
             "a value in the clear should be given its frame",
+        );
+    }
+
+    #[test]
+    fn a_visitor_that_builds_a_u64_reads_it_from_the_frame() {
+        let frame = OwnedFrame::of(7u64).expect("a u64 should have a frame");
+        let tree: Dynamic = Tree::Passthrough(PassthroughFrame(frame.frame().as_bytes().to_vec()));
+
+        assert_eq!(
+            tree.read(ReadsU64),
+            Ok(7),
+            "the walk of the frame should build the `u64`",
         );
     }
 

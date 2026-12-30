@@ -450,6 +450,7 @@ mod predicate;
 #[cfg(test)]
 #[path = "../../recipher-derive/src/names.rs"]
 mod recipher_names;
+mod record;
 mod shape;
 mod stored;
 
@@ -498,6 +499,7 @@ fn encrypt_target(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     match Halves::of(&input)? {
         Halves::Older => owned_encrypt::derive(input),
         Halves::Typed => stored::encrypt_target(&input),
+        Halves::Record => record::encrypt_target(&input),
         Halves::Both => {
             // The typed half first: its refusal of a key that a field took
             // before, such as `ciphertext`, says what to do.
@@ -523,6 +525,10 @@ fn decrypt_source(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         Halves::Typed => {
             stored::Stored::parse(&input)?;
             Err(stored::decrypt_source_refusal(&input))
+        }
+        Halves::Record => {
+            record::StoredRecord::parse(&input)?;
+            Err(record::decrypt_source_refusal(&input))
         }
         Halves::Both => {
             stored::Stored::parse(&input)?;

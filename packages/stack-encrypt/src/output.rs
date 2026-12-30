@@ -35,6 +35,11 @@
 //!   names no kind writes the [`Term::KEY`] and the bytes of each term.
 //!   A visitor is given a term only when there is one: `None` gives it
 //!   nothing.
+//! - A passthrough that states its plaintext, such as
+//!   `passthrough().of::<u64>()`, gives a [`Passthrough<u64>`](Passthrough):
+//!   the value in the clear, as its own type. A visitor is given the
+//!   `u64` through [`Visitor::passthrough`]. It is not encrypted, and nothing
+//!   authenticates it.
 //!
 //! The value of a label of a static declaration has one of three forms: an
 //! integer of its own width, text, or bytes. A visitor serializes bytes
@@ -212,8 +217,9 @@ pub mod stored;
 pub use recipher_aead::output::{
     list, AnyLabel, Ciphertext, CiphertextOfKind, Concat, DeserializeLabel, Entry, EntryVisitor,
     Get, HCons, HList, HNil, IntoLeaf, IntoOutput, Label, LabelList, Map, MapReader, MaybeTerm,
-    OutputVisitor, OutputsReader, Path, PathError, PathSegment, Push, Reader, SegmentError,
-    SequenceReader, Term, TermList, Transcode, Tree, UnderContext, UnsupportedShape, Visitor,
+    OutputVisitor, OutputsReader, Passthrough, Path, PathError, PathSegment, Push, Reader,
+    SegmentError, SequenceReader, Term, TermList, Transcode, Tree, UnderContext, UnsupportedShape,
+    Visitor,
 };
 /// The Rust type of one kind of value, such as `i32`, `String`, or an
 /// `Option` of one. A declaration states its plaintext as one:

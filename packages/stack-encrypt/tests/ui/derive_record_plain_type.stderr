@@ -1,0 +1,112 @@
+error[E0277]: `u64` is not a stored struct of the plaintext `u64`
+  --> tests/ui/derive_record_plain_type.rs:26:10
+   |
+26 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ this type is not a stored struct that lists `u64`
+   |
+   = help: the trait `StoredStruct<u64>` is not implemented for `u64`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = u64)]`
+help: the trait `StoredStruct<std::string::String>` is implemented for `Email`
+  --> tests/ui/derive_record_plain_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u64` is not a stored struct of the plaintext `u64`
+  --> tests/ui/derive_record_plain_type.rs:29:9
+   |
+26 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+29 |     id: u64,
+   |         ^^^ this type is not a stored struct that lists `u64`
+   |
+   = help: the trait `StoredStruct<u64>` is not implemented for `u64`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = u64)]`
+help: the trait `StoredStruct<std::string::String>` is implemented for `Email`
+  --> tests/ui/derive_record_plain_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u64` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<u64, SealedValue>, _>`
+  --> tests/ui/derive_record_plain_type.rs:29:9
+   |
+29 |     id: u64,
+   |         ^^^ `u64` is not built from this output
+   |
+   = help: the trait `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<u64, SealedValue>, _>>` is not implemented for `u64`
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the following other types implement trait `stack_encrypt::output::Transcode<LEAF, OUTPUT>`
+  --> tests/ui/derive_record_plain_type.rs:12:10
+   |
+12 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Email` implements `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Email as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+26 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedUser` implements `stack_encrypt::output::Transcode<SealedValue, <<EncryptedUser as Declared<User>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<LEAF, OUTPUT, STORED> Transcode<LEAF, Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: Transcode<LEAF, OUTPUT>,
+   | |____________________________________^ `Vec<STORED>` implements `stack_encrypt::output::Transcode<LEAF, Vec<OUTPUT>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u64` does not give back the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<u64, SealedValue>, _>`
+  --> tests/ui/derive_record_plain_type.rs:29:9
+   |
+29 |     id: u64,
+   |         ^^^ `u64` does not give back this output
+   |
+   = help: the trait `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<u64, SealedValue>, _>>` is not implemented for `u64`
+   = note: a stored type gives back the outputs that it is built from: the type of the ciphertext, the terms in the order of their keys, and the labels
+help: the following other types implement trait `IntoOutput<OUTPUT>`
+  --> tests/ui/derive_record_plain_type.rs:12:10
+   |
+12 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Email` implements `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Email as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+26 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedUser` implements `IntoOutput<<<EncryptedUser as Declared<User>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<OUTPUT, STORED> IntoOutput<Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: IntoOutput<OUTPUT>,
+   | |_______________________________^ `Vec<STORED>` implements `IntoOutput<Vec<OUTPUT>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u64` is not a stored struct of the plaintext `u64`
+  --> tests/ui/derive_record_plain_type.rs:29:5
+   |
+29 |     id: u64,
+   |     ^^ this type is not a stored struct that lists `u64`
+   |
+   = help: the trait `StoredStruct<u64>` is not implemented for `u64`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = u64)]`
+help: the trait `StoredStruct<std::string::String>` is implemented for `Email`
+  --> tests/ui/derive_record_plain_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u64` is not a stored struct of the plaintext `u64`
+  --> tests/ui/derive_record_plain_type.rs:29:9
+   |
+29 |     id: u64,
+   |         ^^^ this type is not a stored struct that lists `u64`
+   |
+   = help: the trait `StoredStruct<u64>` is not implemented for `u64`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = u64)]`
+help: the trait `StoredStruct<std::string::String>` is implemented for `Email`
+  --> tests/ui/derive_record_plain_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

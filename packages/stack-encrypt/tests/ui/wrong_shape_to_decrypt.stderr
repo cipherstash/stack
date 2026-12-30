@@ -18,7 +18,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `User
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
              `stack_encrypt::encrypt::Passthrough` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Path<A, P>` implements `Decrypts<T>`
+           and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<User>`
    = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Decrypts<User>`
@@ -51,7 +51,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Opti
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
              `stack_encrypt::encrypt::Passthrough` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Path<A, P>` implements `Decrypts<T>`
+           and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<Option<User>>`
    = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Decrypts<Option<User>>`
@@ -84,7 +84,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Vec<
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
              `stack_encrypt::encrypt::Passthrough` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Path<A, P>` implements `Decrypts<T>`
+           and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<Vec<u64>>`
    = note: 1 redundant requirement hidden
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, stack_encrypt::context::PathSegment>` to implement `Decrypts<Vec<u64>>`
@@ -117,7 +117,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
              `stack_encrypt::encrypt::Passthrough` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Path<A, P>` implements `Decrypts<T>`
+           and $N others
 note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
   --> src/decrypt/traits/decryption.rs
    |

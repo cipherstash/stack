@@ -1,0 +1,9 @@
+error[E0080]: evaluation panicked: the stored record `EncryptedUser` has no field `age` of its plaintext `User`. A stored record has a field for each field of its plaintext. Add the field `age`, with a stored struct as its type or `#[stash(passthrough)]`
+  --> tests/ui/derive_record_that_leaves_out_a_plaintext_field.rs:27:18
+   |
+26 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+27 | #[stash(record = User, path = "users")]
+   |                  ^^^^ evaluation of `_` failed here
+   |
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

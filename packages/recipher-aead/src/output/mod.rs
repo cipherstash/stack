@@ -15,9 +15,11 @@
 //! - [`UnderContext`] is a record or a sequence with the context that the
 //!   declaration states on it once: labels and labelled path segments. No
 //!   value inside has a copy of that context.
+//! - [`Passthrough`] is a value in the clear, as its own type, such as the
+//!   `id` of a record. It is not encrypted.
 //!
 //! A [`Tree`] states the same shapes as variants, for an output whose shape
-//! is read when the code runs. It can also state a value in the clear.
+//! is read when the code runs. It states a value in the clear as its frame.
 //!
 //! The ciphertext of an encrypted value is its sealed *leaf*: the bytes that
 //! the cipher wrote for one plaintext. A typed output also records the type
@@ -246,7 +248,7 @@ pub use hlist::{Concat, Get, HCons, HNil, Push};
 pub use label::{AnyLabel, DeserializeLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
-pub use shape::{Encrypted, Entry, IntoLeaf, Map, UnderContext};
+pub use shape::{Encrypted, Entry, IntoLeaf, Map, Passthrough, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};
 pub use tree::Tree;
 pub use visitor::{EntryVisitor, IntoOutput, OutputVisitor, Transcode, UnsupportedShape, Visitor};

@@ -1,0 +1,174 @@
+error[E0277]: `Option<Text>` is not a stored struct of the plaintext `Option<std::string::String>`
+  --> tests/ui/derive_record_option_field.rs:26:10
+   |
+26 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ this type is not a stored struct that lists `Option<std::string::String>`
+   |
+   = help: the trait `StoredStruct<Option<std::string::String>>` is not implemented for `Option<Text>`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = Option<std::string::String>)]`
+help: the following other types implement trait `StoredStruct<PLAINTEXT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   |          |
+   |          `Text` implements `StoredStruct<Option<std::string::String>>`
+   |          `Text` implements `StoredStruct<std::string::String>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` is not a stored struct of the plaintext `Option<std::string::String>`
+  --> tests/ui/derive_record_option_field.rs:30:15
+   |
+26 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+30 |     nickname: Option<Text>,
+   |               ^^^^^^ this type is not a stored struct that lists `Option<std::string::String>`
+   |
+   = help: the trait `StoredStruct<Option<std::string::String>>` is not implemented for `Option<Text>`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = Option<std::string::String>)]`
+help: the following other types implement trait `StoredStruct<PLAINTEXT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   |          |
+   |          `Text` implements `StoredStruct<Option<std::string::String>>`
+   |          `Text` implements `StoredStruct<std::string::String>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>`
+  --> tests/ui/derive_record_option_field.rs:30:15
+   |
+30 |     nickname: Option<Text>,
+   |               ^^^^^^^^^^^^ `Option<Text>` is not built from this output
+   |
+   = help: the trait `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>>` is not implemented for `Option<Text>`
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the following other types implement trait `stack_encrypt::output::Transcode<LEAF, OUTPUT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Text` implements `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Text as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+26 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedProfile` implements `stack_encrypt::output::Transcode<SealedValue, <<EncryptedProfile as Declared<Profile>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<LEAF, OUTPUT, STORED> Transcode<LEAF, Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: Transcode<LEAF, OUTPUT>,
+   | |____________________________________^ `Vec<STORED>` implements `stack_encrypt::output::Transcode<LEAF, Vec<OUTPUT>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>`
+  --> tests/ui/derive_record_option_field.rs:30:15
+   |
+30 |     nickname: Option<Text>,
+   |               ^^^^^^ `Option<Text>` is not built from this output
+   |
+   = help: the trait `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>>` is not implemented for `Option<Text>`
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the following other types implement trait `stack_encrypt::output::Transcode<LEAF, OUTPUT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Text` implements `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Text as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+26 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedProfile` implements `stack_encrypt::output::Transcode<SealedValue, <<EncryptedProfile as Declared<Profile>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<LEAF, OUTPUT, STORED> Transcode<LEAF, Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: Transcode<LEAF, OUTPUT>,
+   | |____________________________________^ `Vec<STORED>` implements `stack_encrypt::output::Transcode<LEAF, Vec<OUTPUT>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` does not give back the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>`
+  --> tests/ui/derive_record_option_field.rs:30:15
+   |
+30 |     nickname: Option<Text>,
+   |               ^^^^^^^^^^^^ `Option<Text>` does not give back this output
+   |
+   = help: the trait `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>>` is not implemented for `Option<Text>`
+   = note: a stored type gives back the outputs that it is built from: the type of the ciphertext, the terms in the order of their keys, and the labels
+help: the following other types implement trait `IntoOutput<OUTPUT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Text` implements `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Text as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+26 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedProfile` implements `IntoOutput<<<EncryptedProfile as Declared<Profile>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<OUTPUT, STORED> IntoOutput<Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: IntoOutput<OUTPUT>,
+   | |_______________________________^ `Vec<STORED>` implements `IntoOutput<Vec<OUTPUT>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` does not give back the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>`
+  --> tests/ui/derive_record_option_field.rs:30:15
+   |
+30 |     nickname: Option<Text>,
+   |               ^^^^^^ `Option<Text>` does not give back this output
+   |
+   = help: the trait `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<Option<std::string::String>, SealedValue>, _>>` is not implemented for `Option<Text>`
+   = note: a stored type gives back the outputs that it is built from: the type of the ciphertext, the terms in the order of their keys, and the labels
+help: the following other types implement trait `IntoOutput<OUTPUT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Text` implements `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Text as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+26 |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedProfile` implements `IntoOutput<<<EncryptedProfile as Declared<Profile>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<OUTPUT, STORED> IntoOutput<Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: IntoOutput<OUTPUT>,
+   | |_______________________________^ `Vec<STORED>` implements `IntoOutput<Vec<OUTPUT>>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` is not a stored struct of the plaintext `Option<std::string::String>`
+  --> tests/ui/derive_record_option_field.rs:30:5
+   |
+30 |     nickname: Option<Text>,
+   |     ^^^^^^^^ this type is not a stored struct that lists `Option<std::string::String>`
+   |
+   = help: the trait `StoredStruct<Option<std::string::String>>` is not implemented for `Option<Text>`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = Option<std::string::String>)]`
+help: the following other types implement trait `StoredStruct<PLAINTEXT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   |          |
+   |          `Text` implements `StoredStruct<Option<std::string::String>>`
+   |          `Text` implements `StoredStruct<std::string::String>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Option<Text>` is not a stored struct of the plaintext `Option<std::string::String>`
+  --> tests/ui/derive_record_option_field.rs:30:15
+   |
+30 |     nickname: Option<Text>,
+   |               ^^^^^^ this type is not a stored struct that lists `Option<std::string::String>`
+   |
+   = help: the trait `StoredStruct<Option<std::string::String>>` is not implemented for `Option<Text>`
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = Option<std::string::String>)]`
+help: the following other types implement trait `StoredStruct<PLAINTEXT>`
+  --> tests/ui/derive_record_option_field.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   |          |
+   |          `Text` implements `StoredStruct<Option<std::string::String>>`
+   |          `Text` implements `StoredStruct<std::string::String>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

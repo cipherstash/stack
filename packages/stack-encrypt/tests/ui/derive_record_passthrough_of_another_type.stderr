@@ -1,0 +1,20 @@
+error[E0277]: a passthrough field of the type `std::string::String` does not store a plaintext field of the type `u64`
+  --> tests/ui/derive_record_passthrough_of_another_type.rs:29:9
+   |
+25 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+29 |     id: String,
+   |         ^^^^^^ the plaintext field of this name is a `u64`
+   |
+   = help: the trait `PassthroughOf<std::string::String>` is not implemented for `u64`
+   = note: a passthrough field stores the plaintext field of the same name and the same type, with no encryption
+note: required by a bound in `check_passthrough`
+  --> src/output/stored/record.rs
+   |
+   | pub fn check_passthrough<FIELD, VALUE>()
+   |        ----------------- required by a bound in this function
+   | where
+   |     FIELD: PassthroughOf<VALUE>,
+   |            ^^^^^^^^^^^^^^^^^^^^ required by this bound in `check_passthrough`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -1,0 +1,98 @@
+error[E0277]: `Email` is not a stored struct of the plaintext `i32`
+  --> tests/ui/derive_record_field_of_another_type.rs:25:10
+   |
+25 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ this type is not a stored struct that lists `i32`
+   |
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = i32)]`
+help: the trait `StoredStruct<i32>` is not implemented for `Email`
+      but trait `StoredStruct<std::string::String>` is implemented for it
+  --> tests/ui/derive_record_field_of_another_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `i32`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Email` is not a stored struct of the plaintext `i32`
+  --> tests/ui/derive_record_field_of_another_type.rs:28:10
+   |
+25 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+28 |     age: Email,
+   |          ^^^^^ this type is not a stored struct that lists `i32`
+   |
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = i32)]`
+help: the trait `StoredStruct<i32>` is not implemented for `Email`
+      but trait `StoredStruct<std::string::String>` is implemented for it
+  --> tests/ui/derive_record_field_of_another_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `i32`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Email` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<i32, SealedValue>, _>`
+  --> tests/ui/derive_record_field_of_another_type.rs:28:10
+   |
+28 |     age: Email,
+   |          ^^^^^ `Email` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<i32, SealedValue>, _, HNil>>` is not implemented for `Email`
+      but trait `Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, _>>` is implemented for it
+  --> tests/ui/derive_record_field_of_another_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `i32`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Email` does not give back the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<i32, SealedValue>, _>`
+  --> tests/ui/derive_record_field_of_another_type.rs:28:10
+   |
+28 |     age: Email,
+   |          ^^^^^ `Email` does not give back this output
+   |
+   = note: a stored type gives back the outputs that it is built from: the type of the ciphertext, the terms in the order of their keys, and the labels
+help: the trait `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<i32, SealedValue>, _, HNil>>` is not implemented for `Email`
+      but trait `IntoOutput<recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, _>>` is implemented for it
+  --> tests/ui/derive_record_field_of_another_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `i32`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Email` is not a stored struct of the plaintext `i32`
+  --> tests/ui/derive_record_field_of_another_type.rs:28:5
+   |
+28 |     age: Email,
+   |     ^^^ this type is not a stored struct that lists `i32`
+   |
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = i32)]`
+help: the trait `StoredStruct<i32>` is not implemented for `Email`
+      but trait `StoredStruct<std::string::String>` is implemented for it
+  --> tests/ui/derive_record_field_of_another_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `i32`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Email` is not a stored struct of the plaintext `i32`
+  --> tests/ui/derive_record_field_of_another_type.rs:28:10
+   |
+28 |     age: Email,
+   |          ^^^^^ this type is not a stored struct that lists `i32`
+   |
+   = note: a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = i32)]`
+help: the trait `StoredStruct<i32>` is not implemented for `Email`
+      but trait `StoredStruct<std::string::String>` is implemented for it
+  --> tests/ui/derive_record_field_of_another_type.rs:12:10
+   |
+12 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `std::string::String`, found `i32`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

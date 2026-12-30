@@ -433,6 +433,10 @@
 //!         >>::Components,
 //!     >>::Components;
 //!     type Error = TranscodeError;
+//!     // The segment of `path = "emails"`.
+//!     const SEGMENT: Option<&'static str> = Some("emails");
+//!     // The struct states a partition: `partition(label, TenantId<u64>)`.
+//!     const HAS_PARTITION_OR_BIND: bool = true;
 //!
 //!     fn try_into_components(self) -> Result<Self::Components, TranscodeError> {
 //!         let components = <NoComponents>::none();
@@ -491,7 +495,6 @@
 //! {
 //!     type Error = TranscodeError;
 //!
-//!     #[allow(clippy::type_complexity)]
 //!     fn into_output(self) -> Result<Encrypted<T, TermsOf<Email, T>, LABELS>, TranscodeError> {
 //!         let (leaf, path1, terms, labels) = OutputComponents::into_components(StoredStruct::<T>::try_into_components(self)?);
 //!         let ciphertext = Ciphertext::<T, SealedValue>::try_from_leaf(leaf)?;
@@ -505,7 +508,6 @@
 //! //    ciphertext with the index of each term field: `equality()`, for `hm`.
 //! //    `SegmentOf` is a labelled segment, because `path` stores the path.
 //! //    `path` and `partition(..)` on the struct give the rest.
-//! #[allow(clippy::type_complexity, clippy::init_numbered_fields)]
 //! impl Declared<String> for Email {
 //!     type Declaration = Partition<
 //!         encrypt::Path<IndexedOf<Email, String>, SegmentOf<Email, String>>,
@@ -1355,8 +1357,8 @@ where
 /// sealed. A developer does not implement it.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a stored struct of the plaintext `{PLAINTEXT}`",
-    label = "the struct does not list this plaintext",
-    note = "list each plaintext of a stored struct: `#[stash(plaintext = {PLAINTEXT})]`"
+    label = "this type is not a stored struct that lists `{PLAINTEXT}`",
+    note = "a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = {PLAINTEXT})]`"
 )]
 pub trait StoredStruct<PLAINTEXT>: Sized {
     /// The components of each field, in the order of the fields.
@@ -1364,6 +1366,23 @@ pub trait StoredStruct<PLAINTEXT>: Sized {
 
     /// The error of the struct, from `#[stash(error = E)]`.
     type Error;
+
+    /// The segment of `#[stash(path = "..")]` on the struct, or `None` for
+    /// a struct with no `path`.
+    ///
+    /// The derive of a stored record reads it for a field with no `path`
+    /// attribute. The segment of such a field is its name. A field type
+    /// with a segment of another text does not compile there.
+    #[doc(hidden)]
+    const SEGMENT: Option<&'static str>;
+
+    /// True when the struct states `partition(..)` or `bind(..)`.
+    ///
+    /// The derive of a stored record reads it for each encrypted field. A
+    /// field type with a partition or a bind of its own does not compile
+    /// there. A field takes the partition and the bind of its record.
+    #[doc(hidden)]
+    const HAS_PARTITION_OR_BIND: bool;
 
     /// The component of each field.
     ///
@@ -1577,6 +1596,14 @@ where
         + Encrypts<PLAINTEXT>
         + Decrypts<PLAINTEXT>
         + DecryptOutputFold<HNil, HNil>,
+{
+}
+
+/// Compiles when `PLAINTEXT` is a scalar type, or an `Option` of one. The
+/// derive names it for each plaintext of a stored struct.
+pub fn check_stored_plaintext<PLAINTEXT>()
+where
+    PLAINTEXT: AsValueKind,
 {
 }
 

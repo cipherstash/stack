@@ -1,5 +1,6 @@
-//! The generated sink names each field's type in a public associated type,
-//! so a field's type has to be at least as visible as the struct (E0446).
+//! The generated sink, and the `FieldOf` impl of each field, name each
+//! field's type in a public associated type. So a field's type has to be at
+//! least as visible as the struct (E0446): each derive refuses it.
 //! A type that should stay unreachable can be `pub` inside a private module.
 
 mod inner {

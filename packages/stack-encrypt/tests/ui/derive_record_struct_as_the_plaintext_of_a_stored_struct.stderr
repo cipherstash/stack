@@ -1,0 +1,126 @@
+error[E0277]: `User` is not the Rust type of a kind
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:16:10
+   |
+16 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ a kind is named by the owned type of one scalar, or an `Option` of that type
+   |
+help: the trait `AsValueKind` is not implemented for `User`
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:10:1
+   |
+10 | struct User {
+   | ^^^^^^^^^^^
+   = note: the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, and `Uuid`
+   = note: name the type that the value is stored as: `String` for a `&str` or for a newtype over a `String`
+   = help: the following other types implement trait `AsValueKind`:
+             Option<T>
+             Vec<u8>
+             bool
+             f32
+             f64
+             i128
+             i16
+             i32
+           and $N others
+   = note: required for `ComponentsSoFar<SealedValue, Missing, HNil, Listed<HNil>>` to implement `DeclaredComponents<User>`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `User` is not the Rust type of a kind
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:17:21
+   |
+17 | #[stash(plaintext = User, error = TranscodeError, path = "users")]
+   |                     ^^^^ a kind is named by the owned type of one scalar, or an `Option` of that type
+   |
+help: the trait `AsValueKind` is not implemented for `User`
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:10:1
+   |
+10 | struct User {
+   | ^^^^^^^^^^^
+   = note: the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, and `Uuid`
+   = note: name the type that the value is stored as: `String` for a `&str` or for a newtype over a `String`
+   = help: the following other types implement trait `AsValueKind`:
+             Option<T>
+             Vec<u8>
+             bool
+             f32
+             f64
+             i128
+             i16
+             i32
+           and $N others
+note: required by a bound in `check_stored_plaintext`
+  --> src/output/stored/components.rs
+   |
+   | pub fn check_stored_plaintext<PLAINTEXT>()
+   |        ---------------------- required by a bound in this function
+   | where
+   |     PLAINTEXT: AsValueKind,
+   |                ^^^^^^^^^^^ required by this bound in `check_stored_plaintext`
+
+error[E0277]: `__UserDecryptSink` does not take a scalar
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:18:8
+   |
+18 | struct EncryptedUser {
+   |        ^^^^^^^^^^^^^ this sink does not implement `TakesScalar`
+   |
+help: the trait `TakesScalar` is not implemented for `__UserDecryptSink`
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:9:19
+   |
+ 9 | #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+   |                   ^^^^^^^
+   = note: the sinks of this crate that read one scalar implement `TakesScalar`. The sinks that need a sequence or a map do not.
+   = note: a value that is one scalar can only be walked into a sink that takes a scalar.
+   = help: the following other types implement trait `TakesScalar`:
+             Checked<S, MapOnly>
+             Checked<S, PassthroughOnly>
+             Checked<S, ScalarOnly>
+             Checked<S, ScalarOrNullOnly>
+             Checked<S, SeqOnly>
+             Discard<E>
+             Either<L, R>
+             EncryptSink<E, O>
+           and $N others
+   = note: required for `stack_encrypt::encrypt::Ciphertext<User>` to implement `Decrypts<User>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<User>, stack_encrypt::context::PathSegment>` to implement `Decrypts<User>`
+note: required by a bound in `check_declared`
+  --> src/output/stored/components.rs
+   |
+   | pub fn check_declared<STORED, PLAINTEXT>()
+   |        -------------- required by a bound in this function
+...
+   |         + Decrypts<PLAINTEXT>
+   |           ^^^^^^^^^^^^^^^^^^^ required by this bound in `check_declared`
+   = note: this error originates in the derive macro `Decrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a declaration of `User` does not take a value of the type `User`
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:18:8
+   |
+18 | struct EncryptedUser {
+   |        ^^^^^^^^^^^^^ the declaration states `User` as its plaintext
+   |
+help: the trait `ValueOf<User>` is not implemented for `User`
+  --> tests/ui/derive_record_struct_as_the_plaintext_of_a_stored_struct.rs:10:1
+   |
+10 | struct User {
+   | ^^^^^^^^^^^
+   = note: give a value that is stored as `User`: the type itself, a borrow of it, or a newtype over it
+   = note: a plaintext that is not an `Option` takes no `Option`: state `Option<..>` with `of` for a plaintext that can be null
+help: the trait `Encrypts<V>` is implemented for `stack_encrypt::encrypt::Path<A, P>`
+  --> src/encrypt/adapters/path.rs
+   |
+   | / impl<A, P, V> Encrypts<V> for Path<A, P>
+   | | where
+   | |     A: Encrypts<V>,
+   | |     P: IntoPath,
+   | |________________^
+   = note: required for `stack_encrypt::encrypt::Ciphertext<User>` to implement `Encrypts<User>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<User>, stack_encrypt::context::PathSegment>` to implement `Encrypts<User>`
+note: required by a bound in `check_declared`
+  --> src/output/stored/components.rs
+   |
+   | pub fn check_declared<STORED, PLAINTEXT>()
+   |        -------------- required by a bound in this function
+...
+   |         + Encrypts<PLAINTEXT>
+   |           ^^^^^^^^^^^^^^^^^^^ required by this bound in `check_declared`

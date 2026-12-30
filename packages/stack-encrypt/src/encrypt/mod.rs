@@ -703,6 +703,7 @@
 //! | A [`record()`] with a field | A struct with named fields, or a map | A type that is built from a map, such as a struct with named fields |
 //! | [`sequence().each(a)`](sequence()) | A sequence, such as a `Vec` | A type that is built from a sequence, such as a `Vec` |
 //! | [`passthrough()`] | A value of any shape | Any type |
+//! | [`passthrough().of::<T>()`](Passthrough::of) | A `T`: one scalar, or an `Option` of one | A `T`, or an `Option` of its scalar type |
 //! | [`equality()`], alone or beside a ciphertext | One scalar, or an `Option` of one | A term alone decrypts into nothing. Beside a ciphertext, what the ciphertext decrypts into |
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), or [`ore_block::<T>()`](ore_block()), alone or beside a ciphertext | A `T`, or a reference to one. An index of `String` takes a `&str` too | As for `equality()` |
 //! | [`matching()`], alone or beside a ciphertext | Text: a `String`, a `&str`, or a `&String` | As for `equality()` |

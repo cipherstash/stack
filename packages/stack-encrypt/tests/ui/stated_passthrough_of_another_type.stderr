@@ -1,0 +1,90 @@
+error[E0277]: a declaration of `i32` does not take a value of the type `i64`
+  --> tests/ui/stated_passthrough_of_another_type.rs:12:27
+   |
+12 |     let _ = age().encrypt(7i64, &keyset).await;
+   |                           ^^^^ the declaration states `i32` as its plaintext
+   |
+   = help: the trait `ValueOf<i32>` is not implemented for `i64`
+   = note: give a value that is stored as `i32`: the type itself, a borrow of it, or a newtype over it
+   = note: a plaintext that is not an `Option` takes no `Option`: state `Option<..>` with `of` for a plaintext that can be null
+help: the following other types implement trait `Encrypts<V>`
+  --> src/encrypt/operations/passthrough.rs
+   |
+   | / impl<V> Encrypts<V> for Passthrough
+   | | where
+   | |     V: Encrypt,
+   | |_______________^ `stack_encrypt::encrypt::Passthrough`
+...
+   | / impl<T, V> Encrypts<V> for Passthrough<T>
+   | | where
+   | |     T: AsValueKind + Encrypt + Decrypt,
+   | |     V: ScalarOrNull + ValueOf<T>,
+   | |_________________________________^ `stack_encrypt::encrypt::Passthrough<T>`
+   = note: required for `stack_encrypt::encrypt::Passthrough<i32>` to implement `Encrypts<i64>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: a declaration of `i32` does not take a value of the type `&str`
+  --> tests/ui/stated_passthrough_of_another_type.rs:13:27
+   |
+13 |     let _ = age().encrypt("seven", &keyset).await;
+   |                           ^^^^^^^ the declaration states `i32` as its plaintext
+   |
+   = help: the trait `ValueOf<i32>` is not implemented for `&str`
+   = note: give a value that is stored as `i32`: the type itself, a borrow of it, or a newtype over it
+   = note: a plaintext that is not an `Option` takes no `Option`: state `Option<..>` with `of` for a plaintext that can be null
+help: the following other types implement trait `Encrypts<V>`
+  --> src/encrypt/operations/passthrough.rs
+   |
+   | / impl<V> Encrypts<V> for Passthrough
+   | | where
+   | |     V: Encrypt,
+   | |_______________^ `stack_encrypt::encrypt::Passthrough`
+...
+   | / impl<T, V> Encrypts<V> for Passthrough<T>
+   | | where
+   | |     T: AsValueKind + Encrypt + Decrypt,
+   | |     V: ScalarOrNull + ValueOf<T>,
+   | |_________________________________^ `stack_encrypt::encrypt::Passthrough<T>`
+   = note: required for `stack_encrypt::encrypt::Passthrough<i32>` to implement `Encrypts<&str>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: a declaration of `i32` does not open into the type `i64`
+  --> tests/ui/stated_passthrough_of_another_type.rs:17:79
+   |
+17 |     let _: Result<i64, _> = passthrough().of::<i32>().decrypt(stored, cipher).await;
+   |                                                                               ^^^^^ the declaration states `i32` as its plaintext
+   |
+   = help: the trait `OpensInto<i32>` is not implemented for `i64`
+   = note: open it into `i32`, into a type that is stored as `i32`, or into an `Option` of one
+   = note: a plaintext that can be null opens only into an `Option`
+help: the trait `IntoFuture` is implemented for `DecryptCall<'_, D, T, K, (), ()>`
+  --> src/decrypt/call.rs
+   |
+   | / impl<'a, D, T, K> IntoFuture for DecryptCall<'a, D, T, K, (), ()>
+   | | where
+   | |     D: Decrypts<T>,
+   | |     T: 'a,
+   | |     K: 'a,
+   | |     Pending<'a, T, K>: IntoFuture,
+   | |__________________________________^
+   = note: required for `stack_encrypt::encrypt::Passthrough<i32>` to implement `Decrypts<i64>`
+   = note: required for `DecryptCall<'_, stack_encrypt::encrypt::Passthrough<i32>, i64, FakeDataKeySource, (), ()>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+17 -     let _: Result<i64, _> = passthrough().of::<i32>().decrypt(stored, cipher).await;
+17 +     let _: Result<i64, _> = passthrough().of::<i32>().decrypt(stored, cipher);
+   |

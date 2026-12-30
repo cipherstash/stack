@@ -418,3 +418,35 @@ impl<VALUE> Entry<VALUE> {
         (self.key, self.value)
     }
 }
+
+/// A value in the clear, as its own type: a field that a declaration
+/// stores with no encryption, such as the `id` of a record.
+///
+/// It is the typed output of a passthrough that states its plaintext. A
+/// record with such a field has an `Entry<Passthrough<u64>>` for it. A
+/// [`Visitor`](crate::output::Visitor) is given the value through
+/// [`Visitor::passthrough`](crate::output::Visitor::passthrough), as it is.
+/// No frame is written or parsed.
+///
+/// The value is not encrypted, and nothing authenticates it.
+///
+/// ```
+/// use recipher_aead::output::Passthrough;
+///
+/// let id = Passthrough::new(7u64);
+/// assert_eq!(id.into_value(), 7, "the output should hold the value as it is");
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passthrough<T>(T);
+
+impl<T> Passthrough<T> {
+    /// Returns the output of `value`.
+    pub fn new(value: T) -> Self {
+        Self(value)
+    }
+
+    /// Returns the value.
+    pub fn into_value(self) -> T {
+        self.0
+    }
+}

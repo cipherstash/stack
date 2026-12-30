@@ -1,4 +1,4 @@
-error: `path` needs `error` on the struct: a struct with a declaration is a stored struct, and a stored struct names the error of its visitor. Add `error = ..`, such as `#[stash(error = TranscodeError)]`
+error: `path` needs `error` on the struct: a stored struct with a declaration names the error of its visitor. Add `error = ..`, such as `#[stash(error = TranscodeError)]`. A stored record takes `record = ..` in place of `error`
  --> tests/ui/derive_declared_path_without_error.rs:9:9
   |
 9 | #[stash(path = "notes")]

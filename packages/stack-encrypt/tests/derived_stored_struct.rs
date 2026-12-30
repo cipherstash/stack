@@ -417,6 +417,67 @@ mod given_two_terms {
     }
 }
 
+/// The plaintext of a stored struct.
+trait HasText {
+    /// The type of the plaintext.
+    type Text;
+}
+
+/// Text with an equality term. Its plaintext names the struct through
+/// `Self`.
+#[derive(Debug, EncryptTarget)]
+#[stash(plaintext = <Self as HasText>::Text, error = TranscodeError)]
+struct NamedText {
+    sealed: SealedValue,
+    hm: EqualityTerm,
+}
+
+impl HasText for NamedText {
+    type Text = String;
+}
+
+mod given_a_plaintext_that_names_self {
+    use super::*;
+
+    /// The declaration of text with an equality index.
+    macro_rules! named_text {
+        () => {
+            ciphertext()
+                .of::<String>()
+                .index(equality())
+                .path(segment!("name"))
+        };
+    }
+
+    #[tokio::test]
+    async fn opens_the_output_that_the_struct_gives_back() {
+        let (cipher, _) = recording_cipher().await;
+        let output: Encrypted<String, HList![EqualityTerm], HNil> = named_text!()
+            .encrypt("Ada", &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the typed call should seal the value");
+
+        let stored: NamedText = output
+            .transcode()
+            .expect("the output should build the stored text");
+        let opened: String = named_text!()
+            .decrypt_typed(
+                stored
+                    .into_output()
+                    .expect("the stored text should give back its output"),
+                &cipher,
+            )
+            .await
+            .expect("the output should open");
+
+        assert_eq!(
+            opened, "Ada",
+            "the stored text should open to the sealed value"
+        );
+    }
+}
+
 mod given_a_term_that_no_field_stores {
     use super::*;
 

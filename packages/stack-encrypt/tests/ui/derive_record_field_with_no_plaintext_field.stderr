@@ -1,0 +1,85 @@
+error[E0277]: `User` has no field of this name
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:24:10
+   |
+24 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^ `User` has no field of this name
+   |
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+help: the trait `FieldOf<3601925789098335599>` is not implemented for `User`
+      but trait `FieldOf<1311787414694181895>` is implemented for it
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:19:10
+   |
+19 | #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+   |          ^^^^^^^
+   = note: this error originates in the derive macro `EncryptTarget` which comes from the expansion of the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `User` has no field of this name
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:28:12
+   |
+24 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+28 |     phone: Email,
+   |            ^^^^^ `User` has no field of this name
+   |
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+help: the trait `FieldOf<3601925789098335599>` is not implemented for `User`
+      but trait `FieldOf<1311787414694181895>` is implemented for it
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:19:10
+   |
+19 | #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+   |          ^^^^^^^
+   = note: this error originates in the derive macro `EncryptTarget` which comes from the expansion of the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `User` has no field of this name
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:28:5
+   |
+28 |     phone: Email,
+   |     ^^^^^ `User` has no field of this name
+   |
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+help: the trait `FieldOf<3601925789098335599>` is not implemented for `User`
+      but trait `FieldOf<1311787414694181895>` is implemented for it
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:19:10
+   |
+19 | #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+   |          ^^^^^^^
+   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `User` has no field of this name
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:28:12
+   |
+28 |     phone: Email,
+   |            ^^^^^ `User` has no field of this name
+   |
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+help: the trait `FieldOf<3601925789098335599>` is not implemented for `User`
+      but trait `FieldOf<1311787414694181895>` is implemented for it
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:19:10
+   |
+19 | #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+   |          ^^^^^^^
+   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `User` has no field of this name
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:28:5
+   |
+28 |     phone: Email,
+   |     ^^^^^ `User` has no field of this name
+   |
+   = note: `#[derive(Encrypt)]` writes one impl for each named field of a struct, under the `field_key` of its name
+help: the trait `FieldOf<3601925789098335599>` is not implemented for `User`
+      but trait `FieldOf<1311787414694181895>` is implemented for it
+  --> tests/ui/derive_record_field_with_no_plaintext_field.rs:19:10
+   |
+19 | #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+   |          ^^^^^^^
+note: required by a bound in `check_plaintext_field`
+  --> src/output/stored/record.rs
+   |
+   | pub fn check_plaintext_field<PLAINTEXT, const KEY: u64>()
+   |        --------------------- required by a bound in this function
+   | where
+   |     PLAINTEXT: FieldOf<KEY>,
+   |                ^^^^^^^^^^^^ required by this bound in `check_plaintext_field`
+   = note: this error originates in the derive macro `Encrypt` (in Nightly builds, run with -Z macro-backtrace for more info)

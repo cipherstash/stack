@@ -169,6 +169,8 @@
 
 mod components;
 mod error;
+#[doc(hidden)]
+pub mod record;
 
 use core::convert::Infallible;
 
@@ -176,11 +178,11 @@ pub use error::TranscodeError;
 
 #[doc(hidden)]
 pub use components::{
-    check_declared, AddComponent, CiphertextKind, Collected, ComponentOf, ComponentsSoFar,
-    DeclaredComponents, EncryptedComponent, FromStored, IndexedOf, KindOf, LabelKind,
-    LabelsFromStored, LabelsKind, LabelsOf, Listed, Missing, NoComponents, Nothing, NothingKind,
-    Offer, OutputComponents, PathKind, SameLabels, SegmentOf, StoredStruct, TakesComponent,
-    TermIndex, TermIndexes, TermKind, TermsOf,
+    check_declared, check_stored_plaintext, AddComponent, CiphertextKind, Collected, ComponentOf,
+    ComponentsSoFar, DeclaredComponents, EncryptedComponent, FromStored, IndexedOf, KindOf,
+    LabelKind, LabelsFromStored, LabelsKind, LabelsOf, Listed, Missing, NoComponents, Nothing,
+    NothingKind, Offer, OutputComponents, PathKind, SameLabels, SegmentOf, StoredStruct,
+    TakesComponent, TermIndex, TermIndexes, TermKind, TermsOf,
 };
 
 use crate::__private::PrivateTrait;
@@ -264,9 +266,11 @@ pub trait Stores<PLAINTEXT>: Sized {
 /// - the partition and the bind of `partition(..)` and `bind(..)`.
 ///
 /// `path` takes one segment, because a path has one segment for each node.
-/// A stored struct with a `path` is a value of its own, with no parent in
-/// its context. A value under a parent is a field of a record, and the
-/// record states the segment of the parent.
+/// A stored struct with a `path`, encrypted alone, has no parent in its
+/// context. A value under a parent is a field of a record, and the record
+/// states the segment of the parent. As the type of a field of a stored
+/// record, the struct is under the segment of the record. The field states
+/// its own segment.
 ///
 /// The derive checks, when the program compiles, that the struct stores
 /// the typed output of its declaration. A labelled partition with no field
@@ -389,8 +393,12 @@ pub(crate) type TypedOutputOf<DECLARATION> = <DECLARATION as DeclaredOutput<HNil
 
 /// The typed output of the declaration of `STORED`, as [`Declared`] states
 /// it for the plaintext `PLAINTEXT`.
-pub(crate) type DeclaredOutputOf<STORED, PLAINTEXT> =
-    TypedOutputOf<<STORED as Declared<PLAINTEXT>>::Declaration>;
+///
+/// It is public for the code that the derive writes, and hidden from the
+/// docs: no program names it itself.
+#[doc(hidden)]
+pub type DeclaredOutputOf<STORED, PLAINTEXT> =
+    <<STORED as Declared<PLAINTEXT>>::Declaration as DeclaredOutput<HNil, HNil>>::Output;
 
 /// The declaration of the stored value `STORED`, as [`Declared`] states
 /// it for the plaintext `PLAINTEXT`.

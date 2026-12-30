@@ -1,0 +1,10 @@
+error[E0080]: evaluation panicked: the field `user_note` has the type `Notes`, and `Notes` states a path of its own. A field of such a type states its segment, unless its name is that path. Add `#[stash(path = "user_note")]` to the field
+  --> tests/ui/derive_record_field_of_a_type_with_a_path_and_another_name.rs:28:5
+   |
+25 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+28 |     user_note: Notes,
+   |     ^^^^^^^^^ evaluation of `_` failed here
+   |
+   = note: this error originates in the macro `$crate::panic::panic_2021` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

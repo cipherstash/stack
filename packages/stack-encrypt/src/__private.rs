@@ -36,6 +36,9 @@ pub use crate::target::{
 
 pub use crate::{nonempty, Contexts, Error, FieldReference, Protected, SuppliedContext};
 
+/// The check of each plaintext of a stored struct: a scalar type, or an
+/// `Option` of one.
+pub use crate::output::stored::check_stored_plaintext;
 /// The names that the code of a stored struct uses: a struct with
 /// `#[stash(error = E)]`. `#[derive(EncryptTarget)]` writes its visitor,
 /// its `Transcode` impl, and its way back, the `IntoOutput` impl.
@@ -59,6 +62,35 @@ pub mod declared {
         check_declared, Declared, DeclaredComponents, IndexedOf, SegmentOf,
     };
     pub use crate::segment;
+}
+
+/// The names that the code of a stored record uses: a struct with
+/// `#[stash(record = User)]`. `#[derive(EncryptTarget)]` writes its
+/// declaration, its visitor, its `Transcode` impl, and its way back, the
+/// `IntoOutput` impl.
+pub mod record {
+    pub use recipher_aead::{field_key, NamedFields};
+
+    pub use crate::encrypt::{
+        passthrough, record, Passthrough, Record, RecordDeclaration, WithField,
+    };
+    pub use crate::output;
+    pub use crate::output::stored::record::{
+        check_passthrough, check_plaintext_field, check_record_fields, check_stored_field,
+        declaration_of, segment_of, takes_field_name, FieldOutputOf, PassthroughVisitor,
+        PlaintextFieldType, RecordParts,
+    };
+    pub use crate::output::stored::{DeclaredOutputOf, TranscodeError};
+    pub use crate::output::{Entry, EntryVisitor, HCons, HNil, MapReader, Reader, SequenceReader};
+    pub use crate::Encrypt;
+
+    use crate::encrypt::RecordOutput;
+    use crate::output::stored::Declared;
+
+    /// The labels that the stored record `STORED` stores around its map,
+    /// for the plaintext `PLAINTEXT`.
+    pub type RecordLabelsOf<STORED, PLAINTEXT> =
+        <<STORED as Declared<PLAINTEXT>>::Declaration as RecordOutput>::Labels;
 }
 
 pub(crate) use only_this_crate::PrivateTrait;

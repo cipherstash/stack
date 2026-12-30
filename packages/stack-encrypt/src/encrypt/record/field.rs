@@ -126,7 +126,7 @@ where
 pub trait FieldDeclaration<PathLabel>: Declaration + FieldContext {}
 
 /// A field in the clear has no context. So it needs no path.
-impl<PathLabel> FieldDeclaration<PathLabel> for Passthrough {}
+impl<T, PathLabel> FieldDeclaration<PathLabel> for Passthrough<T> {}
 
 /// What the path of a field is over: a
 /// [`ciphertext()`](crate::encrypt::ciphertext), a
@@ -159,7 +159,7 @@ pub trait FieldContext {
     fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>>;
 }
 
-impl FieldContext for Passthrough {
+impl<T> FieldContext for Passthrough<T> {
     fn field_context(&self, _: OuterContext) -> Option<ContextPiece<'static>> {
         None
     }
@@ -299,7 +299,7 @@ impl<D> TakesThePartition<Has> for D where D: PartitionDeclaration {}
 
 /// A field in the clear has no context. So it goes into a record with a
 /// partition.
-impl TakesThePartition<Has> for Passthrough {}
+impl<T> TakesThePartition<Has> for Passthrough<T> {}
 
 /// A field that takes the bind of its record. `Bind` says whether the
 /// record has one.
@@ -327,7 +327,7 @@ impl<D> TakesTheBind<Has> for D where D: BindDeclaration {}
 
 /// A field in the clear has no context. So it goes into a record with a
 /// bind.
-impl TakesTheBind<Has> for Passthrough {}
+impl<T> TakesTheBind<Has> for Passthrough<T> {}
 
 /// What the fold of the fields of a record returns: each field that it
 /// folded, and the outer context that each field got.

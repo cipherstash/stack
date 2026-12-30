@@ -9,6 +9,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The derive writes a stored record.** A struct with
+  `#[stash(record = User, path = "users")]` stores the encrypted form of
+  one plaintext struct, field by field. The type of each encrypted field
+  is a stored struct, such as `Email`. An `Option` of a stored struct is
+  not a field type. A field marked `#[stash(passthrough)]` stores the
+  plaintext field as a passthrough value. Its type is a scalar, such as
+  `u64`, or an `Option` of one. The derive declares it as
+  `passthrough().of::<u64>()`, so the value keeps its type, and no frame
+  is written or parsed. `keyset.encrypt_stored(user)` and `cipher.decrypt_stored(stored)`
+  take the stored record, with `with_partition` and `expect`. A `Vec` of
+  stored records is a batch. Encryption of a batch makes one request to
+  generate the keys. Decryption of a batch makes one request to retrieve
+  the keys for each keyset that the records were sealed under.
+  - The declaration is a record with the path of the struct. Each field
+    is the declaration of its stored struct, with one segment. The
+    partition and the bind of the struct are on the record.
+  - The segment of a field is written on the field: its
+    `#[stash(path = "..")]` attribute, or its name. The `path` of the field
+    type is only checked. A field with no attribute, whose type states a
+    path of another text than its name, does not compile. Two encrypted
+    fields with one segment do not compile either. A stored struct with a
+    `path`, encrypted alone, keeps its own path.
+  - `StoredStruct` has a hidden associated constant, `SEGMENT`: the
+    segment of `path` on the struct, or `None`. The derive writes it.
+  - A field takes the partition and the bind of its record. A field type
+    with a partition or a bind of its own does not compile. The derive
+    reads it from one more hidden constant of `StoredStruct`,
+    `HAS_PARTITION_OR_BIND`.
+  - The error of a stored record is always `TranscodeError`. A stored
+    record takes no `error` key.
+  - The compiler checks the plaintext and each field. The plaintext is a
+    struct with named fields. It has a field of each name, through the
+    hidden trait `FieldOf` of `recipher-aead`. Each field type encrypts the
+    type of its plaintext field, and stores each label of the record. Each
+    encrypted field stores the path, or none does.
+  - The record has a field for each field of its plaintext. A record that
+    leaves out a plaintext field does not compile, and the message names
+    the field. The derive reads the names from the hidden constant
+    `NamedFields::NAMES` of `recipher-aead`.
+  - `plaintext = User` on a stored struct with a struct as `User` does not
+    compile. The message says that `User` is not the Rust type of a kind.
+  - The derive refuses `record` twice, `record` beside `plaintext`, an
+    `error`, and a record with no `path` or a `path` of two segments. It
+    also refuses a record whose every field is passthrough, and a field
+    whose name is a raw identifier, such as `r#type`. On a field, it
+    refuses `path` beside `passthrough`, `path` twice, and a `path` that is
+    a list or is not a string.
+  - Decryption refuses these, before any key request:
+    - a field whose labels differ from those of the first encrypted field;
+    - a field whose stored path does not begin with the path of the
+      record.
+- `TranscodeError` has the refusals of a stored record: `NotARecord`,
+  `FieldMissing`, `EntryNotAField`, `EntryRepeated`, `LabelsDiffer`,
+  `PathOutsideRecord`, and `PassthroughRefused`. Each but `NotARecord`
+  names the field or the key.
+- `passthrough().of::<T>()` states the plaintext of a passthrough, as
+  `ciphertext().of::<T>()` does. `T` is a scalar, or an `Option` of one.
+  The value is staged as a `T`. The typed output is
+  `output::Passthrough<T>`, the value itself, with no frame.
+  - A record with such a field has a typed output, and `typed()` takes it.
+    The field `passthrough().of::<u64>()` has an
+    `Entry<output::Passthrough<u64>>`.
+  - A value of another kind in a field of a record is refused with the
+    reason `field_type`, before any key request.
+  - A passthrough takes no partition, no bind, and no path, so no label
+    is around one. Its typed output is defined only with no label around
+    it.
+  - Alone, it decrypts into a `T`, or into an `Option` of its scalar
+    type, and into nothing else.
+  - A `passthrough()` with no `of`, and `record.passthrough(name)`, have no
+    typed output. The tree route keeps the frame of the value.
+  - `output` names `Passthrough` of `recipher-aead`.
+  - **Breaking:** `output::Visitor::passthrough` is generic over the value,
+    as in `recipher-aead`. It took a `PassthroughFrame`.
+
 - **`output::stored`: what a stored struct needs from the type of each of
   its fields** (#2079). A stored struct is the form that a program writes
   for one encrypted value, such as one column of a row. An encrypted
@@ -118,7 +193,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `= field(name)`. It refuses the grammar of the older derive, such as
     `bind(field = "id")`, with a message that says what to write. It
     refuses a partition or a bind with no `path`, and a `path` or a
-    `partition(..)` with no `error`.
+    `partition(..)` with neither `error` nor `record`.
   - The derive does not check the segment. It makes the segment with
     `segment!`, at the span of the string. So `segment!` refuses a segment
     that breaks its rule when the program compiles, and

@@ -14,10 +14,11 @@
 use super::super::hlist::{HCons, HNil};
 use super::super::label::LabelList;
 use super::super::path::Path;
-use super::super::shape::{Encrypted, Entry, IntoLeaf, Map, UnderContext};
+use super::super::shape::{Encrypted, Entry, IntoLeaf, Map, Passthrough, UnderContext};
 use super::super::term::TermList;
 use super::super::visitor::{EntryVisitor, OutputVisitor, Visitor};
 use super::{MapReader, OutputsReader, Reader, SequenceReader};
+use crate::Encrypt;
 
 mod tree;
 
@@ -281,6 +282,22 @@ impl<LEAF, ENTRIES: EntryList<LEAF>> ReadInContext<LEAF> for Map<ENTRIES> {
     }
 }
 
+/// A value in the clear has no context. So the visitor is given the value
+/// alone, as its own type. A record with a passthrough field has one, such
+/// as the `id` of a user.
+impl<LEAF, T> ReadInContext<LEAF> for Passthrough<T>
+where
+    T: Encrypt,
+{
+    fn read_in_context<CONTEXT: EnclosingContext, VISITOR: Visitor<LEAF>>(
+        self,
+        _: CONTEXT,
+        visitor: VISITOR,
+    ) -> Result<VISITOR::Value, VISITOR::Error> {
+        visitor.passthrough(self.into_value())
+    }
+}
+
 /// A whole output is read in `NoContext`.
 impl<CIPHERTEXT: IntoLeaf, TERMS: TermList, LABELS: LabelList> Reader<CIPHERTEXT::Leaf>
     for Encrypted<CIPHERTEXT, TERMS, LABELS>
@@ -314,6 +331,20 @@ impl<LEAF, ELEMENT: ReadInContext<LEAF>> Reader<LEAF> for Vec<ELEMENT> {
 }
 
 impl<LEAF, ENTRIES: EntryList<LEAF>> Reader<LEAF> for Map<ENTRIES> {
+    fn read<VISITOR: Visitor<LEAF>>(
+        self,
+        visitor: VISITOR,
+    ) -> Result<VISITOR::Value, VISITOR::Error> {
+        self.read_in_context(NoContext, visitor)
+    }
+}
+
+/// A value in the clear alone is a whole output. The typed output of a
+/// passthrough declaration that states its plaintext is one.
+impl<LEAF, T> Reader<LEAF> for Passthrough<T>
+where
+    T: Encrypt,
+{
     fn read<VISITOR: Visitor<LEAF>>(
         self,
         visitor: VISITOR,

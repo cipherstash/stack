@@ -6,13 +6,19 @@ use super::{LabelValueError, VisitorError};
 use crate::output::UnsupportedShape;
 use crate::SealedValueError;
 
-/// Why a stored struct was not built from an output, or an output was not
-/// built back from a stored struct.
+/// Why a stored struct or a stored record was not built from an output, or
+/// an output was not built back from one.
 ///
 /// It is the error of both ways of a stored struct: of the visitor that
 /// the derive writes, and so of `transcode`, and of `into_output`. Name it
 /// with `#[stash(error = TranscodeError)]`, and the struct needs no error
 /// type of its own.
+///
+/// It is always the error of a stored record: a struct with
+/// `#[stash(record = User)]`. The error of each field type converts into
+/// it. The variants from [`NotARecord`](TranscodeError::NotARecord) to
+/// [`PassthroughRefused`](TranscodeError::PassthroughRefused) are the
+/// refusals of a stored record.
 ///
 /// The messages of `TranscodeError` quote no value. A message names a
 /// field, the key of a term or of a label, or the encrypted component that
@@ -136,6 +142,53 @@ pub enum TranscodeError {
     /// another width for a plaintext of a fixed width.
     #[error(transparent)]
     SealedValueRefused(#[from] SealedValueError),
+    /// The output of a stored record is not a record: it is one value or a
+    /// sequence.
+    #[error("a stored record is built from a record, not from one value or a sequence")]
+    NotARecord,
+    /// The output of a stored record has no entry for a field.
+    #[error("the output has no entry for the field `{field}` of the stored record")]
+    FieldMissing {
+        /// The name of the field, such as `email`.
+        field: &'static str,
+    },
+    /// The output of a stored record has an entry that no field takes.
+    /// The stored record has no field of its name.
+    #[error("the output has the entry `{key}`, and no field of the stored record takes it")]
+    EntryNotAField {
+        /// The key of the entry, such as `phone`.
+        key: String,
+    },
+    /// The output of a stored record has two entries for one field. A
+    /// field of the record takes one entry.
+    #[error("the output has two entries for the field `{field}` of the stored record")]
+    EntryRepeated {
+        /// The name of the field, such as `email`.
+        field: &'static str,
+    },
+    /// On the way back from a stored record, a field has other labels than
+    /// the first encrypted field. The record stores one list of labels.
+    #[error(
+        "the field `{field}` has other labels than the first encrypted field of the stored record"
+    )]
+    LabelsDiffer {
+        /// The name of the field, such as `name`.
+        field: &'static str,
+    },
+    /// On the way back from a stored record, the path of a field does not
+    /// begin with the path of the record.
+    #[error("the path of the field `{field}` does not begin with the path of the stored record")]
+    PathOutsideRecord {
+        /// The name of the field, such as `email`.
+        field: &'static str,
+    },
+    /// A passthrough field of a stored record is not a value of its type.
+    /// The walk of its entry does not build a value of that type.
+    #[error("the passthrough field `{field}` is not a value of its type")]
+    PassthroughRefused {
+        /// The name of the field, such as `id`.
+        field: &'static str,
+    },
     /// The field type of another crate refused its encrypted component.
     /// Build it with [`TranscodeError::field`].
     #[error("the type of a field refused its component of the output")]
@@ -348,6 +401,31 @@ mod tests {
                 Some(NotATerm.to_string()),
                 "the error of the field type should be the source"
             );
+        }
+
+        #[test]
+        fn each_refusal_of_a_stored_record_names_the_field_or_the_key() {
+            for (error, name) in [
+                (TranscodeError::FieldMissing { field: "email" }, "`email`"),
+                (
+                    TranscodeError::EntryNotAField {
+                        key: "phone".to_owned(),
+                    },
+                    "`phone`",
+                ),
+                (TranscodeError::EntryRepeated { field: "email" }, "`email`"),
+                (TranscodeError::LabelsDiffer { field: "name" }, "`name`"),
+                (
+                    TranscodeError::PathOutsideRecord { field: "email" },
+                    "`email`",
+                ),
+                (TranscodeError::PassthroughRefused { field: "id" }, "`id`"),
+            ] {
+                assert!(
+                    error.to_string().contains(name),
+                    "the message should name {name}: {error}"
+                );
+            }
         }
 
         #[test]
