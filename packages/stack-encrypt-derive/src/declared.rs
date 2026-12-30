@@ -467,6 +467,11 @@ impl ContextAttributes {
         ))
     }
 
+    /// The segment of `path = ".."`, when the struct states one.
+    pub(crate) fn segment(&self) -> Option<&LitStr> {
+        self.path.segment.as_ref()
+    }
+
     /// True when the struct states a path, and so gets the `Declared`
     /// impls.
     pub(crate) fn is_declared(&self) -> bool {

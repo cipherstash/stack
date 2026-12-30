@@ -433,6 +433,8 @@
 //!         >>::Components,
 //!     >>::Components;
 //!     type Error = TranscodeError;
+//!     // The segment of `path = "emails"`.
+//!     const SEGMENT: Option<&'static str> = Some("emails");
 //!
 //!     fn try_into_components(self) -> Result<Self::Components, TranscodeError> {
 //!         let components = <NoComponents>::none();
@@ -1353,8 +1355,8 @@ where
 /// sealed. A developer does not implement it.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a stored struct of the plaintext `{PLAINTEXT}`",
-    label = "the struct does not list this plaintext",
-    note = "list each plaintext of a stored struct: `#[stash(plaintext = {PLAINTEXT})]`"
+    label = "this type is not a stored struct that lists `{PLAINTEXT}`",
+    note = "a stored struct derives `EncryptTarget` and lists each plaintext that it stores: `#[stash(plaintext = {PLAINTEXT})]`"
 )]
 pub trait StoredStruct<PLAINTEXT>: Sized {
     /// The components of each field, in the order of the fields.
@@ -1362,6 +1364,15 @@ pub trait StoredStruct<PLAINTEXT>: Sized {
 
     /// The error of the struct, from `#[stash(error = E)]`.
     type Error;
+
+    /// The segment of `#[stash(path = "..")]` on the struct, or `None` for
+    /// a struct with no `path`.
+    ///
+    /// The derive of a stored record reads it for a field with no `path`
+    /// attribute. The segment of such a field is its name. A field type
+    /// with a segment of another text does not compile there.
+    #[doc(hidden)]
+    const SEGMENT: Option<&'static str>;
 
     /// The component of each field.
     ///
@@ -1575,6 +1586,14 @@ where
         + Encrypts<PLAINTEXT>
         + Decrypts<PLAINTEXT>
         + DecryptOutputFold<HNil, HNil>,
+{
+}
+
+/// Compiles when `PLAINTEXT` is a scalar type, or an `Option` of one. The
+/// derive names it for each plaintext of a stored struct.
+pub fn check_stored_plaintext<PLAINTEXT>()
+where
+    PLAINTEXT: AsValueKind,
 {
 }
 

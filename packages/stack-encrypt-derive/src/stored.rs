@@ -412,7 +412,11 @@ impl Stored {
                     return Ok(());
                 }
                 if meta.path.is_ident("plaintext") {
-                    let plaintext: Type = meta.value()?.parse()?;
+                    // The derive writes the plaintext in `const` items too,
+                    // where `Self` names nothing. So each `Self` names the
+                    // struct.
+                    let written: Type = meta.value()?.parse()?;
+                    let plaintext: Type = syn::parse2(self_named(written.to_token_stream(), name))?;
                     if let Type::Reference(_) = plaintext {
                         return Err(syn::Error::new_spanned(
                             &plaintext,
@@ -832,10 +836,19 @@ impl Stored {
                     );
                 }
             });
+            let check = quote_spanned!(each.span()=> #private::check_stored_plaintext::<#each>);
+            let segment = match self.context.segment() {
+                Some(text) => quote!(::core::option::Option::Some(#text)),
+                None => quote!(::core::option::Option::None),
+            };
             quote! {
+                // The plaintext is a scalar type, or an `Option` of one.
+                const _: fn() = #check;
+
                 impl #private::StoredStruct<#each> for #name {
                     type Components = #components_type;
                     type Error = #error;
+                    const SEGMENT: ::core::option::Option<&'static ::core::primitive::str> = #segment;
 
                     fn try_into_components(self) -> ::core::result::Result<Self::Components, #error> {
                         let #components = #none;
@@ -1359,14 +1372,14 @@ mod tests {
 
             assert_eq!(
                 squeezed(&text)
-                    .matches("::stack_encrypt::__private::Transcode<")
+                    .matches("impl<T,LABELS>::stack_encrypt::__private::Transcode<")
                     .count(),
                 1,
                 "the struct should get one Transcode impl: {text}"
             );
             assert_eq!(
                 squeezed(&text)
-                    .matches("::stack_encrypt::__private::IntoOutput<")
+                    .matches("impl<T,LABELS>::stack_encrypt::__private::IntoOutput<")
                     .count(),
                 1,
                 "the struct should get one IntoOutput impl: {text}"
@@ -1628,8 +1641,107 @@ mod tests {
             });
 
             assert!(
-                !has(&text, "Declared"),
+                !has(&text, "Declared <"),
                 "a struct with no path should get no Declared impl: {text}"
+            );
+        }
+
+        #[test]
+        fn states_no_segment_of_its_own() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                    hm: EqualityTerm,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "const SEGMENT : :: core :: option :: Option < & 'static :: core :: \
+                     primitive :: str > = :: core :: option :: Option :: None ;"
+                ),
+                "a struct with no path should state no segment: {text}"
+            );
+        }
+    }
+
+    mod given_the_plaintext_of_a_stored_struct {
+        use super::*;
+
+        #[test]
+        fn checks_each_plaintext_at_its_attribute() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, plaintext = Option<String>, error = StoredError)]
+                struct Email {
+                    sealed: SealedValue,
+                }
+            });
+
+            for plaintext in ["String", "Option < String >"] {
+                assert!(
+                    has(
+                        &text,
+                        &format!(
+                            "const _ : fn () = :: stack_encrypt :: __private :: \
+                             check_stored_plaintext :: < {plaintext} > ;"
+                        )
+                    ),
+                    "the plaintext `{plaintext}` should be checked: {text}"
+                );
+            }
+        }
+
+        #[test]
+        fn names_the_struct_in_place_of_self() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = <Self as HasText>::Text, error = StoredError)]
+                #[stash(path = "notes")]
+                struct Note {
+                    sealed: SealedValue,
+                }
+            });
+
+            for fragment in [
+                "const _ : fn () = :: stack_encrypt :: __private :: check_stored_plaintext :: < < \
+                 Note as HasText > :: Text > ;",
+                "impl :: stack_encrypt :: __private :: StoredStruct < < Note as HasText > :: Text \
+                 > for Note",
+                ":: stack_encrypt :: __private :: declared :: check_declared :: < Note , < Note \
+                 as HasText > :: Text >",
+            ] {
+                assert!(
+                    has(&text, fragment),
+                    "the derive should name the struct in `{fragment}`: {text}"
+                );
+            }
+            assert!(
+                !has(&text, "Self as HasText"),
+                "the derive should write no `Self` from the plaintext: {text}"
+            );
+        }
+    }
+
+    mod given_a_struct_with_a_path_of_its_own {
+        use super::*;
+
+        #[test]
+        fn states_the_segment_of_its_path_for_each_plaintext() {
+            let text = expand(parse_quote! {
+                #[stash(plaintext = String, plaintext = Option<String>, error = StoredError)]
+                #[stash(path = "notes")]
+                struct Note {
+                    body: SealedValue,
+                }
+            });
+
+            assert_eq!(
+                squeezed(&text)
+                    .matches("constSEGMENT:::core::option::Option<&'static::core::primitive::str>=::core::option::Option::Some(\"notes\");")
+                    .count(),
+                2,
+                "each StoredStruct impl should state the segment of the path: {text}"
             );
         }
     }

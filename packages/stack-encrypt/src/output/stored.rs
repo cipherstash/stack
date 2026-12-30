@@ -169,6 +169,8 @@
 
 mod components;
 mod error;
+#[doc(hidden)]
+pub mod record;
 
 use core::convert::Infallible;
 
@@ -176,11 +178,11 @@ pub use error::TranscodeError;
 
 #[doc(hidden)]
 pub use components::{
-    check_declared, AddComponent, CiphertextKind, Collected, ComponentOf, ComponentsSoFar,
-    DeclaredComponents, EncryptedComponent, FromStored, IndexedOf, KindOf, LabelKind,
-    LabelsFromStored, LabelsKind, LabelsOf, Listed, Missing, NoComponents, Nothing, NothingKind,
-    Offer, OutputComponents, PathKind, SameLabels, SegmentOf, StoredStruct, TakesComponent,
-    TermIndex, TermIndexes, TermKind, TermsOf,
+    check_declared, check_stored_plaintext, AddComponent, CiphertextKind, Collected, ComponentOf,
+    ComponentsSoFar, DeclaredComponents, EncryptedComponent, FromStored, IndexedOf, KindOf,
+    LabelKind, LabelsFromStored, LabelsKind, LabelsOf, Listed, Missing, NoComponents, Nothing,
+    NothingKind, Offer, OutputComponents, PathKind, SameLabels, SegmentOf, StoredStruct,
+    TakesComponent, TermIndex, TermIndexes, TermKind, TermsOf,
 };
 
 use crate::__private::PrivateTrait;
@@ -389,8 +391,12 @@ pub(crate) type TypedOutputOf<DECLARATION> = <DECLARATION as DeclaredOutput<HNil
 
 /// The typed output of the declaration of `STORED`, as [`Declared`] states
 /// it for the plaintext `PLAINTEXT`.
-pub(crate) type DeclaredOutputOf<STORED, PLAINTEXT> =
-    TypedOutputOf<<STORED as Declared<PLAINTEXT>>::Declaration>;
+///
+/// It is public for the code that the derive writes, and hidden from the
+/// docs: no program names it itself.
+#[doc(hidden)]
+pub type DeclaredOutputOf<STORED, PLAINTEXT> =
+    <<STORED as Declared<PLAINTEXT>>::Declaration as DeclaredOutput<HNil, HNil>>::Output;
 
 /// The declaration of the stored value `STORED`, as [`Declared`] states
 /// it for the plaintext `PLAINTEXT`.
