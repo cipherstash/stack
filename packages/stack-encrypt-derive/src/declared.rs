@@ -15,11 +15,12 @@
 //! |---|---|
 //! | `partition(TenantId<u64>)` | The caller gives the value at each call: `given::<TenantId<u64>>()` |
 //! | `partition(TenantId<u64> = 7)` | The value is fixed: `TenantId::<u64> { 0: 7 }`. A fixed value is an integer literal |
-//! | `partition(label, ..)` | Either of the two above, stored as a label: `label(..)` |
+//! | `partition(TenantId<u64> = field(tenant))` | On a stored record only: the value is the passthrough field `tenant` of each plaintext: `from_field::<TenantId<u64>>("tenant")` |
+//! | `partition(label, ..)` | Any of the three above, stored as a label: `label(..)` |
 //!
 //! `bind(..)` takes the same forms. The kind is a Rust type, so a new kind
-//! needs no new keyword. A value read from a field of the plaintext,
-//! `= field(name)`, is refused.
+//! needs no new keyword. A stored struct refuses `= field(name)`: its
+//! plaintext is one value, with no fields.
 //!
 //! Stable Rust cannot write `impl Trait` as an associated type. So the
 //! impl names the type of the declaration, adapter by adapter.
@@ -44,6 +45,9 @@ enum Value {
     Given,
     /// An integer literal, such as `7` or `-1`.
     Fixed(Expr),
+    /// The passthrough field of a stored record with this name, as in
+    /// `field(id)`.
+    Field(Ident),
 }
 
 /// The role of a component in the declaration: the partition or the bind.
@@ -150,6 +154,60 @@ impl PathItem {
             }
         }
     }
+
+    /// The refusal of `field = ".."` on the item, the grammar of the older
+    /// derive. The text says what to write.
+    fn older_field(self) -> &'static str {
+        match self {
+            PathItem::StoredRecord => {
+                "`field = \"..\"` is the grammar of the older derive. On a stored record, a \
+                 partition or a bind reads its value from a passthrough field with `= \
+                 field(name)`, as in `bind(UniqueId<u64> = field(id))`. Or leave the value out, \
+                 and the caller gives it at each call, as in `bind(UniqueId<u64>)`"
+            }
+            PathItem::StoredStruct | PathItem::RecordField => {
+                "`field = \"..\"` is the grammar of the older derive. On a stored struct, a \
+                 partition or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller \
+                 gives the value at each call. Only a stored record reads a value from a field of \
+                 its plaintext"
+            }
+        }
+    }
+
+    /// The refusal of `name: Type` on the item, the grammar of the older
+    /// derive. The text says what to write.
+    fn older_caller(self) -> &'static str {
+        match self {
+            PathItem::StoredRecord => {
+                "`name: Type` is the grammar of the older derive. On a stored record, a partition \
+                 or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller gives the \
+                 value at each call. To read the value from a passthrough field, write \
+                 `bind(UniqueId<u64> = field(id))`"
+            }
+            PathItem::StoredStruct | PathItem::RecordField => {
+                "`name: Type` is the grammar of the older derive. On a stored struct, a partition \
+                 or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller gives the \
+                 value at each call"
+            }
+        }
+    }
+
+    /// The refusal of a value after `=` that the item does not take. The
+    /// text says what to write.
+    fn not_an_integer(self) -> &'static str {
+        match self {
+            PathItem::StoredRecord => {
+                "a fixed value is an integer literal, such as `7`. To read the value from a \
+                 passthrough field, write `field(name)`, as in `bind(UniqueId<u64> = field(id))`. \
+                 For any other value, leave the value out, and the caller gives it at each call, \
+                 as in `partition(TenantId<u64>)`"
+            }
+            PathItem::StoredStruct | PathItem::RecordField => {
+                "a fixed value is an integer literal, such as `7`. For any other value, leave the \
+                 value out, and the caller gives it at each call, as in `partition(TenantId<u64>)`"
+            }
+        }
+    }
 }
 
 /// The path of the declaration, from `path = ".."` on the struct.
@@ -179,30 +237,26 @@ pub(crate) enum Item {
     OtherKey,
 }
 
-/// The message for a value that is read from a field of the plaintext.
-const FIELD_VALUE: &str = "`field(..)` is not supported: the derive does not read a value from a \
-     field of the plaintext. Leave the value out, and the caller gives it at each call, as in \
-     `partition(TenantId<u64>)`. Or give an integer literal, as in `partition(TenantId<u64> = 7)`";
+/// The message for `field(..)` on a stored struct, whose plaintext is one
+/// value with no fields. `argument` is the text inside `field(..)`, as
+/// written.
+fn field_on_a_stored_struct(argument: &str) -> String {
+    format!(
+        "`field({argument})` reads a field of the plaintext, and only a stored record has a plaintext \
+         with fields. On a stored struct, leave the value out, and the caller gives it at each \
+         call, as in `bind(UniqueId<u64>)`"
+    )
+}
 
-/// The message for `field = ".."`, the grammar of the older derive.
-const OLDER_FIELD: &str = "`field = \"..\"` is the grammar of the older derive. On a stored \
-     struct, a partition or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller \
-     gives the value at each call. The derive does not read a value from a field of the plaintext";
-
-/// The message for `name: Type`, the grammar of the older derive.
-const OLDER_CALLER: &str = "`name: Type` is the grammar of the older derive. On a stored struct, \
-     a partition or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller gives the \
-     value at each call";
-
-/// The message for a fixed value that is not an integer literal.
-const NOT_AN_INTEGER: &str = "a fixed value is an integer literal, such as `7`. For any other \
-     value, leave the value out, and the caller gives it at each call, as in \
-     `partition(TenantId<u64>)`";
+/// The message for `field(..)` with anything but one field name.
+const FIELD_NAME: &str = "`field(..)` takes the name of one passthrough field of the stored \
+     record, such as `field(id)`";
 
 impl Component {
-    /// The component of `role` in `input`: `[label,] KIND [= INTEGER]`.
-    /// `span` is the span of the key.
-    fn parse(role: Role, span: Span, input: ParseStream) -> Result<Self> {
+    /// The component of `role` in `input`: `[label,] KIND [= VALUE]`.
+    /// `span` is the span of the key. `item` is the struct that the
+    /// attribute is on: only a stored record takes `= field(name)`.
+    fn parse(role: Role, span: Span, input: ParseStream, item: PathItem) -> Result<Self> {
         // `label` alone, or `label` before a comma, is the keyword. A kind
         // named `label` would need a path, such as `self::label`.
         let labelled = {
@@ -234,9 +288,9 @@ impl Component {
                 ));
             }
         };
-        Self::refuse_the_grammar_of_the_older_derive(&kind, input)?;
+        Self::refuse_the_grammar_of_the_older_derive(&kind, input, item)?;
         let value = if input.parse::<Option<Token![=]>>()?.is_some() {
-            Value::Fixed(Self::parse_integer(input)?)
+            Self::parse_value(input, item)?
         } else {
             Value::Given
         };
@@ -259,29 +313,62 @@ impl Component {
     ///
     /// The older derive took these forms in `bind(..)` and `scope(..)`.
     /// Read in this grammar, `field` would be a kind. The error of the
-    /// compiler would then name a type `field` that does not exist.
-    fn refuse_the_grammar_of_the_older_derive(kind: &TypePath, input: ParseStream) -> Result<()> {
+    /// compiler would then name a type `field` that does not exist. The
+    /// message for `item` says what to write there.
+    fn refuse_the_grammar_of_the_older_derive(
+        kind: &TypePath,
+        input: ParseStream,
+        item: PathItem,
+    ) -> Result<()> {
         let Some(name) = kind.path.get_ident() else {
             return Ok(());
         };
         if name == "field" && input.peek(Token![=]) {
-            return Err(syn::Error::new_spanned(name, OLDER_FIELD));
+            return Err(syn::Error::new_spanned(name, item.older_field()));
         }
         if input.peek(Token![:]) && !input.peek(Token![::]) {
-            return Err(syn::Error::new_spanned(name, OLDER_CALLER));
+            return Err(syn::Error::new_spanned(name, item.older_caller()));
         }
         Ok(())
     }
 
-    /// The integer literal after `=`, or the refusal of `field(..)` and of
-    /// any other expression.
+    /// The value after `=`: `field(name)` on a stored record, or an integer
+    /// literal.
+    ///
+    /// A stored struct refuses `field(..)` before its argument is read. So
+    /// the message gives the true reason first: the plaintext has no
+    /// fields.
+    fn parse_value(input: ParseStream, item: PathItem) -> Result<Value> {
+        let expr = ungrouped(input.parse()?);
+        let Expr::Call(call) = &expr else {
+            return Self::integer(expr, item).map(Value::Fixed);
+        };
+        if !matches!(&*call.func, Expr::Path(path) if path.path.is_ident("field")) {
+            return Self::integer(expr, item).map(Value::Fixed);
+        }
+        if item != PathItem::StoredRecord {
+            let argument = call.args.to_token_stream().to_string();
+            return Err(syn::Error::new_spanned(
+                &expr,
+                field_on_a_stored_struct(&argument),
+            ));
+        }
+        match (call.args.len(), call.args.first().cloned().map(ungrouped)) {
+            (1, Some(Expr::Path(path))) if path.qself.is_none() => path.path.get_ident().cloned(),
+            _ => None,
+        }
+        .map(Value::Field)
+        .ok_or_else(|| syn::Error::new_spanned(&call.args, FIELD_NAME))
+    }
+
+    /// `expr` when it is an integer literal, or the refusal of any other
+    /// expression. The refusal for `item` says what to write.
     ///
     /// A kind takes a fixed value that is never empty: an integer. A
     /// negative integer is a value of a signed kind, such as
     /// `UniqueId<i64>`. The derive refuses text, because `TenantId("acme")`
     /// is a value that no kind takes.
-    fn parse_integer(input: ParseStream) -> Result<Expr> {
-        let expr = ungrouped(input.parse()?);
+    fn integer(expr: Expr, item: PathItem) -> Result<Expr> {
         let integer = |expr: &Expr| {
             matches!(
                 expr,
@@ -301,13 +388,10 @@ impl Component {
                         ..unary.clone()
                     }))
                 } else {
-                    Err(syn::Error::new_spanned(&expr, NOT_AN_INTEGER))
+                    Err(syn::Error::new_spanned(&expr, item.not_an_integer()))
                 }
             }
-            Expr::Call(call) if matches!(&*call.func, Expr::Path(path) if path.path.is_ident("field")) => {
-                Err(syn::Error::new_spanned(&expr, FIELD_VALUE))
-            }
-            _ => Err(syn::Error::new_spanned(&expr, NOT_AN_INTEGER)),
+            _ => Err(syn::Error::new_spanned(&expr, item.not_an_integer())),
         }
     }
 
@@ -319,7 +403,12 @@ impl Component {
         let inner = match (form, &self.value) {
             (Form::Type, Value::Given) => quote!(#declared::Given<#kind>),
             (Form::Type, Value::Fixed(_)) => quote!(#kind),
+            (Form::Type, Value::Field(_)) => quote!(#declared::FromField<#kind>),
             (Form::Value, Value::Given) => quote!(#declared::given::<#kind>()),
+            (Form::Value, Value::Field(name)) => {
+                let name = name.to_string();
+                quote!(#declared::from_field::<#kind>(#name))
+            }
             (Form::Value, Value::Fixed(literal)) => {
                 let constructor = Self::constructor(kind);
                 // The braces and the field name keep the location of the
@@ -391,7 +480,7 @@ impl ContextAttributes {
         let content;
         syn::parenthesized!(content in meta.input);
         self.components
-            .push(Component::parse(role, meta.path.span(), &content)?);
+            .push(Component::parse(role, meta.path.span(), &content, item)?);
         self.components.sort_by_key(|component| component.role);
         Ok(Item::Read)
     }
@@ -425,6 +514,17 @@ impl ContextAttributes {
         self.components
             .iter()
             .find(|component| component.role == role)
+    }
+
+    /// Each partition and bind that reads its value from a field, as in
+    /// `bind(UniqueId<u64> = field(id))`.
+    pub(crate) fn fields_read(&self) -> impl Iterator<Item = FieldRead<'_>> {
+        self.components
+            .iter()
+            .filter_map(|component| match &component.value {
+                Value::Field(field) => Some(FieldRead { component, field }),
+                Value::Given | Value::Fixed(_) => None,
+            })
     }
 
     /// The first refusal of these attributes: a partition or a bind with
@@ -592,6 +692,27 @@ impl ContextAttributes {
                 let argument = adapter.argument;
                 quote!(#declared::Declaration::#method(#inner, #argument))
             })
+    }
+}
+
+/// A partition or a bind of a stored record that reads its value from a
+/// passthrough field, as in `bind(UniqueId<u64> = field(id))`.
+pub(crate) struct FieldRead<'a> {
+    /// The partition or the bind.
+    component: &'a Component,
+    /// The name of the field, as written in `field(..)`.
+    pub(crate) field: &'a Ident,
+}
+
+impl FieldRead<'_> {
+    /// The key of the component: `partition` or `bind`.
+    pub(crate) fn key(&self) -> &'static str {
+        self.component.role.key()
+    }
+
+    /// The kind of the component, such as `UniqueId<u64>`.
+    pub(crate) fn kind(&self) -> &TypePath {
+        &self.component.kind
     }
 }
 
@@ -873,8 +994,25 @@ mod tests {
             });
 
             assert!(
-                refused.contains("`field(..)` is not supported: the derive does not read a value"),
-                "a value read from a field should be refused: {refused}"
+                refused.contains(
+                    "`field(id)` reads a field of the plaintext, and only a stored record"
+                ),
+                "a value read from a field should be refused on a stored struct: {refused}"
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_read_from_a_field_before_the_name_of_the_field() {
+            let refused = refusal(parse_quote! {
+                #[stash(path = "users", bind(UniqueId<u64> = field("id")))]
+                struct User;
+            });
+
+            assert!(
+                refused.contains(
+                    "`field(\"id\")` reads a field of the plaintext, and only a stored record"
+                ),
+                "a stored struct should refuse `field(..)` before it reads the name: {refused}"
             );
         }
 

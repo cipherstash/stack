@@ -10,44 +10,50 @@ error: `path` is a string, such as `path = "notes"`
 17 | #[stash(path = users)]
    |                ^^^^^
 
-error: `field(..)` is not supported: the derive does not read a value from a field of the plaintext. Leave the value out, and the caller gives it at each call, as in `partition(TenantId<u64>)`. Or give an integer literal, as in `partition(TenantId<u64> = 7)`
+error: `field(id)` reads a field of the plaintext, and only a stored record has a plaintext with fields. On a stored struct, leave the value out, and the caller gives it at each call, as in `bind(UniqueId<u64>)`
   --> tests/ui/derive_declared_refusals.rs:24:46
    |
 24 | #[stash(path = "users", bind(UniqueId<u64> = field(id)))]
    |                                              ^^^^^^^^^
 
-error: a fixed value is an integer literal, such as `7`. For any other value, leave the value out, and the caller gives it at each call, as in `partition(TenantId<u64>)`
-  --> tests/ui/derive_declared_refusals.rs:33:51
+error: `field("id")` reads a field of the plaintext, and only a stored record has a plaintext with fields. On a stored struct, leave the value out, and the caller gives it at each call, as in `bind(UniqueId<u64>)`
+  --> tests/ui/derive_declared_refusals.rs:31:46
    |
-33 | #[stash(path = "users", partition(TenantId<u64> = TENANT))]
+31 | #[stash(path = "users", bind(UniqueId<u64> = field("id")))]
+   |                                              ^^^^^^^^^^^
+
+error: a fixed value is an integer literal, such as `7`. For any other value, leave the value out, and the caller gives it at each call, as in `partition(TenantId<u64>)`
+  --> tests/ui/derive_declared_refusals.rs:40:51
+   |
+40 | #[stash(path = "users", partition(TenantId<u64> = TENANT))]
    |                                                   ^^^^^^
 
 error: a fixed value is an integer literal, such as `7`. For any other value, leave the value out, and the caller gives it at each call, as in `partition(TenantId<u64>)`
-  --> tests/ui/derive_declared_refusals.rs:40:54
+  --> tests/ui/derive_declared_refusals.rs:47:54
    |
-40 | #[stash(path = "users", partition(TenantId<String> = "acme"))]
+47 | #[stash(path = "users", partition(TenantId<String> = "acme"))]
    |                                                      ^^^^^^
 
-error: `field = ".."` is the grammar of the older derive. On a stored struct, a partition or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller gives the value at each call. The derive does not read a value from a field of the plaintext
-  --> tests/ui/derive_declared_refusals.rs:47:30
+error: `field = ".."` is the grammar of the older derive. On a stored struct, a partition or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller gives the value at each call. Only a stored record reads a value from a field of its plaintext
+  --> tests/ui/derive_declared_refusals.rs:54:30
    |
-47 | #[stash(path = "users", bind(field = "id"))]
+54 | #[stash(path = "users", bind(field = "id"))]
    |                              ^^^^^
 
 error: a partition or a bind needs a kind: the type of its value, such as `partition(label, TenantId<u64>)`
-  --> tests/ui/derive_declared_refusals.rs:54:35
+  --> tests/ui/derive_declared_refusals.rs:61:35
    |
-54 | #[stash(path = "users", partition(label))]
+61 | #[stash(path = "users", partition(label))]
    |                                   ^^^^^
 
 error: `bind` is given twice: a declaration has one bind. Keep one
-  --> tests/ui/derive_declared_refusals.rs:61:46
+  --> tests/ui/derive_declared_refusals.rs:68:46
    |
-61 | #[stash(path = "users", bind(UniqueId<u64>), bind(UniqueId<u128>))]
+68 | #[stash(path = "users", bind(UniqueId<u64>), bind(UniqueId<u128>))]
    |                                              ^^^^
 
 error: `partition(..)` needs `path` on the struct: a declaration names its data before its partition. Add `#[stash(path = "..")]`, such as `#[stash(path = "notes")]`
-  --> tests/ui/derive_declared_refusals.rs:68:9
+  --> tests/ui/derive_declared_refusals.rs:75:9
    |
-68 | #[stash(partition(TenantId<u64>))]
+75 | #[stash(partition(TenantId<u64>))]
    |         ^^^^^^^^^
