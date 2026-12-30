@@ -164,16 +164,16 @@ note: required by a bound in `field`
    |         D: FieldDeclaration<Self::PathLabel>
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
 
-error[E0277]: a field of a record has no `given` value of its own, and reads no field
+error[E0277]: a field of a record has no `given` value of its own
   --> tests/ui/sequence_misuse.rs:49:24
    |
 49 |         .field("tags", sequence().each(tag().partition(given::<TenantId<u64>>())));
-   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is not in the declaration
+   |          -----         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is `given`
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `stack_encrypt::encrypt::record::field::InTheDeclaration` is not implemented for `Given<TenantId<u64>>`
-   = note: put the partition or the bind on the record, before its fields
+   = note: put the `given` partition or bind on the record, before its fields
 help: the following other types implement trait `stack_encrypt::encrypt::record::field::InTheDeclaration`
   --> src/encrypt/record/field.rs
    |
@@ -185,6 +185,9 @@ help: the following other types implement trait `stack_encrypt::encrypt::record:
    |
    | impl<V> InTheDeclaration for Labelled<V> where V: InTheDeclaration {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<V>`
+...
+   | impl<K> InTheDeclaration for FromField<K> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FromField<K>`
    = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Given<TenantId<u64>>>` to implement `FieldDeclaration<NotALabel>`
    = note: 1 redundant requirement hidden
    = note: required for `Each<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Given<TenantId<u64>>>>` to implement `FieldDeclaration<NotALabel>`

@@ -1292,6 +1292,49 @@ mod given_a_field_type_that_names_self {
     }
 }
 
+/// One account as a stored record of `journals`, bound to its own id.
+/// The kind of the bind names the record through `Self`.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(record = Account, path = "journals")]
+#[stash(bind(UniqueId<<Self as HasId>::Id> = field(id)))]
+struct EncryptedJournal {
+    #[stash(passthrough)]
+    id: u64,
+    email: Token,
+}
+
+impl HasId for EncryptedJournal {
+    type Id = u64;
+}
+
+mod given_a_bind_read_from_a_field_whose_kind_names_self {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_stored_calls_seal_and_open_the_record() {
+        let (cipher, _) = recording_cipher().await;
+        let account = Account {
+            id: 11,
+            email: "edith@example.com".to_owned(),
+        };
+
+        let stored: EncryptedJournal = cipher
+            .default_keyset()
+            .encrypt_stored(account.clone())
+            .await
+            .expect("the call should seal the record");
+        let opened: Account = cipher
+            .decrypt_stored(stored)
+            .await
+            .expect("the record should open");
+
+        assert_eq!(
+            opened, account,
+            "the record should open to the account that it sealed"
+        );
+    }
+}
+
 /// The plaintext struct of a stored record.
 trait HasRecord {
     /// The type of the plaintext struct.

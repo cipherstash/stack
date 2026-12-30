@@ -1,0 +1,35 @@
+error: the bind reads the field `account_id`, and the stored record `NoField` has no field `account_id`. Add the field `account_id` with `#[stash(passthrough)]`, or read another field
+  --> tests/ui/derive_record_field_value_refusals.rs:26:73
+   |
+26 | #[stash(record = Account, path = "accounts", bind(UniqueId<u64> = field(account_id)))]
+   |                                                                         ^^^^^^^^^^
+
+error: the partition reads the field `id`, and `id` is encrypted. A partition reads a passthrough field. Mark the field `id` `#[stash(passthrough)]`
+  --> tests/ui/derive_record_field_value_refusals.rs:35:78
+   |
+35 | #[stash(record = Account, path = "accounts", partition(TenantId<u64> = field(id)))]
+   |                                                                              ^^
+
+error: `field(..)` takes the name of one passthrough field of the stored record, such as `field(id)`
+  --> tests/ui/derive_record_field_value_refusals.rs:43:73
+   |
+43 | #[stash(record = Account, path = "accounts", bind(UniqueId<u64> = field("id")))]
+   |                                                                         ^^^^
+
+error: `field = ".."` is the grammar of the older derive. On a stored record, a partition or a bind reads its value from a passthrough field with `= field(name)`, as in `bind(UniqueId<u64> = field(id))`. Or leave the value out, and the caller gives it at each call, as in `bind(UniqueId<u64>)`
+  --> tests/ui/derive_record_field_value_refusals.rs:52:51
+   |
+52 | #[stash(record = Account, path = "accounts", bind(field = "id"))]
+   |                                                   ^^^^^
+
+error: `name: Type` is the grammar of the older derive. On a stored record, a partition or a bind takes a kind, such as `bind(UniqueId<u64>)`, and the caller gives the value at each call. To read the value from a passthrough field, write `bind(UniqueId<u64> = field(id))`
+  --> tests/ui/derive_record_field_value_refusals.rs:61:51
+   |
+61 | #[stash(record = Account, path = "accounts", bind(id: u64))]
+   |                                                   ^^
+
+error: a fixed value is an integer literal, such as `7`. To read the value from a passthrough field, write `field(name)`, as in `bind(UniqueId<u64> = field(id))`. For any other value, leave the value out, and the caller gives it at each call, as in `partition(TenantId<u64>)`
+  --> tests/ui/derive_record_field_value_refusals.rs:70:67
+   |
+70 | #[stash(record = Account, path = "accounts", bind(UniqueId<u64> = id))]
+   |                                                                   ^^
