@@ -4,6 +4,6 @@ error[E0080]: evaluation panicked: the stored record `EncryptedUser` has no fiel
 26 | #[derive(EncryptTarget)]
    |          ------------- in this derive macro expansion
 27 | #[stash(record = User, path = "users")]
-   |                  ^^^^ evaluation of `_` failed here
+   |                  ^^^^ evaluation of `_::_` failed here
    |
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

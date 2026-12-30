@@ -1,17 +1,24 @@
-error[E0277]: this call gives no bind, and the stored struct takes the binds `(UniqueId<u64>, ())`
+error[E0277]: the call lacks a bind of the type `UniqueId<u64>`: give it with `.with_bind(..)`
   --> tests/ui/stored_call_without_a_given_bind_at_encryption.rs:27:10
    |
 27 |         .await?;
    |          ^^^^^ add `.with_bind(..)` before this
    |
-   = note: the attribute `bind(..)` with no value says that the caller gives the bind at each call
-help: the trait `TakesBinds<()>` is not implemented for `(UniqueId<u64>, ())`
-      but it is implemented for `()`
-  --> src/context/given.rs
+   = help: the trait `BindToGive` is not implemented for `UniqueId<u64>`
+   = note: a `given` bind says that the caller gives the bind at each call
+   = note: give two or more binds as a tuple, in the order of the declaration
+help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATION, STORED, K, PARTITIONS, BINDS>`
+  --> src/encrypt/stored_call.rs
    |
-   | impl TakesBinds<()> for () {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: for that trait implementation, expected `()`, found `(UniqueId<u64>, ())`
+   | / impl<'a, DECLARATION, STORED, K, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: Declaration
+...  |
+   | |     K: 'static,
+   | |     Pending<'a, STORED, K>: IntoFuture,
+   | |_______________________________________^
+   = note: required for `(UniqueId<u64>, ())` to implement `TakesBinds<()>`
    = note: required for `StoredEncryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, Note, FakeDataKeySource, (TenantId<u64>,), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |

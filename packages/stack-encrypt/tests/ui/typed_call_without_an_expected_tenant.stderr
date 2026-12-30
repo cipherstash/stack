@@ -1,4 +1,4 @@
-error[E0277]: the call does not expect the label `TenantId<u64>`
+error[E0277]: the call does not expect the label `TenantId<u64>`: give the value that you expect with `.expect(..)`
   --> tests/ui/typed_call_without_an_expected_tenant.rs:18:10
    |
 18 |         .pending()

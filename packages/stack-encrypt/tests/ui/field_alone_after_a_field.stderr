@@ -1,0 +1,43 @@
+error[E0277]: a field alone is the only field of its record
+  --> tests/ui/field_alone_after_a_field.rs:12:10
+   |
+12 |         .field_alone(ciphertext().of::<String>().path(segment!("email")));
+   |          ^^^^^^^^^^^ this record has a field already
+   |
+   = help: the trait `RecordOfAFieldAlone` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough<u64>>`
+   = note: call `field_alone(..)` after the path, the partition, or the bind of the record, and before any field
+help: the following other types implement trait `RecordOfAFieldAlone`
+  --> src/encrypt/record/mod.rs
+   |
+   |   impl<A, P> RecordOfAFieldAlone for Path<A, P> where Self: RecordBase {}
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, P>`
+   |
+   | / impl<A, P> RecordOfAFieldAlone for Partition<A, P>
+   | | where
+   | |     A: RecordOfAFieldAlone,
+   | |     P: IntoPartition,
+   | |     P::Source: ForAFieldAlone,
+   | |     Self: RecordBase,
+   | |_____________________^ `Partition<A, P>`
+...
+   | / impl<A, B> RecordOfAFieldAlone for Bind<A, B>
+   | | where
+   | |     A: RecordOfAFieldAlone,
+   | |     B: IntoBind,
+   | |     B::Source: ForAFieldAlone,
+   | |     Self: RecordBase,
+   | |_____________________^ `stack_encrypt::encrypt::Bind<A, B>`
+note: required by a bound in `stack_encrypt::encrypt::RecordDeclaration::field_alone`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field_alone<D>(self, field: D) -> FieldAlone<Self, D>
+   |        ----------- required by a bound in this associated function
+   |     where
+   |         Self: RecordOfAFieldAlone,
+   |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field_alone`
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>: RecordOfAFieldAlone` trivially holds
+   |
+10 -         .path(segment!("users"))
+11 -         .field("id", passthrough().of::<u64>())
+10 +         .path(segment!("users"))
+   |

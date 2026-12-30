@@ -1,0 +1,56 @@
+error[E0277]: the call lacks a partition of the type `TenantId<u64>`: give it with `.with_partition(..)`
+  --> tests/ui/field_alone_without_a_given_partition.rs:15:10
+   |
+15 |         .await?;
+   |          ^^^^^ add `.with_partition(..)` before this
+   |
+   = help: the trait `PartitionToGive` is not implemented for `TenantId<u64>`
+   = note: a `given` partition says that the caller gives the partition at each call
+   = note: give two or more partitions as a tuple, in the order of the declaration
+help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATION, STORED, K, PARTITIONS, BINDS>`
+  --> src/encrypt/stored_call.rs
+   |
+   | / impl<'a, DECLARATION, STORED, K, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: Declaration
+...  |
+   | |     K: 'static,
+   | |     Pending<'a, STORED, K>: IntoFuture,
+   | |_______________________________________^
+   = note: required for `(TenantId<u64>, ())` to implement `TakesPartitions<()>`
+   = note: required for `StoredEncryptCall<'_, FieldAlone<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, FakeDataKeySource, (), ()>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+15 -         .await?;
+15 +         ?;
+   |
+
+error[E0277]: the call does not expect the label `TenantId<u64>`: give the value that you expect with `.expect(..)`
+  --> tests/ui/field_alone_without_a_given_partition.rs:20:75
+   |
+20 |     let _email: String = cipher.decrypt_with(EncryptedUser::EMAIL, email).await?;
+   |                                                                           ^^^^^ add `.expect(..)` with the `TenantId<u64>` that you expect
+   |
+   = help: the trait `ExpectedAlready` is not implemented for `TenantId<u64>`
+   = note: each label that the caller gives at encryption is checked at decryption
+   = note: pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row
+   = note: the label is stored with the sealed value, so the stored label alone does not say who may read the value
+help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
+  --> src/decrypt/stored_call.rs
+   |
+   | / impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+...  |
+   | |     K: 'a,
+   | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
+   | |__________________________________________^
+   = note: required for `HCons<TenantId<u64>, HNil>` to implement `NothingToExpect`
+   = note: required for `StoredDecryptCall<'_, FieldAlone<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), ()>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+20 -     let _email: String = cipher.decrypt_with(EncryptedUser::EMAIL, email).await?;
+20 +     let _email: String = cipher.decrypt_with(EncryptedUser::EMAIL, email)?;
+   |
