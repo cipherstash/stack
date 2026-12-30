@@ -10,6 +10,7 @@ use super::path::Path;
 use super::read::{MapReader, OutputsReader, Reader, SequenceReader};
 use super::term::Term;
 use crate::frame::PassthroughFrame;
+use core::marker::PhantomData;
 
 /// The refusal of a shape that a visitor does not store.
 ///
@@ -454,6 +455,12 @@ pub trait EntryVisitor<LEAF>: Sized {
 /// The visitor still refuses, when the code runs, what the type of the
 /// output cannot rule out.
 ///
+/// A `Vec` of a stored type has this trait for a `Vec` of its outputs. The
+/// visitor of the `Vec` reads a sequence only. The visitor of the stored
+/// type builds each element, in the order of the sequence. The first
+/// element that it refuses is the error of the whole `Vec`. Nothing checks
+/// the order or the length of the sequence.
+///
 /// ```
 /// use recipher_aead::output::{
 ///     list, Encrypted, HList, IntoLeaf, Label, OutputVisitor, OutputsReader, Path, Reader, Term,
@@ -541,6 +548,15 @@ pub trait EntryVisitor<LEAF>: Sized {
 ///     list![],
 /// );
 /// assert_eq!(email.transcode::<EmailRow>(), Ok(EmailRow("ada", vec![7])), "the row should be built");
+///
+/// let email = |sealed| -> Encrypted<SealedEmail, HList![EqualityTerm]> {
+///     Encrypted::from_parts(SealedEmail(Sealed(sealed)), Path::empty(), list![EqualityTerm(vec![7])], list![])
+/// };
+/// assert_eq!(
+///     vec![email("ada"), email("grace")].transcode::<Vec<EmailRow>>(),
+///     Ok(vec![EmailRow("ada", vec![7]), EmailRow("grace", vec![7])]),
+///     "each row should be built, in order"
+/// );
 /// ```
 ///
 /// An email with no equality term does not compile:
@@ -601,6 +617,10 @@ pub trait Transcode<LEAF, OUTPUT>: Sized {
 /// value that is not a value of the output, such as bytes of the wrong
 /// length, is refused with [`IntoOutput::Error`].
 ///
+/// A `Vec` of a stored type has this trait for a `Vec` of its outputs. It
+/// gives back the output of each element, in order. The first element that
+/// is refused gives the error of the whole `Vec`.
+///
 /// ```
 /// use recipher_aead::output::{list, Encrypted, HList, IntoLeaf, IntoOutput, Path, Term};
 ///
@@ -658,6 +678,11 @@ pub trait Transcode<LEAF, OUTPUT>: Sized {
 /// let short = EmailRow { sealed: vec![1, 2, 3], term: vec![7; 4] };
 /// let refused: Result<Encrypted<SealedEmail, HList![EqualityTerm]>, NotAnEmail> = short.into_output();
 /// assert_eq!(refused.err(), Some(NotAnEmail), "a term of 4 bytes should be refused");
+///
+/// let rows = vec![EmailRow { sealed: vec![1], term: vec![7; 32] }, EmailRow { sealed: vec![2], term: vec![7; 32] }];
+/// let outputs: Vec<Encrypted<SealedEmail, HList![EqualityTerm]>> = rows.into_output()?;
+/// let sealed: Vec<SealedEmail> = outputs.into_iter().map(|output| output.into_parts().0).collect();
+/// assert_eq!(sealed, [SealedEmail(vec![1]), SealedEmail(vec![2])], "each output should come back, in order");
 /// # Ok::<(), NotAnEmail>(())
 /// ```
 #[diagnostic::on_unimplemented(
@@ -677,4 +702,59 @@ pub trait IntoOutput<OUTPUT>: Sized {
     /// not a component of `OUTPUT`, such as a sealed value of another
     /// length.
     fn into_output(self) -> Result<OUTPUT, Self::Error>;
+}
+
+/// A `Vec` of a stored type is built from a `Vec` of its outputs, one
+/// element at a time, by the visitor of the stored type.
+impl<LEAF, OUTPUT, STORED> Transcode<LEAF, Vec<OUTPUT>> for Vec<STORED>
+where
+    STORED: Transcode<LEAF, OUTPUT>,
+{
+    type Visitor = VecVisitor<STORED, OUTPUT>;
+
+    fn visitor() -> Self::Visitor {
+        VecVisitor(PhantomData)
+    }
+}
+
+/// The visitor of a `Vec` of the stored type `STORED`, built from a `Vec`
+/// of the outputs `OUTPUT`.
+///
+/// The visitor reads a sequence only, and refuses every other shape with
+/// [`UnsupportedShape`]. The visitor of `STORED` reads each element. The
+/// [`Transcode`] impl of `Vec` names the type, so the type is `pub`. Its
+/// module is private, so no caller can name it.
+#[doc(hidden)]
+pub struct VecVisitor<STORED, OUTPUT>(PhantomData<fn() -> (STORED, OUTPUT)>);
+
+impl<LEAF, OUTPUT, STORED> Visitor<LEAF> for VecVisitor<STORED, OUTPUT>
+where
+    STORED: Transcode<LEAF, OUTPUT>,
+{
+    type Value = Vec<STORED>;
+    type Error = <STORED::Visitor as Visitor<LEAF>>::Error;
+
+    fn sequence<READER: SequenceReader<LEAF>>(
+        self,
+        mut elements: READER,
+    ) -> Result<Vec<STORED>, Self::Error> {
+        let mut stored = Vec::new();
+        while let Some(element) = elements.next() {
+            stored.push(element.read(STORED::visitor())?);
+        }
+        Ok(stored)
+    }
+}
+
+/// A `Vec` of a stored type gives back the output of each element, in
+/// order.
+impl<OUTPUT, STORED> IntoOutput<Vec<OUTPUT>> for Vec<STORED>
+where
+    STORED: IntoOutput<OUTPUT>,
+{
+    type Error = STORED::Error;
+
+    fn into_output(self) -> Result<Vec<OUTPUT>, STORED::Error> {
+        self.into_iter().map(STORED::into_output).collect()
+    }
 }

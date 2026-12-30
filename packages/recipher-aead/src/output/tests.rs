@@ -2,9 +2,9 @@
 
 use super::{
     list, AnyLabel, Concat, Encrypted, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
-    Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError, PathSegment,
-    Push, Reader, SegmentError, SequenceReader, Term, Tree, UnderContext, UnsupportedShape,
-    Visitor,
+    IntoOutput, Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Path, PathError,
+    PathSegment, Push, Reader, SegmentError, SequenceReader, Term, Transcode, Tree, UnderContext,
+    UnsupportedShape, Visitor,
 };
 use crate::frame::PassthroughFrame;
 use std::marker::PhantomData;
@@ -1705,6 +1705,124 @@ mod given_texts_for_a_path {
             (refused.index(), refused.why()),
             (0, SegmentError::LeadingOrTrailingWhitespace),
             "the first text should be refused at the index zero"
+        );
+    }
+}
+
+/// A stored type of one bare value: the text of its ciphertext. The text
+/// `"refused"` is refused both ways, as a value that the type does not
+/// store.
+#[derive(Debug, PartialEq)]
+struct StoredText(&'static str);
+
+impl Transcode<Sealed, Encrypted<Sealed>> for StoredText {
+    type Visitor = StoredTextVisitor;
+
+    fn visitor() -> StoredTextVisitor {
+        StoredTextVisitor
+    }
+}
+
+impl IntoOutput<Encrypted<Sealed>> for StoredText {
+    type Error = Refused;
+
+    fn into_output(self) -> Result<Encrypted<Sealed>, Refused> {
+        match self.0 {
+            "refused" => Err(Refused::Shape),
+            text => Ok(bare(text)),
+        }
+    }
+}
+
+struct StoredTextVisitor;
+
+impl Visitor<Sealed> for StoredTextVisitor {
+    type Value = StoredText;
+    type Error = Refused;
+
+    fn encrypted<READER: OutputsReader<Sealed>>(
+        self,
+        outputs: READER,
+    ) -> Result<StoredText, Refused> {
+        match outputs.read_outputs(SealedOnly(None))?.0 {
+            Some("refused") => Err(Refused::Term("refused")),
+            Some(text) => Ok(StoredText(text)),
+            None => Err(Refused::Shape),
+        }
+    }
+}
+
+/// The text of the ciphertext of each output, in order.
+fn texts(outputs: Vec<Encrypted<Sealed>>) -> Vec<&'static str> {
+    outputs
+        .into_iter()
+        .map(|output| output.into_parts().0 .0)
+        .collect()
+}
+
+mod given_a_vec_of_stored_types {
+    use super::*;
+
+    #[test]
+    fn each_element_is_built_in_order_through_the_sequence() {
+        let built = vec![bare("ada"), bare("grace")].transcode::<Vec<StoredText>>();
+        assert_eq!(
+            built,
+            Ok(vec![StoredText("ada"), StoredText("grace")]),
+            "each element should be built by the visitor of its type, in order"
+        );
+    }
+
+    #[test]
+    fn an_empty_vec_builds_an_empty_vec() {
+        let built = Vec::<Encrypted<Sealed>>::new().transcode::<Vec<StoredText>>();
+        assert_eq!(
+            built,
+            Ok(Vec::new()),
+            "an empty sequence should build an empty vec"
+        );
+    }
+
+    #[test]
+    fn the_refusal_of_one_element_is_the_error_of_the_vec() {
+        let built =
+            vec![bare("ada"), bare("refused"), bare("grace")].transcode::<Vec<StoredText>>();
+        assert_eq!(
+            built,
+            Err(Refused::Term("refused")),
+            "the error of the element's visitor should be the error of the whole vec"
+        );
+    }
+
+    #[test]
+    fn a_shape_that_is_not_a_sequence_is_refused() {
+        let visitor = <Vec<StoredText> as Transcode<Sealed, Vec<Encrypted<Sealed>>>>::visitor();
+        assert_eq!(
+            bare("ada").read(visitor),
+            Err(Refused::Shape),
+            "one value should be refused as a shape that a vec does not store"
+        );
+    }
+
+    #[test]
+    fn into_output_gives_each_output_back_in_order() {
+        let outputs: Result<Vec<Encrypted<Sealed>>, Refused> =
+            vec![StoredText("ada"), StoredText("grace")].into_output();
+        assert_eq!(
+            outputs.map(texts),
+            Ok(vec!["ada", "grace"]),
+            "each element should give back its output, in order"
+        );
+    }
+
+    #[test]
+    fn into_output_gives_the_error_of_an_element() {
+        let outputs: Result<Vec<Encrypted<Sealed>>, Refused> =
+            vec![StoredText("ada"), StoredText("refused")].into_output();
+        assert_eq!(
+            outputs.map(texts),
+            Err(Refused::Shape),
+            "the error of an element should be the error of the whole vec"
         );
     }
 }
