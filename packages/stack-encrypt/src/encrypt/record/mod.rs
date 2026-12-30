@@ -506,7 +506,8 @@ pub trait RecordBase: Declaration {
 
     /// `outer` with the value of each partition and bind of this record
     /// that is read from a field, from `fields`. The fold calls it before
-    /// [`for_a_field`](Self::for_a_field), which takes each value.
+    /// [`for_a_field`](Self::for_a_field). Then `for_a_field` takes each
+    /// value.
     ///
     /// # Errors
     ///

@@ -22,7 +22,7 @@ struct Account {
     email: String,
 }
 
-/// The bind is a `UniqueId<u64>`, and the field `id` is a `u32`.
+/// The bind is a `UniqueId<u64>`. The field `id` is a `u32`.
 #[derive(EncryptTarget)]
 #[stash(record = Account, path = "accounts", bind(UniqueId<u64> = field(id)))]
 struct EncryptedAccount {
@@ -37,7 +37,7 @@ struct Note {
     body: String,
 }
 
-/// The partition is a `TenantId<u64>`, and the field `tenant` may be null.
+/// The partition is a `TenantId<u64>`. The field `tenant` may be null.
 #[derive(EncryptTarget)]
 #[stash(record = Note, path = "notes", partition(TenantId<u64> = field(tenant)))]
 struct EncryptedNote {

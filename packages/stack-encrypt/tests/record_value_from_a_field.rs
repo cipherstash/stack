@@ -491,8 +491,8 @@ mod what_the_bind_protects {
     async fn opens_a_whole_record_copied_over_another_as_the_record_it_copies() {
         let (cipher, _) = recording_cipher().await;
         let ada = sealed(&cipher, ada()).await;
-        // The place of the record in the store is not bound: a whole record
-        // copied over another carries its own id with it.
+        // Nothing binds the place of the record in the store. A whole record
+        // copied over another has its own id in it.
         let grace = ada.clone();
 
         let opened: Account = cipher

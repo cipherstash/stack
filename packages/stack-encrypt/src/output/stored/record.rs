@@ -265,8 +265,8 @@ impl<VALUE> ValueOfKind<TenantId<VALUE>> for VALUE {}
 
 impl<VALUE> ValueOfKind<UniqueId<VALUE>> for VALUE {}
 
-/// Compiles when a field of the type `FIELD` holds the value of a partition
-/// or a bind of the kind `KIND`.
+/// Compiles when `FIELD` is the type of the value of a partition or a bind
+/// of the kind `KIND`.
 pub fn check_field_read<FIELD, KIND>()
 where
     FIELD: ValueOfKind<KIND>,

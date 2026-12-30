@@ -1,6 +1,6 @@
 //! A partition or a bind of a stored record reads a passthrough field of
-//! the record. A field that the record does not have, and an encrypted
-//! field, do not compile.
+//! the record. A field that the record does not have does not compile.
+//! Nor does an encrypted field.
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::output::stored::TranscodeError;
 use stack_encrypt::target::EncryptTarget;

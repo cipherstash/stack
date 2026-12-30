@@ -271,8 +271,8 @@ impl<VALUE> OutputLabels for Labelled<FromField<UniqueId<VALUE>>> {
     type Expected = HNil;
 }
 
-/// A partition or a bind of a record, and the given values of a typed call
-/// with the value that it reads from a field of the record.
+/// The given values of a typed call, with the value that a part of a record
+/// reads from a field.
 ///
 /// `VALUES` is the list of the given values that no adapter outside has
 /// taken. A part read from a field puts its value in front. Its

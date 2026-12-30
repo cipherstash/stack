@@ -66,7 +66,7 @@ impl<K> PrivateTrait for FromField<K> {}
 /// | Decryption | The passthrough field `id` of the stored record |
 ///
 /// For the account with the `id` 7, each field has the key context and the
-/// additional authenticated data (AAD) of the same record with
+/// AAD of the same record with
 /// `.bind(given::<UniqueId<u64>>())` and `.with_bind(UniqueId(7u64))`.
 ///
 /// The record reads the value after the walk of the plaintext, and before

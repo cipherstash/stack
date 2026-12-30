@@ -98,9 +98,8 @@ pub trait IntoPartition: PrivateTrait + Sized {
         None
     }
 
-    /// The partition as it is in a context, when a record reads its value from
-    /// one of its fields: the value of that field in `fields`. It is `None`
-    /// when the value is not read from a field.
+    /// The partition as it is in a context, with the value of a field from
+    /// `fields`. It is `None` when the value is not read from a field.
     ///
     /// # Errors
     ///

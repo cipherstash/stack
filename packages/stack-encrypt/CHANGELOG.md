@@ -60,6 +60,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - a field whose labels differ from those of the first encrypted field;
     - a field whose stored path does not begin with the path of the
       record.
+- **A stored record reads its bind, or its partition, from a passthrough
+  field.** `bind(UniqueId<u64> = field(id))` on a stored record binds each
+  record to the value of its own passthrough field `id`.
+  `partition(TenantId<u64> = field(tenant))` puts each record in the
+  partition of its own tenant. Either takes `label` in front. The caller
+  gives no value, so a batch of such records compiles, and each record has
+  the key context of its own value.
+  - The derive writes `from_field::<UniqueId<u64>>("id")`. The function
+    `from_field` and its type `FromField<K>` are in
+    `stack_encrypt::context`, beside `given`, for a record written by hand
+    too.
+  - Each field has the key context and the AAD of the same record with
+    `bind(given::<UniqueId<u64>>())` and `.with_bind(UniqueId(7u64))`.
+  - The record reads the value after the walk of the plaintext, and before
+    its first field is sealed. At decryption, it reads the passthrough
+    field before any key request. A label that differs from the field is
+    refused with `Error::ContextMismatch`.
+  - A partition read from a field takes `expect(..)` at decryption. A
+    record of another tenant is refused before any key request.
+  - The derive refuses a name that the record has no field of, and an
+    encrypted field. A field of another type does not compile. The message
+    is the text of the hidden trait `ValueOfKind`. A stored struct refuses
+    `field(..)`: its plaintext has no fields.
+  - A record written by hand is refused before any key request in three
+    cases. It names no such field (`field_missing`). It names an encrypted
+    field (`not_passthrough`). It reads a value of another type
+    (`field_type`).
+  - A value read from a field goes on a record before its fields. It
+    does not compile on a ciphertext alone, on a JSON document, or on a
+    field of a record. The compiler says "a
+    value read from a field is for the partition or the bind of a record".
+    A record inside `sequence().each(..)` takes one.
 - `TranscodeError` has the refusals of a stored record: `NotARecord`,
   `FieldMissing`, `EntryNotAField`, `EntryRepeated`, `LabelsDiffer`,
   `PathOutsideRecord`, and `PassthroughRefused`. Each but `NotARecord`

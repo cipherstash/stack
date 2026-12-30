@@ -495,7 +495,8 @@ impl StoredRecord {
     }
 
     /// The type check of each partition and bind that reads a field, in a
-    /// `const` item: the field holds the value of the kind. The check has
+    /// `const` item. The field has the type of the value of the kind. The
+    /// check has
     /// the location of the name in `field(..)`, so the compiler refuses a
     /// field of another type there.
     ///
