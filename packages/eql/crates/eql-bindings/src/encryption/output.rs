@@ -348,7 +348,9 @@ mod tests {
     use super::*;
     use crate::v4::plaintext::{Date, Decimal, Timestamp};
     use crate::v4::DomainType;
-    use crate::v4::{bigint, date, double, integer, numeric, real, smallint, text, timestamp};
+    use crate::v4::{
+        bigint, boolean, date, double, integer, numeric, real, smallint, text, timestamp,
+    };
 
     /// The keys of a list of terms, as the JSON keys of an EQL value.
     trait JsonKeys {
@@ -405,6 +407,7 @@ mod tests {
     fn each_stored_type_reads_the_terms_that_the_catalog_names_in_its_order() {
         let types = terms_of_each![
             text(String): [Text, TextEq, TextOrdOre, TextOrd, TextOrdOpe],
+            boolean(bool): [Boolean],
             smallint(i16): [Smallint, SmallintEq, SmallintOrdOre, SmallintOrd, SmallintOrdOpe],
             integer(i32): [Integer, IntegerEq, IntegerOrdOre, IntegerOrd, IntegerOrdOpe],
             bigint(i64): [Bigint, BigintEq, BigintOrdOre, BigintOrd, BigintOrdOpe],
@@ -417,8 +420,8 @@ mod tests {
 
         assert_eq!(
             types.len(),
-            45,
-            "nine families should have five stored types each"
+            46,
+            "nine families should have five stored types each, and boolean one"
         );
         for (name, (read, catalog)) in types {
             assert_eq!(
