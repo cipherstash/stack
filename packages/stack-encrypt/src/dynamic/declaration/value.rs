@@ -82,7 +82,7 @@ pub struct LabelForm(NonEmpty<ContextPiece<'static>>);
 impl DynamicValue {
     /// `piece` as a value, or `None` when it is empty or has more lists
     /// than a frame has room for.
-    pub(super) fn new(piece: &ContextPiece<'static>) -> Option<Self> {
+    pub(in crate::dynamic) fn new(piece: &ContextPiece<'static>) -> Option<Self> {
         NonEmpty::new(piece.clone())
             .ok()
             .filter(|piece| in_a_frame(piece.get()))

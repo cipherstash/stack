@@ -22,10 +22,6 @@ use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
 /// [`DynamicValue`]: super::DynamicValue
 #[derive(Debug, thiserror::Error)]
 pub enum NotDynamic {
-    /// The declaration has a `given` value. The data has no form yet for
-    /// a value that comes with a call.
-    #[error("a declaration with a `given` value has no form as data yet")]
-    GivenValue,
     /// The path of the declaration has no segment, or one of its segments
     /// breaks the rule of a segment. The data would not read back.
     /// [`segment!`](crate::segment) refuses such text when the program
@@ -38,7 +34,8 @@ pub enum NotDynamic {
 }
 
 impl DynamicDeclaration {
-    /// The data for `declaration`.
+    /// The data for `declaration`. Each `given` partition or bind of it is
+    /// `given` in the data.
     ///
     /// # Errors
     ///
@@ -341,34 +338,6 @@ mod tests {
         use super::*;
 
         #[test]
-        fn says_that_a_given_value_has_none() {
-            let in_rust = ciphertext()
-                .path(segment!("users"))
-                .partition(given::<TenantId<u64>>());
-
-            let refused = DynamicDeclaration::from_declaration(in_rust).err();
-
-            assert!(
-                matches!(refused, Some(NotDynamic::GivenValue)),
-                "expected `NotDynamic::GivenValue`, got: {refused:?}"
-            );
-        }
-
-        #[test]
-        fn says_that_a_given_label_has_none() {
-            let in_rust = ciphertext()
-                .path(segment!("users"))
-                .bind(label(given::<UniqueId<u64>>()));
-
-            let refused = DynamicDeclaration::from_declaration(in_rust).err();
-
-            assert!(
-                matches!(refused, Some(NotDynamic::GivenValue)),
-                "expected `NotDynamic::GivenValue`, got: {refused:?}"
-            );
-        }
-
-        #[test]
         fn says_that_a_ciphertext_with_no_path_has_none() {
             let refused = DynamicDeclaration::from_declaration(ciphertext()).err();
 
@@ -492,15 +461,167 @@ mod tests {
 
         #[test]
         fn is_an_error_of_the_serializer() {
-            let in_rust = ciphertext()
-                .path(segment!("users"))
-                .partition(given::<TenantId<u64>>());
-
-            let refused = serde_json::to_string(&in_rust).err();
+            let refused = serde_json::to_string(&equality().path(segment!("users"))).err();
 
             assert!(
                 refused.is_some(),
                 "a declaration with no form as data should not be written"
+            );
+        }
+    }
+
+    mod given_a_declaration_that_takes_values_from_the_caller {
+        use vitaminc_protected::Controlled as _;
+
+        use super::*;
+
+        #[test]
+        fn is_written_with_the_name_of_each_kind_under_given() {
+            let in_rust = ciphertext()
+                .path(segment!("users"))
+                .partition(given::<TenantId<u64>>())
+                .bind(given::<UniqueId<u128>>());
+
+            assert_eq!(
+                serde_json::to_value(in_rust).ok(),
+                Some(json!({ "ciphertext": {
+                    "path": ["users"],
+                    "partition": { "given": "tenant_id" },
+                    "bind": { "given": "unique_id" },
+                } })),
+                "each given component should be written as its kind"
+            );
+        }
+
+        #[test]
+        fn is_written_with_a_given_label_under_label() {
+            let in_rust = ciphertext()
+                .of::<String>()
+                .index(equality())
+                .path(label(segment!("users")))
+                .partition(label(given::<TenantId<u64>>()))
+                .bind(label(given::<UniqueId<u128>>()));
+
+            assert_eq!(
+                serde_json::to_value(in_rust).ok(),
+                Some(json!({ "ciphertext": {
+                    "path": { "label": ["users"] },
+                    "partition": { "label": { "given": "tenant_id" } },
+                    "bind": { "label": { "given": "unique_id" } },
+                    "plaintext": { "kind": "string" },
+                    "index": ["equality"],
+                } })),
+                "a given label should be under `label`, beside the rest of the data"
+            );
+        }
+
+        #[test]
+        fn is_written_with_a_stated_value_beside_a_given_one() {
+            let users = || ciphertext().path(segment!("users"));
+
+            assert_eq!(
+                [
+                    serde_json::to_value(
+                        users()
+                            .partition(TenantId(42u64))
+                            .bind(given::<UniqueId<u64>>())
+                    )
+                    .ok(),
+                    serde_json::to_value(
+                        users()
+                            .partition(given::<TenantId<u64>>())
+                            .bind(label(UniqueId(9u64)))
+                    )
+                    .ok(),
+                ],
+                [
+                    Some(json!({ "ciphertext": {
+                        "path": ["users"],
+                        "partition": { "tenant_id": 42 },
+                        "bind": { "given": "unique_id" },
+                    } })),
+                    Some(json!({ "ciphertext": {
+                        "path": ["users"],
+                        "partition": { "given": "tenant_id" },
+                        "bind": { "label": { "unique_id": 9 } },
+                    } })),
+                ],
+                "only the component of the caller should be `given`"
+            );
+        }
+
+        #[test]
+        fn reads_back_as_the_same_data() {
+            let in_rust = ciphertext()
+                .path(segment!("users"))
+                .partition(label(given::<TenantId<u64>>()))
+                .bind(given::<UniqueId<u64>>());
+            let as_json = serde_json::to_string(&in_rust).expect("the declaration is written");
+            let as_a_frame =
+                recipher_frame::serde::to_vec(&in_rust).expect("the declaration is written");
+            let data = DynamicDeclaration::from_declaration(in_rust)
+                .expect("the declaration has a form as data");
+
+            assert_eq!(
+                serde_json::from_str(&as_json).ok(),
+                Some(data.clone()),
+                "the JSON should read back as the data of the declaration"
+            );
+            assert_eq!(
+                recipher_frame::serde::from_slice(as_a_frame.risky_ref()).ok(),
+                Some(data),
+                "the frame should read back as the data of the declaration"
+            );
+        }
+
+        #[test]
+        fn is_the_data_of_its_data() {
+            let data = DynamicDeclaration::from_declaration(
+                ciphertext()
+                    .index(equality())
+                    .path(segment!("users"))
+                    .partition(label(given::<TenantId<u64>>()))
+                    .bind(given::<UniqueId<u64>>()),
+            )
+            .expect("the declaration has a form as data");
+
+            assert_eq!(
+                DynamicDeclaration::from_declaration(data.clone()).ok(),
+                Some(data),
+                "the data of the data should keep each `given` component"
+            );
+        }
+
+        #[test]
+        fn has_no_data_for_a_kind_that_the_data_does_not_have() {
+            let users = || {
+                DynamicDeclaration::from_declaration(ciphertext().path(segment!("users")))
+                    .expect("the declaration has a form as data")
+            };
+
+            for refused in [
+                users().with_given_partition("unique_id", false),
+                users().with_given_bind("tenant_id", true),
+                DynamicDeclaration::Passthrough.with_given_partition("tenant_id", false),
+            ] {
+                assert!(
+                    matches!(refused, Err(NotDynamic::Kind)),
+                    "expected `NotDynamic::Kind`, got: {refused:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn has_no_data_with_no_path() {
+            // The compiler takes no partition on a `ciphertext()` with no
+            // path, so this declaration is made of the adapter itself.
+            let in_rust = Partition(ciphertext(), given::<TenantId<u64>>());
+
+            let refused = DynamicDeclaration::from_declaration(in_rust).err();
+
+            assert!(
+                matches!(refused, Some(NotDynamic::Path(PathError::NoSegment))),
+                "expected `NotDynamic::Path` with no segment, got: {refused:?}"
             );
         }
     }

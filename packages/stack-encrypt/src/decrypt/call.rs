@@ -364,7 +364,7 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
 
     /// This call with the values from the caller changed by `change`, and
     /// with the lists `P2` and `B2` of what it still needs.
-    fn with_outer<P2, B2>(
+    pub(crate) fn with_outer<P2, B2>(
         self,
         change: impl FnOnce(OuterContext) -> OuterContext,
     ) -> DecryptCall<'a, D, T, K, P2, B2> {

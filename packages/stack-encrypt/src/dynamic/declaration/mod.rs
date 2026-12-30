@@ -4,12 +4,14 @@
 //! |---|---|
 //! | `ciphertext` | A ciphertext and its context, as data |
 //! | `index` | The indexes of a ciphertext |
+//! | `given` | A `given` partition or bind, and the values of one call |
 //! | `path` | The paths, as a list of segments |
 //! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
 //! | `value` | The value of a partition or a bind, as data |
 //! | `serialize` | A static declaration, written as a dynamic declaration |
 
 mod ciphertext;
+mod given;
 mod index;
 mod maybe_labelled;
 mod path;
@@ -25,6 +27,7 @@ use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
 pub use ciphertext::DynamicCiphertext;
+pub use given::{DynamicGivenValues, GivenError};
 pub(crate) use index::DynamicIndex;
 pub use path::PathError;
 pub use serialize::NotDynamic;
@@ -87,11 +90,12 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | A ciphertext takes an index, with `index(..)` | `index(..)` does not compile on the data. The data has a list of its indexes, under `index` | The data is one value. A method would add an index after the context |
 /// | The compiler checks the indexes: each answers operators that no other answers, and each takes the stated plaintext | serde refuses data with indexes that break one of these rules | The data does not exist before the program runs |
 /// | A plaintext that can be null has an `Option` in its list of terms for each order index and match index. It is `None` for a null | The list of terms has no item for that index when the value is null | The list has no fixed length. A visitor is given no term from either |
-/// | A [`given`](crate::context::given()) value comes with each call. Its type cannot be empty | Each value is in the data | The data has no form yet for a value that comes with a call. That form is not built |
-/// | A label can be `given`. At decryption, the encrypted value then gives its value, and [`expect`](crate::decrypt::DecryptCall::expect) says what the caller expects | A label has its value in the data. At decryption, the label must be that value. `expect` does not compile on the data | The data has no `given` value yet. So the value in the data is what the caller expects |
+/// | The type of a declaration says which values the caller gives, with [`given`](crate::context::given()). A call with a missing value, or with a value that the declaration does not take, does not compile | The data says it: `{ "given": "tenant_id" }`. `with_given` on the call takes [`DynamicGivenValues`]. A missing value and an extra value are refused with a [`GivenError`] when the call runs, before any key request | The data does not exist before the program runs |
+/// | A `given` value has the type that the declaration states | The value is a [`DynamicValue`]. The data does not state its type. An integer of another type gives another context: see [`DynamicGivenValues`] | The data has no Rust type |
+/// | [`expect`](crate::decrypt::DecryptCall::expect) on a component that is not a label does not compile. A typed decrypt call with no `expect` for a `given` label does not compile | The two are refused with a [`GivenError`] when the call runs, before any key request | The data says which components are labels |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
 /// | The walk stages the value for the one operation | The walk stages the value for the operation that the data says. The fold checks that the staged value is of that operation | The data says its operation only when the program runs |
-/// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the width of an integer: 8, 16, 32, 64 or 128 bits. JSON has no width for an integer, so a JSON number is read as 64 bits wide. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
+/// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the type of an integer: its width of 8, 16, 32, 64 or 128 bits, and whether it has a sign. JSON has no integer types, so a JSON number is read as a `u64`, or as an `i64` when it is negative. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
 /// | A partition or a bind that is not a label takes a type of the caller's own | The data takes text, bytes, an integer, or a list of those. A declaration whose value has a part with no form as data, such as the unit context `()` in a tuple, is refused when it is written | A frame and JSON have no form for such a part |
 ///
 /// # The form of the data
@@ -137,8 +141,13 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// A labelled path, partition, or bind runs the code of
 /// [`label(..)`](crate::context::label()) in a static declaration.
-/// Encryption writes the same label node. At decryption, the label of the encrypted value must
-/// be the value in the data.
+/// Encryption writes the same label node. At decryption, the label of the
+/// encrypted value must be the value in the data, when the data has one.
+///
+/// The caller can give the value of the partition or the bind on each call.
+/// Then the data has the name of the kind, such as
+/// `{ "given": "tenant_id" }`, in the place of the value. `with_given` on
+/// the call takes the value: see [`DynamicGivenValues`].
 ///
 /// # Examples
 ///
@@ -211,7 +220,24 @@ pub enum DynamicDeclaration {
     Passthrough,
 }
 
+impl PrivateTrait for DynamicDeclaration {}
+
 impl DynamicDeclaration {
+    /// The ciphertext of this data, changed by `change`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of `change`, and [`NotDynamic::Kind`] for a passthrough.
+    fn map_ciphertext(
+        self,
+        change: impl FnOnce(DynamicCiphertext) -> Result<DynamicCiphertext, NotDynamic>,
+    ) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Ciphertext(data) => change(data).map(Self::Ciphertext),
+            Self::Passthrough => Err(NotDynamic::Kind),
+        }
+    }
+
     /// This data with `index` after its other indexes. A static declaration
     /// with an index is written so.
     ///
@@ -221,20 +247,37 @@ impl DynamicDeclaration {
     /// takes none. The compiler checks the rules of the indexes on a static
     /// declaration, so its ciphertext takes each one.
     pub(crate) fn with_index(self, index: DynamicIndex) -> Result<Self, NotDynamic> {
-        match self {
-            Self::Ciphertext(data) => data
-                .with_index(index)
-                .map(Self::Ciphertext)
-                .map_err(|_| NotDynamic::Kind),
-            Self::Passthrough => Err(NotDynamic::Kind),
-        }
+        self.map_ciphertext(|data| data.with_index(index).map_err(|_| NotDynamic::Kind))
+    }
+
+    /// This data with a partition of the kind `name` that the caller gives.
+    /// It is a label when `labelled`. A static declaration with a `given`
+    /// partition is written so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data has no such kind of partition.
+    pub(crate) fn with_given_partition(
+        self,
+        name: &str,
+        labelled: bool,
+    ) -> Result<Self, NotDynamic> {
+        self.map_ciphertext(|data| data.with_given_partition(name, labelled))
+    }
+
+    /// This data with a bind of the kind `name` that the caller gives. See
+    /// [`with_given_partition`](Self::with_given_partition).
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data has no such kind of bind.
+    pub(crate) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
+        self.map_ciphertext(|data| data.with_given_bind(name, labelled))
     }
 }
 
-impl PrivateTrait for DynamicDeclaration {}
-
-/// The data has each of its values today. So no call gives a value. The
-/// data has no form yet for a [`given`](crate::context::given()) value.
+/// The data says which components the caller gives only when the code runs.
+/// So the lists of the given types are empty.
 impl Declaration for DynamicDeclaration {
     type GivenPartitions = ();
     type GivenBinds = ();
@@ -282,9 +325,10 @@ impl EncryptFold for DynamicDeclaration {
             (Self::Ciphertext(data), Either::Left(staged)) => {
                 data.fold_encrypt(staged, cipher, outer)
             }
-            (Self::Passthrough, Either::Right(staged)) => {
-                passthrough().fold_encrypt(staged, cipher, outer)
-            }
+            (Self::Passthrough, Either::Right(staged)) => match given::with_no_component(outer) {
+                Ok(outer) => passthrough().fold_encrypt(staged, cipher, outer),
+                Err(refused) => Pending::failed(cipher, refused.into()),
+            },
             // The sink of the same data stages the value, so the operation
             // of the data and of the staged value agree. A staged value of
             // the other operation is a bug of this crate. It is refused as
@@ -310,7 +354,10 @@ impl DecryptFold for DynamicDeclaration {
     {
         match self {
             Self::Ciphertext(data) => data.fold_decrypt(encrypted, cipher, outer),
-            Self::Passthrough => passthrough().fold_decrypt(encrypted, cipher, outer),
+            Self::Passthrough => match given::with_no_component(outer) {
+                Ok(outer) => passthrough().fold_decrypt(encrypted, cipher, outer),
+                Err(refused) => Pending::failed(cipher, refused.into()),
+            },
         }
     }
 }

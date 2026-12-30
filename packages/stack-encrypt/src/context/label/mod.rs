@@ -528,6 +528,11 @@ where
     fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
         self.0.read_from(fields)
     }
+
+    #[cfg(feature = "dynamic")]
+    fn given_name(&self) -> Option<&'static str> {
+        self.0.given_name()
+    }
 }
 
 /// A labelled bind is the same bind. It is also a label.
@@ -550,6 +555,11 @@ where
 
     fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
         self.0.read_from(fields)
+    }
+
+    #[cfg(feature = "dynamic")]
+    fn given_name(&self) -> Option<&'static str> {
+        self.0.given_name()
     }
 }
 

@@ -108,11 +108,11 @@ pub struct EnclosingContext<PATH, LABELS, GIVEN> {
 }
 
 impl<PARTITIONS, BINDS> EnclosingContext<HNil, HNil, (PARTITIONS, BINDS)> {
-    /// What encloses a whole declaration: no path, no label, and every
-    /// value that the caller gave.
-    pub(crate) fn of_the_call(partitions: PARTITIONS, binds: BINDS) -> Self {
+    /// What encloses a whole declaration: the context that the call starts
+    /// with, no path, no label, and every value that the caller gave.
+    pub(crate) fn of_the_call(context: OuterContext, partitions: PARTITIONS, binds: BINDS) -> Self {
         Self {
-            context: OuterContext::empty(),
+            context,
             path: HNil,
             labels: HNil,
             given: (partitions, binds),

@@ -1016,6 +1016,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
 
+- **A dynamic declaration takes its partition and its bind from the caller
+  (#2246).** With the `dynamic` feature, the partition and the bind of a
+  `dynamic::DynamicDeclaration` can each be `given`:
+  `{ "ciphertext": { "path": ["users"], "partition": { "given": "tenant_id" }, "bind": { "given": "unique_id" } } }`.
+  A label takes the same form: `{ "label": { "given": "tenant_id" } }`.
+  - Each call of a dynamic declaration has `with_given(values)`: the calls
+    of `encrypt` and `decrypt`, and their typed calls. The context is that
+    of the static declaration with the same values.
+  - `dynamic::DynamicGivenValues` reads the values of one call:
+    `{ "partition": { "tenant_id": 42 }, "bind": { "unique_id": 9 } }`.
+    Each key can be absent. A null and a list are refused.
+  - A call with a missing value, or with a value that no component takes,
+    is refused before any key request. The error is `Error::Other`, with a
+    `dynamic::GivenError` in it.
+  - At decryption, a `given` label takes no value. The encrypted value has
+    it. `expect(..)` takes what the label must be, and compiles on a call
+    of a dynamic declaration. A typed decrypt call must expect each
+    `given` label.
+  - The data does not state the integer type of a `given` value. An
+    integer of another type, in its width or its sign, is another context.
+    JSON reads a number as a `u64`, or as an `i64` when it is negative. A
+    caller that needs another type sends a frame. An `i64` that is not
+    negative needs one too.
+  - `DynamicDeclaration::from_declaration` writes a static declaration
+    with a `given` value, and so does serde.
+  - **Breaking:** `dynamic::NotDynamic::GivenValue` is removed. Nothing
+    returns it.
+
 - **A dynamic ciphertext has indexes (#2197).** With the `dynamic`
   feature, the data of a ciphertext takes the key `index`: a list of the
   indexes that a static declaration adds with `index(..)`.
