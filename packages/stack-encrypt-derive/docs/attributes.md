@@ -1007,12 +1007,12 @@ with `let texts: Vec<String>` opens the rows again. Decryption of a batch
 makes one request to retrieve the keys for each keyset that the rows were
 sealed under.
 
-A partition that the caller gives is given to each row. A batch of a
-struct with a bind that the caller gives does not compile: one value would
-bind every row to one ID. So a batch of the `Note` above does not compile.
-The `Memo` below takes a tenant from the caller, and no bind. A stored
-record that reads its bind from a field takes a batch: see "A bind read
-from a field".
+A value that the caller gives is given to each stored struct of the
+batch: a partition and a bind alike. So a batch of the `Note` above with `.with_bind(UniqueId(7u64))`
+binds every note to the ID 7. Give a bind to a batch only when the whole
+batch has one ID. A stored record reads the ID of each record from a field
+of its plaintext: see "A bind read from a field". The `Memo` below takes a
+tenant from the caller, and no bind.
 
 ```rust
 use stack_encrypt::context::TenantId;

@@ -1504,8 +1504,8 @@ mod given_a_labelled_partition_and_a_labelled_bind {
     }
 }
 
-/// A memo of a tenant that the caller gives, stored as a label. A memo
-/// takes no bind from the caller. So a batch of memos is one call.
+/// A memo of a tenant that the caller gives, stored as a label. A batch
+/// of memos gives the tenant to every memo.
 #[derive(Debug, EncryptTarget)]
 #[stash(plaintext = String, error = StoredError)]
 #[stash(path = "memos", partition(label, TenantId<u64>))]
@@ -1706,6 +1706,92 @@ mod given_a_batch {
             (0, 0),
             "an empty batch should make no key request"
         );
+    }
+}
+
+/// A batch of notes with one bind that the caller gives. The bind is
+/// given to every note of the batch.
+mod given_a_batch_with_a_bind_that_the_caller_gives {
+    use super::*;
+
+    /// Two notes of the tenant 42, each bound to the ID 7.
+    async fn sealed(cipher: &Cipher) -> Vec<Note> {
+        cipher
+            .default_keyset()
+            .encrypt_stored(vec![String::from("call Ada"), String::from("call Grace")])
+            .with_partition(TenantId(42u64))
+            .with_bind(UniqueId(7u64))
+            .await
+            .expect("the call should seal the batch")
+    }
+
+    #[tokio::test]
+    async fn binds_every_note_to_the_one_value() {
+        let (cipher, sent) = recording_cipher().await;
+        let notes = sealed(&cipher).await;
+        let (batch_generated, _) = take_descriptors(&sent);
+        let one = sealed_alone(&cipher, "call Grace").await;
+        let (one_generated, _) = take_descriptors(&sent);
+
+        assert_eq!(
+            batch_generated.len(),
+            2,
+            "the batch should request one key for each note"
+        );
+        assert_eq!(one_generated.len(), 1, "one note should request one key");
+        assert!(
+            batch_generated
+                .iter()
+                .all(|descriptor| descriptor == &one_generated[0]),
+            "each note of the batch should have the key descriptor of one note bound to the ID 7: \
+             {batch_generated:?} against {one_generated:?}"
+        );
+        let texts: Vec<String> = cipher
+            .decrypt_stored(notes)
+            .expect(TenantId(42u64))
+            .with_bind(UniqueId(7u64))
+            .await
+            .expect("the batch should open with the one bind");
+        assert_eq!(
+            texts,
+            ["call Ada", "call Grace"],
+            "the batch should open to its texts in order"
+        );
+        let opened: String = cipher
+            .decrypt_stored(one)
+            .expect(TenantId(42u64))
+            .with_bind(UniqueId(7u64))
+            .await
+            .expect("the note alone should open");
+        assert_eq!(opened, "call Grace", "the note should open to its text");
+    }
+
+    #[tokio::test]
+    async fn does_not_open_under_another_bind() {
+        let (cipher, _) = recording_cipher().await;
+        let notes = sealed(&cipher).await;
+
+        let refused: Result<Vec<String>, Error> = cipher
+            .decrypt_stored(notes)
+            .expect(TenantId(42u64))
+            .with_bind(UniqueId(8u64))
+            .await;
+
+        assert!(
+            matches!(refused, Err(Error::Aead)),
+            "a batch bound to the ID 7 should not open as the ID 8, got {refused:?}"
+        );
+    }
+
+    /// One note of the tenant 42 and the ID 7.
+    async fn sealed_alone(cipher: &Cipher, text: &str) -> Note {
+        cipher
+            .default_keyset()
+            .encrypt_stored(String::from(text))
+            .with_partition(TenantId(42u64))
+            .with_bind(UniqueId(7u64))
+            .await
+            .expect("the call should seal the note")
     }
 }
 

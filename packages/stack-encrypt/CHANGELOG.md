@@ -254,8 +254,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   A `Vec` of stored structs is a batch. Encryption of a batch makes one
   request to generate the keys. Decryption of a batch makes one request to
-  retrieve the keys for each keyset that the rows were sealed under. A
-  batch of a struct with a bind that the caller gives does not compile.
+  retrieve the keys for each keyset that the stored structs were sealed
+  under. Each partition and bind that the caller gives is given to every
+  stored struct of the batch.
 
   `pending()` makes either call a `Pending`. Audit metadata and a
   credential attach to the `Pending`.
@@ -271,9 +272,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   does not compile names the bound that it lacks. A `Vec` of stored
   structs implements `Declared` for a `Vec` of plaintexts, with
   `sequence().each(..)` as its declaration. The new traits
-  `output::stored::NoGivenBind`, `context::TakesPartitions`,
-  `context::TakesBinds`, and `context::NothingGiven` are bounds of the
-  calls too. Each is sealed. No stored byte changes.
+  `context::TakesPartitions`, `context::TakesBinds`, and
+  `context::NothingGiven` are bounds of the calls too. Each is sealed. No stored byte changes.
 
   `output::stored::Declared` has a hidden impl for every type, for a
   plaintext that has no value. So two forms that compiled before this

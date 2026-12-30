@@ -373,7 +373,7 @@ pub trait Stores<PLAINTEXT>: Sized {
     message = "`{Self}` is not encrypted from a `{PLAINTEXT}`",
     label = "`{Self}` is not a stored struct with a path and `#[stash(plaintext = {PLAINTEXT})]`",
     note = "`#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`",
-    note = "a `Vec` of stored structs is encrypted from a `Vec` of plaintexts, when the struct takes no bind from the caller",
+    note = "a `Vec` of stored structs is encrypted from a `Vec` of plaintexts",
     note = "an EQL type alone has no table and no column, so it has no impl"
 )]
 pub trait Declared<PLAINTEXT>: Sized {
@@ -472,11 +472,18 @@ impl<STORED> Declared<NoPlaintext> for STORED {
 /// plaintexts. Each element of the `Vec` is one stored value, under one
 /// declaration.
 ///
-/// A given partition is given to every element. Encryption makes one
-/// request to generate the keys of the whole batch. Decryption makes one
-/// request to retrieve the keys for each keyset that the elements were
-/// sealed under. A batch takes no bind that the caller gives: one value
-/// would bind every row to one ID. See [`NoGivenBind`].
+/// A value that the caller gives is given to every element: a partition
+/// and a bind alike. So a batch with `.with_bind(UniqueId(7u64))` binds
+/// every element to the ID 7, and each element opens only with that ID.
+///
+/// A bind that is the same for the whole batch is such a value. A unique
+/// ID of each element is not. A stored record reads such an ID from a
+/// field of its plaintext, with `bind(UniqueId<u64> = field(id))`. Then
+/// each record of the batch is bound to its own ID.
+///
+/// Encryption makes one request to generate the keys of the whole batch.
+/// Decryption makes one request to retrieve the keys for each keyset that
+/// the elements were sealed under.
 ///
 /// `recipher_aead` builds the `Vec` from its outputs, and gives the
 /// outputs back, through the `Transcode` and `IntoOutput` impls of `Vec`.
@@ -484,7 +491,6 @@ impl<PLAINTEXT, STORED> Declared<Vec<PLAINTEXT>> for Vec<STORED>
 where
     STORED: Declared<PLAINTEXT>,
     STORED::Declaration: ElementDeclaration + Clone,
-    <STORED::Declaration as Declaration>::GivenBinds: NoGivenBind,
 {
     type Declaration = Each<STORED::Declaration>;
 
@@ -492,25 +498,6 @@ where
         sequence().each(STORED::declaration())
     }
 }
-
-/// The given binds of the declaration of one element of a batch, when it
-/// has none.
-///
-/// A batch is a `Vec` of stored structs, encrypted or decrypted in one
-/// call. One value from the caller would bind every row of the batch to
-/// one ID. So the declaration of an element of a batch takes no bind from
-/// the caller. A bind with its value in the declaration is allowed, as
-/// `bind(UniqueId<u64> = 7)`.
-///
-/// Only `()`, the empty list, has this trait. The trait is sealed.
-#[diagnostic::on_unimplemented(
-    message = "a batch takes no bind that the caller gives, and each element takes the binds `{Self}`",
-    label = "one value from the caller would bind every row of the batch to one ID",
-    note = "encrypt or decrypt each row with its own call, and give its own bind to each call"
-)]
-pub trait NoGivenBind: PrivateTrait {}
-
-impl NoGivenBind for () {}
 
 /// A field type that stores every label of one encrypted value, of any
 /// kind, under its key.
