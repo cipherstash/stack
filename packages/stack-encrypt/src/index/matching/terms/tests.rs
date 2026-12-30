@@ -49,6 +49,94 @@ fn a_query_is_refused_for_its_options_then_for_cutting_no_token() {
     );
 }
 
+mod given_an_ngram_length {
+    use super::*;
+
+    fn ngrams(length: usize) -> MatchOptions {
+        MatchOptions {
+            tokenizer: Tokenizer::Ngram { length },
+            ..MatchOptions::default()
+        }
+    }
+
+    #[test]
+    fn accepts_every_length_up_to_the_limit() {
+        for length in 1..=MAX_NGRAM_LENGTH {
+            assert!(
+                ngrams(length).check().is_ok(),
+                "an n-gram length of {length} should be accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_length_above_the_limit_with_a_message_that_names_it() {
+        for length in [MAX_NGRAM_LENGTH + 1, usize::MAX] {
+            let refused = ngrams(length).check();
+
+            assert_eq!(
+                refused,
+                Err((
+                    MatchOption::Tokenizer,
+                    format!("n-gram length must be at most {MAX_NGRAM_LENGTH}").as_str()
+                )),
+                "an n-gram length of {length} should be refused"
+            );
+        }
+    }
+
+    /// The text has no normal form, so tokenizing it gives another error.
+    #[test]
+    fn refuses_a_length_above_the_limit_before_the_text_is_tokenized() {
+        let options = ngrams(MAX_NGRAM_LENGTH + 1);
+        // Unicode 16 assigns no character to U+0378.
+        let text = "\u{0378}";
+
+        let stored = TokenizedText::for_storage(text, &options);
+        let query = TokenizedText::for_query(text, &options);
+
+        assert!(
+            matches!(stored, Err(TermError::InvalidOptions(_))),
+            "a value to store should be refused for the options, got: {stored:?}"
+        );
+        assert!(
+            matches!(query, Err(TermError::InvalidOptions(_))),
+            "a query should be refused for the options, got: {query:?}"
+        );
+    }
+
+    /// The match term of the older index is refused when it is built, so
+    /// the call does not load the keyset.
+    #[tokio::test]
+    async fn refuses_a_term_before_the_keyset_is_loaded() {
+        struct TooLong;
+
+        impl MatchConfig for TooLong {
+            fn options() -> MatchOptions {
+                ngrams(MAX_NGRAM_LENGTH + 1)
+            }
+        }
+
+        let cipher = crate::tests::cipher().await;
+        let keyset = cipher.keyset(stack_kms::IdentifiedBy::Name("acme".to_string().into()));
+
+        for side in [Side::Stored, Side::Query] {
+            let term = match_pending::<_, TooLong>(
+                &keyset,
+                "Ada",
+                Context::from_encoded(&b"users/name"[..]),
+                TooLong::options(),
+                side,
+            );
+
+            assert!(
+                term.has_failed(),
+                "the term of the side {side:?} should be refused before any request"
+            );
+        }
+    }
+}
+
 mod given_short_words {
     use super::*;
     use proptest::prelude::*;

@@ -71,6 +71,11 @@ const NUMBER_MARK: &[u8; 8] = b"zq-n7f3a";
 /// [`MARK`] in it.
 const NUMBER: u64 = u64::from_ne_bytes(*NUMBER_MARK);
 
+/// A marker short enough for one n-gram to contain it whole. [`MARK`] is
+/// longer than the greatest n-gram. The spy looks for this marker as it
+/// looks for [`MARK`].
+const TOKEN_MARK: &str = "zq-tok-7f3a";
+
 thread_local! {
     static WATCHING: Cell<bool> = const { Cell::new(false) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
@@ -219,6 +224,7 @@ unsafe impl GlobalAlloc for Spy {
             if holds_mark(ptr, layout.size())
                 || holds_key(ptr, layout.size())
                 || find(ptr, layout.size(), NUMBER_MARK)
+                || find(ptr, layout.size(), TOKEN_MARK.as_bytes())
             {
                 BUSY.with(|busy| busy.set(true));
                 let trace = std::backtrace::Backtrace::force_capture().to_string();
@@ -1314,28 +1320,35 @@ fn a_declaration_with_the_match_index_leaves_no_plaintext_on_the_heap() {
 
 /// The match index of [`long_tokens`]. The default index tokenizes text
 /// into 3-grams.
-/// A 3-gram is too short to contain [`MARK`], so the watch does not see an
-/// unwiped token of that index. Each token of [`long_tokens`] that starts
-/// the text contains `MARK` whole. So the watch sees a token buffer that
-/// is freed unwiped.
+/// A 3-gram is too short to contain [`TOKEN_MARK`], so the watch does not
+/// see an unwiped token of that index. The first token of [`long_tokens`]
+/// contains `TOKEN_MARK` whole. So the watch sees a token buffer that is
+/// freed unwiped.
 #[test]
 fn a_declaration_with_a_match_index_of_long_tokens_leaves_no_plaintext_on_the_heap() {
     match_index_leaves_no_plaintext_on_the_heap("a match index of long tokens", long_tokens());
 }
 
-/// A match index whose tokens are long enough to contain [`MARK`] whole:
-/// 32-grams, and the short words beside them, after the case is folded.
+/// A match index whose tokens are long enough to contain [`TOKEN_MARK`]
+/// whole: 12-grams, and the short words beside them, after the case is
+/// folded.
 ///
-/// The text `marked("match these words")` has 39 characters. Its first
-/// 32-grams contain `MARK`. Its first word, `MARK` with `-match` after it,
-/// is shorter than one gram, so it is a short word. `MARK` has no
-/// separator, so no tokenizer splits it. `MARK` is in lower case, so
-/// folding the case does not change it.
+/// The text [`match_text`] starts with `TOKEN_MARK`, which has 11
+/// characters. So its first 12-gram contains `TOKEN_MARK`. Its first word
+/// is `TOKEN_MARK`. The word is shorter than one gram, so it is a short
+/// word. `TOKEN_MARK` has no separator, so no tokenizer splits it.
+/// `TOKEN_MARK` is in lower case, so folding the case does not change it.
 fn long_tokens() -> stack_encrypt::index::MatchIndex {
     use stack_encrypt::encrypt::short_words;
     downcased()
-        .with_tokenizer(stack_encrypt::index::Tokenizer::Ngram { length: 32 })
+        .with_tokenizer(stack_encrypt::index::Tokenizer::Ngram { length: 12 })
         .with_filter(short_words())
+}
+
+/// The text that the cases of the match index encrypt and query: both
+/// markers, then words.
+fn match_text() -> String {
+    format!("{TOKEN_MARK} {}", marked("match these words"))
 }
 
 /// The match index that folds the case before it tokenizes. The cases of
@@ -1378,21 +1391,19 @@ fn match_index_leaves_no_plaintext_on_the_heap(
 
     // The index is `Clone` and not `Copy`. So each call but the last takes
     // a clone of the declaration, made before the watch.
-    let value = marked("match these words");
+    let value = match_text();
     let declaration = bio.clone();
     let stored = watched(&format!("declaration with {what} (encrypt)"), || {
         rt.block_on(async { declaration.encrypt(value, &keyset).await.unwrap() })
     });
-    let user = User {
-        bio: marked("match these words"),
-    };
+    let user = User { bio: match_text() };
     let _ = watched(&format!("record with {what} (encrypt)"), || {
         rt.block_on(async { users.encrypt(user, &keyset).await.unwrap() })
     });
 
     // The caller's own text stays alive across the watch: the query works
     // on its copy.
-    let query = marked("match these words");
+    let query = match_text();
     let declaration = bio.clone();
     let _ = watched(&format!("declaration with {what} (query)"), || {
         rt.block_on(async {
@@ -1426,7 +1437,7 @@ fn match_index_leaves_no_plaintext_on_the_heap(
     });
     assert_eq!(
         opened,
-        marked("match these words"),
+        match_text(),
         "the watched declaration should open the value that it sealed"
     );
 }
@@ -1801,13 +1812,12 @@ fn a_call_through_a_keyset_that_is_not_loaded_leaves_no_plaintext_on_the_heap() 
         },
     );
 
-    // Each token of `long_tokens()` that starts the text contains the
-    // marker.
-    // So the watch sees a token that is kept until the keyset loads, and
-    // then freed unwiped.
+    // The first token of `long_tokens()` contains `TOKEN_MARK`, which
+    // `match_text()` starts with. So the watch sees a token that is kept
+    // until the keyset loads, and then freed unwiped.
     let cipher = not_loaded();
     let keyset = cipher.default_keyset();
-    let text = marked("declared match");
+    let text = match_text();
     watched(
         "declaration with a match index of long tokens (keyset not loaded)",
         || {

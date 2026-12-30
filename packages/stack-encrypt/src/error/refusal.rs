@@ -1070,7 +1070,7 @@ macro_rules! reasons {
         pub enum $name:ident {
             $(
                 $(#[$variant_meta:meta])*
-                $variant:ident => $snake:literal, $phrase:literal;
+                $variant:ident => $snake:literal, $phrase:expr;
             )*
         }
     ) => {
@@ -1171,9 +1171,12 @@ reasons! {
         /// such as [`MatchK`](Self::MatchK).
         UnknownOutput => "unknown_output", r#"an output is not "c", "passthrough" or a valid index"#;
         /// A match index's `"tokenizer"` is not `"standard"` or
-        /// `{"ngram": <length>}`, or the n-gram length is 0 or too large
-        /// for this build to read.
-        MatchTokenizer => "match_tokenizer", r#"a match index's "tokenizer" is not "standard" or {"ngram": <length>} with a length of 1 or more"#;
+        /// `{"ngram": <length>}`, or the n-gram length is outside the range
+        /// that [`Tokenizer::Ngram`](crate::index::Tokenizer::Ngram) takes.
+        MatchTokenizer => "match_tokenizer", concat!(
+            r#"a match index's "tokenizer" is not "standard" or {"ngram": <length>} with a length from 1 to "#,
+            crate::index::matching::max_ngram_length!(),
+        );
         /// A match index's `"downcase"` is not a boolean.
         MatchDowncase => "match_downcase", r#"a match index's "downcase" is not true or false"#;
         /// A match index's `"short_words"` is not a boolean, or is true

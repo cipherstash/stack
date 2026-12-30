@@ -16,6 +16,7 @@ use zeroize::Zeroizing;
 #[cfg(feature = "dynamic")]
 use stack_kms::MaybeSend;
 
+use super::tokenize::{max_ngram_length, MAX_NGRAM_LENGTH};
 use super::{tokenize, Side, TokenizedText, Tokenizer};
 use crate::index::{TermBytesError, TermError};
 use crate::target::core::Term;
@@ -47,7 +48,8 @@ pub(super) const MATCH_WORD_DOMAIN: &[u8] = b"stack-encrypt/sem/match/word/v1";
 /// field's type, and a dynamic plan from the plan.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MatchOptions {
-    /// How text splits into tokens.
+    /// How text splits into tokens. [`Tokenizer::Ngram`] says which lengths
+    /// an n-gram can have.
     pub tokenizer: Tokenizer,
     /// Lower-case the text before tokenization (case-insensitive matching).
     pub downcase: bool,
@@ -132,7 +134,8 @@ impl Default for MatchOptions {
 /// plan's refusal names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MatchOption {
-    /// [`MatchOptions::tokenizer`]: an n-gram length of 0.
+    /// [`MatchOptions::tokenizer`]: an n-gram length of 0, or one above
+    /// [`MAX_NGRAM_LENGTH`].
     Tokenizer,
     /// [`MatchOptions::short_words`]: on, beside the standard tokenizer or
     /// n-grams shorter than 3.
@@ -159,10 +162,17 @@ impl MatchOptions {
     /// refusal is about.
     // Bounds mirror the v1 match indexer (`cipherstash-core`'s
     // `bloom_filter`: K_MIN/K_MAX/M_MIN/M_MAX) so the same configuration
-    // validates identically across the two stacks.
+    // validates identically across the two stacks. The greatest n-gram length
+    // is the exception: the v1 match indexer has no limit on it.
     pub(crate) fn check(&self) -> Result<u16, (MatchOption, &'static str)> {
         if let Tokenizer::Ngram { length: 0 } = self.tokenizer {
             return Err((MatchOption::Tokenizer, "n-gram length must be at least 1"));
+        }
+        if matches!(self.tokenizer, Tokenizer::Ngram { length } if length > MAX_NGRAM_LENGTH) {
+            return Err((
+                MatchOption::Tokenizer,
+                concat!("n-gram length must be at most ", max_ngram_length!()),
+            ));
         }
         if self.short_words {
             match self.tokenizer {
@@ -737,6 +747,10 @@ pub(super) fn bloom_positions(
 /// term is derived now if the keyset is loaded, or else once it loads.
 /// Under the local HMAC backend, the returned [`Pending`] carries no
 /// requests.
+///
+/// Options that the index cannot use are refused here, before the keyset is
+/// loaded. The returned [`Pending`] has then failed already. So a record
+/// that it is part of sends no request for a data key.
 fn match_pending<'a, K, O>(
     cipher: &'a KeysetCipher<'_, K>,
     text: &str,
@@ -747,6 +761,9 @@ fn match_pending<'a, K, O>(
 where
     O: MatchConfig,
 {
+    if let Err(refused) = options.validate() {
+        return Pending::failed(cipher, refused.into());
+    }
     match cipher.loaded_state() {
         Some(keyset) => {
             let term = match_term(&keyset.prf, text, context, options, side).map_err(Error::from);

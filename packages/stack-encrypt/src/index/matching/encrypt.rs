@@ -630,6 +630,83 @@ mod tests {
         }
     }
 
+    mod given_an_ngram_length_above_the_limit {
+        use super::*;
+        use crate::encrypt::{ciphertext, EncryptionDeclaration as _};
+        use crate::index::matching::tokenize::MAX_NGRAM_LENGTH;
+        use crate::index::Tokenizer;
+        use crate::{op, segment};
+
+        fn too_long() -> MatchIndex {
+            matching().with_tokenizer(Tokenizer::Ngram {
+                length: MAX_NGRAM_LENGTH + 1,
+            })
+        }
+
+        /// A keyset that `cipher` has not loaded. A call through it loads the
+        /// keyset with its first request.
+        fn not_loaded(
+            cipher: &StackCipher<FakeDataKeySource>,
+        ) -> KeysetCipher<'_, FakeDataKeySource> {
+            cipher.keyset(stack_kms::IdentifiedBy::Name("acme".to_string().into()))
+        }
+
+        /// Whether `message` names the limit.
+        fn names_the_limit(message: &str) -> bool {
+            message.ends_with(&format!("at most {MAX_NGRAM_LENGTH}"))
+        }
+
+        #[tokio::test]
+        async fn refuses_a_value_before_any_key_is_requested() {
+            let cipher = cipher().await;
+            for keyset in [cipher.default_keyset(), not_loaded(&cipher)] {
+                let call = ciphertext()
+                    .index(too_long())
+                    .path(segment!("users"))
+                    .encrypt("Ada", &keyset)
+                    .pending();
+
+                let failed = call.context().has_failed();
+                let refused = call.await;
+
+                assert!(failed, "the call should fail before any key is requested");
+                assert!(
+                    matches!(
+                        refused_at_the_root(&refused),
+                        Some(TermError::InvalidOptions(message)) if names_the_limit(message)
+                    ),
+                    "the refusal should name the limit, got: {refused:?}"
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn refuses_a_query_before_any_key_is_requested() {
+            let cipher = cipher().await;
+            for keyset in [cipher.default_keyset(), not_loaded(&cipher)] {
+                let call = ciphertext()
+                    .index(too_long())
+                    .path(segment!("users"))
+                    .query::<op::Matches>()
+                    .encrypt("Ada", &keyset)
+                    .pending();
+
+                let failed = call.context().has_failed();
+                let refused = call.await.err();
+
+                assert!(failed, "the query should fail before any key is requested");
+                assert!(
+                    matches!(
+                        refused,
+                        Some(Error::Term(TermError::InvalidOptions(message)))
+                            if names_the_limit(message)
+                    ),
+                    "the refusal should name the limit, got: {refused:?}"
+                );
+            }
+        }
+    }
+
     mod given_a_null {
         use super::*;
 

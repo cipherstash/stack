@@ -81,8 +81,8 @@ use vitaminc_ore::OrderTarget;
 /// Every option is optional and defaults to [`MatchOptions::default`]'s
 /// value; an unknown option, an option given twice, or options that fail
 /// the match scheme's bounds (`k` in `3..=16`, `m` a power of two in
-/// `[32, 65536]`, a non-zero n-gram length, `short_words` only beside an
-/// n-gram length of at least 3) are refused.
+/// `[32, 65536]`, an n-gram length that [`Tokenizer::Ngram`] takes,
+/// `short_words` only beside an n-gram length of at least 3) are refused.
 ///
 /// A JSON index is `"json"`, or an object mapping `"json"` to its options:
 ///

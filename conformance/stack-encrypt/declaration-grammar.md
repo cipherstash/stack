@@ -195,7 +195,7 @@ Match defaults are 3-grams, `downcase: true`, `short_words: false`, `k: 3`, and
 
 - `3 <= k <= 16`.
 - `m` is a power of two from 32 through 65536.
-- N-gram length is nonzero and representable by the implementation's integer reader.
+- `1 <= n-gram length <= 16`.
 - `short_words: true` requires n-grams of length at least three.
 
 A refusal of an option's value names the option in its reason:
