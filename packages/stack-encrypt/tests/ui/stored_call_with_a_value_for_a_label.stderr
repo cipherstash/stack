@@ -1,3 +1,32 @@
+error[E0277]: the call does not expect the label `TenantId<u64>`
+  --> tests/ui/stored_call_with_a_value_for_a_label.rs:26:10
+   |
+26 |         .await?;
+   |          ^^^^^ add `.expect(..)` with the `TenantId<u64>` that you expect
+   |
+   = help: the trait `ExpectedAlready` is not implemented for `TenantId<u64>`
+   = note: each label that the caller gives at encryption is checked at decryption
+   = note: pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row
+   = note: the label is stored with the sealed value, so the stored label alone does not say who may read the value
+help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
+  --> src/decrypt/stored_call.rs
+   |
+   | / impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+...  |
+   | |     K: 'a,
+   | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
+   | |__________________________________________^
+   = note: required for `HCons<TenantId<u64>, HNil>` to implement `NothingToExpect`
+   = note: required for `StoredDecryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, Note, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (TenantId<u64>,), (UniqueId<u64>,)>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+26 -         .await?;
+26 +         ?;
+   |
+
 error[E0277]: `TenantId<u64>` does not match the components that the declaration takes from the caller
   --> tests/ui/stored_call_with_a_value_for_a_label.rs:26:10
    |
@@ -32,37 +61,8 @@ help: the following other types implement trait `GivenValues<Slots>`
    | | );
    | |_- in this macro invocation
    = note: required for `()` to implement `TakesPartitions<(TenantId<u64>,)>`
-   = note: required for `StoredDecryptCall<'_, Note, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (TenantId<u64>,), (UniqueId<u64>,)>` to implement `IntoFuture`
+   = note: required for `StoredDecryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, Note, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (TenantId<u64>,), (UniqueId<u64>,)>` to implement `IntoFuture`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
-help: remove the `.await`
-   |
-26 -         .await?;
-26 +         ?;
-   |
-
-error[E0277]: the call does not expect the label `TenantId<u64>`
-  --> tests/ui/stored_call_with_a_value_for_a_label.rs:26:10
-   |
-26 |         .await?;
-   |          ^^^^^ add `.expect(..)` with the `TenantId<u64>` that you expect
-   |
-   = help: the trait `ExpectedAlready` is not implemented for `TenantId<u64>`
-   = note: each label that the caller gives at encryption is checked at decryption
-   = note: pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row
-   = note: the label is stored with the sealed value, so the stored label alone does not say who may read the value
-help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
-  --> src/decrypt/stored_call.rs
-   |
-   | / impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
-   | |     for StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
-   | | where
-   | |     STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
-...  |
-   | |     K: 'a,
-   | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
-   | |__________________________________________^
-   = note: required for `HCons<TenantId<u64>, HNil>` to implement `NothingToExpect`
-   = note: required for `StoredDecryptCall<'_, Note, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (TenantId<u64>,), (UniqueId<u64>,)>` to implement `IntoFuture`
 help: remove the `.await`
    |
 26 -         .await?;

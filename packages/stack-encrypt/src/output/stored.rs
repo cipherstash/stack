@@ -169,12 +169,14 @@
 
 mod components;
 mod error;
+mod field_reference;
 #[doc(hidden)]
 pub mod record;
 
 use core::convert::Infallible;
 
 pub use error::TranscodeError;
+pub use field_reference::{FieldReference, IntoDeclaration};
 
 #[doc(hidden)]
 pub use components::{
@@ -186,10 +188,8 @@ pub use components::{
 };
 
 use crate::__private::PrivateTrait;
-use crate::decrypt::DecryptFold;
-use crate::encrypt::{
-    sequence, Declaration, DeclaredOutput, DecryptOutputFold, Each, ElementDeclaration,
-};
+use crate::decrypt::{DecryptFold, ExpectedOf};
+use crate::encrypt::{sequence, Declaration, DeclaredOutput, Each, ElementDeclaration};
 #[cfg(doc)]
 use crate::output::Path;
 use crate::output::{
@@ -408,17 +408,15 @@ pub(crate) type StoredDeclarationOf<STORED, PLAINTEXT> =
 /// The labels that a decrypt call of `STORED` expects, before any
 /// `expect`.
 pub(crate) type StoredExpectedOf<STORED, PLAINTEXT> =
-    <StoredDeclarationOf<STORED, PLAINTEXT> as DecryptOutputFold<HNil, HNil>>::Expected;
+    ExpectedOf<StoredDeclarationOf<STORED, PLAINTEXT>>;
 
-/// The given partitions that decryption of `STORED` takes again: the ones
-/// that are not labels.
-pub(crate) type StoredDecryptPartitionsOf<STORED, PLAINTEXT> =
-    <StoredDeclarationOf<STORED, PLAINTEXT> as DecryptFold>::DecryptPartitions;
+/// The given partitions that decryption under `DECLARATION` takes again:
+/// the ones that are not labels.
+pub(crate) type DecryptPartitionsOf<DECLARATION> = <DECLARATION as DecryptFold>::DecryptPartitions;
 
-/// The given binds that decryption of `STORED` takes again: the ones that
-/// are not labels.
-pub(crate) type StoredDecryptBindsOf<STORED, PLAINTEXT> =
-    <StoredDeclarationOf<STORED, PLAINTEXT> as DecryptFold>::DecryptBinds;
+/// The given binds that decryption under `DECLARATION` takes again: the
+/// ones that are not labels.
+pub(crate) type DecryptBindsOf<DECLARATION> = <DECLARATION as DecryptFold>::DecryptBinds;
 
 /// The error of the visitor that builds `STORED` from `OUTPUT`.
 pub(crate) type VisitorErrorOf<STORED, OUTPUT> =

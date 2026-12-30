@@ -25,7 +25,8 @@ use recipher_aead::{Decrypt, Encrypt, FieldOf};
 
 use super::{DeclaredComponents, IndexedOf, SegmentOf, StoredStruct, TermsOf, TranscodeError};
 use crate::context::{PathSegment, TenantId, UniqueId};
-use crate::encrypt::{IntoStoredPath, PathLabels};
+use crate::encrypt::record::RecordOfAFieldAlone;
+use crate::encrypt::{FieldAlone, IntoStoredPath, PathLabels};
 use crate::output::{Encrypted, HNil, Map, Path, UnderContext, Visitor};
 use crate::SealedValue;
 
@@ -216,6 +217,29 @@ where
     STORED::Components: DeclaredComponents<FIELDPLAINTEXT>,
 {
     <STORED::Components as DeclaredComponents<FIELDPLAINTEXT>>::segment(segment)
+}
+
+/// The field `field` of `record`, alone, with no bound. The derive of a
+/// stored record calls it in each field reference.
+///
+/// The declaration of the record adds the same field with
+/// [`RecordDeclaration::field`](crate::encrypt::RecordDeclaration::field).
+/// That method has the bounds on the field that
+/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) has. So
+/// a field that does not fit its record is refused there, once.
+/// [`check_field_alone_record`] checks the record.
+pub fn field_alone<RECORD, FIELD>(record: RECORD, field: FIELD) -> FieldAlone<RECORD, FIELD> {
+    FieldAlone(record, field)
+}
+
+/// Compiles when `RECORD` is the record of a field alone: a record before
+/// its fields that reads no value from a field. The derive of a stored
+/// record checks the record part of its field references with it, in one
+/// `const` item.
+pub fn check_field_alone_record<RECORD>()
+where
+    RECORD: RecordOfAFieldAlone,
+{
 }
 
 /// The output of a stored struct as a field of a record, as its visitor

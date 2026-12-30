@@ -1,17 +1,19 @@
 //! The [`StoredEncryptCall`]: one call of
-//! [`encrypt_stored`](KeysetCipher::encrypt_stored), before it is awaited.
+//! [`encrypt_stored`](KeysetCipher::encrypt_stored) or
+//! [`encrypt_with`](KeysetCipher::encrypt_with), before it is awaited.
 
 use std::future::IntoFuture;
 
 use recipher_aead::output::HNil;
 
-use crate::context::{NothingGiven, TakesBinds, TakesPartitions};
+use crate::context::{NothingGiven, OnceInferred, TakesBinds, TakesPartitions};
 use crate::encrypt::{
-    Declaration, DeclaredOutput, EncryptFold, EncryptOutputFold, Encrypts, TypedEncryptCall,
+    Declaration, DeclaredOutput, EncryptFold, EncryptOutputFold, EncryptionDeclaration, Encrypts,
+    TypedEncryptCall,
 };
 use crate::kms::MaybeSend;
 use crate::output::stored::{
-    Declared, DeclaredOutputOf, StoredDeclarationOf, TypedOutputOf, VisitorErrorOf,
+    Declared, DeclaredOutputOf, IntoDeclaration, StoredDeclarationOf, TypedOutputOf, VisitorErrorOf,
 };
 use crate::output::{Reader, Transcode};
 use crate::{Error, KeysetCipher, Pending, SealedValue};
@@ -206,12 +208,66 @@ impl<K> KeysetCipher<'_, K> {
     ) -> StoredEncryptCall<'_, StoredDeclarationOf<STORED, PLAINTEXT>, STORED, K, (), ()>
     where
         STORED: Declared<PLAINTEXT> + Transcode<SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>,
-        StoredDeclarationOf<STORED, PLAINTEXT>: Encrypts<PLAINTEXT>,
+        StoredDeclarationOf<STORED, PLAINTEXT>: EncryptionDeclaration + Encrypts<PLAINTEXT>,
         DeclaredOutputOf<STORED, PLAINTEXT>: Reader<SealedValue>,
         VisitorErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
             std::error::Error + Send + Sync + 'static,
     {
-        let declaration = STORED::declaration();
+        self.encrypt_with(STORED::declaration(), plaintext)
+    }
+
+    /// Encrypts `plaintext` under `declaration`, into the stored type that
+    /// the `let` names.
+    ///
+    /// `declaration` is a declaration with a typed output, or a
+    /// [`FieldReference`](crate::output::stored::FieldReference) that
+    /// builds one. The derive of a stored record writes a field reference
+    /// for each encrypted field, such as `EncryptedUser::EMAIL`. The call
+    /// encrypts one field of the record alone, with the context that the
+    /// field has in the whole record.
+    ///
+    /// The declaration is one that can encrypt, as for
+    /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt). A
+    /// ciphertext with no path has no context, so it does not compile.
+    ///
+    /// The stored type is any type built from the typed output of the
+    /// declaration: a stored struct, or an EQL type. The call checks only
+    /// that the type is built from that output. It does not check that the
+    /// type states this declaration. A stored struct with a path, encrypted
+    /// under another path, then fails at
+    /// [`decrypt_stored`](crate::StackCipher::decrypt_stored).
+    ///
+    /// [`encrypt_stored`](Self::encrypt_stored) is this call, with the
+    /// declaration that the stored struct states.
+    ///
+    /// The call returns a [`StoredEncryptCall`]. The returned call takes the
+    /// value of each partition and bind that the declaration takes from the
+    /// caller, with [`with_partition`](StoredEncryptCall::with_partition)
+    /// and [`with_bind`](StoredEncryptCall::with_bind). A call that lacks a
+    /// value does not compile.
+    ///
+    /// A record can read a value from a field, as in
+    /// `bind(UniqueId<u64> = field(id))`. A field alone takes that value
+    /// from the caller. The field alone has no other field to read it from.
+    ///
+    /// # Errors
+    ///
+    /// The awaited call resolves to the errors of
+    /// [`encrypt_stored`](Self::encrypt_stored).
+    pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
+        &self,
+        declaration: INTO,
+        plaintext: PLAINTEXT,
+    ) -> StoredEncryptCall<'_, INTO::Declaration, STORED, K, (), ()>
+    where
+        INTO: IntoDeclaration,
+        INTO::Declaration: EncryptionDeclaration + Encrypts<PLAINTEXT>,
+        STORED: Transcode<SealedValue, TypedOutputOf<INTO::Declaration>>,
+        TypedOutputOf<INTO::Declaration>: Reader<SealedValue>,
+        VisitorErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
+            std::error::Error + Send + Sync + 'static,
+    {
+        let declaration = declaration.into_declaration();
         let staged = declaration.stage(plaintext).map_err(Error::from);
         StoredEncryptCall {
             declaration,
@@ -228,11 +284,12 @@ impl<K> KeysetCipher<'_, K> {
     }
 }
 
-/// One call of [`encrypt_stored`](KeysetCipher::encrypt_stored), before
-/// it is awaited.
+/// One call of [`encrypt_stored`](KeysetCipher::encrypt_stored) or
+/// [`encrypt_with`](KeysetCipher::encrypt_with), before it is awaited.
 ///
-/// `STORED` is the stored struct, or a `Vec` of them. The `let` names it.
-/// `DECLARATION` is its declaration. The call walks the plaintext into the
+/// `STORED` is the stored type, such as a stored struct or a `Vec` of them.
+/// The `let` names it. `DECLARATION` is the declaration that the call
+/// encrypts under. The call walks the plaintext into the
 /// declaration when the call is made, as a typed call does. Nothing is sent
 /// before the call is awaited, or made a [`Pending`].
 ///
@@ -329,8 +386,9 @@ where
                 <DECLARATION as Declaration>::GivenBinds,
             ),
         >,
-    <DECLARATION as Declaration>::GivenPartitions: TakesPartitions<PARTITIONS>,
-    <DECLARATION as Declaration>::GivenBinds: TakesBinds<BINDS>,
+    <STORED as OnceInferred<<DECLARATION as Declaration>::GivenPartitions>>::Is:
+        TakesPartitions<PARTITIONS>,
+    <STORED as OnceInferred<<DECLARATION as Declaration>::GivenBinds>>::Is: TakesBinds<BINDS>,
     TypedOutputOf<DECLARATION>: MaybeSend + 'a,
     STORED: MaybeSend + 'a,
     K: 'static,
@@ -347,10 +405,10 @@ where
             self.declaration,
             self.staged,
             self.keyset,
-            <<DECLARATION as Declaration>::GivenPartitions as TakesPartitions<PARTITIONS>>::typed_list(
+            <<STORED as OnceInferred<<DECLARATION as Declaration>::GivenPartitions>>::Is as TakesPartitions<PARTITIONS>>::typed_list(
                 self.partitions,
             ),
-            <<DECLARATION as Declaration>::GivenBinds as TakesBinds<BINDS>>::typed_list(self.binds),
+            <<STORED as OnceInferred<<DECLARATION as Declaration>::GivenBinds>>::Is as TakesBinds<BINDS>>::typed_list(self.binds),
         )
         .pending()
         .try_map(self.build)
@@ -372,8 +430,9 @@ where
                 <DECLARATION as Declaration>::GivenBinds,
             ),
         >,
-    <DECLARATION as Declaration>::GivenPartitions: TakesPartitions<PARTITIONS>,
-    <DECLARATION as Declaration>::GivenBinds: TakesBinds<BINDS>,
+    <STORED as OnceInferred<<DECLARATION as Declaration>::GivenPartitions>>::Is:
+        TakesPartitions<PARTITIONS>,
+    <STORED as OnceInferred<<DECLARATION as Declaration>::GivenBinds>>::Is: TakesBinds<BINDS>,
     TypedOutputOf<DECLARATION>: MaybeSend + 'a,
     STORED: MaybeSend + 'a,
     K: 'static,

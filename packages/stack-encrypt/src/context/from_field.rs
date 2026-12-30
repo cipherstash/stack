@@ -247,6 +247,25 @@ impl<D> PartOf<D> for NotReadFromAField {}
 #[diagnostic::do_not_recommend]
 impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 
+/// A source of the value of a partition or a bind of the record of a
+/// field alone.
+///
+/// A field alone is the only field of its record. So it has no other
+/// field to read a value from, and the caller gives the value.
+/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) is
+/// bounded by this trait, for the source of each partition and bind of
+/// the record. So the compiler refuses a record that reads one from a
+/// field, with the text of this trait.
+#[diagnostic::on_unimplemented(
+    message = "a field alone has no field to read this value from: the caller gives it",
+    label = "the record of this field alone reads a partition or a bind from a field",
+    note = "write `given` in place of `from_field` in the record, with the same type, such as `given::<UniqueId<u64>>()` for `from_field::<UniqueId<u64>>(\"id\")`",
+    note = "then give the value at each call, with `.with_bind(..)` or `.with_partition(..)`"
+)]
+pub trait ForAFieldAlone {}
+
+impl ForAFieldAlone for NotReadFromAField {}
+
 /// A labelled tenant read from a field is a label under `tenant_id`.
 impl<T> Label for Labelled<FromField<TenantId<T>>>
 where

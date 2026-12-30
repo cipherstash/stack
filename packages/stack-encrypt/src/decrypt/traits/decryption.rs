@@ -9,7 +9,7 @@ use crate::StackCipherText;
 
 /// The labels that a typed decrypt call of the declaration `D` must expect,
 /// before any `expect`.
-type ExpectedOf<D> = <D as DecryptOutputFold<HNil, HNil>>::Expected;
+pub(crate) type ExpectedOf<D> = <D as DecryptOutputFold<HNil, HNil>>::Expected;
 
 /// A declaration that can decrypt: it has a value to read back, and each
 /// ciphertext in it has a context.

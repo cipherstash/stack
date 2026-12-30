@@ -1,5 +1,6 @@
 //! A component that the caller gives: [`given`], and the values that fill it.
 
+use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use crate::__private::PrivateTrait;
@@ -284,10 +285,10 @@ given_values!(
     3
 );
 
-/// The given partitions of the declaration of a stored struct, against
-/// what one call of
-/// [`encrypt_stored`](crate::KeysetCipher::encrypt_stored) or
-/// [`decrypt_stored`](crate::StackCipher::decrypt_stored) gives.
+/// The given partitions of a declaration, against what one stored call
+/// gives, such as
+/// [`encrypt_with`](crate::KeysetCipher::encrypt_with) or
+/// [`decrypt_stored`](crate::StackCipher::decrypt_stored).
 ///
 /// `Self` is the list of the types that the declaration takes, as
 /// [`GivenValues`] has it. `GIVEN` is what the call gives: `()` before
@@ -297,16 +298,16 @@ given_values!(
 /// | The declaration takes | The call gives | The call compiles |
 /// |---|---|---|
 /// | Nothing | Nothing | Yes |
-/// | One or more values | Nothing | No: the message of this trait |
+/// | One or more values | Nothing | No: the message of [`PartitionToGive`] |
 /// | Anything | A value | When the value is the [`GivenValues`] of the list |
 ///
-/// The stored calls name the declaration only once the `let` names the
-/// stored struct. So the calls check the value at `.await`. The trait is
-/// sealed: only this crate implements it.
+/// The stored calls check the value at `.await`, once the `let` names
+/// what the call returns. The trait is sealed: only this crate
+/// implements it.
 #[diagnostic::on_unimplemented(
-    message = "this call gives no partition, and the stored struct takes the partitions `{Self}`",
-    label = "add `.with_partition(..)` before this",
-    note = "the attribute `partition(..)` with no value says that the caller gives the partition at each call"
+    message = "the call does not give the partitions `{Self}` that the declaration takes",
+    label = "give them with `.with_partition(..)` before this",
+    note = "a `given` partition says that the caller gives the partition at each call"
 )]
 pub trait TakesPartitions<GIVEN>: PrivateTrait<GIVEN> + Sized {
     /// The values as a list of their own types, for a typed call.
@@ -325,6 +326,43 @@ impl TakesPartitions<()> for () {
     fn components((): ()) -> GivenComponents {
         GivenComponents::default()
     }
+}
+
+/// A declaration that takes a partition, and a call that gives none. No
+/// type is a [`PartitionToGive`], so this call does not compile. The impl
+/// is here for its error. The error names the partition that the call
+/// lacks.
+impl<SLOT, REST> TakesPartitions<()> for (SLOT, REST)
+where
+    SLOT: PartitionToGive,
+    Self: AtMostFour,
+{
+    fn typed_list((): ()) -> Self {
+        match SLOT::NONE {}
+    }
+
+    fn components((): ()) -> GivenComponents {
+        match SLOT::NONE {}
+    }
+}
+
+/// A partition that a stored call lacks.
+///
+/// No type implements this trait. A declaration with a `given`
+/// partition takes its value at each call, in
+/// [`with_partition`](crate::encrypt::StoredEncryptCall::with_partition).
+/// A developer meets this trait in the error for a call that lacks it. The
+/// error names the type of the partition, such as `TenantId<u64>`.
+#[diagnostic::on_unimplemented(
+    message = "the call lacks a partition of the type `{Self}`: give it with `.with_partition(..)`",
+    label = "add `.with_partition(..)` before this",
+    note = "a `given` partition says that the caller gives the partition at each call",
+    note = "give two or more partitions as a tuple, in the order of the declaration"
+)]
+pub trait PartitionToGive {
+    /// No value: no type implements this trait.
+    #[doc(hidden)]
+    const NONE: Infallible;
 }
 
 /// The value of `with_partition` or `with_bind` fills the list. The
@@ -346,15 +384,14 @@ where
     }
 }
 
-/// The given binds of the declaration of a stored struct, against what
-/// one call gives.
+/// The given binds of a declaration, against what one stored call gives.
 ///
 /// `TakesBinds` is [`TakesPartitions`], for the binds. The trait is
 /// sealed: only this crate implements it.
 #[diagnostic::on_unimplemented(
-    message = "this call gives no bind, and the stored struct takes the binds `{Self}`",
-    label = "add `.with_bind(..)` before this",
-    note = "the attribute `bind(..)` with no value says that the caller gives the bind at each call"
+    message = "the call does not give the binds `{Self}` that the declaration takes",
+    label = "give them with `.with_bind(..)` before this",
+    note = "a `given` bind says that the caller gives the bind at each call"
 )]
 pub trait TakesBinds<GIVEN>: PrivateTrait<GIVEN> + Sized {
     /// The values as a list of their own types, for a typed call.
@@ -373,6 +410,58 @@ impl TakesBinds<()> for () {
     fn components((): ()) -> GivenComponents {
         GivenComponents::default()
     }
+}
+
+/// A declaration that takes a bind, and a call that gives none. No type
+/// is a [`BindToGive`], so this call does not compile. The impl is here
+/// for its error. The error names the bind that the call lacks.
+impl<SLOT, REST> TakesBinds<()> for (SLOT, REST)
+where
+    SLOT: BindToGive,
+    Self: AtMostFour,
+{
+    fn typed_list((): ()) -> Self {
+        match SLOT::NONE {}
+    }
+
+    fn components((): ()) -> GivenComponents {
+        match SLOT::NONE {}
+    }
+}
+
+/// A bind that a stored call lacks.
+///
+/// `BindToGive` is [`PartitionToGive`], for the binds. No type implements
+/// this trait.
+#[diagnostic::on_unimplemented(
+    message = "the call lacks a bind of the type `{Self}`: give it with `.with_bind(..)`",
+    label = "add `.with_bind(..)` before this",
+    note = "a `given` bind says that the caller gives the bind at each call",
+    note = "give two or more binds as a tuple, in the order of the declaration"
+)]
+pub trait BindToGive {
+    /// No value: no type implements this trait.
+    #[doc(hidden)]
+    const NONE: Infallible;
+}
+
+/// `T`, once the type of the output of a call is inferred.
+///
+/// `<OUTPUT as OnceInferred<T>>::Is` is `T` for every `OUTPUT`. A stored
+/// call states a bound of its given values on it, with `OUTPUT` the type
+/// that the call returns. Rust checks that bound only once the `let`
+/// names `OUTPUT`. Then it reports the bound that failed with its own
+/// message, such as the message of [`PartitionToGive`]. A bound on `T`
+/// alone fails as soon as the call is awaited, and Rust then reports only
+/// that the call "is not a future".
+#[doc(hidden)]
+pub trait OnceInferred<T> {
+    /// `T`.
+    type Is;
+}
+
+impl<OUTPUT, T> OnceInferred<T> for OUTPUT {
+    type Is = T;
 }
 
 /// The value of `with_bind` fills the list.

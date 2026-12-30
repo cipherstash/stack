@@ -23,7 +23,7 @@ pub use parts::{
 };
 pub use record::{
     FoldedEntries, RecordContext, RecordDecryptOutputFold, RecordEncryptContext,
-    RecordEncryptOutputFold, RecordOutput, RecordPathLabels,
+    RecordEncryptOutputFold, RecordExpected, RecordOutput, RecordPathLabels,
 };
 
 use recipher_aead::output::{Concat, HNil};

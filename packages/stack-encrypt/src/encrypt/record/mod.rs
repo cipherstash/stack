@@ -5,6 +5,7 @@
 //! |---|---|
 //! | `mod` | [`record()`], and [`RecordDeclaration`]: the calls that add a field |
 //! | `field` | [`WithField`], and the three traits that say what can be a field |
+//! | `field_alone` | [`FieldAlone`]: one field of a record, alone |
 //! | `sink` | The sink of the walk of a record |
 //!
 //! A record is an operation: [`record()`] starts a declaration. A record
@@ -16,7 +17,10 @@
 
 mod declared;
 mod field;
+mod field_alone;
 mod sink;
+
+pub use field_alone::FieldAlone;
 
 pub(crate) use declared::DeclaredRecord;
 pub(crate) use field::{
@@ -26,7 +30,8 @@ pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, Wi
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    AtMostFour, FieldValues, IntoBind, IntoPartition, IntoPath, Labelled, OuterContext, PathSegment,
+    AtMostFour, FieldValues, ForAFieldAlone, IntoBind, IntoPartition, IntoPath, Labelled,
+    OuterContext, PathSegment,
 };
 use crate::encrypt::{
     passthrough, Bind, BindDeclaration, Declaration, Partition, PartitionDeclaration, Path,
@@ -395,6 +400,36 @@ pub trait RecordDeclaration: TakesAField {
     fn passthrough(self, name: &'static str) -> WithPassthrough<Self> {
         WithField(self, name, passthrough())
     }
+
+    /// One field of this record, alone. The field is encrypted as `field`
+    /// says. Its path is the path that `field` states.
+    ///
+    /// The field has the context that it has in the whole record. The paths
+    /// of the record come first. The components of `field` follow, and then
+    /// the partition and the bind of the record. So a value of the field sealed
+    /// alone opens as that field of the whole record. A field of the whole
+    /// record opens alone too.
+    ///
+    /// The value to encrypt is the value of the field, and not a map. The
+    /// caller gives what the record takes, as for the whole record: a
+    /// [`given`](crate::context::given()) partition or bind.
+    ///
+    /// A field alone is the only field of its record. So this method
+    /// follows the path, the partition, or the bind of the record, and no
+    /// field. A partition or a bind that the record reads from a field, as
+    /// [`from_field`](crate::context::from_field()) says, has no field to
+    /// read here. Such a record does not compile. Write
+    /// [`given`](crate::context::given()) in place of `from_field`, and
+    /// give the value at each call.
+    fn field_alone<D>(self, field: D) -> FieldAlone<Self, D>
+    where
+        Self: RecordOfAFieldAlone,
+        D: FieldDeclaration<Self::PathLabel>
+            + TakesThePartition<Self::Partition>
+            + TakesTheBind<Self::Bind>,
+    {
+        FieldAlone(self, field)
+    }
 }
 
 impl<T> RecordDeclaration for T where T: TakesAField {}
@@ -459,6 +494,40 @@ where
     type Bind = Has;
 }
 
+/// The record of a field alone: a record before its fields that reads no
+/// partition and no bind from a field.
+///
+/// A record with a field does not have this trait. Nor does a record with
+/// a partition or a bind whose source is not [`ForAFieldAlone`].
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "a field alone is the only field of its record",
+    label = "this record has a field already",
+    note = "call `field_alone(..)` after the path, the partition, or the bind of the record, and \
+            before any field"
+)]
+pub trait RecordOfAFieldAlone: RecordBase {}
+
+impl<A, P> RecordOfAFieldAlone for Path<A, P> where Self: RecordBase {}
+
+impl<A, P> RecordOfAFieldAlone for Partition<A, P>
+where
+    A: RecordOfAFieldAlone,
+    P: IntoPartition,
+    P::Source: ForAFieldAlone,
+    Self: RecordBase,
+{
+}
+
+impl<A, B> RecordOfAFieldAlone for Bind<A, B>
+where
+    A: RecordOfAFieldAlone,
+    B: IntoBind,
+    B::Source: ForAFieldAlone,
+    Self: RecordBase,
+{
+}
+
 /// The paths of a record: a [`Record`], or a path over one.
 ///
 /// Only this crate implements this trait, and only this crate calls its
@@ -500,6 +569,13 @@ pub trait RecordBase: Declaration {
     /// The binds that the caller gives to decrypt.
     type DecryptBinds: AtMostFour;
 
+    /// This record for a query: its paths and its partition, and no bind.
+    /// A term is never derived under a bind.
+    type Query;
+
+    /// This record for a query. Only a query of a field alone calls it.
+    fn into_query(self) -> Self::Query;
+
     /// `outer` for a field of this record: with the partition and the
     /// bind of the record, and with its paths.
     fn for_a_field(self, outer: OuterContext) -> OuterContext;
@@ -526,6 +602,11 @@ where
 {
     type DecryptPartitions = ();
     type DecryptBinds = ();
+    type Query = Self;
+
+    fn into_query(self) -> Self {
+        self
+    }
 
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         outer.in_record(self.preceding(OuterContext::empty()))
@@ -550,6 +631,11 @@ where
 {
     type DecryptPartitions = P::GivenAtDecryption<A::DecryptPartitions>;
     type DecryptBinds = A::DecryptBinds;
+    type Query = Partition<A::Query, P>;
+
+    fn into_query(self) -> Self::Query {
+        Partition(self.0.into_query(), self.1)
+    }
 
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         let (record, outer) = self.inside(outer);
@@ -578,6 +664,12 @@ where
 {
     type DecryptPartitions = A::DecryptPartitions;
     type DecryptBinds = B::GivenAtDecryption<A::DecryptBinds>;
+    /// A query has no bind.
+    type Query = A::Query;
+
+    fn into_query(self) -> Self::Query {
+        self.0.into_query()
+    }
 
     fn for_a_field(self, outer: OuterContext) -> OuterContext {
         let (record, outer) = self.inside(outer);

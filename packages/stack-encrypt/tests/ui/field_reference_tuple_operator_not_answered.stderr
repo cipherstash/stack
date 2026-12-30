@@ -17,7 +17,7 @@ error[E0277]: the terms `(EqualityTerm, MatchTerms)` do not answer the operator 
    = note: required for `(EqualityTerm, MatchTerms)` to implement `Answers<stack_encrypt::op::Gt, _>`
    = note: 1 redundant requirement hidden
    = note: required for `Encrypted<(EqualityTerm, MatchTerms)>` to implement `Answers<stack_encrypt::op::Gt, _>`
-note: required by a bound in `FieldReference::<W, T, C, P, D>::gt`
+note: required by a bound in `stack_encrypt::FieldReference::<W, T, C, P, D>::gt`
   --> src/field_reference.rs
    |
    |                   T: Answers<$op, Q::Value> + LabelledTarget,
@@ -55,7 +55,7 @@ error[E0277]: the terms `(OreTerm<u32>, OpeTerm<u32>)` do not answer the operato
    = note: required for `(OreTerm<u32>, OpeTerm<u32>)` to implement `Answers<stack_encrypt::op::Lt, _>`
    = note: 1 redundant requirement hidden
    = note: required for `Encrypted<(OreTerm<u32>, OpeTerm<u32>)>` to implement `Answers<stack_encrypt::op::Lt, _>`
-note: required by a bound in `FieldReference::<W, T, C, P, D>::lt`
+note: required by a bound in `stack_encrypt::FieldReference::<W, T, C, P, D>::lt`
   --> src/field_reference.rs
    |
    |                   T: Answers<$op, Q::Value> + LabelledTarget,

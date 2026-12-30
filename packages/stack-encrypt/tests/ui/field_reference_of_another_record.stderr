@@ -6,8 +6,8 @@ error[E0308]: mismatched types
    |                                       |
    |                                       arguments to this method are incorrect
    |
-   = note: expected struct `FieldReference<Root<EncryptedAddress>, _, _, _, _>`
-              found struct `FieldReference<Root<EncryptedAccount>, Encrypted<EqualityTerm>, NoScope, TakesAny, TextPaths>`
+   = note: expected struct `stack_encrypt::FieldReference<Root<EncryptedAddress>, _, _, _, _>`
+              found struct `stack_encrypt::FieldReference<Root<EncryptedAccount>, Encrypted<EqualityTerm>, NoScope, TakesAny, TextPaths>`
 note: method defined here
   --> src/field_reference.rs
    |
@@ -30,7 +30,7 @@ help: the trait `Holds<EncryptedAccount>` is not implemented for `Option<Encrypt
    | impl<R> Holds<R> for Option<R> {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `EncryptedAddress`, found `EncryptedAccount`
-note: required by a bound in `FieldReference::<W, T, C, P, D>::field`
+note: required by a bound in `stack_encrypt::FieldReference::<W, T, C, P, D>::field`
   --> src/field_reference.rs
    |
    |     pub fn field<R, U, C2, Q, E>(

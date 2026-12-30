@@ -16,6 +16,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` has no typed output
    = help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`:
              `DynamicDeclaration` implements `DeclaredOutput<HNil, HNil>`
              `Each<ELEMENT>` implements `DeclaredOutput<HNil, HNil>`
+             `FieldAlone<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `Partition<INNER, PARTITION>` implements `DeclaredOutput<PATH, LABELS>`
              `WithField<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `stack_encrypt::encrypt::Bind<INNER, BIND>` implements `DeclaredOutput<PATH, LABELS>`
@@ -75,6 +76,7 @@ error[E0277]: `Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equali
    = help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`:
              `DynamicDeclaration` implements `DeclaredOutput<HNil, HNil>`
              `Each<ELEMENT>` implements `DeclaredOutput<HNil, HNil>`
+             `FieldAlone<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `Partition<INNER, PARTITION>` implements `DeclaredOutput<PATH, LABELS>`
              `WithField<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `stack_encrypt::encrypt::Bind<INNER, BIND>` implements `DeclaredOutput<PATH, LABELS>`
@@ -130,6 +132,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` has no typed output
    = help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`:
              `DynamicDeclaration` implements `DeclaredOutput<HNil, HNil>`
              `Each<ELEMENT>` implements `DeclaredOutput<HNil, HNil>`
+             `FieldAlone<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `Partition<INNER, PARTITION>` implements `DeclaredOutput<PATH, LABELS>`
              `WithField<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `stack_encrypt::encrypt::Bind<INNER, BIND>` implements `DeclaredOutput<PATH, LABELS>`
@@ -170,6 +173,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` has no typed output
    = help: the following other types implement trait `DeclaredOutput<PATH, LABELS>`:
              `DynamicDeclaration` implements `DeclaredOutput<HNil, HNil>`
              `Each<ELEMENT>` implements `DeclaredOutput<HNil, HNil>`
+             `FieldAlone<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `Partition<INNER, PARTITION>` implements `DeclaredOutput<PATH, LABELS>`
              `WithField<RECORD, FIELD>` implements `DeclaredOutput<HNil, HNil>`
              `stack_encrypt::encrypt::Bind<INNER, BIND>` implements `DeclaredOutput<PATH, LABELS>`

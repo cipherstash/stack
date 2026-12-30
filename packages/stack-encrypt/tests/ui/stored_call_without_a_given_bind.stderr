@@ -12,7 +12,7 @@ help: the trait `TakesBinds<()>` is not implemented for `(UniqueId<u64>, ())`
    | impl TakesBinds<()> for () {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `()`, found `(UniqueId<u64>, ())`
-   = note: required for `StoredDecryptCall<'_, Note, std::string::String, FakeDataKeySource, HNil, (), ()>` to implement `IntoFuture`
+   = note: required for `StoredDecryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, Note, std::string::String, FakeDataKeySource, HNil, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 25 -         .await?;

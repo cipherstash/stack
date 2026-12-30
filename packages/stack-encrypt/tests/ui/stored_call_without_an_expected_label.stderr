@@ -8,19 +8,19 @@ error[E0277]: the call does not expect the label `TenantId<u64>`
    = note: each label that the caller gives at encryption is checked at decryption
    = note: pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row
    = note: the label is stored with the sealed value, so the stored label alone does not say who may read the value
-help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
+help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
   --> src/decrypt/stored_call.rs
    |
-   | / impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
-   | |     for StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+   | / impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
    | | where
-   | |     STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
+   | |     DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
 ...  |
    | |     K: 'a,
    | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
    | |__________________________________________^
    = note: required for `HCons<TenantId<u64>, HNil>` to implement `NothingToExpect`
-   = note: required for `StoredDecryptCall<'_, Note, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), (UniqueId<u64>,)>` to implement `IntoFuture`
+   = note: required for `StoredDecryptCall<'_, stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, Note, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), (UniqueId<u64>,)>` to implement `IntoFuture`
 help: remove the `.await`
    |
 25 -         .await?;

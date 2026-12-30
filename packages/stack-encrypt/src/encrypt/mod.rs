@@ -264,7 +264,11 @@
 //! is derived under the paths and the partitions of the record too. So the
 //! same field in two records has two terms, and a query of the field's
 //! declaration alone is a query of another context. The query of a field
-//! of a record is not built yet.
+//! of a record is the query of its field alone:
+//! [`field_alone(..)`](RecordDeclaration::field_alone), then
+//! `query::<Op>()`. The field reference of a stored record gives the same
+//! query, with
+//! [`FieldReference::query`](crate::output::stored::FieldReference::query).
 //!
 //! ## The match index
 //!
@@ -427,8 +431,8 @@
 //!
 //! A JSON tree has no query of another operator. So `query::<op::Eq>()`,
 //! `query::<op::Matches>()`, and `query::<op::AtPath<op::Matches>>()` do
-//! not compile. The query of a field of a record is not built yet, as for
-//! an index.
+//! not compile. The query of a JSON tree that is a field of a record is
+//! the query of its field alone, as for an index.
 //!
 //! # A record
 //!
@@ -863,7 +867,8 @@ pub use operations::{
     MatchIndex, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
-    record, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField, WithPassthrough,
+    record, FieldAlone, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField,
+    WithPassthrough,
 };
 pub(crate) use stated_plaintext::StatedPlaintext;
 pub use stated_plaintext::Unstated;
@@ -875,7 +880,7 @@ pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Quer
 pub use typed::{
     DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold, FoldedEntries,
     IntoStoredPath, LabelContexts, OutputLabels, PathLabels, RecordContext,
-    RecordDecryptOutputFold, RecordEncryptContext, RecordEncryptOutputFold, RecordOutput,
-    RecordPathLabels, StartsAs, TakesGiven, WithFieldValue,
+    RecordDecryptOutputFold, RecordEncryptContext, RecordEncryptOutputFold, RecordExpected,
+    RecordOutput, RecordPathLabels, StartsAs, TakesGiven, WithFieldValue,
 };
 pub use typed::{NotGiven, TypedEncryptCall};
