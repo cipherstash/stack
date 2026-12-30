@@ -146,6 +146,8 @@ impl Stores {
 struct RecordField {
     /// The name of the field.
     ident: Ident,
+    /// The visibility of the field, and so of its field reference.
+    vis: syn::Visibility,
     /// What the field stores.
     stores: Stores,
 }
@@ -178,6 +180,7 @@ impl RecordField {
         Ok(RecordField {
             stores: Stores::parse(&field.attrs, &ty)?,
             ident,
+            vis: field.vis.clone(),
         })
     }
 
@@ -204,6 +207,12 @@ impl RecordField {
             Some(path) => path.clone(),
             None => LitStr::new(&self.name(), self.ident.span()),
         }
+    }
+
+    /// The name of the field reference of this field: the name of the
+    /// field in capitals, at the span of the name.
+    fn constant(&self) -> Ident {
+        format_ident!("{}", self.name().to_uppercase(), span = self.ident.span())
     }
 
     /// `tokens` with the span of the name of this field on every token.
@@ -293,8 +302,22 @@ pub(crate) struct StoredRecord {
 pub(crate) fn encrypt_target(input: &DeriveInput) -> Result<TokenStream> {
     let record = StoredRecord::parse(input)?;
     let mut code = record.visitor();
-    code.extend(record.output_impl());
-    code.extend(record.declared_impl());
+    // The way back, the declaration of the record, and its field
+    // references each name the segments. So the segments are `const` items
+    // in one block with the three, and a segment that breaks the rule is
+    // one error.
+    let segments = record.segments();
+    let output = record.output_impl();
+    let declared = record.declared_impl();
+    let references = record.field_references();
+    code.extend(quote! {
+        const _: () = {
+            #segments
+            #output
+            #declared
+            #references
+        };
+    });
     Ok(code)
 }
 
@@ -449,6 +472,7 @@ impl StoredRecord {
             first,
         };
         record.check_segments()?;
+        record.check_field_references()?;
         record.check_fields_read()?;
         Ok(record)
     }
@@ -534,6 +558,36 @@ impl StoredRecord {
     fn record_module(&self) -> TokenStream {
         let private = self.private_module();
         quote!(#private::record)
+    }
+
+    /// The refusal of the second of two encrypted fields with one field
+    /// reference.
+    ///
+    /// The field reference is a constant with the name of the field in
+    /// capitals. So `email` and `eMail` would both have `EMAIL`. Such a
+    /// record would not compile. A passthrough field has no field
+    /// reference.
+    fn check_field_references(&self) -> Result<()> {
+        let mut first_with: HashMap<String, &Ident> = HashMap::new();
+        for field in &self.fields {
+            if let Stores::Passthrough(_) = field.stores {
+                continue;
+            }
+            let constant = field.constant().to_string();
+            if let Some(first) = first_with.insert(constant.clone(), &field.ident) {
+                let second = &field.ident;
+                return Err(syn::Error::new(
+                    second.span(),
+                    format!(
+                        "the fields `{first}` and `{second}` have the same field reference, \
+                         `{constant}`. The field reference of an encrypted field is a constant \
+                         with the name of the field in capitals. Give the field `{second}` \
+                         another name"
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The refusal of the second of two encrypted fields with one segment.
@@ -625,11 +679,9 @@ impl StoredRecord {
         record_type: TokenStream,
     ) -> (TokenStream, TokenStream) {
         let items = self.record_module();
-        let private = self.private_module();
-        let declared = quote!(#private::declared);
         let entry = field.name();
-        let (ty, segment) = match &field.stores {
-            Stores::Encrypted { ty, path } => (ty, field.encrypted_segment(path.as_ref())),
+        let ty = match &field.stores {
+            Stores::Encrypted { ty, .. } => ty,
             Stores::Passthrough(ty) => {
                 // The passthrough states the type of the field, so its value
                 // keeps that type: no frame is written or parsed.
@@ -645,6 +697,29 @@ impl StoredRecord {
                 );
             }
         };
+        let (declaration_type, path) = self.encrypted_declaration(field, ty);
+        let span = ty.span();
+        let call = spanned_call(
+            span,
+            quote!(#items::RecordDeclaration::field),
+            quote!(#record, #entry, #path),
+        );
+        (
+            quote!(#items::WithField<#record_type, #declaration_type>),
+            quote! {
+                let #record = #call;
+            },
+        )
+    }
+
+    /// The type and the value of the declaration of the encrypted field
+    /// `field`: the declaration of its stored struct `ty`, with one
+    /// segment. The segment is the `const` item of the field that
+    /// [`segments`](Self::segments) writes.
+    fn encrypted_declaration(&self, field: &RecordField, ty: &Type) -> (TokenStream, TokenStream) {
+        let items = self.record_module();
+        let private = self.private_module();
+        let declared = quote!(#private::declared);
         let plaintext_field = self.plaintext_field(field);
         // The type has the span of the field type too. So a field type that
         // is not a stored struct of its plaintext field is refused there.
@@ -657,10 +732,8 @@ impl StoredRecord {
         // The call has the span of the field type. A field may not fit the
         // record, such as a field that stores the path in a record whose
         // path is not a label. Then the compiler points at the field type.
-        // The call of `segment!` has the span of the segment. So a `path`
-        // attribute that breaks the rule of a segment is refused there.
         let span = ty.span();
-        let segment = respanned(quote!(#declared::segment!(#segment)), segment.span());
+        let segment = self.field_segment(field).to_token_stream();
         let segment = spanned_call(span, self.segment_of(field, ty), segment);
         let indexed = respanned(
             quote!(#items::declaration_of::<#ty, #plaintext_field>()),
@@ -671,17 +744,7 @@ impl StoredRecord {
             quote!(#declared::Declaration::path),
             quote!(#indexed, #segment),
         );
-        let call = spanned_call(
-            span,
-            quote!(#items::RecordDeclaration::field),
-            quote!(#record, #entry, #path),
-        );
-        (
-            quote!(#items::WithField<#record_type, #declaration_type>),
-            quote! {
-                let #record = #call;
-            },
-        )
+        (declaration_type, path)
     }
 
     /// The checks of `field`, each in a `const` item. The plaintext has the
@@ -942,7 +1005,6 @@ impl StoredRecord {
     /// first encrypted field gives the labels of the record.
     fn output_impl(&self) -> TokenStream {
         let private = self.private_module();
-        let declared = quote!(#private::declared);
         let record = self.record_module();
         let names = &self.names;
         let parts = names.ident("parts");
@@ -952,9 +1014,11 @@ impl StoredRecord {
         let error = quote!(#record::TranscodeError);
         let first = self.first_encrypted();
         let first_segment_of = self.segment_of(first, first.stores.ty());
-        let segment = self.context.segment().map(|segment| {
-            quote_spanned!(segment.span()=> #first_segment_of(#declared::segment!(#segment)))
-        });
+        let record_segment = self.record_segment();
+        let segment = self
+            .context
+            .segment()
+            .map(|segment| quote_spanned!(segment.span()=> #first_segment_of(#record_segment)));
 
         let steps = self.fields.iter().enumerate().map(|(index, field)| {
             let local = names.indexed("field", index);
@@ -1002,6 +1066,131 @@ impl StoredRecord {
         }
     }
 
+    /// The type and the value of the record before its fields, as
+    /// `context` declares it: its path, its partition, and its bind. The
+    /// segment of the path has the kind of the segment of the first
+    /// encrypted field: a label when that field stores the path.
+    fn record_before_its_fields(&self, context: &ContextAttributes) -> (TokenStream, TokenStream) {
+        let private = self.private_module();
+        let record = self.record_module();
+        let declared = quote!(#private::declared);
+        let first = self.first_encrypted();
+        let first_type = first.stores.ty();
+        let first_plaintext = self.plaintext_field(first);
+        let segment_type = respanned(
+            quote!(#declared::SegmentOf<#first_type, #first_plaintext>),
+            first_type.span(),
+        );
+        let segment_value = self.segment_of(first, first_type);
+        let path_segment = self.record_segment().to_token_stream();
+        (
+            context.declaration_type(&declared, quote!(#record::Record), &segment_type),
+            context.declaration_value_of(
+                &declared,
+                quote!(#record::record()),
+                &segment_value,
+                Some(&path_segment),
+            ),
+        )
+    }
+
+    /// The name of the `const` item of the segment of the record.
+    fn record_segment(&self) -> Ident {
+        self.names.ident("RECORD_SEGMENT")
+    }
+
+    /// The name of the `const` item of the segment of the encrypted field
+    /// `field`.
+    fn field_segment(&self, field: &RecordField) -> Ident {
+        let index = self
+            .fields
+            .iter()
+            .position(|each| each.ident == field.ident)
+            .unwrap_or_else(|| unreachable!("`field` is a field of this record"));
+        self.names.indexed("SEGMENT", index)
+    }
+
+    /// The segment of the record and of each encrypted field, each in a
+    /// `const` item. The declaration of the record and each field
+    /// reference name the items. So `segment!` refuses a segment that
+    /// breaks the rule once, at the string.
+    fn segments(&self) -> TokenStream {
+        let private = self.private_module();
+        let declared = quote!(#private::declared);
+        let record = self.context.segment_call(&declared).map(|call| {
+            let name = self.record_segment();
+            quote!(const #name: #declared::PathSegment = #call;)
+        });
+        let fields = self.fields.iter().filter_map(|field| {
+            let segment = field.segment()?;
+            let name = self.field_segment(field);
+            let call = respanned(quote!(#declared::segment!(#segment)), segment.span());
+            Some(quote!(const #name: #declared::PathSegment = #call;))
+        });
+        quote! {
+            #record
+            #(#fields)*
+        }
+    }
+
+    /// The field reference of each encrypted field, such as
+    /// `EncryptedUser::EMAIL` for the field `email`. A passthrough field
+    /// has none.
+    ///
+    /// Each is a constant of the struct, with the visibility of the field.
+    /// Its name is the name of the field in capitals.
+    ///
+    /// The record part of each field reference states a `given` value in
+    /// place of each value that the record reads from a field. A field
+    /// alone has no other field to read it from, so the caller gives it.
+    ///
+    /// The declaration of the record adds each field with
+    /// `RecordDeclaration::field`. It has the bounds on the field that
+    /// `field_alone` has. So a field reference builds its field alone with
+    /// no bound, and a field that does not fit its record is one error.
+    /// One `const` item checks the record part of the field references.
+    fn field_references(&self) -> TokenStream {
+        let items = self.record_module();
+        let name = &self.ident;
+        let (record_type, record_value) =
+            self.record_before_its_fields(&self.context.with_fields_read_given());
+        let constants = self.fields.iter().filter_map(|field| {
+            let Stores::Encrypted { ty, .. } = &field.stores else {
+                return None;
+            };
+            let (field_type, field_value) = self.encrypted_declaration(field, ty);
+            let entry = field.name();
+            let vis = &field.vis;
+            let constant = field.constant();
+            let doc = format!(
+                "The field `{entry}` of this record, alone: the first argument of \
+                 `encrypt_with` and `decrypt_with`."
+            );
+            Some(quote! {
+                #[doc = #doc]
+                #vis const #constant: #items::FieldReference<
+                    #items::FieldAlone<#record_type, #field_type>,
+                > = #items::FieldReference::new(#entry, || {
+                    #items::field_alone(#record_value, #field_value)
+                });
+            })
+        });
+        // A program uses the field references that it needs. One that it
+        // does not use is not dead code of the program, so the compiler
+        // does not warn on it.
+        // The check is outside the impl, where `Self` names nothing. So it
+        // names the record in place of each `Self`.
+        let checked = self_named(record_type.clone(), name);
+        quote! {
+            const _: fn() = #items::check_field_alone_record::<#checked>;
+
+            #[allow(dead_code)]
+            impl #name {
+                #(#constants)*
+            }
+        }
+    }
+
     /// The `Declared` impl, and the `const` items beside it that check the
     /// plaintext, each field, and the agreement of the struct with its
     /// declaration.
@@ -1013,20 +1202,7 @@ impl StoredRecord {
         let name = &self.ident;
         let plaintext = &self.plaintext;
 
-        let first = self.first_encrypted();
-        let first_type = first.stores.ty();
-        let first_plaintext = self.plaintext_field(first);
-        let segment_type = respanned(
-            quote!(#declared::SegmentOf<#first_type, #first_plaintext>),
-            first_type.span(),
-        );
-        let segment_value = self.segment_of(first, first_type);
-        let record_type =
-            self.context
-                .declaration_type(&declared, quote!(#record::Record), &segment_type);
-        let record_value =
-            self.context
-                .declaration_value(&declared, quote!(#record::record()), &segment_value);
+        let (record_type, record_value) = self.record_before_its_fields(&self.context);
         let (ty, steps) = self.fields.iter().fold(
             (record_type, Vec::new()),
             |(record_type, mut steps), field| {
@@ -1148,11 +1324,20 @@ mod tests {
                     &text,
                     ":: stack_encrypt :: __private :: record :: segment_of :: < Email , :: \
                      stack_encrypt :: __private :: record :: PlaintextFieldType < User , { :: \
-                     stack_encrypt :: __private :: record :: field_key (\"email\") } > > (:: \
-                     stack_encrypt :: __private :: declared :: segment ! (\"users\"))"
+                     stack_encrypt :: __private :: record :: field_key (\"email\") } > > \
+                     (RECORD_SEGMENT)"
                 ),
                 "the segment of the record should take the role of the first encrypted field: \
                  {text}"
+            );
+            assert!(
+                has(
+                    &text,
+                    "const RECORD_SEGMENT : :: stack_encrypt :: __private :: declared :: \
+                     PathSegment = :: stack_encrypt :: __private :: declared :: segment ! \
+                     (\"users\") ;"
+                ),
+                "the segment of the record should be written once, in a `const` item: {text}"
             );
         }
 
@@ -1160,10 +1345,10 @@ mod tests {
         fn gives_each_encrypted_field_its_own_segment() {
             let text = expand(users());
 
-            for (ty, entry, segment) in [
-                ("Email", "email", "email"),
-                ("Text", "nickname", "nickname"),
-                ("Notes", "note", "user_note"),
+            for (ty, entry, segment, index) in [
+                ("Email", "email", "email", 1),
+                ("Text", "nickname", "nickname", 2),
+                ("Notes", "note", "user_note", 3),
             ] {
                 assert!(
                     has(
@@ -1182,11 +1367,21 @@ mod tests {
                         &text,
                         &format!(
                             "{{ :: stack_encrypt :: __private :: record :: field_key \
-                             (\"{entry}\") }} > > (:: stack_encrypt :: __private :: declared :: \
-                             segment ! (\"{segment}\")))) ;"
+                             (\"{entry}\") }} > > (SEGMENT_{index}))) ;"
                         )
                     ),
                     "the field `{entry}` should have the segment `{segment}`: {text}"
+                );
+                assert!(
+                    has(
+                        &text,
+                        &format!(
+                            "const SEGMENT_{index} : :: stack_encrypt :: __private :: declared :: \
+                             PathSegment = :: stack_encrypt :: __private :: declared :: segment ! \
+                             (\"{segment}\") ;"
+                        )
+                    ),
+                    "the segment `{segment}` should be written once, in a `const` item: {text}"
                 );
             }
         }
@@ -1333,6 +1528,97 @@ mod tests {
         }
     }
 
+    mod given_the_field_references {
+        use super::*;
+
+        #[test]
+        fn writes_one_for_each_encrypted_field_with_its_visibility() {
+            let text = expand(parse_quote! {
+                #[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+                pub struct EncryptedUser {
+                    #[stash(passthrough)]
+                    pub id: u64,
+                    pub email: Email,
+                    note: Notes,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "pub const EMAIL : :: stack_encrypt :: __private :: record :: FieldReference <"
+                ),
+                "the public field `email` should have a public field reference: {text}"
+            );
+            assert!(
+                has(
+                    &text,
+                    "const NOTE : :: stack_encrypt :: __private :: record :: FieldReference <"
+                ) && !has(&text, "pub const NOTE"),
+                "the private field `note` should have a private field reference: {text}"
+            );
+            assert!(
+                !has(&text, "const ID"),
+                "the passthrough field `id` should have no field reference: {text}"
+            );
+        }
+
+        #[test]
+        fn builds_the_field_alone_under_the_record() {
+            let text = expand(users());
+
+            assert!(
+                has(
+                    &text,
+                    ":: stack_encrypt :: __private :: record :: FieldReference :: new (\"email\" , \
+                     || { :: stack_encrypt :: __private :: record :: field_alone (:: \
+                     stack_encrypt :: __private :: declared :: Declaration :: \
+                     partition (:: stack_encrypt :: __private :: declared :: Declaration :: path \
+                     (:: stack_encrypt :: __private :: record :: record () ,"
+                ),
+                "the field reference should build the record, then the field alone: {text}"
+            );
+            assert!(
+                has(
+                    &text,
+                    "const _ : fn () = :: stack_encrypt :: __private :: record :: \
+                     check_field_alone_record :: < :: stack_encrypt :: __private :: declared :: \
+                     Partition <"
+                ),
+                "one item should check the record part of the field references: {text}"
+            );
+            assert!(
+                has(&text, "\"email\" , :: stack_encrypt :: __private :: declared :: Declaration :: path (:: stack_encrypt :: __private :: record :: declaration_of :: < Email ,"),
+                "the field alone should be the declaration of its type: {text}"
+            );
+        }
+
+        #[test]
+        fn gives_each_value_that_the_record_reads_from_a_field() {
+            let text = expand(parse_quote! {
+                #[stash(record = Account, path = "accounts", bind(UniqueId<u64> = field(id)))]
+                pub struct EncryptedAccount {
+                    #[stash(passthrough)]
+                    pub id: u64,
+                    pub email: Email,
+                }
+            });
+            let start = squeezed(&text)
+                .find("constEMAIL")
+                .expect("the derive should write the field reference");
+            let reference = &squeezed(&text)[start..];
+
+            assert!(
+                reference.contains("given::<UniqueId<u64>>()"),
+                "the field reference should take the bind from the caller: {text}"
+            );
+            assert!(
+                !reference.contains("from_field"),
+                "the field reference should read no field: {text}"
+            );
+        }
+    }
+
     mod given_the_segment_of_each_field {
         use super::*;
 
@@ -1431,6 +1717,43 @@ mod tests {
                     "the refusal should name both fields and the segment: {text}"
                 );
             }
+        }
+
+        #[test]
+        fn refuses_two_fields_with_one_field_reference() {
+            let text = refusal(parse_quote! {
+                #[stash(record = User, path = "users")]
+                struct EncryptedUser {
+                    email: Email,
+                    eMail: Email,
+                }
+            });
+
+            assert!(
+                has(
+                    &text,
+                    "the fields `email` and `eMail` have the same field reference, `EMAIL`."
+                ),
+                "the refusal should name both fields and the constant: {text}"
+            );
+        }
+
+        #[test]
+        fn takes_a_passthrough_field_named_like_an_encrypted_field() {
+            let text = expand(parse_quote! {
+                #[stash(record = User, path = "users")]
+                struct EncryptedUser {
+                    email: Email,
+                    #[stash(passthrough)]
+                    eMail: String,
+                }
+            });
+
+            assert_eq!(
+                squeezed(&text).matches("constEMAIL:").count(),
+                1,
+                "only the encrypted field should have a field reference: {text}"
+            );
         }
 
         #[test]

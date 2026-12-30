@@ -9,6 +9,17 @@ error[E0080]: evaluation panicked: a path segment cannot begin or end with white
    |
    = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
+error[E0080]: evaluation panicked: a path segment cannot begin or end with whitespace. A space inside it is allowed, such as `segment!("first name")`
+  --> tests/ui/derive_record_field_path_that_breaks_the_rule.rs:25:20
+   |
+22 | #[derive(EncryptTarget)]
+   |          ------------- in this derive macro expansion
+...
+25 |     #[stash(path = " mail")]
+   |                    ^^^^^^^ evaluation of `EncryptedUser::EMAIL::{closure#0}::SEGMENT` failed here
+   |
+   = note: this error originates in the macro `::stack_encrypt::__private::declared::segment` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
 note: erroneous constant encountered
   --> tests/ui/derive_record_field_path_that_breaks_the_rule.rs:25:20
    |
