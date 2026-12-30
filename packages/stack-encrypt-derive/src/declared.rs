@@ -293,7 +293,11 @@ impl Component {
             (Form::Value, Value::Given) => quote!(#declared::given::<#kind>()),
             (Form::Value, Value::Fixed(literal)) => {
                 let constructor = Self::constructor(kind);
-                quote_spanned!(literal.span()=> #constructor { 0: #literal })
+                // The braces and the field name keep the location of the
+                // literal. They resolve as code of the derive. So Clippy's
+                // `init_numbered_fields` lint does not warn on them.
+                let span = literal.span().resolved_at(Span::call_site());
+                quote_spanned!(span=> #constructor { 0: #literal })
             }
         };
         form.labelled(self.labelled, declared, inner)
@@ -305,6 +309,10 @@ impl Component {
     /// The derive builds the value with the numbered field, as in
     /// `TenantId::<u64> { 0: 7 }`. A type alias of a tuple struct takes
     /// that form. A call such as `Tenant(7)` does not compile for an alias.
+    ///
+    /// Clippy's `init_numbered_fields` lint warns on the form in the code of
+    /// a program. It does not warn on the code of a macro. So `declared`
+    /// resolves the form as code of the derive.
     fn constructor(kind: &TypePath) -> syn::Path {
         let mut path = kind.path.clone();
         for segment in &mut path.segments {

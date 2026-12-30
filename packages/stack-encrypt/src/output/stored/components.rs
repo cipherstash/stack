@@ -491,7 +491,6 @@
 //! {
 //!     type Error = TranscodeError;
 //!
-//!     #[allow(clippy::type_complexity)]
 //!     fn into_output(self) -> Result<Encrypted<T, TermsOf<Email, T>, LABELS>, TranscodeError> {
 //!         let (leaf, path1, terms, labels) = OutputComponents::into_components(StoredStruct::<T>::try_into_components(self)?);
 //!         let ciphertext = Ciphertext::<T, SealedValue>::try_from_leaf(leaf)?;
@@ -505,7 +504,6 @@
 //! //    ciphertext with the index of each term field: `equality()`, for `hm`.
 //! //    `SegmentOf` is a labelled segment, because `path` stores the path.
 //! //    `path` and `partition(..)` on the struct give the rest.
-//! #[allow(clippy::type_complexity, clippy::init_numbered_fields)]
 //! impl Declared<String> for Email {
 //!     type Declaration = Partition<
 //!         encrypt::Path<IndexedOf<Email, String>, SegmentOf<Email, String>>,

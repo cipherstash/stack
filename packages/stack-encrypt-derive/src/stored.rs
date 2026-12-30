@@ -864,7 +864,6 @@ impl Stored {
             {
                 type Error = #error;
 
-                #[allow(clippy::type_complexity)]
                 fn into_output(self) -> ::core::result::Result<#output, #error> {
                     let (#leaf, #path, #terms, #labels) = #private::OutputComponents::into_components(
                         #private::StoredStruct::<#plaintext>::try_into_components(self)?,
@@ -911,12 +910,7 @@ impl Stored {
             );
             let check = quote_spanned!(name.span()=> #declared::check_declared::<#name, #each>);
 
-            // A fixed partition or bind is built with its numbered field,
-            // as in `TenantId::<u64> { 0: 7 }`, so that a type alias of a
-            // kind compiles. The form has the spans of the attribute in the
-            // program. So Clippy's `init_numbered_fields` lint warns on it.
             quote! {
-                #[allow(clippy::type_complexity, clippy::init_numbered_fields)]
                 impl #declared::Declared<#each> for #name {
                     type Declaration = #declaration_type;
 
