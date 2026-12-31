@@ -23,8 +23,9 @@ mod unique_id;
 pub(crate) use unique_id::unique_id_value;
 pub use unique_id::UniqueId;
 
-use crate::ContextPiece;
 use crate::__private::PrivateTrait;
+use crate::context::FieldValues;
+use crate::{ContextPiece, Error};
 
 /// What [`bind`](crate::encrypt::Declaration::bind) takes: a
 /// [`UniqueId`].
@@ -33,6 +34,10 @@ use crate::__private::PrivateTrait;
 /// |---|---|
 /// | A unique ID with a value that is never empty | `UniqueId(42u64)`, `UniqueId(nonempty!("record-7"))` |
 /// | A unique ID that the caller gives at each call | [`given::<UniqueId<u128>>()`](crate::context::given()) |
+/// | A unique ID that a record reads from one of its passthrough fields | [`from_field::<UniqueId<u64>>("id")`](crate::context::from_field()) |
+///
+/// A value read from a field goes on a record only. The caller gives no
+/// value for it, at encryption or at decryption.
 ///
 /// A value with no name does not compile:
 ///
@@ -66,6 +71,16 @@ pub trait IntoBind: PrivateTrait + Sized {
     #[doc(hidden)]
     type Given<Inner>;
 
+    /// Where the value of this bind comes from: [`ReadFromAField`] when a
+    /// record reads it from one of its fields, and [`NotReadFromAField`]
+    /// otherwise. [`PartOf`] says which declarations take each.
+    ///
+    /// [`ReadFromAField`]: crate::context::ReadFromAField
+    /// [`NotReadFromAField`]: crate::context::NotReadFromAField
+    /// [`PartOf`]: crate::context::PartOf
+    #[doc(hidden)]
+    type Source;
+
     /// The given binds of a declaration at decryption. It differs from
     /// [`Given`](Self::Given) for a label: the encrypted value has the
     /// value of a label, so the caller does not give it.
@@ -81,5 +96,17 @@ pub trait IntoBind: PrivateTrait + Sized {
     #[doc(hidden)]
     fn label(&self) -> Option<&'static str> {
         None
+    }
+
+    /// The bind as it is in a context, with the value of a field from
+    /// `fields`. It is `None` when the value is not read from a field.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the value of the field, as
+    /// [`from_field`](crate::context::from_field()) lists them.
+    #[doc(hidden)]
+    fn read_from(&self, _: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        Ok(None)
     }
 }

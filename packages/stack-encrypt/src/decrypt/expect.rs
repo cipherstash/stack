@@ -12,15 +12,22 @@ use crate::IntoContext;
 /// [`DecryptCall::expect`](crate::decrypt::DecryptCall::expect) and
 /// [`TypedDecryptCall::expect`](crate::decrypt::TypedDecryptCall::expect)
 /// take it. A typed call must expect each label that the caller gave at
-/// encryption.
+/// encryption. It must also expect the tenant of a partition that a record
+/// reads from a field.
 ///
 /// | Value | The declaration has |
 /// |---|---|
-/// | A [`TenantId`] | A labelled partition of that type |
-/// | A [`UniqueId`] | A labelled bind of that type |
+/// | A [`TenantId`] | A labelled partition of that type, or a partition of that type that a record reads from a field |
+/// | A [`UniqueId`] | A labelled bind of that type that a record does not read from a field |
 /// | A tuple of two values | Each of the two |
 ///
-/// A value for a partition or a bind that is not a label does not
+/// A record compares a partition read from a field with the tenant in
+/// `expect`, with a label or without one. A record compares a bind read
+/// from a field with nothing that the caller gives. Each record has its
+/// own value. So `expect` takes no value for that bind, labelled or not.
+/// See [`from_field`](crate::context::from_field()).
+///
+/// Any other value for a partition or a bind that is not a label does not
 /// compile. The encrypted value has no label to compare it with:
 ///
 /// ```compile_fail
@@ -273,6 +280,8 @@ mod place {
 /// [`ExpectedAlready`]. No label is. So a call does not compile until it
 /// has [`expect`](crate::decrypt::TypedDecryptCall::expect) for each label
 /// that the caller gave at encryption.
+///
+/// A partition that a record reads from a field needs `expect` too.
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(

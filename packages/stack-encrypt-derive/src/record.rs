@@ -449,7 +449,77 @@ impl StoredRecord {
             first,
         };
         record.check_segments()?;
+        record.check_fields_read()?;
         Ok(record)
+    }
+
+    /// The refusal of a partition or a bind that reads a field the record
+    /// does not have, or a field that is encrypted. A value read from a
+    /// field is part of the key context of every other field, so the field
+    /// is stored in the clear.
+    fn check_fields_read(&self) -> Result<()> {
+        let record = &self.ident;
+        for read in self.context.fields_read() {
+            let (key, name) = (read.key(), read.field);
+            match self.fields.iter().find(|field| &field.ident == name) {
+                None => {
+                    return Err(syn::Error::new_spanned(
+                        name,
+                        format!(
+                            "the {key} reads the field `{name}`, and the stored record `{record}` \
+                             has no field `{name}`. Add the field `{name}` with \
+                             `#[stash(passthrough)]`, or read another field"
+                        ),
+                    ));
+                }
+                Some(RecordField {
+                    stores: Stores::Encrypted { .. },
+                    ..
+                }) => {
+                    return Err(syn::Error::new_spanned(
+                        name,
+                        format!(
+                            "the {key} reads the field `{name}`, and `{name}` is encrypted. A {key} \
+                             reads a passthrough field. Mark the field `{name}` \
+                             `#[stash(passthrough)]`"
+                        ),
+                    ));
+                }
+                Some(RecordField {
+                    stores: Stores::Passthrough(_),
+                    ..
+                }) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// The type check of each partition and bind that reads a field, in a
+    /// `const` item. The field has the type of the value of the kind. The
+    /// check has
+    /// the location of the name in `field(..)`, so the compiler refuses a
+    /// field of another type there.
+    ///
+    /// `Self` names nothing in a `const` item. So each `Self` of the kind
+    /// names the stored record, as in the type of a field.
+    fn field_read_checks(&self) -> TokenStream {
+        let record = self.record_module();
+        self.context
+            .fields_read()
+            .filter_map(|read| {
+                let field = self
+                    .fields
+                    .iter()
+                    .find(|field| &field.ident == read.field)?;
+                let ty = field.stores.ty();
+                let kind = self_named(read.kind().to_token_stream(), &self.ident);
+                let check = respanned(
+                    quote!(#record::check_field_read::<#ty, #kind>),
+                    read.field.span(),
+                );
+                Some(quote!(const _: fn() = #check;))
+            })
+            .collect()
     }
 
     /// The path of the module of the names that the code of a stored
@@ -984,6 +1054,7 @@ impl StoredRecord {
             plaintext.span(),
         );
         let field_checks = self.fields.iter().map(|field| self.field_checks(field));
+        let field_read_checks = self.field_read_checks();
         let check = quote_spanned!(name.span()=> #declared::check_declared::<#name, #plaintext>);
 
         quote! {
@@ -1003,6 +1074,7 @@ impl StoredRecord {
             // struct is built from the typed output of its declaration.
             const _: () = #fields_check;
             #(#field_checks)*
+            #field_read_checks
             const _: fn() = #check;
         }
     }

@@ -220,6 +220,28 @@ pub(crate) fn into_passthrough(encrypted: StackCipherText) -> Result<Passthrough
     }
 }
 
+/// The frame under `passthrough` in `encrypted`, read in place. A record
+/// reads a partition or a bind from a stored passthrough field with it.
+///
+/// # Errors
+///
+/// The reason of the refusal, as for [`into_passthrough`].
+pub(crate) fn passthrough_in(encrypted: &StackCipherText) -> Result<&PassthroughFrame, Reason> {
+    let CipherText::Map(entries) = encrypted else {
+        return Err(Reason::OutputsNotMap);
+    };
+    let mut under_key = entries
+        .iter()
+        .filter(|(key, _)| key == PASSTHROUGH)
+        .map(|(_, node)| node);
+    match (under_key.next(), under_key.next()) {
+        (None, _) => Err(Reason::NoPassthroughNode),
+        (Some(_), Some(_)) => Err(Reason::RepeatedKey),
+        (Some(CipherText::Passthrough(frame)), None) => Ok(frame),
+        (Some(_), None) => Err(Reason::NotPassthrough),
+    }
+}
+
 /// The elements of an encrypted sequence, in order.
 ///
 /// # Errors

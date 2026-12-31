@@ -1,0 +1,33 @@
+error[E0277]: the field is a `u32`, and `UniqueId<u64>` reads a field of the type of its value
+  --> tests/ui/derive_record_field_value_of_another_type.rs:27:73
+   |
+27 | #[stash(record = Account, path = "accounts", bind(UniqueId<u64> = field(id)))]
+   |                                                                         ^^ this field is a `u32`
+   |
+   = help: the trait `ValueOfKind<UniqueId<u64>>` is not implemented for `u32`
+   = note: give the field the type of the value of `UniqueId<u64>`. A field that may be null has no value when it is `None`
+note: required by a bound in `check_field_read`
+  --> src/output/stored/record.rs
+   |
+   | pub fn check_field_read<FIELD, KIND>()
+   |        ---------------- required by a bound in this function
+   | where
+   |     FIELD: ValueOfKind<KIND>,
+   |            ^^^^^^^^^^^^^^^^^ required by this bound in `check_field_read`
+
+error[E0277]: the field is a `Option<u64>`, and `TenantId<u64>` reads a field of the type of its value
+  --> tests/ui/derive_record_field_value_of_another_type.rs:42:72
+   |
+42 | #[stash(record = Note, path = "notes", partition(TenantId<u64> = field(tenant)))]
+   |                                                                        ^^^^^^ this field is a `Option<u64>`
+   |
+   = help: the trait `ValueOfKind<TenantId<u64>>` is not implemented for `Option<u64>`
+   = note: give the field the type of the value of `TenantId<u64>`. A field that may be null has no value when it is `None`
+note: required by a bound in `check_field_read`
+  --> src/output/stored/record.rs
+   |
+   | pub fn check_field_read<FIELD, KIND>()
+   |        ---------------- required by a bound in this function
+   | where
+   |     FIELD: ValueOfKind<KIND>,
+   |            ^^^^^^^^^^^^^^^^^ required by this bound in `check_field_read`

@@ -276,8 +276,13 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// A call takes one value, a tuple of two, or one value in each of
     /// two calls of `expect`.
     ///
-    /// `expect` is optional. A call with no expectation decrypts under
-    /// the labels that the encrypted value has.
+    /// For a label, `expect` is optional. A call with no expectation
+    /// decrypts under the labels that the encrypted value has. A record
+    /// with a partition read from a field needs `expect` with the tenant.
+    /// Without it, the call is refused with
+    /// [`Error::ContextMismatch`](crate::Error::ContextMismatch), before
+    /// any key is requested. See
+    /// [`from_field`](crate::context::from_field()).
     ///
     /// # A record
     ///

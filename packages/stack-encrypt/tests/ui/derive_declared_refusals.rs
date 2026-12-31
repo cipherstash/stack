@@ -26,6 +26,13 @@ struct BindReadFromAField {
     sealed: SealedValue,
 }
 
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = StoredError)]
+#[stash(path = "users", bind(UniqueId<u64> = field("id")))]
+struct BindReadFromAFieldByText {
+    sealed: SealedValue,
+}
+
 const TENANT: u64 = 7;
 
 #[derive(EncryptTarget)]

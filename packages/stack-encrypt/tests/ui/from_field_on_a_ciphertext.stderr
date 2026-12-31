@@ -1,0 +1,118 @@
+error[E0277]: a value read from a field is for the partition or the bind of a record
+  --> tests/ui/from_field_on_a_ciphertext.rs:19:15
+   |
+19 |         .bind(from_field::<UniqueId<u64>>("id"))
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is read from a field, and this declaration has no fields
+   |
+   = help: the trait `PartOf<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` is not implemented for `ReadFromAField`
+   = note: put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>("id"))`
+   = note: a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record
+help: the trait `PartOf<D>` is implemented for `NotReadFromAField`
+  --> src/context/from_field.rs
+   |
+   | impl<D> PartOf<D> for NotReadFromAField {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+...
+   |         B::Source: PartOf<Self>,
+   |                    ^^^^^^^^^^^^ required by this bound in `Declaration::bind`
+
+error[E0277]: `TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, FakeDataKeySource, (), ()>` is not a future
+  --> tests/ui/from_field_on_a_ciphertext.rs:22:10
+   |
+22 |         .await?;
+   |          ^^^^^ `TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, FakeDataKeySource, (), ()>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, FakeDataKeySource, (), ()>`
+   = note: TypedEncryptCall<'_, stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, FakeDataKeySource, (), ()> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedEncryptCall<'_, DECLARATION, K, PARTITIONS, BINDS>`
+  --> src/encrypt/typed/call.rs
+   |
+   | / impl<'a, DECLARATION, K, PARTITIONS, BINDS> IntoFuture
+   | |     for TypedEncryptCall<'a, DECLARATION, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: EncryptOutputFold<HNil, HNil, (PARTITIONS, BINDS)>,
+   | |     DECLARATION::Output: MaybeSend + 'a,
+   | |     K: 'static,
+   | |     Pending<'a, DECLARATION::Output, K>: IntoFuture,
+   | |____________________________________________________^
+help: remove the `.await`
+   |
+22 -         .await?;
+22 +         ?;
+   |
+
+error[E0277]: a value read from a field is for the partition or the bind of a record
+  --> tests/ui/from_field_on_a_ciphertext.rs:33:20
+   |
+33 |         .partition(from_field::<TenantId<u64>>("tenant"))
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is read from a field, and this declaration has no fields
+   |
+   = help: the trait `PartOf<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` is not implemented for `ReadFromAField`
+   = note: put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>("id"))`
+   = note: a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record
+help: the trait `PartOf<D>` is implemented for `NotReadFromAField`
+  --> src/context/from_field.rs
+   |
+   | impl<D> PartOf<D> for NotReadFromAField {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn partition<P>(self, partition: P) -> Partition<Self, P>
+   |        --------- required by a bound in this associated function
+...
+   |         P::Source: PartOf<Self>,
+   |                    ^^^^^^^^^^^^ required by this bound in `Declaration::partition`
+
+error[E0277]: `TypedDecryptCall<'_, Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<TenantId<u64>>>, _, FakeDataKeySource, (), (), HCons<TenantId<u64>, HNil>>` is not a future
+  --> tests/ui/from_field_on_a_ciphertext.rs:35:10
+   |
+35 |         .await?;
+   |          ^^^^^ `TypedDecryptCall<'_, Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<TenantId<u64>>>, _, FakeDataKeySource, (), (), HCons<TenantId<u64>, HNil>>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `TypedDecryptCall<'_, Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<TenantId<u64>>>, _, FakeDataKeySource, (), (), HCons<TenantId<u64>, HNil>>`
+   = note: TypedDecryptCall<'_, Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, FromField<TenantId<u64>>>, _, FakeDataKeySource, (), (), HCons<TenantId<u64>, HNil>> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `TypedDecryptCall<'_, DECLARATION, T, K, (), (), EXPECTED>`
+  --> src/decrypt/typed_call.rs
+   |
+   | / impl<'a, DECLARATION, T, K, EXPECTED> IntoFuture
+   | |     for TypedDecryptCall<'a, DECLARATION, T, K, (), (), EXPECTED>
+   | | where
+   | |     EXPECTED: NothingToExpect,
+...  |
+   | |     K: 'a,
+   | |     Pending<'a, T, K>: IntoFuture,
+   | |__________________________________^
+help: remove the `.await`
+   |
+35 -         .await?;
+35 +         ?;
+   |
+
+error[E0277]: a value read from a field is for the partition or the bind of a record
+  --> tests/ui/from_field_on_a_ciphertext.rs:44:19
+   |
+44 |             .bind(from_field::<UniqueId<u64>>("id")),
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this value is read from a field, and this declaration has no fields
+   |
+   = help: the trait `PartOf<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` is not implemented for `ReadFromAField`
+   = note: put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>("id"))`
+   = note: a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record
+help: the trait `PartOf<D>` is implemented for `NotReadFromAField`
+  --> src/context/from_field.rs
+   |
+   | impl<D> PartOf<D> for NotReadFromAField {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
+  --> src/encrypt/traits/declaration.rs
+   |
+   |     fn bind<B>(self, bind: B) -> Bind<Self, B>
+   |        ---- required by a bound in this associated function
+...
+   |         B::Source: PartOf<Self>,
+   |                    ^^^^^^^^^^^^ required by this bound in `Declaration::bind`

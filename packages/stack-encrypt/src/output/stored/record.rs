@@ -24,7 +24,7 @@ use recipher_aead::plaintext::Sink as _;
 use recipher_aead::{Decrypt, Encrypt, FieldOf};
 
 use super::{DeclaredComponents, IndexedOf, SegmentOf, StoredStruct, TermsOf, TranscodeError};
-use crate::context::PathSegment;
+use crate::context::{PathSegment, TenantId, UniqueId};
 use crate::encrypt::{IntoStoredPath, PathLabels};
 use crate::output::{Encrypted, HNil, Map, Path, UnderContext, Visitor};
 use crate::SealedValue;
@@ -243,6 +243,33 @@ impl<VALUE> PassthroughOf<VALUE> for VALUE {}
 pub fn check_passthrough<FIELD, VALUE>()
 where
     FIELD: PassthroughOf<VALUE>,
+{
+}
+
+/// The type of a field that a partition or a bind of the kind `KIND` reads:
+/// the type of the value of the kind. `u64` is the value of
+/// `UniqueId<u64>`.
+///
+/// The trait carries the message for a field of another type, such as a
+/// `u32` field for a `UniqueId<u64>`. A plain type check gave "mismatched
+/// types", and a help that puts `.expect(..)` on the derive for a field
+/// that may be null.
+#[diagnostic::on_unimplemented(
+    message = "the field is a `{Self}`, and `{KIND}` reads a field of the type of its value",
+    label = "this field is a `{Self}`",
+    note = "give the field the type of the value of `{KIND}`. A field that may be null has no value when it is `None`"
+)]
+pub trait ValueOfKind<KIND> {}
+
+impl<VALUE> ValueOfKind<TenantId<VALUE>> for VALUE {}
+
+impl<VALUE> ValueOfKind<UniqueId<VALUE>> for VALUE {}
+
+/// Compiles when `FIELD` is the type of the value of a partition or a bind
+/// of the kind `KIND`.
+pub fn check_field_read<FIELD, KIND>()
+where
+    FIELD: ValueOfKind<KIND>,
 {
 }
 

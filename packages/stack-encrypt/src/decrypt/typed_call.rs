@@ -28,13 +28,16 @@ use crate::Pending;
 /// the output has it.
 ///
 /// `EXPECTED` is the list of the labels that the call must still expect.
-/// It starts with each label that the caller gave at encryption, as
+/// It starts with each label that the caller gave at encryption, and the
+/// tenant of a partition read from a field, as
 /// [`DecryptOutputFold::Expected`] says. For the declaration
 /// `ciphertext().of::<String>().path(segment!("users")).partition(label(given::<TenantId<u64>>()))`,
 /// it starts as `HList![TenantId<u64>]`. Each [`expect`](Self::expect)
 /// takes the labels of its value out. The call can be awaited only when
-/// the list is empty. For a call that awaits too soon, the compiler says
-/// only that the call is not a future. The error of
+/// the list is empty.
+///
+/// For a call that awaits too soon, the compiler says only that the call
+/// is not a future. The error of
 /// [`pending`](Self::pending) names a label that the call must expect.
 ///
 /// The call is a type of its own, beside `DecryptCall`, because it opens

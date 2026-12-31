@@ -56,7 +56,7 @@ pub use crate::SealedValue;
 /// have the names of other items of this module, such as `Path`. So they
 /// have a module of their own.
 pub mod declared {
-    pub use crate::context::{given, label, Given, Labelled};
+    pub use crate::context::{from_field, given, label, FromField, Given, Labelled};
     pub use crate::encrypt::{Bind, Declaration, Partition, Path};
     pub use crate::output::stored::{
         check_declared, Declared, DeclaredComponents, IndexedOf, SegmentOf,
@@ -76,9 +76,9 @@ pub mod record {
     };
     pub use crate::output;
     pub use crate::output::stored::record::{
-        check_passthrough, check_plaintext_field, check_record_fields, check_stored_field,
-        declaration_of, segment_of, takes_field_name, FieldOutputOf, PassthroughVisitor,
-        PlaintextFieldType, RecordParts,
+        check_field_read, check_passthrough, check_plaintext_field, check_record_fields,
+        check_stored_field, declaration_of, segment_of, takes_field_name, FieldOutputOf,
+        PassthroughVisitor, PlaintextFieldType, RecordParts,
     };
     pub use crate::output::stored::{DeclaredOutputOf, TranscodeError};
     pub use crate::output::{Entry, EntryVisitor, HCons, HNil, MapReader, Reader, SequenceReader};

@@ -185,6 +185,9 @@ help: the following other types implement trait `stack_encrypt::encrypt::record:
    |
    | impl<V> InTheDeclaration for Labelled<V> where V: InTheDeclaration {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Labelled<V>`
+...
+   | impl<K> InTheDeclaration for FromField<K> {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `FromField<K>`
    = note: required for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Given<TenantId<u64>>>` to implement `FieldDeclaration<NotALabel>`
    = note: 1 redundant requirement hidden
    = note: required for `Each<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Given<TenantId<u64>>>>` to implement `FieldDeclaration<NotALabel>`

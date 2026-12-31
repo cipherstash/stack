@@ -35,6 +35,7 @@
 pub mod bind;
 pub mod descriptor;
 pub mod display;
+mod from_field;
 mod given;
 mod label;
 mod legacy;
@@ -46,6 +47,10 @@ mod path;
 pub mod testing;
 
 pub use bind::{IntoBind, UniqueId};
+pub use from_field::{from_field, FromField};
+pub(crate) use from_field::{FieldValue, FieldValues};
+#[doc(hidden)]
+pub use from_field::{NotReadFromAField, PartOf, ReadFromAField};
 pub use given::{
     given, AtMostFour, Given, GivenComponents, GivenValues, NothingGiven, TakesBinds,
     TakesPartitions,

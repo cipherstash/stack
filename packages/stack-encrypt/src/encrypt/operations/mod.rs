@@ -52,6 +52,7 @@ pub use order::{ope, ore, ore_block, OrderIndex, OrderValue};
 pub(crate) use order::{order_value_types, OrderScheme, OrderStaged};
 #[doc(hidden)]
 pub use order::{OrderValueOf, QueryValueOf};
+pub(crate) use passthrough::value_in_frame;
 pub use passthrough::{passthrough, Passthrough};
 pub use query::IndexQuery;
 pub(crate) use query::{PreparesQuery, QueryOf, QueryStaged};

@@ -876,6 +876,6 @@ pub use typed::{
     DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold, FoldedEntries,
     IntoStoredPath, LabelContexts, OutputLabels, PathLabels, RecordContext,
     RecordDecryptOutputFold, RecordEncryptContext, RecordEncryptOutputFold, RecordOutput,
-    RecordPathLabels, StartsAs, TakesGiven,
+    RecordPathLabels, StartsAs, TakesGiven, WithFieldValue,
 };
 pub use typed::{NotGiven, TypedEncryptCall};

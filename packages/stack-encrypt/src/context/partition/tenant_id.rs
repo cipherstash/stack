@@ -4,7 +4,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::named;
-use crate::context::{Given, IntoPartition, Label, LabelValue, Labelled};
+use crate::context::{Given, IntoPartition, Label, LabelValue, Labelled, NotReadFromAField};
 use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`TenantId`] in a context.
@@ -17,7 +17,6 @@ fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {
 
 /// The value of the [`TenantId`] that `piece` is, or `None` when `piece` is
 /// not the pair that [`named()`] makes.
-#[cfg(feature = "dynamic")]
 pub(crate) fn tenant_id_value<'p, 'a>(piece: &'p ContextPiece<'a>) -> Option<&'p ContextPiece<'a>> {
     named::value_of(TENANT_ID, piece)
 }
@@ -137,6 +136,7 @@ where
     V::Value: IntoContext<'c>,
 {
     type Given<Inner> = Inner;
+    type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
@@ -179,6 +179,7 @@ where
     T: IntoNonEmpty + IntoContext<'static>,
 {
     type Given<Inner> = (TenantId<T>, Inner);
+    type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = (TenantId<T>, Inner);
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {

@@ -29,7 +29,10 @@ impl<K> StackCipher<K> {
     ///
     /// The call returns a [`StoredDecryptCall`]. The returned call takes
     /// [`expect`](StoredDecryptCall::expect) for each label that the caller
-    /// gave at encryption. The returned call also takes
+    /// gave at encryption. It takes `expect` for the tenant of a partition
+    /// that a stored record reads from a field too.
+    ///
+    /// The returned call also takes
     /// [`with_partition`](StoredDecryptCall::with_partition) and
     /// [`with_bind`](StoredDecryptCall::with_bind) for each given value
     /// that is not a label. A call that lacks one does not compile. A
@@ -144,9 +147,10 @@ impl<'k, K> KeysetCipher<'k, K> {
 /// awaited, or made a [`Pending`].
 ///
 /// `EXPECTED` is the list of the labels that the call has not expected.
-/// The list starts with each label that the caller gave at encryption.
-/// Each [`expect`](Self::expect) takes the labels of its value out. The
-/// call can be awaited only when the list is empty.
+/// The list starts with each label that the caller gave at encryption. A
+/// partition that a stored record reads from a field adds its tenant to
+/// the list. Each [`expect`](Self::expect) takes the labels of its value
+/// out. The call can be awaited only when the list is empty.
 ///
 /// `PARTITIONS` and `BINDS` are the given values that are not labels.
 /// Each starts as `()`. [`with_partition`](Self::with_partition) makes

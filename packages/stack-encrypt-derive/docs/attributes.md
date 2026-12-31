@@ -987,6 +987,10 @@ type, such as `TenantId<u64>`:
 | `partition(TenantId<u64> = 7)` | Fixed in the struct. A fixed value is an integer literal, such as `7` or `-1`. For any other value, leave the value out. | `TenantId::<u64> { 0: 7 }` |
 | `partition(label, ..)` | Either of the two above. The value is stored as a label too. | `label(..)` |
 
+A stored record takes one more form, `= field(name)`. See "A bind read
+from a field" under "Stored records". A stored struct refuses it, because
+its plaintext is one value, with no fields.
+
 A kind can be a type alias, such as `partition(Tenant = 7)` with `type
 Tenant = TenantId<u64>;`.
 
@@ -1006,7 +1010,9 @@ sealed under.
 A partition that the caller gives is given to each row. A batch of a
 struct with a bind that the caller gives does not compile: one value would
 bind every row to one ID. So a batch of the `Note` above does not compile.
-The `Memo` below takes a tenant from the caller, and no bind.
+The `Memo` below takes a tenant from the caller, and no bind. A stored
+record that reads its bind from a field takes a batch: see "A bind read
+from a field".
 
 ```rust
 use stack_encrypt::context::TenantId;
@@ -1103,8 +1109,8 @@ The derive refuses these, with a message that says what to write:
 - `partition(..)` or `bind(..)` with no `path`;
 - a fixed value that is not an integer literal, such as text or a
   constant;
-- a value read from a field of the plaintext, `= field(name)`: the derive
-  does not support it;
+- a value read from a field of the plaintext, `= field(name)`: only a
+  stored record reads one;
 - `field = ".."` or `name: Type` in `partition(..)` or `bind(..)`: the
   grammar of the older derive;
 - a kind that is not a type path, and `label` with no kind;
@@ -1198,8 +1204,8 @@ On the struct:
 |---|---|
 | `record = Type` | Required. The plaintext struct that the stored record encrypts, such as `User`. Give it once. |
 | `path = "segment"` | Required. The one segment of the record, such as `users`. |
-| `partition(..)` | The partition of the record, in the forms of a stored struct. |
-| `bind(..)` | The bind of the record, in the forms of a stored struct. |
+| `partition(..)` | The partition of the record, in the forms of a stored struct, or read from a field with `= field(name)`. |
+| `bind(..)` | The bind of the record, in the forms of a stored struct, or read from a field with `= field(name)`. |
 | `crate = "path"` | The path to `stack_encrypt` in the generated code. |
 
 A stored record takes no `error`. Its error is always `TranscodeError`,
@@ -1423,6 +1429,120 @@ Encryption of a batch makes one request to generate the keys. Decryption
 of a batch makes one request to retrieve the keys for each keyset that
 the records were sealed under.
 
+### A bind read from a field
+
+A stored record can read its bind, or its partition, from one of its
+passthrough fields. Each record is then bound to the value of its own
+field, such as its primary key. The caller gives no value.
+
+In this example, each account is bound to its own `id`. The account with
+the `id` 7 has the key context and the AAD of the same record with
+`bind(UniqueId<u64>)` and `.with_bind(UniqueId(7u64))`. A batch of
+accounts binds each one to its own `id`:
+
+```rust
+use stack_encrypt::context::UniqueId;
+use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::output::stored::TranscodeError;
+use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::{Decrypt, Encrypt, SealedValue, StackCipher};
+
+/// An email as a field of a record stores it.
+#[derive(EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct Email {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    sealed: SealedValue,
+    hash: EqualityTerm,
+}
+
+impl Email {
+    /// The version of each stored email.
+    const VERSION: u8 = 1;
+}
+
+#[derive(Debug, PartialEq, Encrypt, Decrypt, zeroize::Zeroize)]
+struct Account {
+    id: u64,
+    email: String,
+}
+
+/// An account, bound to its own `id`. The `id` is stored in the clear.
+#[derive(EncryptTarget)]
+#[stash(record = Account, path = "accounts", bind(UniqueId<u64> = field(id)))]
+struct EncryptedAccount {
+    #[stash(passthrough)]
+    id: u64,
+    email: Email,
+}
+
+# tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+// `with_detected_credentials` reads the credentials from the environment,
+// or from the profile that `npx stash auth login` writes.
+# async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+let cipher = StackCipher::with_detected_credentials().await?;
+# drop(cipher); Ok(()) }
+# let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+let ada = Account { id: 7, email: String::from("ada@example.com") };
+let grace = Account { id: 8, email: String::from("grace@example.com") };
+let stored: Vec<EncryptedAccount> = cipher
+    .default_keyset()
+    .encrypt_stored(vec![ada, grace])
+    .await?;
+assert_eq!(stored[1].id, 8, "each account should keep its own id");
+
+let accounts: Vec<Account> = cipher.decrypt_stored(stored).await?;
+assert_eq!(accounts[0].email, "ada@example.com", "the accounts should open in order");
+# Ok::<(), stack_encrypt::Error>(())
+# }).unwrap();
+```
+
+| Written | The value | In the declaration |
+|---|---|---|
+| `bind(UniqueId<u64> = field(id))` | The passthrough field `id` of each record. | `from_field::<UniqueId<u64>>("id")` |
+| `partition(TenantId<u64> = field(tenant))` | The passthrough field `tenant` of each record. | `from_field::<TenantId<u64>>("tenant")` |
+| `bind(label, UniqueId<u64> = field(id))` | The same, stored as a label beside each encrypted field too. | `label(from_field::<UniqueId<u64>>("id"))` |
+
+Encryption reads the value from the plaintext. Decryption reads it from
+the passthrough field of the stored record, before any key request.
+
+- A call that reads its bind from a field takes no `with_bind(..)`, at
+  encryption or at decryption. Each record has its own value.
+- A decrypt call takes no `expect(..)` for that bind. With `label`, the
+  record compares the label of each field with the passthrough field. A
+  label that differs is refused with `Error::ContextMismatch`, before any
+  key request.
+- A partition read from a field takes `expect(..)` at decryption, such as
+  `expect(TenantId(42u64))`. A record of another tenant is refused before
+  any key request. A call with no `expect(..)` does not compile.
+
+The source field is stored in the clear, as each passthrough field is.
+Nothing authenticates it. But its value is in the key context of each
+encrypted field, so:
+
+- an encrypted field moved to a record with another `id` does not open;
+- a changed `id`, or two `id`s that change places, stop the encrypted
+  fields from opening;
+- a whole record copied over another record opens as the record that it
+  copies, with its own `id`;
+- two records with one `id` have one key context. Read the bind from a
+  unique field, such as the primary key.
+
+The derive refuses these when the code compiles:
+
+- a name that the record has no field of;
+- an encrypted field: the source is a passthrough field;
+- a field whose type is not the type of the value of the kind, such as a
+  `u32` field for a `UniqueId<u64>`. A field that may be null, such as an
+  `Option<u64>`, is refused too: a `None` has no ID;
+- `field(..)` with anything but the name of one field, such as
+  `field("id")`.
+
+On a stored record, the refusal of a fixed value that is not an integer
+names `= field(name)` too. So does the refusal of the grammar of the older
+derive.
+
 ### What a stored record checks
 
 When the program compiles:
@@ -1449,6 +1569,8 @@ When the program compiles:
 - A field with no `path` attribute, whose type states a path of another
   text than the name of the field, does not compile.
 - A field type with a partition or a bind of its own does not compile.
+- A partition or a bind read from a field reads a passthrough field of
+  the record, of the type of the value of its kind.
 - Each encrypted field stores the path, or none does.
 - `plaintext = User` on a stored struct does not compile when `User` is a
   struct. The message says that `User` is not the Rust type of a kind. A
@@ -1457,6 +1579,7 @@ When the program compiles:
 When the code runs, before any key request:
 
 - a label that differs from the value in `expect`;
+- a label of a bind read from a field that differs from the field;
 - a field whose labels differ from the labels of the first encrypted
   field;
 - a field in the place of another, when its stored struct stores the

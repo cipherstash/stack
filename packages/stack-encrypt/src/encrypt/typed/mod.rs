@@ -18,7 +18,9 @@ mod record;
 mod sequence;
 
 pub use call::{NotGiven, StartsAs, TypedEncryptCall};
-pub use parts::{IntoStoredPath, LabelContexts, OutputLabels, PathLabels, TakesGiven};
+pub use parts::{
+    IntoStoredPath, LabelContexts, OutputLabels, PathLabels, TakesGiven, WithFieldValue,
+};
 pub use record::{
     FoldedEntries, RecordContext, RecordDecryptOutputFold, RecordEncryptContext,
     RecordEncryptOutputFold, RecordOutput, RecordPathLabels,

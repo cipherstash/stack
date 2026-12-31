@@ -23,14 +23,14 @@ use recipher_aead::{Node, Plaintext};
 
 use super::{
     Concatenated, DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold,
-    IntoStoredPath, LabelContexts, OutputLabels, PathLabels, TakesGiven,
+    IntoStoredPath, LabelContexts, OutputLabels, PathLabels, TakesGiven, WithFieldValue,
 };
 use crate::cipher::CipherRef;
-use crate::context::{IntoBind, IntoPartition, OuterContext};
+use crate::context::{FieldValue, FieldValues, IntoBind, IntoPartition, OuterContext};
 use crate::decrypt::DecryptFold;
 use crate::encrypt::record::{
-    FoldedFields, Record, RecordBase, RecordDecryptFold, RecordEncryptFold, RecordFields,
-    RecordPaths,
+    FieldContext, FoldedFields, Record, RecordBase, RecordDecryptFold, RecordEncryptFold,
+    RecordFields, RecordPaths,
 };
 use crate::encrypt::{Bind, EncryptFold, Partition, Path, WithField};
 use crate::kms::MaybeSend;
@@ -40,6 +40,16 @@ use crate::{Error, KeysetCipher, Pending};
 /// record, and nothing for the field to store. `REST` is the pair of the
 /// lists of the given values that the adapters of the record did not take.
 type ForAField<REST> = EnclosingContext<HNil, HNil, REST>;
+
+/// What a record gives its fields, or the refusal of a value that the
+/// record reads from a field. A record gives the labelled path segments,
+/// the labels that it stores, and the enclosing context of each field.
+type EnclosingOrRefusal<PATH, LABELS, REST> = Result<(PATH, LABELS, ForAField<REST>), Error>;
+
+/// The entries of a record, folded, or the refusal of a value that the
+/// record reads from a field.
+type FoldedEntriesOrRefusal<'a, PATH, LABELS, ENTRIES, SOURCE> =
+    Result<FoldedEntries<'a, PATH, LABELS, ENTRIES, SOURCE>, Error>;
 
 /// The list of entries `ENTRIES`, and then one entry of a value of `VALUE`.
 type WithEntry<ENTRIES, VALUE> = <ENTRIES as Push<Entry<VALUE>>>::Output;
@@ -172,10 +182,18 @@ pub trait RecordEncryptContext<LABELS, GIVEN>: RecordContext<LABELS> {
     /// The labelled path segments and the labels that the record stores.
     /// Then the enclosing context of each field: the context of a field of
     /// this record, with nothing for the field to store.
+    ///
+    /// A partition or a bind read from a field takes its value from
+    /// `fields`, as a given one takes the value that the caller gives.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a value read from a field.
     fn enclosing_of_a_field(
         self,
         enclosing: EnclosingContext<HNil, LABELS, GIVEN>,
-    ) -> (Self::Path, Self::Labels, ForAField<Self::Rest>);
+        fields: &FieldValues<'_>,
+    ) -> EnclosingOrRefusal<Self::Path, Self::Labels, Self::Rest>;
 }
 
 /// The paths of a record go before the paths of each field. The context of
@@ -190,7 +208,8 @@ where
     fn enclosing_of_a_field(
         self,
         enclosing: EnclosingContext<HNil, LABELS, GIVEN>,
-    ) -> (Self::Path, LABELS, EnclosingContext<HNil, HNil, GIVEN>) {
+        _: &FieldValues<'_>,
+    ) -> Result<(Self::Path, LABELS, EnclosingContext<HNil, HNil, GIVEN>), Error> {
         let segments = self.record_segments();
         let EnclosingContext {
             context,
@@ -204,45 +223,84 @@ where
             labels: HNil,
             given,
         };
-        (segments, labels, field)
+        Ok((segments, labels, field))
     }
 }
 
+/// A partition read from a field puts the value of the field in front of
+/// the given partitions. It then takes that value as a given partition
+/// takes its value.
 impl<RECORD, PARTITION, LABELS, PARTITIONS, BINDS> RecordEncryptContext<LABELS, (PARTITIONS, BINDS)>
     for Partition<RECORD, PARTITION>
 where
     Self: RecordBase,
-    PARTITION: IntoPartition + TakesGiven<PARTITIONS>,
+    PARTITION: IntoPartition + WithFieldValue<PARTITIONS>,
+    PARTITION: TakesGiven<PARTITION::Values>,
     PARTITION::Labels: Concat<LABELS>,
-    RECORD: RecordEncryptContext<Concatenated<PARTITION::Labels, LABELS>, (PARTITION::Rest, BINDS)>,
+    RECORD: RecordEncryptContext<
+        Concatenated<PARTITION::Labels, LABELS>,
+        (<PARTITION as TakesGiven<PARTITION::Values>>::Rest, BINDS),
+    >,
 {
     type Rest = RECORD::Rest;
 
     fn enclosing_of_a_field(
         self,
         enclosing: EnclosingContext<HNil, LABELS, (PARTITIONS, BINDS)>,
-    ) -> (Self::Path, Self::Labels, ForAField<RECORD::Rest>) {
+        fields: &FieldValues<'_>,
+    ) -> Result<(Self::Path, Self::Labels, ForAField<RECORD::Rest>), Error> {
         let Partition(record, partition) = self;
-        record.enclosing_of_a_field(enclosing.preceded_by_partition(partition))
+        let EnclosingContext {
+            context,
+            path,
+            labels,
+            given: (partitions, binds),
+        } = enclosing;
+        let enclosing = EnclosingContext {
+            context,
+            path,
+            labels,
+            given: (partition.with_field_value(partitions, fields)?, binds),
+        };
+        record.enclosing_of_a_field(enclosing.preceded_by_partition(partition), fields)
     }
 }
 
+/// A bind read from a field puts the value of the field in front of the
+/// given binds, as a partition does.
 impl<RECORD, BIND, LABELS, PARTITIONS, BINDS> RecordEncryptContext<LABELS, (PARTITIONS, BINDS)>
     for Bind<RECORD, BIND>
 where
     Self: RecordBase,
-    BIND: IntoBind + TakesGiven<BINDS>,
+    BIND: IntoBind + WithFieldValue<BINDS>,
+    BIND: TakesGiven<BIND::Values>,
     BIND::Labels: Concat<LABELS>,
-    RECORD: RecordEncryptContext<Concatenated<BIND::Labels, LABELS>, (PARTITIONS, BIND::Rest)>,
+    RECORD: RecordEncryptContext<
+        Concatenated<BIND::Labels, LABELS>,
+        (PARTITIONS, <BIND as TakesGiven<BIND::Values>>::Rest),
+    >,
 {
     type Rest = RECORD::Rest;
 
     fn enclosing_of_a_field(
         self,
         enclosing: EnclosingContext<HNil, LABELS, (PARTITIONS, BINDS)>,
-    ) -> (Self::Path, Self::Labels, ForAField<RECORD::Rest>) {
+        fields: &FieldValues<'_>,
+    ) -> Result<(Self::Path, Self::Labels, ForAField<RECORD::Rest>), Error> {
         let Bind(record, bind) = self;
-        record.enclosing_of_a_field(enclosing.preceded_by_bind(bind))
+        let EnclosingContext {
+            context,
+            path,
+            labels,
+            given: (partitions, binds),
+        } = enclosing;
+        let enclosing = EnclosingContext {
+            context,
+            path,
+            labels,
+            given: (partitions, bind.with_field_value(binds, fields)?),
+        };
+        record.enclosing_of_a_field(enclosing.preceded_by_bind(bind), fields)
     }
 }
 
@@ -363,13 +421,21 @@ where
 /// implements this trait, and only this crate calls its method.
 pub trait RecordEncryptOutputFold<GIVEN>: RecordEncryptFold + RecordOutput {
     /// Fold each field, in the order of the declaration, and return what
-    /// the record stores with the entries.
+    /// the record stores with the entries. `fields` has the staged value of
+    /// each field after this record, for a partition or a bind that is
+    /// read from a field.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of a value read from a field, before any field is
+    /// folded.
     fn fold_encrypt_entries<'a, SOURCE>(
         self,
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, SOURCE>,
         enclosing: EnclosingContext<HNil, HNil, GIVEN>,
-    ) -> FoldedEntries<'a, Self::Path, Self::Labels, Self::Entries, SOURCE>
+        fields: FieldValues<'_>,
+    ) -> FoldedEntriesOrRefusal<'a, Self::Path, Self::Labels, Self::Entries, SOURCE>
     where
         SOURCE: 'static;
 }
@@ -385,24 +451,25 @@ where
         (): (),
         cipher: &'a KeysetCipher<'_, SOURCE>,
         enclosing: EnclosingContext<HNil, HNil, GIVEN>,
-    ) -> FoldedEntries<'a, Self::Path, Self::Labels, HNil, SOURCE>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedEntries<'a, Self::Path, Self::Labels, HNil, SOURCE>, Error>
     where
         SOURCE: 'static,
     {
-        let (path, labels, enclosing) = self.enclosing_of_a_field(enclosing);
-        FoldedEntries {
+        let (path, labels, enclosing) = self.enclosing_of_a_field(enclosing, &fields)?;
+        Ok(FoldedEntries {
             path,
             labels,
             enclosing,
             pending: Pending::ready(cipher, Ok(HNil)),
-        }
+        })
     }
 }
 
 impl<RECORD, FIELD, GIVEN> RecordEncryptOutputFold<GIVEN> for WithField<RECORD, FIELD>
 where
     RECORD: RecordEncryptOutputFold<GIVEN>,
-    FIELD: EncryptOutputFold<HNil, HNil, ((), ())>,
+    FIELD: EncryptOutputFold<HNil, HNil, ((), ())> + FieldContext,
     FIELD::Output: MaybeSend + 'static,
     RECORD::Entries: Push<Entry<FIELD::Output>> + 'static,
     WithEntry<RECORD::Entries, FIELD::Output>: 'static,
@@ -412,15 +479,17 @@ where
         staged: Self::Staged,
         cipher: &'a KeysetCipher<'_, SOURCE>,
         enclosing: EnclosingContext<HNil, HNil, GIVEN>,
-    ) -> FoldedEntries<'a, RECORD::Path, RECORD::Labels, Self::Entries, SOURCE>
+        fields: FieldValues<'_>,
+    ) -> Result<FoldedEntries<'a, RECORD::Path, RECORD::Labels, Self::Entries, SOURCE>, Error>
     where
         SOURCE: 'static,
     {
         let WithField(record, name, field) = self;
         let (before, staged) = staged;
-        let folded = record.fold_encrypt_entries(before, cipher, enclosing);
+        let fields = fields.with_field(name, FieldValue::staged(FIELD::PASSTHROUGH, &staged));
+        let folded = record.fold_encrypt_entries(before, cipher, enclosing, fields)?;
         let value = field.fold_encrypt_output(staged, cipher, folded.enclosing.clone());
-        folded.with_entry(name, value)
+        Ok(folded.with_entry(name, value))
     }
 }
 
@@ -454,12 +523,14 @@ where
         K: 'static,
         Self::Output: MaybeSend + 'a,
     {
-        match self.declared().check_fields() {
-            Ok(()) => self
-                .fold_encrypt_entries(staged, cipher, enclosing)
-                .into_output(),
-            Err(refused) => Pending::failed(cipher, refused.into()),
-        }
+        self.declared()
+            .check_fields()
+            .map_err(Error::from)
+            .and_then(|()| {
+                self.fold_encrypt_entries(staged, cipher, enclosing, FieldValues::none())
+            })
+            .map(FoldedEntries::into_output)
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }
 
@@ -486,12 +557,15 @@ pub trait RecordDecryptOutputFold: RecordDecryptFold + RecordOutput {
     ///   where the declaration labels no path segment;
     /// - `bad_record` when a label that the declaration names cannot be
     ///   read;
-    /// - an internal error when a component has no value.
+    /// - an internal error when a component has no value;
+    /// - the refusal of a value read from a field. `fields` has the typed
+    ///   output of each field after this record.
     fn fold_decrypt_entries<'a, SOURCE>(
         self,
         entries: Self::Entries,
         cipher: CipherRef<'a, SOURCE>,
         outer: OuterContext,
+        fields: FieldValues<'_>,
     ) -> Result<FoldedFields<'a, Node<Plaintext>, SOURCE>, Error>
     where
         SOURCE: 'a;
@@ -508,10 +582,12 @@ where
         HNil: HNil,
         _: CipherRef<'a, SOURCE>,
         outer: OuterContext,
+        fields: FieldValues<'_>,
     ) -> Result<FoldedFields<'a, Node<Plaintext>, SOURCE>, Error>
     where
         SOURCE: 'a,
     {
+        let outer = self.with_field_values(outer, &fields)?;
         let outer = self.for_a_field(outer).with_stored_labels_read();
         outer.check().map(|()| FoldedFields::empty(outer))
     }
@@ -520,7 +596,8 @@ where
 impl<RECORD, FIELD> RecordDecryptOutputFold for WithField<RECORD, FIELD>
 where
     RECORD: RecordDecryptOutputFold,
-    FIELD: DecryptOutputFold<HNil, HNil>,
+    FIELD: DecryptOutputFold<HNil, HNil> + FieldContext,
+    FIELD::Output: 'static,
     RECORD::Entries: Push<Entry<FIELD::Output>>,
     <RECORD as RecordDecryptOutputFold>::Expected: Concat<FIELD::Expected>,
 {
@@ -531,14 +608,16 @@ where
         entries: Self::Entries,
         cipher: CipherRef<'a, SOURCE>,
         outer: OuterContext,
+        fields: FieldValues<'_>,
     ) -> Result<FoldedFields<'a, Node<Plaintext>, SOURCE>, Error>
     where
         SOURCE: 'a,
     {
         let WithField(record, name, field) = self;
         let (before, entry) = RECORD::Entries::pop(entries);
-        let folded = record.fold_decrypt_entries(before, cipher.clone(), outer)?;
         let (_, value) = entry.into_parts();
+        let fields = fields.with_field(name, FieldValue::output(FIELD::PASSTHROUGH, &value));
+        let folded = record.fold_decrypt_entries(before, cipher.clone(), outer, fields)?;
         let opened = field.fold_decrypt_output(value, cipher, folded.outer.clone());
         Ok(folded.with_field(name, opened))
     }
@@ -580,7 +659,12 @@ where
         }
         let (path, labels, map) = stored.into_parts();
         let outer = outer.inside_stored(path, labels.into_contexts());
-        match self.fold_decrypt_entries(map.into_entries(), cipher.clone(), outer) {
+        match self.fold_decrypt_entries(
+            map.into_entries(),
+            cipher.clone(),
+            outer,
+            FieldValues::none(),
+        ) {
             Ok(folded) => folded.into_opened(cipher),
             Err(refused) => Pending::failed(cipher, refused),
         }

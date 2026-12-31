@@ -4,7 +4,7 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::named;
-use crate::context::{Given, IntoBind, Label, LabelValue, Labelled};
+use crate::context::{Given, IntoBind, Label, LabelValue, Labelled, NotReadFromAField};
 use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`UniqueId`] in a context.
@@ -133,6 +133,7 @@ where
     V::Value: IntoContext<'c>,
 {
     type Given<Inner> = Inner;
+    type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = Inner;
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {
@@ -175,6 +176,7 @@ where
     T: IntoNonEmpty + IntoContext<'static>,
 {
     type Given<Inner> = (UniqueId<T>, Inner);
+    type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = (UniqueId<T>, Inner);
 
     fn into_declared(self) -> Option<ContextPiece<'static>> {

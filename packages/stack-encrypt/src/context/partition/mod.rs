@@ -20,12 +20,12 @@
 
 mod tenant_id;
 
-#[cfg(feature = "dynamic")]
 pub(crate) use tenant_id::tenant_id_value;
 pub use tenant_id::TenantId;
 
-use crate::ContextPiece;
 use crate::__private::PrivateTrait;
+use crate::context::FieldValues;
+use crate::{ContextPiece, Error};
 
 /// What [`partition`](crate::encrypt::Declaration::partition) takes: a
 /// [`TenantId`].
@@ -34,6 +34,10 @@ use crate::__private::PrivateTrait;
 /// |---|---|
 /// | A tenant ID with a value that is never empty | `TenantId(42u64)`, `TenantId(nonempty!("acme"))` |
 /// | A tenant ID that the caller gives at each call | [`given::<TenantId<u64>>()`](crate::context::given()) |
+/// | A tenant ID that a record reads from one of its passthrough fields | [`from_field::<TenantId<u64>>("tenant")`](crate::context::from_field()) |
+///
+/// A value read from a field goes on a record only. At decryption, the
+/// caller expects the tenant with `expect(..)`.
 ///
 /// A value with no name does not compile:
 ///
@@ -67,6 +71,16 @@ pub trait IntoPartition: PrivateTrait + Sized {
     #[doc(hidden)]
     type Given<Inner>;
 
+    /// Where the value of this partition comes from: [`ReadFromAField`] when a
+    /// record reads it from one of its fields, and [`NotReadFromAField`]
+    /// otherwise. [`PartOf`] says which declarations take each.
+    ///
+    /// [`ReadFromAField`]: crate::context::ReadFromAField
+    /// [`NotReadFromAField`]: crate::context::NotReadFromAField
+    /// [`PartOf`]: crate::context::PartOf
+    #[doc(hidden)]
+    type Source;
+
     /// The given partitions of a declaration at decryption. It differs from
     /// [`Given`](Self::Given) for a label: the encrypted value has the
     /// value of a label, so the caller does not give it.
@@ -82,5 +96,17 @@ pub trait IntoPartition: PrivateTrait + Sized {
     #[doc(hidden)]
     fn label(&self) -> Option<&'static str> {
         None
+    }
+
+    /// The partition as it is in a context, with the value of a field from
+    /// `fields`. It is `None` when the value is not read from a field.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the value of the field, as
+    /// [`from_field`](crate::context::from_field()) lists them.
+    #[doc(hidden)]
+    fn read_from(&self, _: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        Ok(None)
     }
 }
