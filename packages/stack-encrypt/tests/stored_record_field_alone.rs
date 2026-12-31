@@ -16,7 +16,7 @@
 //! such a record. Its field reference states that bind as one that the
 //! caller gives.
 //!
-//! The calls that do not compile are in `tests/ui/field_alone_*.rs`.
+//! The calls that do not compile are in `tests/ui/only_*.rs`.
 
 mod common;
 
@@ -966,7 +966,7 @@ mod given_a_field_with_a_labelled_partition_of_its_own {
         let (whole_generated, _) = take_descriptors(&sent);
         let email: Email = record()
             .path(segment!("users"))
-            .field_alone(email_of_the_tenant_7!())
+            .only(email_of_the_tenant_7!())
             .encrypt(String::from("ada@example.com"), &keyset)
             .typed()
             .await
@@ -985,7 +985,7 @@ mod given_a_field_with_a_labelled_partition_of_its_own {
         );
         let opened: String = record()
             .path(segment!("users"))
-            .field_alone(email_of_the_tenant_7!())
+            .only(email_of_the_tenant_7!())
             .decrypt_typed(email, &cipher)
             .await
             .expect("the email alone should open");
@@ -1074,7 +1074,7 @@ mod given_a_label_on_the_record_and_a_label_on_the_field {
     async fn a_value_sealed_alone_opens_in_the_whole_record() {
         let (cipher, sent) = recording_cipher().await;
         let email: EmailAlone = users!()
-            .field_alone(email!())
+            .only(email!())
             .encrypt(String::from("ada@example.com"), &cipher.default_keyset())
             .typed()
             .with_bind(UniqueId(7u64))
@@ -1117,7 +1117,7 @@ mod given_a_label_on_the_record_and_a_label_on_the_field {
             "the record should open the email sealed alone"
         );
         let opened: String = users!()
-            .field_alone(email!())
+            .only(email!())
             .decrypt_typed(alone(whole), &cipher)
             .expect(UniqueId(7u64))
             .await
@@ -1181,7 +1181,7 @@ mod given_the_tree_route {
         let (cipher, sent) = recording_cipher().await;
         let keyset = cipher.default_keyset();
         let email: StackCipherText = users!()
-            .field_alone(email!())
+            .only(email!())
             .encrypt(String::from("ada@example.com"), &keyset)
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(7u64))
@@ -1207,7 +1207,7 @@ mod given_the_tree_route {
             "the record should open the email sealed alone"
         );
         let opened: String = users!()
-            .field_alone(email!())
+            .only(email!())
             .decrypt(email_of(grace(&keyset).await), &cipher)
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(7u64))
@@ -1223,7 +1223,7 @@ mod given_the_tree_route {
     async fn another_bind_does_not_open() {
         let (cipher, sent) = recording_cipher().await;
         let email: StackCipherText = users!()
-            .field_alone(email!())
+            .only(email!())
             .encrypt(String::from("ada@example.com"), &cipher.default_keyset())
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(7u64))
@@ -1232,7 +1232,7 @@ mod given_the_tree_route {
         take_descriptors(&sent);
 
         let refused: Result<String, Error> = users!()
-            .field_alone(email!())
+            .only(email!())
             .decrypt(email, &cipher)
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(8u64))
@@ -1260,7 +1260,7 @@ mod given_a_json_tree {
             record()
                 .path(segment!("customers"))
                 .partition(TenantId(42u64))
-                .field_alone(json_tree().path(segment!("profile")))
+                .only(json_tree().path(segment!("profile")))
         };
     }
 
@@ -1447,7 +1447,7 @@ mod given_a_record_by_hand_that_reads_a_field {
                     accounts
                         .field("id", passthrough().of::<u64>())
                         .field("email", email),
-                    accounts.field_alone(email),
+                    accounts.only(email),
                 )
             }};
         }
@@ -1613,7 +1613,7 @@ mod given_a_record_by_hand_that_reads_a_field {
                     accounts
                         .field("id", passthrough().of::<u64>())
                         .field("email", email),
-                    accounts.field_alone(email),
+                    accounts.only(email),
                 )
             }};
         }
@@ -1806,7 +1806,7 @@ mod given_a_record_by_hand_that_reads_a_field {
                     members
                         .field("tenant", passthrough().of::<u64>())
                         .field("email", email),
-                    members.field_alone(email),
+                    members.only(email),
                 )
             }};
         }
@@ -1976,7 +1976,7 @@ mod given_a_record_by_hand_that_reads_a_field {
                     members
                         .field("tenant", passthrough().of::<u64>())
                         .field("email", email),
-                    members.field_alone(email),
+                    members.only(email),
                 )
             }};
         }

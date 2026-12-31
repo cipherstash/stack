@@ -287,11 +287,11 @@ produces)
 
 **Field alone**:
 One field of a record, encrypted, decrypted, or queried without the other
-fields (`FieldAlone`). It has the context that it has in the whole
+fields (`OnlyField`). It has the context that it has in the whole
 record. So a value sealed alone opens as that field of the whole record,
 and a field of the whole record opens alone.
 
-`record()` and then `field_alone(field)` declares one by hand. The call
+`record()` and then `only(field)` declares one by hand. The call
 comes after the path, the partition, or the bind of the record, and
 before any field. The path of the field is the path that its declaration
 states. The derive of a stored record builds one for each encrypted

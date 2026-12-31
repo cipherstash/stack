@@ -532,9 +532,9 @@ pub trait Declaration: Sized + PrivateTrait {
     /// two terms. The query of a field's declaration alone is a query of
     /// another context. The query of a field of a record is the query of
     /// its field alone:
-    /// [`field_alone(..)`](crate::encrypt::RecordDeclaration::field_alone),
-    /// then `query::<Op>()`. The field reference of a stored record gives
-    /// the same query, with
+    /// [`only(..)`](crate::encrypt::RecordDeclaration::only), then
+    /// `query::<Op>()`. The field reference of a stored record gives the
+    /// same query, with
     /// [`FieldReference::query`](crate::output::stored::FieldReference::query).
     ///
     /// ```

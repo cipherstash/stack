@@ -25,8 +25,8 @@ use recipher_aead::{Decrypt, Encrypt, FieldOf};
 
 use super::{DeclaredComponents, IndexedOf, SegmentOf, StoredStruct, TermsOf, TranscodeError};
 use crate::context::{PathSegment, TenantId, UniqueId};
-use crate::encrypt::record::{LabelsToExpect, RecordOfAFieldAlone};
-use crate::encrypt::{FieldAlone, IntoStoredPath, PathLabels};
+use crate::encrypt::record::{LabelsToExpect, RecordOfAnOnlyField};
+use crate::encrypt::{IntoStoredPath, OnlyField, PathLabels};
 use crate::output::{Encrypted, HNil, Map, Path, UnderContext, Visitor};
 use crate::SealedValue;
 
@@ -225,19 +225,19 @@ where
 /// The declaration of the record adds the same field with
 /// [`RecordDeclaration::field`](crate::encrypt::RecordDeclaration::field).
 /// That method has the bounds on the field that
-/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) has. So
-/// a field that does not fit its record is refused there, once.
-/// [`check_field_alone_record`] checks the record.
-pub fn field_alone<RECORD, FIELD>(record: RECORD, field: FIELD) -> FieldAlone<RECORD, FIELD> {
-    FieldAlone(record, field, LabelsToExpect::none())
+/// [`only`](crate::encrypt::RecordDeclaration::only) has. So a field
+/// that does not fit its record is refused there, once.
+/// [`check_only_field_record`] checks the record.
+pub fn only_field<RECORD, FIELD>(record: RECORD, field: FIELD) -> OnlyField<RECORD, FIELD> {
+    OnlyField(record, field, LabelsToExpect::none())
 }
 
 /// Compiles when `RECORD` has a record of a field alone: a record before
 /// its fields. The derive of a stored record checks the record part of its
 /// field references with it, in one `const` item.
-pub fn check_field_alone_record<RECORD>()
+pub fn check_only_field_record<RECORD>()
 where
-    RECORD: RecordOfAFieldAlone,
+    RECORD: RecordOfAnOnlyField,
 {
 }
 

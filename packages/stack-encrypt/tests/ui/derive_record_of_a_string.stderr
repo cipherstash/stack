@@ -79,9 +79,9 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the following other types implement trait `Decrypts<T>`:
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
-             `FieldAlone<RECORD, FIELD>` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
              `JsonTree` implements `Decrypts<T>`
+             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
              `Partition<A, P>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
@@ -109,12 +109,12 @@ error[E0277]: `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Re
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
 note: required by a bound in `check_declared`
   --> src/output/stored/components.rs

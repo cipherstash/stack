@@ -12,12 +12,12 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<User>`
    = note: 1 redundant requirement hidden
@@ -45,12 +45,12 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u64>>`
    = note: 1 redundant requirement hidden
@@ -78,12 +78,12 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShap
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<OfAnyShape>`
    = note: 1 redundant requirement hidden
@@ -111,12 +111,12 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -141,12 +141,12 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -171,12 +171,12 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `recipher_
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<recipher_aead::Seq<std::array::IntoIter<&str, 1>>>`
    = note: 1 redundant requirement hidden
@@ -204,12 +204,12 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs

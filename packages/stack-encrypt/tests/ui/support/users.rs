@@ -1,4 +1,4 @@
-//! The stored record of the `field_alone_*` cases. It is a user of a
+//! The stored record of the `only_*` cases. It is a user of a
 //! tenant that the caller gives. It has an email, an age, and an ID in the
 //! clear. Each case includes this file with `#[path]`.
 

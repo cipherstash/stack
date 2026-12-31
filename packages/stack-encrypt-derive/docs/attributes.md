@@ -1650,7 +1650,7 @@ differs from the value in `expect(..)` is refused with
 an unlabelled partition of another tenant fails as `Error::Aead`, after
 the key request.
 
-A field alone by hand, `record()..field_alone(..)`, takes the same
+A field alone by hand, `record()..only(..)`, takes the same
 values. Its record can read a partition or a bind from a field, such as
 `bind(from_field::<UniqueId<u64>>("id"))`. The field alone then takes
 that value from the caller. A decryption of the field alone must expect
@@ -1683,7 +1683,7 @@ These are the limits of a field alone:
   stored type.
 - A field with no typed output, such as a JSON tree, has no field
   reference, and `encrypt_with` and `decrypt_with` refuse it. Written by
-  hand, `field_alone(..)` gives its field alone: the tree route seals and
+  hand, `only(..)` gives its field alone: the tree route seals and
   opens it, and `query::<op::Contains>()` gives its query.
 
 ### What a stored record checks

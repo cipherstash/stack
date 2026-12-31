@@ -12,12 +12,12 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Nickname`
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             FieldAlone<RECORD, FIELD>
              IndexQuery<I, Op>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
              MatchIndex
+             MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Nickname>`
    = note: 1 redundant requirement hidden

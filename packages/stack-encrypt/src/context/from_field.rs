@@ -93,7 +93,7 @@ impl<K> PrivateTrait for FromField<K> {}
 ///
 /// # A field alone
 ///
-/// A [field alone](crate::encrypt::RecordDeclaration::field_alone) of the
+/// A [field alone](crate::encrypt::RecordDeclaration::only) of the
 /// record has no other field to read the value from. In the field alone,
 /// the part is [`given::<K>()`](crate::context::given()), and the caller
 /// gives the value at each call. A labelled part is `label(given::<K>())`.
@@ -270,9 +270,8 @@ impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 ///
 /// A field alone is the only field of its record. So it has no other
 /// field to read a value from, and the caller gives the value.
-/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) gives
-/// each partition and bind of the record to this trait, for the source of
-/// its value:
+/// [`only`](crate::encrypt::RecordDeclaration::only) gives each partition
+/// and bind of the record to this trait, for the source of its value:
 ///
 /// | Part of the record | Part of the record of the field alone |
 /// |---|---|
@@ -288,7 +287,7 @@ impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 /// alone has no field for that. So a decryption of the field alone must
 /// expect the label. [`label_to_expect`](Self::label_to_expect) gives its
 /// key, and the field alone refuses a call that does not expect it.
-pub trait ForAFieldAlone<P> {
+pub trait ForAnOnlyField<P> {
     /// The part in the record of the field alone.
     type Part;
 
@@ -301,7 +300,7 @@ pub trait ForAFieldAlone<P> {
 }
 
 /// A value not read from a field is the same part in a field alone.
-impl<P> ForAFieldAlone<P> for NotReadFromAField {
+impl<P> ForAnOnlyField<P> for NotReadFromAField {
     type Part = P;
 
     fn part(part: P) -> P {
@@ -314,7 +313,7 @@ impl<P> ForAFieldAlone<P> for NotReadFromAField {
 }
 
 /// The caller gives a value that the whole record reads from a field.
-impl<K> ForAFieldAlone<FromField<K>> for ReadFromAField
+impl<K> ForAnOnlyField<FromField<K>> for ReadFromAField
 where
     K: IntoContext<'static>,
 {
@@ -335,7 +334,7 @@ where
 ///
 /// The whole record compares the label with its field. The field alone has
 /// no field to compare it with, so a decryption must expect the label.
-impl<K> ForAFieldAlone<Labelled<FromField<K>>> for ReadFromAField
+impl<K> ForAnOnlyField<Labelled<FromField<K>>> for ReadFromAField
 where
     K: IntoContext<'static>,
     Labelled<FromField<K>>: Label,

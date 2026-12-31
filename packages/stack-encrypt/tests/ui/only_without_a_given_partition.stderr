@@ -1,5 +1,5 @@
 error[E0277]: the call lacks a partition of the type `TenantId<u64>`: give it with `.with_partition(..)`
-  --> tests/ui/field_alone_without_a_given_partition.rs:15:10
+  --> tests/ui/only_without_a_given_partition.rs:15:10
    |
 15 |         .await?;
    |          ^^^^^ add `.with_partition(..)` before this
@@ -19,7 +19,7 @@ help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATI
    | |     Pending<'a, STORED, K>: IntoFuture,
    | |_______________________________________^
    = note: required for `(TenantId<u64>, ())` to implement `TakesPartitions<()>`
-   = note: required for `StoredEncryptCall<'_, FieldAlone<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, FakeDataKeySource, (), ()>` to implement `IntoFuture`
+   = note: required for `StoredEncryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, FakeDataKeySource, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 15 -         .await?;
@@ -27,7 +27,7 @@ help: remove the `.await`
    |
 
 error[E0277]: the call does not expect the label `TenantId<u64>`: give the value that you expect with `.expect(..)`
-  --> tests/ui/field_alone_without_a_given_partition.rs:20:75
+  --> tests/ui/only_without_a_given_partition.rs:20:75
    |
 20 |     let _email: String = cipher.decrypt_with(EncryptedUser::EMAIL, email).await?;
    |                                                                           ^^^^^ add `.expect(..)` with the `TenantId<u64>` that you expect
@@ -48,7 +48,7 @@ help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATI
    | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
    | |__________________________________________^
    = note: required for `HCons<TenantId<u64>, HNil>` to implement `NothingToExpect`
-   = note: required for `StoredDecryptCall<'_, FieldAlone<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), ()>` to implement `IntoFuture`
+   = note: required for `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, std::string::String, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 20 -     let _email: String = cipher.decrypt_with(EncryptedUser::EMAIL, email).await?;

@@ -6,7 +6,7 @@ use stack_encrypt::context::{
     from_field, label, Given, Labelled, PathSegment, TenantId, UniqueId,
 };
 use stack_encrypt::encrypt::{
-    ciphertext, passthrough, record, Bind, Ciphertext, Declaration as _, FieldAlone, Partition,
+    ciphertext, passthrough, record, Bind, Ciphertext, Declaration as _, OnlyField, Partition,
     Path, Record, RecordDeclaration as _,
 };
 use stack_encrypt::segment;
@@ -24,27 +24,27 @@ fn main() {
     let _whole = accounts
         .field("id", passthrough().of::<u64>())
         .field("email", email);
-    let _: FieldAlone<Bind<Path<Record, PathSegment>, Given<UniqueId<u64>>>, Email> =
-        accounts.field_alone(email);
+    let _: OnlyField<Bind<Path<Record, PathSegment>, Given<UniqueId<u64>>>, Email> =
+        accounts.only(email);
 
     // A labelled one is a labelled bind that the caller gives.
     let accounts = record()
         .path(segment!("accounts"))
         .bind(label(from_field::<UniqueId<u64>>("id")));
-    let _: FieldAlone<Bind<Path<Record, PathSegment>, Labelled<Given<UniqueId<u64>>>>, Email> =
-        accounts.field_alone(email);
+    let _: OnlyField<Bind<Path<Record, PathSegment>, Labelled<Given<UniqueId<u64>>>>, Email> =
+        accounts.only(email);
 
     // The same for a partition, with a label or not.
     let members = record()
         .path(segment!("members"))
         .partition(from_field::<TenantId<u64>>("tenant"));
-    let _: FieldAlone<Partition<Path<Record, PathSegment>, Given<TenantId<u64>>>, Email> =
-        members.field_alone(email);
+    let _: OnlyField<Partition<Path<Record, PathSegment>, Given<TenantId<u64>>>, Email> =
+        members.only(email);
     let members = record()
         .path(segment!("members"))
         .partition(label(from_field::<TenantId<u64>>("tenant")));
-    let _: FieldAlone<
+    let _: OnlyField<
         Partition<Path<Record, PathSegment>, Labelled<Given<TenantId<u64>>>>,
         Email,
-    > = members.field_alone(email);
+    > = members.only(email);
 }

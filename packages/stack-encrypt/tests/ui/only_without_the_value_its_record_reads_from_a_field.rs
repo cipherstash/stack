@@ -35,7 +35,7 @@ async fn without_the_bind(cipher: &StackCipher<FakeDataKeySource>) -> Result<(),
     let email = record()
         .path(segment!("accounts"))
         .bind(from_field::<UniqueId<u64>>("id"))
-        .field_alone(
+        .only(
             ciphertext()
                 .of::<String>()
                 .index(equality())
@@ -54,7 +54,7 @@ async fn without_the_partition(cipher: &StackCipher<FakeDataKeySource>) -> Resul
     let email = record()
         .path(segment!("members"))
         .partition(label(from_field::<TenantId<u64>>("tenant")))
-        .field_alone(
+        .only(
             ciphertext()
                 .of::<String>()
                 .index(equality())

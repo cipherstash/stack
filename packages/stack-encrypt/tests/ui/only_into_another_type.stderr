@@ -1,5 +1,5 @@
 error[E0277]: `Age` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>`
-  --> tests/ui/field_alone_into_another_type.rs:14:10
+  --> tests/ui/only_into_another_type.rs:14:10
    |
 14 |         .encrypt_with(EncryptedUser::EMAIL, String::from("ada@example.com"))
    |          ^^^^^^^^^^^^ `Age` is not built from this output

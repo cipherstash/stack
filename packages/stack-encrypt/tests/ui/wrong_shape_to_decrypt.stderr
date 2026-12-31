@@ -12,9 +12,9 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `User
    = help: the following other types implement trait `Decrypts<T>`:
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
-             `FieldAlone<RECORD, FIELD>` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
              `JsonTree` implements `Decrypts<T>`
+             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
              `Partition<A, P>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
@@ -45,9 +45,9 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Opti
    = help: the following other types implement trait `Decrypts<T>`:
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
-             `FieldAlone<RECORD, FIELD>` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
              `JsonTree` implements `Decrypts<T>`
+             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
              `Partition<A, P>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
@@ -78,9 +78,9 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Vec<
    = help: the following other types implement trait `Decrypts<T>`:
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
-             `FieldAlone<RECORD, FIELD>` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
              `JsonTree` implements `Decrypts<T>`
+             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
              `Partition<A, P>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
@@ -111,9 +111,9 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = help: the following other types implement trait `Decrypts<T>`:
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
-             `FieldAlone<RECORD, FIELD>` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
              `JsonTree` implements `Decrypts<T>`
+             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
              `Partition<A, P>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`

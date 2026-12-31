@@ -4,7 +4,7 @@
 //! | File | What it has |
 //! |---|---|
 //! | `mod` | [`record()`], and [`RecordDeclaration`]: the calls that add a field |
-//! | `field_alone` | [`FieldAlone`]: one field of a record, alone |
+//! | `only_field` | [`OnlyField`]: one field of a record, alone |
 //! | `field_declaration` | The three traits that say what can be a field: [`FieldDeclaration`], [`TakesThePartition`], and [`TakesTheBind`] |
 //! | `sink` | The sink of the walk of a record |
 //! | `with_field` | [`WithField`]: a record with one more field |
@@ -17,13 +17,13 @@
 //! it, one for each field.
 
 mod declared;
-mod field_alone;
 mod field_declaration;
+mod only_field;
 mod sink;
 mod with_field;
 
-pub use field_alone::FieldAlone;
-pub(crate) use field_alone::LabelsToExpect;
+pub(crate) use only_field::LabelsToExpect;
+pub use only_field::OnlyField;
 
 pub(crate) use declared::DeclaredRecord;
 pub(crate) use field_declaration::{FieldContext, UnderAFieldPath};
@@ -33,7 +33,7 @@ pub use with_field::{WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    AtMostFour, FieldValues, ForAFieldAlone, IntoBind, IntoPartition, IntoPath, Labelled,
+    AtMostFour, FieldValues, ForAnOnlyField, IntoBind, IntoPartition, IntoPath, Labelled,
     OuterContext, PathSegment,
 };
 use crate::encrypt::{
@@ -477,7 +477,7 @@ pub trait RecordDeclaration: TakesAField {
     ///     .field("id", passthrough().of::<u64>())
     ///     .field("email", email);
     /// // The field alone takes the bind from the caller.
-    /// let email_alone = users.field_alone(email);
+    /// let email_alone = users.only(email);
     ///
     /// // The email of the user 7, as the whole record of the user 7 seals it.
     /// let sealed = email_alone
@@ -494,15 +494,15 @@ pub trait RecordDeclaration: TakesAField {
     /// # Ok::<(), stack_encrypt::Error>(())
     /// # }).unwrap();
     /// ```
-    fn field_alone<D>(self, field: D) -> FieldAlone<<Self as RecordOfAFieldAlone>::Record, D>
+    fn only<D>(self, field: D) -> OnlyField<<Self as RecordOfAnOnlyField>::Record, D>
     where
-        Self: RecordOfAFieldAlone,
+        Self: RecordOfAnOnlyField,
         D: FieldDeclaration<Self::PathLabel>
             + TakesThePartition<Self::Partition>
             + TakesTheBind<Self::Bind>,
     {
         let labels = self.labels_to_expect();
-        FieldAlone(self.record_of_a_field_alone(), field, labels)
+        OnlyField(self.record_of_an_only_field(), field, labels)
     }
 }
 
@@ -572,7 +572,7 @@ where
 ///
 /// The record of a field alone is this record with a change to each part
 /// that it reads from a field. The caller gives that part.
-/// [`ForAFieldAlone`] says how. A record that reads no value from a field
+/// [`ForAnOnlyField`] says how. A record that reads no value from a field
 /// is its own record of a field alone.
 ///
 /// A record with a field does not have this trait.
@@ -580,29 +580,29 @@ where
 #[diagnostic::on_unimplemented(
     message = "a field alone is the only field of its record",
     label = "this record has a field already",
-    note = "call `field_alone(..)` after the path, the partition, or the bind of the record, and \
+    note = "call `only(..)` after the path, the partition, or the bind of the record, and \
             before any field"
 )]
-pub trait RecordOfAFieldAlone: RecordBase {
+pub trait RecordOfAnOnlyField: RecordBase {
     /// The record of a field alone.
     type Record;
 
     /// This record as the record of a field alone.
-    fn record_of_a_field_alone(self) -> Self::Record;
+    fn record_of_an_only_field(self) -> Self::Record;
 
     /// The keys of the labels of this record that a decryption of a field
-    /// alone must expect. [`ForAFieldAlone`] gives the key of each part.
+    /// alone must expect. [`ForAnOnlyField`] gives the key of each part.
     fn labels_to_expect(&self) -> LabelsToExpect;
 }
 
 /// The paths of a record are the paths of the record of a field alone.
-impl<A, P> RecordOfAFieldAlone for Path<A, P>
+impl<A, P> RecordOfAnOnlyField for Path<A, P>
 where
     Self: RecordBase,
 {
     type Record = Self;
 
-    fn record_of_a_field_alone(self) -> Self {
+    fn record_of_an_only_field(self) -> Self {
         self
     }
 
@@ -612,18 +612,18 @@ where
     }
 }
 
-impl<A, P> RecordOfAFieldAlone for Partition<A, P>
+impl<A, P> RecordOfAnOnlyField for Partition<A, P>
 where
-    A: RecordOfAFieldAlone,
+    A: RecordOfAnOnlyField,
     P: IntoPartition,
-    P::Source: ForAFieldAlone<P>,
+    P::Source: ForAnOnlyField<P>,
     Self: RecordBase,
 {
-    type Record = Partition<A::Record, <P::Source as ForAFieldAlone<P>>::Part>;
+    type Record = Partition<A::Record, <P::Source as ForAnOnlyField<P>>::Part>;
 
-    fn record_of_a_field_alone(self) -> Self::Record {
+    fn record_of_an_only_field(self) -> Self::Record {
         let Partition(record, partition) = self;
-        Partition(record.record_of_a_field_alone(), P::Source::part(partition))
+        Partition(record.record_of_an_only_field(), P::Source::part(partition))
     }
 
     fn labels_to_expect(&self) -> LabelsToExpect {
@@ -632,18 +632,18 @@ where
     }
 }
 
-impl<A, B> RecordOfAFieldAlone for Bind<A, B>
+impl<A, B> RecordOfAnOnlyField for Bind<A, B>
 where
-    A: RecordOfAFieldAlone,
+    A: RecordOfAnOnlyField,
     B: IntoBind,
-    B::Source: ForAFieldAlone<B>,
+    B::Source: ForAnOnlyField<B>,
     Self: RecordBase,
 {
-    type Record = Bind<A::Record, <B::Source as ForAFieldAlone<B>>::Part>;
+    type Record = Bind<A::Record, <B::Source as ForAnOnlyField<B>>::Part>;
 
-    fn record_of_a_field_alone(self) -> Self::Record {
+    fn record_of_an_only_field(self) -> Self::Record {
         let Bind(record, bind) = self;
-        Bind(record.record_of_a_field_alone(), B::Source::part(bind))
+        Bind(record.record_of_an_only_field(), B::Source::part(bind))
     }
 
     fn labels_to_expect(&self) -> LabelsToExpect {

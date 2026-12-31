@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alone.** The derive of a stored record writes a field reference for
   each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant
   with the name of the field in capitals. It has the visibility of the
-  field. Its type is `output::stored::FieldReference<FieldAlone<..>>`. A passthrough
+  field. Its type is `output::stored::FieldReference<OnlyField<..>>`. A passthrough
   field has none. Part of #2028.
   - `keyset.encrypt_with(EncryptedUser::EMAIL, email)` encrypts the field
     alone, into the type that the `let` names: a stored struct, or an EQL
@@ -34,8 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a ciphertext with no path does not compile.
     `encrypt_stored` and `decrypt_stored` are these calls, with the
     declaration that the stored struct states.
-  - `RecordDeclaration::field_alone(declaration)` declares a field alone
-    by hand, as `encrypt::FieldAlone`. The path of the field is the path
+  - `RecordDeclaration::only(declaration)` declares a field alone
+    by hand, as `encrypt::OnlyField`. The path of the field is the path
     that the declaration states. The field alone is the only field of its
     record: after `field(..)`, it does not compile. The record can read a
     partition or a bind from a field. The field alone then takes that value
@@ -500,7 +500,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A field of a record can have an index. The term of a field of a
     record is derived under the paths and the partitions of the record
     too. The query of a field of a record is the query of its field
-    alone, `field_alone(..).query::<Op>()`, or of its field reference,
+    alone, `only(..).query::<Op>()`, or of its field reference,
     `FieldReference::query`.
   - The view of a call (`Pending::context`) shows the context of a term
     beside the context of the ciphertext that it is stored with.

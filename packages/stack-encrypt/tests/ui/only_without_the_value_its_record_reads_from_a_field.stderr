@@ -1,5 +1,5 @@
 error[E0277]: the call lacks a bind of the type `UniqueId<u64>`: give it with `.with_bind(..)`
-  --> tests/ui/field_alone_without_the_value_its_record_reads_from_a_field.rs:47:10
+  --> tests/ui/only_without_the_value_its_record_reads_from_a_field.rs:47:10
    |
 47 |         .await?;
    |          ^^^^^ add `.with_bind(..)` before this
@@ -19,7 +19,7 @@ help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATI
    | |     Pending<'a, STORED, K>: IntoFuture,
    | |_______________________________________^
    = note: required for `(UniqueId<u64>, ())` to implement `TakesBinds<()>`
-   = note: required for `StoredEncryptCall<'_, FieldAlone<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Given<UniqueId<u64>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, Email, FakeDataKeySource, (), ()>` to implement `IntoFuture`
+   = note: required for `StoredEncryptCall<'_, OnlyField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Given<UniqueId<u64>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, Email, FakeDataKeySource, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 47 -         .await?;
@@ -27,7 +27,7 @@ help: remove the `.await`
    |
 
 error[E0277]: the call lacks a partition of the type `TenantId<u64>`: give it with `.with_partition(..)`
-  --> tests/ui/field_alone_without_the_value_its_record_reads_from_a_field.rs:66:10
+  --> tests/ui/only_without_the_value_its_record_reads_from_a_field.rs:66:10
    |
 66 |         .await?;
    |          ^^^^^ add `.with_partition(..)` before this
@@ -47,7 +47,7 @@ help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATI
    | |     Pending<'a, STORED, K>: IntoFuture,
    | |_______________________________________^
    = note: required for `(TenantId<u64>, ())` to implement `TakesPartitions<()>`
-   = note: required for `StoredEncryptCall<'_, FieldAlone<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, LabelledEmail, FakeDataKeySource, (), ()>` to implement `IntoFuture`
+   = note: required for `StoredEncryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, LabelledEmail, FakeDataKeySource, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 66 -         .await?;

@@ -1,0 +1,31 @@
+error[E0277]: a field alone is the only field of its record
+  --> tests/ui/only_after_a_field.rs:12:10
+   |
+12 |         .only(ciphertext().of::<String>().path(segment!("email")));
+   |          ^^^^ this record has a field already
+   |
+   = help: the trait `RecordOfAnOnlyField` is not implemented for `WithField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, stack_encrypt::encrypt::Passthrough<u64>>`
+   = note: call `only(..)` after the path, the partition, or the bind of the record, and before any field
+help: the following other types implement trait `RecordOfAnOnlyField`
+  --> src/encrypt/record/mod.rs
+   |
+   | / impl<A, P> RecordOfAnOnlyField for Path<A, P>
+   | | where
+   | |     Self: RecordBase,
+   | |_____________________^ `stack_encrypt::encrypt::Path<A, P>`
+...
+   | / impl<A, P> RecordOfAnOnlyField for Partition<A, P>
+   | | where
+   | |     A: RecordOfAnOnlyField,
+   | |     P: IntoPartition,
+   | |     P::Source: ForAnOnlyField<P>,
+   | |     Self: RecordBase,
+   | |_____________________^ `Partition<A, P>`
+...
+   | / impl<A, B> RecordOfAnOnlyField for Bind<A, B>
+   | | where
+   | |     A: RecordOfAnOnlyField,
+   | |     B: IntoBind,
+   | |     B::Source: ForAnOnlyField<B>,
+   | |     Self: RecordBase,
+   | |_____________________^ `stack_encrypt::encrypt::Bind<A, B>`

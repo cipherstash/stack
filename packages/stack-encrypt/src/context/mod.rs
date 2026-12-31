@@ -50,7 +50,7 @@ pub use bind::{IntoBind, UniqueId};
 pub use from_field::{from_field, FromField};
 pub(crate) use from_field::{FieldValue, FieldValues};
 #[doc(hidden)]
-pub use from_field::{ForAFieldAlone, NotReadFromAField, PartOf, ReadFromAField};
+pub use from_field::{ForAnOnlyField, NotReadFromAField, PartOf, ReadFromAField};
 pub(crate) use given::OnceInferred;
 pub use given::{
     given, AtMostFour, BindToGive, Given, GivenComponents, GivenValues, NothingGiven,

@@ -43,8 +43,8 @@ where
 /// the field `email`. The constant has the visibility of the field. A
 /// passthrough field has no constant: it has no context.
 ///
-/// `DECLARATION` is the declaration of the field alone, a
-/// [`FieldAlone`](crate::encrypt::FieldAlone). The field has the context
+/// `DECLARATION` is the declaration of the field alone, an
+/// [`OnlyField`](crate::encrypt::OnlyField). The field has the context
 /// that it has in the whole record. So a value of the field encrypted
 /// alone opens as that field of the whole record, and the other way
 /// around.
