@@ -108,8 +108,8 @@ fn query_term(query: &StackCipherText, key: &str) -> Vec<u8> {
     };
     outputs
         .iter()
-        .find_map(|(key, node)| match (key.as_str(), node) {
-            (name, CipherText::Term(term)) if name == key => Some(term.as_bytes().to_vec()),
+        .find_map(|(name, node)| match node {
+            CipherText::Term(term) if name.as_str() == key => Some(term.as_bytes().to_vec()),
             _ => None,
         })
         .unwrap_or_else(|| panic!("expected a term node under `{key}`, got: {query:?}"))
