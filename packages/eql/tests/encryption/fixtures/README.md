@@ -44,6 +44,11 @@ that breaks rows already stored fails instead of being regenerated away.
 - `tests/scalars_from_typed_output.rs`
   (`opens_the_frozen_active_column_that_the_go_sdk_stored`) builds the
   typed output of each `active` value and opens it with a declaration.
+- `tests/text_search_from_typed_output.rs`
+  (`given_the_frozen_rows_that_the_go_sdk_stored`) builds the typed output
+  of each `name` value, a `TextMatch`, and opens it with a declaration. A
+  declaration seals each plaintext of `name` to the frozen `v`, `i`, and
+  `bf`.
 - `languages/golang/encrypt/eql_v4_test.go` (`TestFrozenV4RowsStillOpen`)
   seals the rows' plaintexts again and requires the same envelopes and
   terms (everything but each `c`), and opens every committed `c`.

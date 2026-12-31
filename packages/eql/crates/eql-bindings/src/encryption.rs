@@ -72,7 +72,7 @@
 //!
 //! | Family | Types | Plaintext |
 //! |---|---|---|
-//! | [`text`](crate::v4::text) | `Text`, `TextEq`, `TextOrdOre`, `TextOrd`, `TextOrdOpe` | `String` |
+//! | [`text`](crate::v4::text) | `Text`, `TextEq`, `TextMatch`, `TextOrdOre`, `TextOrd`, `TextOrdOpe`, `TextSearchOre`, `TextSearch` | `String` |
 //! | [`boolean`](crate::v4::boolean) | `Boolean` | `bool` |
 //! | [`smallint`](crate::v4::smallint) | `Smallint`, `SmallintEq`, `SmallintOrdOre`, `SmallintOrd`, `SmallintOrdOpe` | `i16` |
 //! | [`integer`](crate::v4::integer) | `Integer`, `IntegerEq`, `IntegerOrdOre`, `IntegerOrd`, `IntegerOrdOpe` | `i32` |
@@ -94,6 +94,7 @@
 //! | `c` | [`Ciphertext`] | the sealed value |
 //! | `hm` | [`Hmac256`] | the equality term |
 //! | `ob`, `op` | `OreBlockTerm<T>`, `OpeTerm<T>` | an order term |
+//! | `bf` | [`BloomFilter`] | the match terms under [`EqlMatch`] |
 //! | `l` | [`Labels`](crate::v4::Labels) | every other label |
 //!
 //! The derive writes the rest:
@@ -118,6 +119,9 @@
 //! | `TextEq`, `IntegerEq` | `hm` | `equality()` |
 //! | `TextOrdOre` | `hm`, `ob` | `equality()`, then `ore_block::<String>()` |
 //! | `TextOrd`, `TextOrdOpe` | `hm`, `op` | `equality()`, then `ope::<String>()` |
+//! | `TextMatch` | `bf` | `matching().under::<EqlMatch>()` |
+//! | `TextSearchOre` | `hm`, `ob`, `bf` | `equality()` and `ore_block::<String>()`, then `matching().under::<EqlMatch>()` |
+//! | `TextSearch` | `hm`, `op`, `bf` | `equality()` and `ope::<String>()`, then `matching().under::<EqlMatch>()` |
 //! | `IntegerOrdOre` | `ob` | `ore_block::<i32>()` |
 //! | `IntegerOrd`, `IntegerOrdOpe` | `op` | `ope::<i32>()` |
 //!
@@ -129,11 +133,14 @@
 //! `IntegerEq`, are also built from a declaration of an `Option` of the
 //! plaintext: `of::<Option<i32>>()`. A null has an equality term. With
 //! `transcode`, an order type is built only from a declaration of the
-//! plaintext itself.
+//! plaintext itself. So is a type with a `bf`: a null has no match terms.
 //!
-//! The text types with match terms and the JSON types are not built from a
-//! declaration. The terms of a match index use options that are a value,
-//! not a type. So a visitor cannot check that they are the options of EQL.
+//! The terms of `matching().under::<EqlMatch>()` are
+//! `MatchTerms<EqlMatch>`. Their type names the options of EQL. So the
+//! visitor of a type with a `bf` refuses the terms of `matching()`, or of
+//! a match index under other options, with [`OutputError::TermNotStored`].
+//!
+//! The JSON types are not built from a declaration.
 //!
 //! The example runs as a doctest of `eql-encryption-tests`. That crate has
 //! the key source and the async runtime that the example needs. They are
@@ -317,6 +324,13 @@
 //! A dynamic declaration returns a `DynamicOutput`, of Stack Encrypt's
 //! `dynamic` feature. The visitor of the EQL type reads it with
 //! `Reader::read`, as it reads the output of a static declaration.
+//!
+//! The visitors of `TextMatch`, `TextSearch`, and `TextSearchOre` refuse a
+//! dynamic output. The match terms of a dynamic output are always
+//! `MatchTerms<MatchIndex>`, the type of the terms of `matching()`. The
+//! options of EQL do not change that type. These visitors take only
+//! `MatchTerms<EqlMatch>`. So they refuse the match terms of a dynamic
+//! output with [`OutputError::TermNotStored`] of the kind `match`.
 //!
 //! ## The way back
 //!

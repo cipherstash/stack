@@ -143,7 +143,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `IntoOutput` impls. The struct of each type has
     `#[stash(error = crate::encryption::OutputError)]`, beside the
     attributes of the older target. No field has an attribute of the
-    typed half. The text types with match terms do not get it.
+    typed half.
   - The type of each field says which encrypted component it stores,
     through `stack_encrypt::output::stored::Stores`:
     - `Ciphertext` stores the sealed value in `c`;
@@ -245,6 +245,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `i` of the older target. Each one opens the `c` of the other. A
     declaration opens the `Boolean` values that the Go SDK stored in the
     frozen fixture `stored_v4_rows_v1.json`.
+- **The EQL text types with a match term are built from the typed
+  output of a declaration, and the declaration opens them** (#2196,
+  `stack-encrypt` feature). `TextMatch`, `TextSearch`, and `TextSearchOre`
+  get the typed half of the derives, as the other text types do. Their
+  visitors are `TextMatchVisitor<T>`, `TextSearchVisitor<T>`, and
+  `TextSearchOreVisitor<T>`.
+  - `BloomFilter` stores the match terms of
+    `matching().under::<EqlMatch>()` in `bf`, with each position as a
+    `smallint`. The terms are `MatchTerms<EqlMatch>`, so their type names
+    the options of EQL. The visitor refuses the terms of `matching()`, or
+    of a match index under other options, with
+    `OutputError::TermNotStored`.
+  - The three visitors refuse a dynamic output with the same error. Its
+    match terms are always `MatchTerms<MatchIndex>`, even under the
+    options of EQL.
+  - The declaration of a `TextMatch` has the match index alone.
+    `TextSearch` has `equality()` and `ope::<String>()`, then the match
+    index. `TextSearchOre` has `ore_block::<String>()` in place of
+    `ope::<String>()`.
+  - A null has no match terms. So the three types are built only from a
+    declaration of a `String`, as the older target builds them.
+  - `into_output` refuses a `bf` with a negative position, or with a
+    position outside the filter of 2048 bits. The error is
+    `OutputError::TermNotRead` of the kind `match`.
+  - The new variant `OutputError::TermNotWritten` names a term that does
+    not fit its key. No type of this crate returns it: every position of
+    a filter under `EqlMatch` fits a `smallint`.
+  - A declaration may state only the labelled path of the column. Then,
+    for one keyset, value, and column, each type of the declaration has
+    the `v`, `i`, `bf`, `hm`, and `op` of the older target. Its `ob` has
+    the order of the older `ob`. Each one opens the `c` of the other. Text
+    that cuts no token has the empty `bf` on both routes. A declaration
+    opens the `TextMatch` values of the frozen `name` column of
+    `stored_v4_rows_v1.json`, and seals their plaintexts to the frozen
+    `bf`.
 
 - **A stored `c` may start with `rc:1:`.** A reader takes `rc:1:` or
   `stack-encrypt:1:` before the base64 of the sealed leaf. With the same

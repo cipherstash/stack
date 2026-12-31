@@ -770,8 +770,12 @@ value.
 `eql-codegen` gives each of those types the attribute of the typed half
 of the `stack-encrypt` derives: `#[stash(error = OutputError)]`. The type of
 each field says which encrypted component it stores, such as `Hmac256`
-for the equality term. The derive writes a visitor named for the type, such as
-`TextEqVisitor<T>`, and the impls that use it:
+for the equality term. `BloomFilter` stores the match terms of
+`matching().under::<EqlMatch>()`, in `TextMatch`, `TextSearch`, and
+`TextSearchOre`. The type of those terms names the options of EQL. So the
+visitor refuses the terms of a match index under other options. The
+derive writes a visitor named for the type, such as `TextEqVisitor<T>`,
+and the impls that use it:
 
 - `output.transcode::<TextEq>()` builds the type. It compiles only for an
   output of the plaintext of the type, with its terms in the order of its

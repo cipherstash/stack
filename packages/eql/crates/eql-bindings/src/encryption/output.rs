@@ -17,12 +17,13 @@
 //! | `i` | [`Identifier`] | the path | the first labelled segment is the table, and the second is the column |
 //! | `hm` | [`Hmac256`] | an equality term | the equality term in hex |
 //! | `ob`, `op` | `OreBlockTerm<T>`, `OpeTerm<T>` | an order term | the term as it is, for its own plaintext only |
+//! | `bf` | [`BloomFilter`] | the match terms under [`EqlMatch`] | each position of the filter as a `smallint`, for text only |
 //! | `l` | [`Labels`] | every label | the JSON of each label under its key, such as `"tenant_id":42` |
 //!
 //! The engine implements [`Stores`] for the order terms. This module
 //! implements it for the rest. The encodings of `c` and `hm` are the ones
-//! that the older target writes. [`OutputError`] is the error of each
-//! visitor.
+//! that the older target writes, and so is the encoding of `bf`.
+//! [`OutputError`] is the error of each visitor.
 //!
 //! The older half reads `v` and `l` with `#[stash(default)]`. The typed
 //! half reads no `default` on a type with both halves. So `v` has the
