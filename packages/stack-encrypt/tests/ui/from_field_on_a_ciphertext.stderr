@@ -7,11 +7,6 @@ error[E0277]: a value read from a field is for the partition or the bind of a re
    = help: the trait `PartOf<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` is not implemented for `ReadFromAField`
    = note: put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>("id"))`
    = note: a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record
-help: the trait `PartOf<D>` is implemented for `NotReadFromAField`
-  --> src/context/from_field.rs
-   |
-   | impl<D> PartOf<D> for NotReadFromAField {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |
@@ -55,11 +50,6 @@ error[E0277]: a value read from a field is for the partition or the bind of a re
    = help: the trait `PartOf<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` is not implemented for `ReadFromAField`
    = note: put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>("id"))`
    = note: a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record
-help: the trait `PartOf<D>` is implemented for `NotReadFromAField`
-  --> src/context/from_field.rs
-   |
-   | impl<D> PartOf<D> for NotReadFromAField {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `stack_encrypt::encrypt::Declaration::partition`
   --> src/encrypt/traits/declaration.rs
    |
@@ -103,11 +93,6 @@ error[E0277]: a value read from a field is for the partition or the bind of a re
    = help: the trait `PartOf<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>>` is not implemented for `ReadFromAField`
    = note: put it on the record, before its fields: `record().path(..).bind(from_field::<UniqueId<u64>>("id"))`
    = note: a ciphertext alone has no fields, and a field of a record takes the partition and the bind of its record
-help: the trait `PartOf<D>` is implemented for `NotReadFromAField`
-  --> src/context/from_field.rs
-   |
-   | impl<D> PartOf<D> for NotReadFromAField {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
   --> src/encrypt/traits/declaration.rs
    |

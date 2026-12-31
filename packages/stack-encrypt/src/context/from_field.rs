@@ -233,10 +233,12 @@ where
 
 /// Where the value of a partition or a bind comes from: a field of the
 /// record. [`from_field`] makes such a part.
+#[doc(hidden)]
 pub struct ReadFromAField;
 
 /// Where the value of a partition or a bind comes from: the declaration,
 /// or the caller.
+#[doc(hidden)]
 pub struct NotReadFromAField;
 
 /// A source of the value of a partition or a bind that the declaration `D`
@@ -251,6 +253,7 @@ pub struct NotReadFromAField;
 /// [`IntoPartition::Source`] or the [`IntoBind::Source`] of the part. So
 /// the compiler refuses `from_field` anywhere else, with the text of this
 /// trait.
+#[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "a value read from a field is for the partition or the bind of a record",
     label = "this value is read from a field, and this declaration has no fields",
@@ -287,6 +290,7 @@ impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 /// alone has no field for that. So a decryption of the field alone must
 /// expect the label. [`label_to_expect`](Self::label_to_expect) gives its
 /// key, and the field alone refuses a call that does not expect it.
+#[doc(hidden)]
 pub trait ForAnOnlyField<P> {
     /// The part in the record of the field alone.
     type Part;
