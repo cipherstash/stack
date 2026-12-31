@@ -20,10 +20,9 @@ const WINNER: Record<string, Winner> = {
   'eql install': 'flag',
   // `resolveRepairDatabaseUrl` reads only the flag and DATABASE_URL.
   'eql repair': 'flag',
-  // `resolveDiagnosticDatabaseUrl` with `flagWins: true`.
+  // `resolveDiagnosticDatabaseUrl` skips the config when the flag is given.
   'eql verify': 'flag',
-  // `resolveDiagnosticDatabaseUrl` with `flagWins: false`.
-  'eql preflight': 'config',
+  'eql preflight': 'flag',
   // These five call `loadStashConfig` directly.
   'eql upgrade': 'config',
   'eql status': 'config',
