@@ -23,6 +23,7 @@ mod sink;
 mod with_field;
 
 pub use field_alone::FieldAlone;
+pub(crate) use field_alone::LabelsToExpect;
 
 pub(crate) use declared::DeclaredRecord;
 pub(crate) use field_declaration::{FieldContext, UnderAFieldPath};
@@ -423,14 +424,15 @@ pub trait RecordDeclaration: TakesAField {
     /// read here. Such a record does not compile. Write
     /// [`given`](crate::context::given()) in place of `from_field`, and
     /// give the value at each call.
-    fn field_alone<D>(self, field: D) -> FieldAlone<Self, D>
+    fn field_alone<D>(self, field: D) -> FieldAlone<<Self as RecordOfAFieldAlone>::Record, D>
     where
         Self: RecordOfAFieldAlone,
         D: FieldDeclaration<Self::PathLabel>
             + TakesThePartition<Self::Partition>
             + TakesTheBind<Self::Bind>,
     {
-        FieldAlone(self, field)
+        let labels = self.labels_to_expect();
+        FieldAlone(self.record_of_a_field_alone(), field, labels)
     }
 }
 
@@ -496,11 +498,14 @@ where
     type Bind = Has;
 }
 
-/// The record of a field alone: a record before its fields that reads no
-/// partition and no bind from a field.
+/// A record before its fields. It has a record of a field alone.
 ///
-/// A record with a field does not have this trait. Nor does a record with
-/// a partition or a bind whose source is not [`ForAFieldAlone`].
+/// The record of a field alone is this record with a change to each part
+/// that it reads from a field. The caller gives that part.
+/// [`ForAFieldAlone`] says how. A record that reads no value from a field
+/// is its own record of a field alone.
+///
+/// A record with a field does not have this trait.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "a field alone is the only field of its record",
@@ -508,26 +513,73 @@ where
     note = "call `field_alone(..)` after the path, the partition, or the bind of the record, and \
             before any field"
 )]
-pub trait RecordOfAFieldAlone: RecordBase {}
+pub trait RecordOfAFieldAlone: RecordBase {
+    /// The record of a field alone.
+    type Record;
 
-impl<A, P> RecordOfAFieldAlone for Path<A, P> where Self: RecordBase {}
+    /// This record as the record of a field alone.
+    fn record_of_a_field_alone(self) -> Self::Record;
+
+    /// The keys of the labels of this record that a decryption of a field
+    /// alone must expect. [`ForAFieldAlone`] gives the key of each part.
+    fn labels_to_expect(&self) -> LabelsToExpect;
+}
+
+/// The paths of a record are the paths of the record of a field alone.
+impl<A, P> RecordOfAFieldAlone for Path<A, P>
+where
+    Self: RecordBase,
+{
+    type Record = Self;
+
+    fn record_of_a_field_alone(self) -> Self {
+        self
+    }
+
+    /// A path is not a label that a call expects.
+    fn labels_to_expect(&self) -> LabelsToExpect {
+        LabelsToExpect::none()
+    }
+}
 
 impl<A, P> RecordOfAFieldAlone for Partition<A, P>
 where
     A: RecordOfAFieldAlone,
     P: IntoPartition,
-    P::Source: ForAFieldAlone,
+    P::Source: ForAFieldAlone<P>,
     Self: RecordBase,
 {
+    type Record = Partition<A::Record, <P::Source as ForAFieldAlone<P>>::Part>;
+
+    fn record_of_a_field_alone(self) -> Self::Record {
+        let Partition(record, partition) = self;
+        Partition(record.record_of_a_field_alone(), P::Source::part(partition))
+    }
+
+    fn labels_to_expect(&self) -> LabelsToExpect {
+        let key = P::Source::label_to_expect(&self.1);
+        self.0.labels_to_expect().with_partition(key)
+    }
 }
 
 impl<A, B> RecordOfAFieldAlone for Bind<A, B>
 where
     A: RecordOfAFieldAlone,
     B: IntoBind,
-    B::Source: ForAFieldAlone,
+    B::Source: ForAFieldAlone<B>,
     Self: RecordBase,
 {
+    type Record = Bind<A::Record, <B::Source as ForAFieldAlone<B>>::Part>;
+
+    fn record_of_a_field_alone(self) -> Self::Record {
+        let Bind(record, bind) = self;
+        Bind(record.record_of_a_field_alone(), B::Source::part(bind))
+    }
+
+    fn labels_to_expect(&self) -> LabelsToExpect {
+        let key = B::Source::label_to_expect(&self.1);
+        self.0.labels_to_expect().with_bind(key)
+    }
 }
 
 /// The paths of a record: a [`Record`], or a path over one.

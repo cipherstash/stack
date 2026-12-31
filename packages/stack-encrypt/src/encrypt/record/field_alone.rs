@@ -86,7 +86,65 @@ where
 /// the record, then the labelled path of the field. An EQL type of the
 /// field is built from that output.
 #[derive(Clone, Copy)]
-pub struct FieldAlone<RECORD, FIELD>(pub(crate) RECORD, pub(crate) FIELD);
+pub struct FieldAlone<RECORD, FIELD>(
+    pub(crate) RECORD,
+    pub(crate) FIELD,
+    pub(crate) LabelsToExpect,
+);
+
+/// The keys of the labels of the record of a field alone that a
+/// decryption of the field alone must expect.
+///
+/// The whole record compares a label that it reads from a field, such as
+/// `label(from_field::<TenantId<u64>>("tenant"))`, with that field. The
+/// record of the field alone has `label(given::<TenantId<u64>>())` in its
+/// place, and no field to compare the label with. That record has the type
+/// of a record that states `label(given::<TenantId<u64>>())` itself, so its
+/// type cannot state this rule. A field alone has these keys instead.
+/// Decryption then refuses a call that expects no value for one of them.
+///
+/// A record has at most one partition and at most one bind. So a field
+/// alone has at most two such keys.
+#[derive(Clone, Copy)]
+pub struct LabelsToExpect {
+    /// The key of the label of the partition, when the caller must expect
+    /// it.
+    partition: Option<&'static str>,
+    /// The key of the label of the bind, when the caller must expect it.
+    bind: Option<&'static str>,
+}
+
+impl LabelsToExpect {
+    /// No label to expect.
+    pub(crate) fn none() -> Self {
+        Self {
+            partition: None,
+            bind: None,
+        }
+    }
+
+    /// These keys, with `key` as the key of the label of the partition.
+    pub(crate) fn with_partition(self, key: Option<&'static str>) -> Self {
+        Self {
+            partition: key,
+            ..self
+        }
+    }
+
+    /// These keys, with `key` as the key of the label of the bind.
+    pub(crate) fn with_bind(self, key: Option<&'static str>) -> Self {
+        Self { bind: key, ..self }
+    }
+
+    /// `outer` with each of these keys as the key of a label that the
+    /// caller must expect.
+    fn required_in(self, outer: OuterContext) -> OuterContext {
+        [self.partition, self.bind]
+            .into_iter()
+            .flatten()
+            .fold(outer, OuterContext::with_a_label_to_expect)
+    }
+}
 
 impl<RECORD, FIELD> PrivateTrait for FieldAlone<RECORD, FIELD> {}
 
@@ -95,17 +153,18 @@ where
     RECORD: RecordBase,
 {
     /// The field, and `outer` with what the record adds for it: the
-    /// partition, the bind, and the paths of the record. Encryption and
-    /// decryption both call it, so the two add the same components.
+    /// partition, the bind, and the paths of the record, and the keys of
+    /// the labels that the caller must expect. Encryption and decryption
+    /// both call it, so the two add the same components.
     ///
     /// # Errors
     ///
     /// The refusal that `outer` records, such as a label that differs
     /// from the one that the caller expects.
     fn inside(self, outer: OuterContext) -> Result<(FIELD, OuterContext), Error> {
-        let FieldAlone(record, field) = self;
+        let FieldAlone(record, field, labels) = self;
         outer.check_refusal()?;
-        Ok((field, record.for_a_field(outer)))
+        Ok((field, labels.required_in(record.for_a_field(outer))))
     }
 }
 
@@ -252,7 +311,7 @@ where
         K: 'static,
         Self::Output: MaybeSend + 'a,
     {
-        let FieldAlone(record, field) = self;
+        let FieldAlone(record, field, _) = self;
         match record.enclosing_of_a_field(enclosing, &FieldValues::none()) {
             Ok((segments, labels, enclosing)) => {
                 let enclosing = EnclosingContext {
@@ -349,7 +408,7 @@ where
     type Query = FieldAlone<RECORD::Query, FIELD::Query>;
 
     fn into_query(self) -> Self::Query {
-        let FieldAlone(record, field) = self;
-        FieldAlone(record.into_query(), field.into_query())
+        let FieldAlone(record, field, labels) = self;
+        FieldAlone(record.into_query(), field.into_query(), labels)
     }
 }

@@ -26,7 +26,7 @@ error[E0599]: the method `query` exists for struct `stack_encrypt::output::store
    |
   ::: src/encrypt/record/field_alone.rs
    |
-   | pub struct FieldAlone<RECORD, FIELD>(pub(crate) RECORD, pub(crate) FIELD);
+   | pub struct FieldAlone<RECORD, FIELD>(
    | ------------------------------------ doesn't satisfy `_: Queries<_>`
    |
    = note: the following trait bounds were not satisfied:

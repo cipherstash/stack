@@ -7,7 +7,9 @@ use core::marker::PhantomData;
 use recipher_aead::{Decrypt, OwnedFrame};
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoBind, IntoPartition, Label, LabelValue, Labelled, TenantId, UniqueId};
+use crate::context::{
+    given, Given, IntoBind, IntoPartition, Label, LabelValue, Labelled, TenantId, UniqueId,
+};
 use crate::encrypt::operations::value_in_frame;
 use crate::encrypt::outputs::passthrough_in;
 use crate::encrypt::record::RecordBase;
@@ -247,24 +249,86 @@ impl<D> PartOf<D> for NotReadFromAField {}
 #[diagnostic::do_not_recommend]
 impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 
-/// A source of the value of a partition or a bind of the record of a
-/// field alone.
+/// The partition or the bind `P` in the record of a field alone, by the
+/// source of its value.
 ///
 /// A field alone is the only field of its record. So it has no other
 /// field to read a value from, and the caller gives the value.
-/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) is
-/// bounded by this trait, for the source of each partition and bind of
-/// the record. So the compiler refuses a record that reads one from a
-/// field, with the text of this trait.
-#[diagnostic::on_unimplemented(
-    message = "a field alone has no field to read this value from: the caller gives it",
-    label = "the record of this field alone reads a partition or a bind from a field",
-    note = "write `given` in place of `from_field` in the record, with the same type, such as `given::<UniqueId<u64>>()` for `from_field::<UniqueId<u64>>(\"id\")`",
-    note = "then give the value at each call, with `.with_bind(..)` or `.with_partition(..)`"
-)]
-pub trait ForAFieldAlone {}
+/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) gives
+/// each partition and bind of the record to this trait, for the source of
+/// its value:
+///
+/// | Part of the record | Part of the record of the field alone |
+/// |---|---|
+/// | A value not read from a field | The same part |
+/// | `from_field::<K>(..)` | `given::<K>()` |
+/// | `label(from_field::<K>(..))` | `label(given::<K>())` |
+///
+/// The caller gives the value of a `given` part at each call. So the field
+/// alone has the context of the field of the whole record whose field has
+/// that value.
+pub trait ForAFieldAlone<P> {
+    /// The part in the record of the field alone.
+    type Part;
 
-impl ForAFieldAlone for NotReadFromAField {}
+    /// `part` in the record of the field alone.
+    fn part(part: P) -> Self::Part;
+
+    /// The key of the label of `part` that a decryption of the field alone
+    /// must expect, or `None` when it has none.
+    fn label_to_expect(part: &P) -> Option<&'static str>;
+}
+
+/// A value not read from a field is the same part in a field alone.
+impl<P> ForAFieldAlone<P> for NotReadFromAField {
+    type Part = P;
+
+    fn part(part: P) -> P {
+        part
+    }
+
+    fn label_to_expect(_: &P) -> Option<&'static str> {
+        None
+    }
+}
+
+/// The caller gives a value that the whole record reads from a field.
+impl<K> ForAFieldAlone<FromField<K>> for ReadFromAField
+where
+    K: IntoContext<'static>,
+{
+    type Part = Given<K>;
+
+    fn part(_: FromField<K>) -> Given<K> {
+        given()
+    }
+
+    /// The part is not a label.
+    fn label_to_expect(_: &FromField<K>) -> Option<&'static str> {
+        None
+    }
+}
+
+/// The caller gives a labelled value that the whole record reads from a
+/// field. It is a label in the field alone too.
+///
+/// The whole record compares the label with its field. The field alone has
+/// no field to compare it with, so a decryption must expect the label.
+impl<K> ForAFieldAlone<Labelled<FromField<K>>> for ReadFromAField
+where
+    K: IntoContext<'static>,
+    Labelled<FromField<K>>: Label,
+{
+    type Part = Labelled<Given<K>>;
+
+    fn part(_: Labelled<FromField<K>>) -> Labelled<Given<K>> {
+        Labelled(given())
+    }
+
+    fn label_to_expect(_: &Labelled<FromField<K>>) -> Option<&'static str> {
+        Some(<Labelled<FromField<K>> as Label>::KEY)
+    }
+}
 
 /// A labelled tenant read from a field is a label under `tenant_id`.
 impl<T> Label for Labelled<FromField<TenantId<T>>>

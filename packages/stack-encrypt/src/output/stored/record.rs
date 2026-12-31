@@ -25,7 +25,7 @@ use recipher_aead::{Decrypt, Encrypt, FieldOf};
 
 use super::{DeclaredComponents, IndexedOf, SegmentOf, StoredStruct, TermsOf, TranscodeError};
 use crate::context::{PathSegment, TenantId, UniqueId};
-use crate::encrypt::record::RecordOfAFieldAlone;
+use crate::encrypt::record::{LabelsToExpect, RecordOfAFieldAlone};
 use crate::encrypt::{FieldAlone, IntoStoredPath, PathLabels};
 use crate::output::{Encrypted, HNil, Map, Path, UnderContext, Visitor};
 use crate::SealedValue;
@@ -229,7 +229,7 @@ where
 /// a field that does not fit its record is refused there, once.
 /// [`check_field_alone_record`] checks the record.
 pub fn field_alone<RECORD, FIELD>(record: RECORD, field: FIELD) -> FieldAlone<RECORD, FIELD> {
-    FieldAlone(record, field)
+    FieldAlone(record, field, LabelsToExpect::none())
 }
 
 /// Compiles when `RECORD` is the record of a field alone: a record before
