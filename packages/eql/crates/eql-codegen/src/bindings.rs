@@ -287,13 +287,12 @@ fn labels_field(eql: EqlVersion, attrs: &TokenStream) -> TokenStream {
 
 /// The families whose stored EQL v4 types are built from the typed output
 /// of a declaration, through the attributes of the typed half of the
-/// derives: text and every number, date, and timestamp family.
+/// derives: text, boolean, and every number, date, and timestamp family.
 ///
-/// `boolean` is not in the list. The terms of a stored type are over the
-/// plaintext of its order terms. That plaintext must be `Orderable`. A
-/// `bool` is not. `json` is not a scalar family.
+/// `json` is not in the list, because it is not a scalar family.
 pub const TYPED_OUTPUT_FAMILIES: &[&str] = &[
     "text",
+    "boolean",
     "smallint",
     "integer",
     "bigint",
@@ -1866,15 +1865,16 @@ mod tests {
     }
 
     #[test]
-    fn the_v4_scalar_types_with_no_match_term_but_boolean_get_the_typed_half_of_the_derives() {
-        let families: [(&str, [&str; 5]); 9] = [
+    fn the_v4_scalar_types_with_no_match_term_get_the_typed_half_of_the_derives() {
+        let families: [(&str, &[&str]); 10] = [
             (
                 "text",
-                ["Text", "TextEq", "TextOrdOre", "TextOrd", "TextOrdOpe"],
+                &["Text", "TextEq", "TextOrdOre", "TextOrd", "TextOrdOpe"],
             ),
+            ("boolean", &["Boolean"]),
             (
                 "smallint",
-                [
+                &[
                     "Smallint",
                     "SmallintEq",
                     "SmallintOrdOre",
@@ -1884,7 +1884,7 @@ mod tests {
             ),
             (
                 "integer",
-                [
+                &[
                     "Integer",
                     "IntegerEq",
                     "IntegerOrdOre",
@@ -1894,7 +1894,7 @@ mod tests {
             ),
             (
                 "bigint",
-                [
+                &[
                     "Bigint",
                     "BigintEq",
                     "BigintOrdOre",
@@ -1904,11 +1904,11 @@ mod tests {
             ),
             (
                 "real",
-                ["Real", "RealEq", "RealOrdOre", "RealOrd", "RealOrdOpe"],
+                &["Real", "RealEq", "RealOrdOre", "RealOrd", "RealOrdOpe"],
             ),
             (
                 "double",
-                [
+                &[
                     "Double",
                     "DoubleEq",
                     "DoubleOrdOre",
@@ -1918,7 +1918,7 @@ mod tests {
             ),
             (
                 "numeric",
-                [
+                &[
                     "Numeric",
                     "NumericEq",
                     "NumericOrdOre",
@@ -1928,11 +1928,11 @@ mod tests {
             ),
             (
                 "date",
-                ["Date", "DateEq", "DateOrdOre", "DateOrd", "DateOrdOpe"],
+                &["Date", "DateEq", "DateOrdOre", "DateOrd", "DateOrdOpe"],
             ),
             (
                 "timestamp",
-                [
+                &[
                     "Timestamp",
                     "TimestampEq",
                     "TimestampOrdOre",
@@ -1943,7 +1943,7 @@ mod tests {
         ];
         for (name, types) in families {
             let src = render_family_bindings(EqlVersion::V4, family(name));
-            for ident in types {
+            for &ident in types {
                 let (on_struct, fields) = stash_items(&src, ident);
                 assert!(
                     on_struct.contains(&"error = crate :: encryption :: OutputError".to_owned()),
@@ -1972,10 +1972,6 @@ mod tests {
             );
         }
         let boolean = render_family_bindings(EqlVersion::V4, family("boolean"));
-        assert!(
-            !has_typed_half(&boolean, "Boolean"),
-            "no boolean type should get the typed half"
-        );
         let v3 = render_family_bindings(EqlVersion::V3, family("text"));
         assert!(
             !has_typed_half(&v3, "TextEq"),

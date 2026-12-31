@@ -73,6 +73,7 @@
 //! | Family | Types | Plaintext |
 //! |---|---|---|
 //! | [`text`](crate::v4::text) | `Text`, `TextEq`, `TextOrdOre`, `TextOrd`, `TextOrdOpe` | `String` |
+//! | [`boolean`](crate::v4::boolean) | `Boolean` | `bool` |
 //! | [`smallint`](crate::v4::smallint) | `Smallint`, `SmallintEq`, `SmallintOrdOre`, `SmallintOrd`, `SmallintOrdOpe` | `i16` |
 //! | [`integer`](crate::v4::integer) | `Integer`, `IntegerEq`, `IntegerOrdOre`, `IntegerOrd`, `IntegerOrdOpe` | `i32` |
 //! | [`bigint`](crate::v4::bigint) | `Bigint`, `BigintEq`, `BigintOrdOre`, `BigintOrd`, `BigintOrdOpe` | `i64` |
@@ -113,7 +114,7 @@
 //!
 //! | Type | Terms | Indexes of the declaration |
 //! |---|---|---|
-//! | `Text`, `Integer` | none | none |
+//! | `Text`, `Boolean`, `Integer` | none | none |
 //! | `TextEq`, `IntegerEq` | `hm` | `equality()` |
 //! | `TextOrdOre` | `hm`, `ob` | `equality()`, then `ore_block::<String>()` |
 //! | `TextOrd`, `TextOrdOpe` | `hm`, `op` | `equality()`, then `ope::<String>()` |
@@ -124,17 +125,15 @@
 //! plaintext. Its order types have no `hm`: the order term answers `=`
 //! too.
 //!
-//! A storage type and an equality type, such as `Integer` and
+//! A storage type and an equality type, such as `Boolean`, `Integer`, and
 //! `IntegerEq`, are also built from a declaration of an `Option` of the
 //! plaintext: `of::<Option<i32>>()`. A null has an equality term. With
 //! `transcode`, an order type is built only from a declaration of the
 //! plaintext itself.
 //!
-//! The text types with match terms, the `Boolean` type, and the JSON types
-//! are not built from a declaration. The terms of a match index use options
-//! that are a value, not a type. So a visitor cannot check that they are
-//! the options of EQL. The terms of a stored type are over a plaintext that
-//! can be ordered. A `bool` cannot be ordered.
+//! The text types with match terms and the JSON types are not built from a
+//! declaration. The terms of a match index use options that are a value,
+//! not a type. So a visitor cannot check that they are the options of EQL.
 //!
 //! The example runs as a doctest of `eql-encryption-tests`. That crate has
 //! the key source and the async runtime that the example needs. They are
@@ -308,8 +307,8 @@
 //!   [`OutputError::TermNotStored`], when the value is built.
 //! - `into_output` refuses a `c` of another width, before any key request.
 //!   Only a plaintext of a fixed width has this check. The plaintexts of
-//!   the number, date, and timestamp types have a fixed width. Text has no
-//!   fixed width.
+//!   the boolean, number, date, and timestamp types have a fixed width.
+//!   Text has no fixed width.
 //! - Decryption refuses any other `c` of another plaintext, after a key
 //!   request. Examples are an `f32` in an `Integer`, of the same width, and
 //!   an `i64` in a `TextEq`. So for a text type, decryption is the only

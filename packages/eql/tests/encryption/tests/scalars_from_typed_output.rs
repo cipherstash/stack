@@ -1,8 +1,8 @@
 //! The stored EQL v4 scalar types other than text, built from the typed
 //! output of a declaration, and opened by it.
 //!
-//! Each family has a storage type, an equality type, and three order
-//! types. A number has no equality term beside its order term, because its
+//! Each number, date, and timestamp family has a storage type, an equality
+//! type, and three order types. A number has no equality term beside its order term, because its
 //! order index answers `=` too. So each type has one declaration:
 //!
 //! | Type | Declaration |
@@ -31,6 +31,14 @@
 //! of an `Option` of the plaintext. A test checks this for `Integer` and
 //! `IntegerEq`, with a null and with a value. Each side opens the value of
 //! the other.
+//!
+//! The `boolean` family has one type, `Boolean`, with no term. The
+//! declaration of a `Boolean` is `ciphertext().of::<bool>()`, or
+//! `of::<Option<bool>>()`.
+//! The tests above run for it too, with `true` and `false`. Two more tests
+//! cover it. The way back refuses the `c` of an `i32` in a `Boolean`,
+//! before any key request. A declaration opens the frozen `active` column
+//! of `fixtures/stored_v4_rows_v1.json` through `into_output`.
 //!
 //! Each plaintext here has a fixed width. So the way back refuses a `c` of
 //! another width before any key request. A `c` of another type of the same
@@ -499,6 +507,68 @@ mod given_an_integer_whose_c_is_the_sealed_value_of_an_f32 {
     }
 }
 
+/// The test of one stored type, built by the declaration that the macro
+/// `$declaration` writes, for a null and for `$value`, a `$plaintext`.
+///
+/// `$terms` compares the terms of the declaration (`$declared`) with the
+/// terms of the older target (`$older`) for the value named `$name`.
+macro_rules! nullable_type {
+    (
+        $test:ident: $type:ty, $plaintext:ty, $value:expr, $declaration:ident,
+        |$name:ident, $declared:ident, $older:ident| $terms:block
+    ) => {
+        #[tokio::test]
+        async fn $test() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+            for ($name, value) in [("a null", None), ("a value", Some::<$plaintext>($value))] {
+                let $declared: $type = $declaration!()
+                    .encrypt(value, &keyset)
+                    .typed()
+                    .await
+                    .unwrap_or_else(|error| panic!("{}: the declaration should seal: {error}", $name))
+                    .transcode()
+                    .unwrap_or_else(|error| panic!("{}: the EQL type should be built: {error}", $name));
+                let $older: $type = value
+                    .encrypt_into_with_context(&keyset, column())
+                    .await
+                    .unwrap_or_else(|error| panic!("{}: the older target should seal: {error}", $name));
+
+                assert_eq!($declared.v, $older.v, "{}: the two should have one `v`", $name);
+                assert_eq!($declared.i, $older.i, "{}: the two should have one `i`", $name);
+                $terms
+
+                let opened: Option<$plaintext> =
+                    Option::<$plaintext>::decrypt_from_with_context($declared, &cipher, column())
+                        .await
+                        .unwrap_or_else(|error| {
+                            panic!("{}: the older target should open the value of the declaration: {error}", $name)
+                        });
+                assert_eq!(
+                    opened, value,
+                    "{}: the older target should open the value that the declaration sealed",
+                    $name
+                );
+
+                let output = $older.into_output().unwrap_or_else(|error| {
+                    panic!("{}: the typed output should be built from the older value: {error}", $name)
+                });
+                let opened: Option<$plaintext> = $declaration!()
+                    .decrypt_typed(output, &cipher)
+                    .await
+                    .unwrap_or_else(|error| {
+                        panic!("{}: the declaration should open the value of the older target: {error}", $name)
+                    });
+                assert_eq!(
+                    opened, value,
+                    "{}: the declaration should open the value that the older target sealed",
+                    $name
+                );
+            }
+        }
+    };
+}
+
 mod given_a_declaration_of_an_option_of_an_integer {
     use super::*;
 
@@ -525,71 +595,9 @@ mod given_a_declaration_of_an_option_of_an_integer {
         };
     }
 
-    /// The test of one stored type, built by the declaration that the macro
-    /// `$declaration` writes, for a null and for a value.
-    ///
-    /// `$terms` compares the terms of the declaration (`$declared`) with the
-    /// terms of the older target (`$older`) for the value named `$name`.
-    macro_rules! nullable_type {
-        (
-            $test:ident: $type:ty, $declaration:ident,
-            |$name:ident, $declared:ident, $older:ident| $terms:block
-        ) => {
-            #[tokio::test]
-            async fn $test() {
-                let (cipher, _) = common::cipher().await;
-                let keyset = cipher.default_keyset();
-                for ($name, value) in [("a null", None), ("seven", Some(7i32))] {
-                    let $declared: $type = $declaration!()
-                        .encrypt(value, &keyset)
-                        .typed()
-                        .await
-                        .unwrap_or_else(|error| panic!("{}: the declaration should seal: {error}", $name))
-                        .transcode()
-                        .unwrap_or_else(|error| panic!("{}: the EQL type should be built: {error}", $name));
-                    let $older: $type = value
-                        .encrypt_into_with_context(&keyset, column())
-                        .await
-                        .unwrap_or_else(|error| panic!("{}: the older target should seal: {error}", $name));
-
-                    assert_eq!($declared.v, $older.v, "{}: the two should have one `v`", $name);
-                    assert_eq!($declared.i, $older.i, "{}: the two should have one `i`", $name);
-                    $terms
-
-                    let opened: Option<i32> =
-                        Option::<i32>::decrypt_from_with_context($declared, &cipher, column())
-                            .await
-                            .unwrap_or_else(|error| {
-                                panic!("{}: the older target should open the value of the declaration: {error}", $name)
-                            });
-                    assert_eq!(
-                        opened, value,
-                        "{}: the older target should open the value that the declaration sealed",
-                        $name
-                    );
-
-                    let output = $older.into_output().unwrap_or_else(|error| {
-                        panic!("{}: the typed output should be built from the older value: {error}", $name)
-                    });
-                    let opened: Option<i32> = $declaration!()
-                        .decrypt_typed(output, &cipher)
-                        .await
-                        .unwrap_or_else(|error| {
-                            panic!("{}: the declaration should open the value of the older target: {error}", $name)
-                        });
-                    assert_eq!(
-                        opened, value,
-                        "{}: the declaration should open the value that the older target sealed",
-                        $name
-                    );
-                }
-            }
-        };
-    }
-
     nullable_type!(
         builds_the_storage_type_as_the_older_target_does_and_each_opens_the_other:
-        integer::Integer, nullable_storage,
+        integer::Integer, i32, 7, nullable_storage,
         |name, declared, older| {
             let _ = (&declared, &older, name);
         }
@@ -597,9 +605,157 @@ mod given_a_declaration_of_an_option_of_an_integer {
 
     nullable_type!(
         builds_the_eq_type_as_the_older_target_does_and_each_opens_the_other:
-        integer::IntegerEq, nullable_eq,
+        integer::IntegerEq, i32, 7, nullable_eq,
         |name, declared, older| {
             assert_eq!(declared.hm, older.hm, "{name}: the two should have one `hm`");
         }
     );
+}
+
+mod given_the_values_of_the_boolean_family {
+    use eql_bindings::v4::boolean;
+
+    use super::*;
+
+    /// The plaintext of the family.
+    type Plaintext = bool;
+
+    /// A value of the family, with its name.
+    type NamedValue = (&'static str, fn() -> Plaintext);
+
+    /// The values of the family, each with a name.
+    const VALUES: &[NamedValue] = &[("true", || true), ("false", || false)];
+
+    /// A ciphertext of a `bool`, with no index: `Boolean` has no term.
+    macro_rules! storage {
+        () => {
+            ciphertext()
+                .of::<bool>()
+                .path(label(segment!("ledger")))
+                .path(label(segment!("entry")))
+        };
+    }
+
+    /// A ciphertext of a `bool` that can be null, with no index.
+    macro_rules! nullable_storage {
+        () => {
+            ciphertext()
+                .of::<Option<bool>>()
+                .path(label(segment!("ledger")))
+                .path(label(segment!("entry")))
+        };
+    }
+
+    stored_type!(builds_the_boolean_type_as_the_older_target_does_and_each_opens_the_other: boolean::Boolean, storage, |name, declared, older| {
+        let _ = (&declared, &older, name);
+    });
+
+    nullable_type!(
+        builds_the_boolean_type_of_an_option_as_the_older_target_does_and_each_opens_the_other:
+        boolean::Boolean, bool, true, nullable_storage,
+        |name, declared, older| {
+            let _ = (&declared, &older, name);
+        }
+    );
+
+    /// JSON can carry the `c` of an `Integer` into a `Boolean`. A `bool`
+    /// has a fixed width, and an `i32` has another. So the way back refuses
+    /// it before any key request.
+    #[tokio::test]
+    async fn into_output_refuses_the_c_of_an_integer_before_any_key_request() {
+        use eql_bindings::encryption::OutputError;
+        use stack_encrypt::output::{Encrypted, HList};
+        use stack_encrypt::SealedValueError;
+
+        let (cipher, calls) = common::cipher().await;
+        let integer: integer::Integer = ciphertext()
+            .of::<i32>()
+            .path(label(segment!("ledger")))
+            .path(label(segment!("entry")))
+            .encrypt(1i32, &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the declaration should seal an i32")
+            .transcode()
+            .expect("an Integer");
+        let json = serde_json::to_value(&integer).expect("an Integer is JSON");
+        let stored: boolean::Boolean =
+            serde_json::from_value(json).expect("the JSON of an Integer reads as a Boolean");
+        let before = keys_requested(&calls);
+
+        let refused: Result<Encrypted<bool, HList![]>, _> = stored.into_output();
+
+        assert!(
+            matches!(
+                refused,
+                Err(OutputError::SealedValue(
+                    SealedValueError::PlaintextLength { .. }
+                ))
+            ),
+            "the sealed value of an i32 should be refused as a bool, got: {:?}",
+            refused.err()
+        );
+        assert_eq!(
+            keys_requested(&calls),
+            before,
+            "the refusal should come before any key request"
+        );
+    }
+
+    /// The Go SDK stored the rows of `fixtures/stored_v4_rows_v1.json`
+    /// through the older target. Nothing writes that file. The column
+    /// `active` of its rows has `true` and `false`. A declaration of the
+    /// column opens each one through `into_output`.
+    #[tokio::test]
+    async fn opens_the_frozen_active_column_that_the_go_sdk_stored() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/stored_v4_rows_v1.json");
+        let fixture: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(path).expect("fixtures/stored_v4_rows_v1.json is committed"),
+        )
+        .expect("the fixture is JSON");
+        let seed: [u8; 32] = fixture["seed"]
+            .as_str()
+            .expect("the fixture has a seed")
+            .as_bytes()
+            .try_into()
+            .expect("a seed of 32 bytes");
+        let cipher = stack_encrypt::StackCipher::builder()
+            .kms(stack_kms::DeterministicSource::new(seed))
+            .init()
+            .await
+            .expect("a cipher over the seed of the fixture");
+        let rows = fixture["rows"].as_array().expect("the fixture has rows");
+        let mut seen = Vec::new();
+
+        for row in rows {
+            let expected = row["plaintext"]["active"]
+                .as_bool()
+                .expect("the plaintext of `active` is a bool");
+            let stored: boolean::Boolean = serde_json::from_value(row["stored"]["active"].clone())
+                .expect("the stored `active` is a Boolean");
+            let output = stored
+                .into_output()
+                .expect("the typed output should be built from the frozen value");
+            let opened: bool = ciphertext()
+                .of::<bool>()
+                .path(label(segment!("profiles")))
+                .path(label(segment!("active")))
+                .decrypt_typed(output, &cipher)
+                .await
+                .expect("the declaration should open the frozen value");
+
+            assert_eq!(
+                opened, expected,
+                "the declaration should open the value that the Go SDK stored"
+            );
+            seen.push(opened);
+        }
+        seen.sort_unstable();
+        assert_eq!(
+            seen,
+            [false, true],
+            "the frozen rows should store `false` once and `true` once"
+        );
+    }
 }
