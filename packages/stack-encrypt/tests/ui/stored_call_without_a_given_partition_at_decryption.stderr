@@ -1,18 +1,25 @@
-error[E0277]: this call gives no partition, and the stored struct takes the partitions `(TenantId<u64>, ())`
+error[E0277]: the call lacks a partition of the type `TenantId<u64>`: give it with `.with_partition(..)`
   --> tests/ui/stored_call_without_a_given_partition_at_decryption.rs:21:54
    |
 21 |     let _text: String = cipher.decrypt_stored(draft).await?;
    |                                                      ^^^^^ add `.with_partition(..)` before this
    |
-   = note: the attribute `partition(..)` with no value says that the caller gives the partition at each call
-help: the trait `TakesPartitions<()>` is not implemented for `(TenantId<u64>, ())`
-      but it is implemented for `()`
-  --> src/context/given.rs
+   = help: the trait `PartitionToGive` is not implemented for `TenantId<u64>`
+   = note: a `given` partition says that the caller gives the partition at each call
+   = note: give two or more partitions as a tuple, in the order of the declaration
+help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
+  --> src/decrypt/stored_call.rs
    |
-   | impl TakesPartitions<()> for () {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: for that trait implementation, expected `()`, found `(TenantId<u64>, ())`
-   = note: required for `StoredDecryptCall<'_, Draft, std::string::String, FakeDataKeySource, HNil, (), ()>` to implement `IntoFuture`
+   | / impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+...  |
+   | |     K: 'a,
+   | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
+   | |__________________________________________^
+   = note: required for `(TenantId<u64>, ())` to implement `TakesPartitions<()>`
+   = note: required for `StoredDecryptCall<'_, Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Given<TenantId<u64>>>, Draft, std::string::String, FakeDataKeySource, HNil, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 21 -     let _text: String = cipher.decrypt_stored(draft).await?;

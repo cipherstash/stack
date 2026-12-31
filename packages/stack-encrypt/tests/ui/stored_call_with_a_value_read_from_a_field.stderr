@@ -74,7 +74,7 @@ help: the following other types implement trait `GivenValues<Slots>`
    | | );
    | |_- in this macro invocation
    = note: required for `()` to implement `TakesBinds<(UniqueId<u64>,)>`
-   = note: required for `StoredDecryptCall<'_, EncryptedAccount, Account, FakeDataKeySource, HNil, (), (UniqueId<u64>,)>` to implement `IntoFuture`
+   = note: required for `StoredDecryptCall<'_, WithField<WithField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, stack_encrypt::encrypt::Passthrough<u64>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, EncryptedAccount, Account, FakeDataKeySource, HNil, (), (UniqueId<u64>,)>` to implement `IntoFuture`
    = note: this error originates in the macro `given_values` (in Nightly builds, run with -Z macro-backtrace for more info)
 help: remove the `.await`
    |
@@ -103,7 +103,7 @@ help: the following other types implement trait `stack_encrypt::encrypt::record:
    | |__________________^ `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>`
    = note: required for `WithField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, stack_encrypt::encrypt::Passthrough<u64>>` to implement `stack_encrypt::encrypt::record::field::RecordExpectsBind<UniqueId<u64>>`
 
-error[E0277]: the call does not expect the label `TenantId<u64>`
+error[E0277]: the call does not expect the label `TenantId<u64>`: give the value that you expect with `.expect(..)`
   --> tests/ui/stored_call_with_a_value_read_from_a_field.rs:97:53
    |
 97 |     let _note: Note = cipher.decrypt_stored(record).await?;
@@ -113,19 +113,19 @@ error[E0277]: the call does not expect the label `TenantId<u64>`
    = note: each label that the caller gives at encryption is checked at decryption
    = note: pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row
    = note: the label is stored with the sealed value, so the stored label alone does not say who may read the value
-help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
+help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
   --> src/decrypt/stored_call.rs
    |
-   | / impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
-   | |     for StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+   | / impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
    | | where
-   | |     STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
+   | |     DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
 ...  |
    | |     K: 'a,
    | |     Pending<'a, PLAINTEXT, K>: IntoFuture,
    | |__________________________________________^
    = note: required for `HCons<TenantId<u64>, HNil>` to implement `NothingToExpect`
-   = note: required for `StoredDecryptCall<'_, EncryptedNote, Note, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), ()>` to implement `IntoFuture`
+   = note: required for `StoredDecryptCall<'_, WithField<WithField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<FromField<TenantId<u64>>>>, stack_encrypt::encrypt::Passthrough<u64>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, EncryptedNote, Note, FakeDataKeySource, HCons<TenantId<u64>, HNil>, (), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 97 -     let _note: Note = cipher.decrypt_stored(record).await?;

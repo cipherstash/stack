@@ -7,7 +7,7 @@
 //! adds the label `TenantId(42)`. The bind adds the label `UniqueId(7)`, from
 //! the value that the caller gave.
 
-use recipher_aead::output::{HCons, HNil};
+use recipher_aead::output::{Encrypted, HCons, HNil};
 
 use recipher_aead::Decrypt;
 
@@ -76,6 +76,27 @@ pub trait IntoStoredPath {
         Self: Sized,
     {
         crate::output::Path::from_segments(self.into_stored_segments())
+    }
+
+    /// `output` with these segments before every segment of its path. A
+    /// field alone puts the path of its record before the path of the
+    /// field.
+    fn preceding<CIPHERTEXT, TERMS, LABELS>(
+        self,
+        output: Encrypted<CIPHERTEXT, TERMS, LABELS>,
+    ) -> Encrypted<CIPHERTEXT, TERMS, LABELS>
+    where
+        Self: Sized,
+    {
+        let (ciphertext, own, terms, labels) = output.into_parts();
+        let mut path = self.into_stored_segments();
+        path.extend(own.into_segments());
+        Encrypted::from_parts(
+            ciphertext,
+            crate::output::Path::from_segments(path),
+            terms,
+            labels,
+        )
     }
 }
 

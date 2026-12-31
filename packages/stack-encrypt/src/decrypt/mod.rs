@@ -86,6 +86,6 @@ pub use expect::{
 pub use stored_call::StoredDecryptCall;
 #[doc(hidden)]
 pub use traits::OpenedInto;
-pub(crate) use traits::WalkOpened;
 pub use traits::{DecryptFold, DecryptionDeclaration, Decrypts};
+pub(crate) use traits::{ExpectedOf, WalkOpened};
 pub use typed_call::TypedDecryptCall;

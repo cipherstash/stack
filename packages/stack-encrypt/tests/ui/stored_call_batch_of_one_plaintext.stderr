@@ -5,7 +5,7 @@ error[E0277]: `Vec<Note>` is not encrypted from a `std::string::String`
    |          ^^^^^^^^^^^^^^ `Vec<Note>` is not a stored struct with a path and `#[stash(plaintext = std::string::String)]`
    |
    = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`
-   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts, when the struct takes no bind from the caller
+   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts
    = note: an EQL type alone has no table and no column, so it has no impl
 help: the trait `Declared<std::string::String>` is not implemented for `Vec<Note>`
       but trait `Declared<Vec<_>>` is implemented for it
@@ -15,8 +15,7 @@ help: the trait `Declared<std::string::String>` is not implemented for `Vec<Note
    | | where
    | |     STORED: Declared<PLAINTEXT>,
    | |     STORED::Declaration: ElementDeclaration + Clone,
-   | |     <STORED::Declaration as Declaration>::GivenBinds: NoGivenBind,
-   | |__________________________________________________________________^
+   | |____________________________________________________^
    = help: for that trait implementation, expected `Vec<_>`, found `std::string::String`
 note: required by a bound in `encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_stored`
   --> src/encrypt/stored_call.rs

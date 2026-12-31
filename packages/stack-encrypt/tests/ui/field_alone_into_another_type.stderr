@@ -1,0 +1,23 @@
+error[E0277]: `Age` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>`
+  --> tests/ui/field_alone_into_another_type.rs:14:10
+   |
+14 |         .encrypt_with(EncryptedUser::EMAIL, String::from("ada@example.com"))
+   |          ^^^^^^^^^^^^ `Age` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>>` is not implemented for `Age`
+      but trait `Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<u32, SealedValue>, HNil, _>>` is implemented for it
+  --> tests/ui/support/users.rs
+   |
+   | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `u32`, found `std::string::String`
+note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
+   |            ------------ required by a bound in this associated function
+...
+   |         STORED: Transcode<SealedValue, TypedOutputOf<INTO::Declaration>>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

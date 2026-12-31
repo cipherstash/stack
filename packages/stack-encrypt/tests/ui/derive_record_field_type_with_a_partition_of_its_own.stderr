@@ -5,6 +5,6 @@ error[E0080]: evaluation panicked: the field `notes` has the type `Notes`, and `
    |          ------------- in this derive macro expansion
 ...
 30 |     notes: Notes,
-   |            ^^^^^ evaluation of `_` failed here
+   |            ^^^^^ evaluation of `_::_` failed here
    |
    = note: this error originates in the macro `$crate::panic::panic_2021` which comes from the expansion of the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

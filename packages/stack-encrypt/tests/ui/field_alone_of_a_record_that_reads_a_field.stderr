@@ -1,0 +1,23 @@
+error[E0277]: a field alone has no field to read this value from: the caller gives it
+  --> tests/ui/field_alone_of_a_record_that_reads_a_field.rs:13:10
+   |
+13 |         .field_alone(
+   |          ^^^^^^^^^^^ the record of this field alone reads a partition or a bind from a field
+   |
+   = help: the trait `ForAFieldAlone` is not implemented for `ReadFromAField`
+   = note: write `given` in place of `from_field` in the record, with the same type, such as `given::<UniqueId<u64>>()` for `from_field::<UniqueId<u64>>("id")`
+   = note: then give the value at each call, with `.with_bind(..)` or `.with_partition(..)`
+help: the trait `ForAFieldAlone` is implemented for `NotReadFromAField`
+  --> src/context/from_field.rs
+   |
+   | impl ForAFieldAlone for NotReadFromAField {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>` to implement `RecordOfAFieldAlone`
+note: required by a bound in `stack_encrypt::encrypt::RecordDeclaration::field_alone`
+  --> src/encrypt/record/mod.rs
+   |
+   |     fn field_alone<D>(self, field: D) -> FieldAlone<Self, D>
+   |        ----------- required by a bound in this associated function
+   |     where
+   |         Self: RecordOfAFieldAlone,
+   |               ^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field_alone`

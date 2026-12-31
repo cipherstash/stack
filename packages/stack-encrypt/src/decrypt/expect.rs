@@ -308,7 +308,7 @@ where
 /// call that lacks an `expect`, such as `.expect(TenantId(42u64))`. The
 /// error names the label.
 #[diagnostic::on_unimplemented(
-    message = "the call does not expect the label `{Self}`",
+    message = "the call does not expect the label `{Self}`: give the value that you expect with `.expect(..)`",
     label = "add `.expect(..)` with the `{Self}` that you expect",
     note = "each label that the caller gives at encryption is checked at decryption",
     note = "pass your own value to `expect`, such as the tenant of the caller, or the ID from the key column of the row",

@@ -1,0 +1,47 @@
+error[E0277]: `()` is not built from the output `recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>`
+  --> tests/ui/encrypt_with_no_type_on_the_let.rs:23:10
+   |
+23 |         .encrypt_with(EncryptedUser::EMAIL, String::from("ada@example.com"))
+   |          ^^^^^^^^^^^^ `()` is not built from this output
+   |
+   = help: the trait `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>>` is not implemented for `()`
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the following other types implement trait `stack_encrypt::output::Transcode<LEAF, OUTPUT>`
+  --> tests/ui/support/users.rs
+   |
+   |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Email` implements `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Email as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+   |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `Age` implements `stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<T, SealedValue>, <<Age as StoredStruct<T>>::Components as OutputComponents>::Terms, LABELS>>`
+...
+   |   #[derive(EncryptTarget)]
+   |            ^^^^^^^^^^^^^ `EncryptedUser` implements `stack_encrypt::output::Transcode<SealedValue, <<EncryptedUser as Declared<User>>::Declaration as DeclaredOutput<HNil, HNil>>::Output>`
+   |
+  ::: $WORKSPACE/packages/recipher-aead/src/output/visitor.rs
+   |
+   | / impl<LEAF, OUTPUT, STORED> Transcode<LEAF, Vec<OUTPUT>> for Vec<STORED>
+   | | where
+   | |     STORED: Transcode<LEAF, OUTPUT>,
+   | |____________________________________^ `Vec<STORED>` implements `stack_encrypt::output::Transcode<LEAF, Vec<OUTPUT>>`
+note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
+   |            ------------ required by a bound in this associated function
+...
+   |         STORED: Transcode<SealedValue, TypedOutputOf<INTO::Declaration>>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0284]: type annotations needed
+  --> tests/ui/encrypt_with_no_type_on_the_let.rs:16:10
+   |
+16 |         .encrypt_with(EncryptedUser::EMAIL, String::from("ada@example.com"))
+   |          ^^^^^^^^^^^^ cannot infer type of the type parameter `STORED` declared on the method `encrypt_with`
+   |
+   = note: cannot satisfy `<_ as stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>>>::Visitor == _`
+help: consider specifying the generic arguments
+   |
+16 |         .encrypt_with::<stack_encrypt::output::stored::FieldReference<FieldAlone<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>>, STORED, std::string::String>(EncryptedUser::EMAIL, String::from("ada@example.com"))
+   |                      ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

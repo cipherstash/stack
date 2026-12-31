@@ -530,7 +530,12 @@ pub trait Declaration: Sized + PrivateTrait {
     /// The term of a field of a record is derived under the paths and the
     /// partitions of the record too. So the same field in two records has
     /// two terms. The query of a field's declaration alone is a query of
-    /// another context. The query of a field of a record is not built yet.
+    /// another context. The query of a field of a record is the query of
+    /// its field alone:
+    /// [`field_alone(..)`](crate::encrypt::RecordDeclaration::field_alone),
+    /// then `query::<Op>()`. The field reference of a stored record gives
+    /// the same query, with
+    /// [`FieldReference::query`](crate::output::stored::FieldReference::query).
     ///
     /// ```
     /// use stack_encrypt::decrypt::DecryptionDeclaration as _;

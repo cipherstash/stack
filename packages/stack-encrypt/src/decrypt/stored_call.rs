@@ -1,5 +1,6 @@
 //! The [`StoredDecryptCall`]: one call of
-//! [`decrypt_stored`](StackCipher::decrypt_stored), before it is awaited.
+//! [`decrypt_stored`](StackCipher::decrypt_stored) or
+//! [`decrypt_with`](StackCipher::decrypt_with), before it is awaited.
 
 use std::future::IntoFuture;
 use std::marker::PhantomData;
@@ -7,15 +8,31 @@ use std::marker::PhantomData;
 use recipher_aead::output::HNil;
 
 use crate::cipher::CipherRef;
-use crate::context::{NothingGiven, OuterContext, TakesBinds, TakesPartitions};
-use crate::decrypt::{Decrypts, Expectation, NothingToExpect, TypedDecryptCall, Without};
+use crate::context::{NothingGiven, OnceInferred, OuterContext, TakesBinds, TakesPartitions};
+use crate::decrypt::{
+    DecryptionDeclaration, Decrypts, Expectation, ExpectedOf, NothingToExpect, TypedDecryptCall,
+    Without,
+};
 use crate::encrypt::DecryptOutputFold;
 use crate::output::stored::{
-    Declared, DeclaredOutputOf, IntoOutputErrorOf, StoredDeclarationOf, StoredDecryptBindsOf,
-    StoredDecryptPartitionsOf, StoredExpectedOf,
+    Declared, DeclaredOutputOf, DecryptBindsOf, DecryptPartitionsOf, IntoDeclaration,
+    IntoOutputErrorOf, StoredDeclarationOf, StoredExpectedOf, TypedOutputOf,
 };
 use crate::output::IntoOutput;
 use crate::{KeysetCipher, Pending, StackCipher};
+
+/// The call that `decrypt_stored` returns for `STORED`: under the
+/// declaration that `STORED` states, with nothing from the caller yet.
+type DecryptStoredCall<'a, STORED, PLAINTEXT, K> = StoredDecryptCall<
+    'a,
+    StoredDeclarationOf<STORED, PLAINTEXT>,
+    STORED,
+    PLAINTEXT,
+    K,
+    StoredExpectedOf<STORED, PLAINTEXT>,
+    (),
+    (),
+>;
 
 impl<K> StackCipher<K> {
     /// Decrypts `stored` into the plaintext that the `let` names.
@@ -106,14 +123,143 @@ impl<K> StackCipher<K> {
     pub fn decrypt_stored<STORED, PLAINTEXT>(
         &self,
         stored: STORED,
-    ) -> StoredDecryptCall<'_, STORED, PLAINTEXT, K, StoredExpectedOf<STORED, PLAINTEXT>, (), ()>
+    ) -> DecryptStoredCall<'_, STORED, PLAINTEXT, K>
     where
         STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
-        StoredDeclarationOf<STORED, PLAINTEXT>: DecryptOutputFold<HNil, HNil>,
+        StoredDeclarationOf<STORED, PLAINTEXT>:
+            DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         IntoOutputErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
             std::error::Error + Send + Sync + 'static,
     {
-        StoredDecryptCall::new(stored, self.into())
+        self.decrypt_with::<_, _, PLAINTEXT>(STORED::declaration(), stored)
+    }
+
+    /// Decrypts `stored` under `declaration`, into the plaintext that the
+    /// `let` names.
+    ///
+    /// `declaration` is a declaration with a typed output, or a
+    /// [`FieldReference`](crate::output::stored::FieldReference) that
+    /// builds one. `stored` is a value that gives back the typed output of
+    /// that declaration: a stored struct, or an EQL type. A field of a
+    /// stored record opens alone with the field reference of the field,
+    /// such as `EncryptedUser::EMAIL`.
+    ///
+    /// The declaration is one that can decrypt, as for
+    /// [`decrypt`](crate::decrypt::DecryptionDeclaration::decrypt). A
+    /// ciphertext with no path has no context, so it does not compile.
+    ///
+    /// [`decrypt_stored`](Self::decrypt_stored) is this call, with the
+    /// declaration that the stored struct states.
+    ///
+    /// The call returns a [`StoredDecryptCall`]. The returned call takes
+    /// [`expect`](StoredDecryptCall::expect) for each label that the caller
+    /// gave at encryption. It also takes
+    /// [`with_partition`](StoredDecryptCall::with_partition) and
+    /// [`with_bind`](StoredDecryptCall::with_bind) for each given value
+    /// that is not a label. A call that lacks one does not compile.
+    ///
+    /// A label that differs from the declaration, or from the value in
+    /// `expect`, is refused before any key request. A value that is not a
+    /// label is checked only by the key. A wrong one fails as
+    /// [`Error::Aead`](crate::Error::Aead), after the key request.
+    ///
+    /// Here the program reads the stored record of the user 7, and opens
+    /// its email alone. The record reads the bind from the field `id`, so
+    /// the field alone takes it with `with_bind`.
+    ///
+    /// ```
+    /// use stack_encrypt::context::{TenantId, UniqueId};
+    /// use stack_encrypt::index::EqualityTerm;
+    /// use stack_encrypt::output::stored::TranscodeError;
+    /// use stack_encrypt::output::Path;
+    /// use stack_encrypt::target::EncryptTarget;
+    /// use stack_encrypt::{Decrypt, Encrypt, SealedValue, StackCipher};
+    ///
+    /// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+    /// struct User {
+    ///     id: u64,
+    ///     email: String,
+    /// }
+    ///
+    /// /// An email as a field of a record stores it.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(plaintext = String, error = TranscodeError)]
+    /// struct Email {
+    ///     #[stash(default = Self::VERSION)]
+    ///     version: u8,
+    ///     path: Path,
+    ///     sealed: SealedValue,
+    ///     tenant: TenantId<u64>,
+    ///     hash: EqualityTerm,
+    /// }
+    ///
+    /// impl Email {
+    ///     /// The version of each stored email.
+    ///     const VERSION: u8 = 1;
+    /// }
+    ///
+    /// /// A user as a stored record of `users`. The caller gives the tenant.
+    /// /// Each field is bound to the ID of the user, read from the field `id`.
+    /// #[derive(EncryptTarget)]
+    /// #[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+    /// #[stash(bind(UniqueId<u64> = field(id)))]
+    /// struct EncryptedUser {
+    ///     #[stash(passthrough)]
+    ///     id: u64,
+    ///     email: Email,
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let ada = User { id: 7, email: String::from("ada@example.com") };
+    /// let stored: EncryptedUser = cipher
+    ///     .default_keyset()
+    ///     .encrypt_stored(ada)
+    ///     .with_partition(TenantId(42u64))
+    ///     .await?;
+    ///
+    /// let email: String = cipher
+    ///     .decrypt_with(EncryptedUser::EMAIL, stored.email)
+    ///     .expect(TenantId(42u64))
+    ///     .with_bind(UniqueId(stored.id))
+    ///     .await?;
+    /// assert_eq!(email, "ada@example.com", "the email should open alone");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The awaited call resolves to the errors of
+    /// [`decrypt_stored`](Self::decrypt_stored).
+    pub fn decrypt_with<INTO, STORED, PLAINTEXT>(
+        &self,
+        declaration: INTO,
+        stored: STORED,
+    ) -> StoredDecryptCall<
+        '_,
+        INTO::Declaration,
+        STORED,
+        PLAINTEXT,
+        K,
+        ExpectedOf<INTO::Declaration>,
+        (),
+        (),
+    >
+    where
+        INTO: IntoDeclaration,
+        INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
+        STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
+        IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
+            std::error::Error + Send + Sync + 'static,
+    {
+        StoredDecryptCall::new(declaration.into_declaration(), stored, self.into())
     }
 }
 
@@ -128,22 +274,55 @@ impl<'k, K> KeysetCipher<'k, K> {
     pub fn decrypt_stored<STORED, PLAINTEXT>(
         &self,
         stored: STORED,
-    ) -> StoredDecryptCall<'k, STORED, PLAINTEXT, K, StoredExpectedOf<STORED, PLAINTEXT>, (), ()>
+    ) -> DecryptStoredCall<'k, STORED, PLAINTEXT, K>
     where
         STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
-        StoredDeclarationOf<STORED, PLAINTEXT>: DecryptOutputFold<HNil, HNil>,
+        StoredDeclarationOf<STORED, PLAINTEXT>:
+            DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         IntoOutputErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
             std::error::Error + Send + Sync + 'static,
     {
-        StoredDecryptCall::new(stored, self.into())
+        self.decrypt_with::<_, _, PLAINTEXT>(STORED::declaration(), stored)
+    }
+
+    /// Decrypts `stored` under `declaration`, into the plaintext that the
+    /// `let` names, as [`StackCipher::decrypt_with`] does, and refuses a
+    /// value of another keyset.
+    ///
+    /// A value sealed under another keyset than this one is refused before
+    /// any key request, with
+    /// [`Error::ForeignKeyset`](crate::Error::ForeignKeyset).
+    pub fn decrypt_with<INTO, STORED, PLAINTEXT>(
+        &self,
+        declaration: INTO,
+        stored: STORED,
+    ) -> StoredDecryptCall<
+        'k,
+        INTO::Declaration,
+        STORED,
+        PLAINTEXT,
+        K,
+        ExpectedOf<INTO::Declaration>,
+        (),
+        (),
+    >
+    where
+        INTO: IntoDeclaration,
+        INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
+        STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
+        IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
+            std::error::Error + Send + Sync + 'static,
+    {
+        StoredDecryptCall::new(declaration.into_declaration(), stored, self.into())
     }
 }
 
-/// One call of [`decrypt_stored`](StackCipher::decrypt_stored), before it
-/// is awaited.
+/// One call of [`decrypt_stored`](StackCipher::decrypt_stored) or
+/// [`decrypt_with`](StackCipher::decrypt_with), before it is awaited.
 ///
-/// `STORED` is the stored struct, or a `Vec` of them. `PLAINTEXT` is the
-/// plaintext. The `let` names it. Nothing is sent before the call is
+/// `DECLARATION` is the declaration that the call opens the value with.
+/// `STORED` is the stored value, such as a stored struct or a `Vec` of
+/// them. `PLAINTEXT` is the plaintext. The `let` names it. Nothing is sent before the call is
 /// awaited, or made a [`Pending`].
 ///
 /// `EXPECTED` is the list of the labels that the call has not expected.
@@ -164,7 +343,9 @@ impl<'k, K> KeysetCipher<'k, K> {
 /// audit metadata with [`Pending::audit`], and a credential with
 /// [`Pending::with_credential`].
 #[must_use = "a `StoredDecryptCall` does nothing until it is awaited, or until its `Pending` is"]
-pub struct StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> {
+pub struct StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> {
+    /// The declaration that the call opens the value with.
+    declaration: DECLARATION,
     /// The stored value to open.
     stored: STORED,
     cipher: CipherRef<'a, K>,
@@ -178,12 +359,13 @@ pub struct StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BIN
     needs: PhantomData<fn() -> (PLAINTEXT, EXPECTED)>,
 }
 
-impl<'a, STORED, PLAINTEXT, K, EXPECTED>
-    StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, (), ()>
+impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED>
+    StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, (), ()>
 {
     /// A call with no value from the caller.
-    fn new(stored: STORED, cipher: CipherRef<'a, K>) -> Self {
+    fn new(declaration: DECLARATION, stored: STORED, cipher: CipherRef<'a, K>) -> Self {
         Self {
+            declaration,
             stored,
             cipher,
             outer: OuterContext::empty().at_decryption(),
@@ -194,8 +376,8 @@ impl<'a, STORED, PLAINTEXT, K, EXPECTED>
     }
 }
 
-impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
-    StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+    StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
 {
     /// This call with what the caller expects a label to be, as for
     /// [`TypedDecryptCall::expect`]. A label of the stored value that
@@ -210,13 +392,13 @@ impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
     pub fn expect<EXPECTATION, PLACES>(
         self,
         expected: EXPECTATION,
-    ) -> StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED::Rest, PARTITIONS, BINDS>
+    ) -> StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED::Rest, PARTITIONS, BINDS>
     where
-        STORED: Declared<PLAINTEXT>,
-        EXPECTATION: Expectation<StoredDeclarationOf<STORED, PLAINTEXT>>,
+        EXPECTATION: Expectation<DECLARATION>,
         EXPECTED: Without<EXPECTATION::Expected, PLACES>,
     {
         StoredDecryptCall {
+            declaration: self.declaration,
             stored: self.stored,
             cipher: self.cipher,
             outer: expected.expected_in(self.outer),
@@ -236,11 +418,12 @@ impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
     pub fn with_partition<VALUE>(
         self,
         values: VALUE,
-    ) -> StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, (VALUE,), BINDS>
+    ) -> StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, (VALUE,), BINDS>
     where
         PARTITIONS: NothingGiven,
     {
         StoredDecryptCall {
+            declaration: self.declaration,
             stored: self.stored,
             cipher: self.cipher,
             outer: self.outer,
@@ -259,11 +442,12 @@ impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
     pub fn with_bind<VALUE>(
         self,
         values: VALUE,
-    ) -> StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, (VALUE,)>
+    ) -> StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, (VALUE,)>
     where
         BINDS: NothingGiven,
     {
         StoredDecryptCall {
+            declaration: self.declaration,
             stored: self.stored,
             cipher: self.cipher,
             outer: self.outer,
@@ -274,16 +458,16 @@ impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
     }
 }
 
-impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
-    StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+    StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
 where
-    STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
-    IntoOutputErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
+    DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+    STORED: IntoOutput<TypedOutputOf<DECLARATION>>,
+    IntoOutputErrorOf<STORED, TypedOutputOf<DECLARATION>>:
         std::error::Error + Send + Sync + 'static,
-    EXPECTED: NothingToExpect,
-    StoredDecryptPartitionsOf<STORED, PLAINTEXT>: TakesPartitions<PARTITIONS>,
-    StoredDecryptBindsOf<STORED, PLAINTEXT>: TakesBinds<BINDS>,
-    StoredDeclarationOf<STORED, PLAINTEXT>: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+    <PLAINTEXT as OnceInferred<EXPECTED>>::Is: NothingToExpect,
+    <PLAINTEXT as OnceInferred<DecryptPartitionsOf<DECLARATION>>>::Is: TakesPartitions<PARTITIONS>,
+    <PLAINTEXT as OnceInferred<DecryptBindsOf<DECLARATION>>>::Is: TakesBinds<BINDS>,
     PLAINTEXT: 'a,
     K: 'a,
 {
@@ -298,15 +482,19 @@ where
     pub fn pending(self) -> Pending<'a, PLAINTEXT, K> {
         let outer = self
             .outer
-            .with_given_partitions(<StoredDecryptPartitionsOf<STORED, PLAINTEXT> as TakesPartitions<
-                PARTITIONS,
-            >>::components(self.partitions))
+            .with_given_partitions(<<PLAINTEXT as OnceInferred<
+                DecryptPartitionsOf<DECLARATION>,
+            >>::Is as TakesPartitions<PARTITIONS>>::components(
+                self.partitions
+            ))
             .with_given_binds(
-                <StoredDecryptBindsOf<STORED, PLAINTEXT> as TakesBinds<BINDS>>::components(self.binds),
+                <<PLAINTEXT as OnceInferred<DecryptBindsOf<DECLARATION>>>::Is as TakesBinds<
+                    BINDS,
+                >>::components(self.binds),
             );
         match self.stored.into_output() {
             Ok(output) => {
-                TypedDecryptCall::under(STORED::declaration(), output, self.cipher, outer).pending()
+                TypedDecryptCall::under(self.declaration, output, self.cipher, outer).pending()
             }
             Err(refused) => Pending::failed(self.cipher, crate::Error::Other(Box::new(refused))),
         }
@@ -315,16 +503,16 @@ where
 
 /// A call that gives each value, and expects each label that the caller
 /// gave, is awaited as its [`Pending`].
-impl<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
-    for StoredDecryptCall<'a, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
+impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS> IntoFuture
+    for StoredDecryptCall<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
 where
-    STORED: Declared<PLAINTEXT> + IntoOutput<DeclaredOutputOf<STORED, PLAINTEXT>>,
-    IntoOutputErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
+    DECLARATION: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+    STORED: IntoOutput<TypedOutputOf<DECLARATION>>,
+    IntoOutputErrorOf<STORED, TypedOutputOf<DECLARATION>>:
         std::error::Error + Send + Sync + 'static,
-    EXPECTED: NothingToExpect,
-    StoredDecryptPartitionsOf<STORED, PLAINTEXT>: TakesPartitions<PARTITIONS>,
-    StoredDecryptBindsOf<STORED, PLAINTEXT>: TakesBinds<BINDS>,
-    StoredDeclarationOf<STORED, PLAINTEXT>: Decrypts<PLAINTEXT> + DecryptOutputFold<HNil, HNil>,
+    <PLAINTEXT as OnceInferred<EXPECTED>>::Is: NothingToExpect,
+    <PLAINTEXT as OnceInferred<DecryptPartitionsOf<DECLARATION>>>::Is: TakesPartitions<PARTITIONS>,
+    <PLAINTEXT as OnceInferred<DecryptBindsOf<DECLARATION>>>::Is: TakesBinds<BINDS>,
     PLAINTEXT: 'a,
     K: 'a,
     Pending<'a, PLAINTEXT, K>: IntoFuture,

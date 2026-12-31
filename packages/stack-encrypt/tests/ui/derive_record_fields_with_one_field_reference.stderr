@@ -1,0 +1,5 @@
+error: the fields `email` and `eMail` have the same field reference, `EMAIL`. The field reference of an encrypted field is a constant with the name of the field in capitals. Give the field `eMail` another name
+  --> tests/ui/derive_record_fields_with_one_field_reference.rs:29:5
+   |
+29 |     eMail: Token,
+   |     ^^^^^

@@ -5,7 +5,7 @@ error[E0277]: `Note` is not encrypted from a `&str`
    |          ^^^^^^^^^^^^^^ `Note` is not a stored struct with a path and `#[stash(plaintext = &str)]`
    |
    = note: `#[derive(EncryptTarget)]` writes one impl for each `#[stash(plaintext = ..)]` on a stored struct with `#[stash(path = ..)]`, such as a `String` and not a `&str`
-   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts, when the struct takes no bind from the caller
+   = note: a `Vec` of stored structs is encrypted from a `Vec` of plaintexts
    = note: an EQL type alone has no table and no column, so it has no impl
 help: the trait `Declared<&str>` is not implemented for `Note`
       but trait `Declared<std::string::String>` is implemented for it

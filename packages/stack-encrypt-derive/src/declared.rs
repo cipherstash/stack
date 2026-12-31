@@ -39,7 +39,7 @@ use syn::spanned::Spanned;
 use syn::{Expr, ExprLit, Ident, Lit, LitStr, Result, Token, Type, TypePath, UnOp};
 
 /// The value of a partition or a bind.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Value {
     /// No value: the caller gives it at each call.
     Given,
@@ -108,7 +108,7 @@ impl Form {
 
 /// A partition or a bind, from `partition(..)` or `bind(..)` on the
 /// struct.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Component {
     /// The role of the component: the partition or the bind.
     role: Role,
@@ -211,7 +211,7 @@ impl PathItem {
 }
 
 /// The path of the declaration, from `path = ".."` on the struct.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct DeclaredPath {
     /// The one segment of the path. `None` with no `path`.
     segment: Option<LitStr>,
@@ -444,7 +444,7 @@ impl Component {
 
 /// What the attributes `path`, `partition`, and `bind` on a stored struct
 /// declare.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ContextAttributes {
     /// The path of `path = ..`.
     path: DeclaredPath,
@@ -514,6 +514,23 @@ impl ContextAttributes {
         self.components
             .iter()
             .find(|component| component.role == role)
+    }
+
+    /// These attributes with a value that the caller gives in place of
+    /// each value read from a field: `bind(UniqueId<u64>)` for
+    /// `bind(UniqueId<u64> = field(id))`.
+    ///
+    /// A field of a stored record, alone, has no other field to read a
+    /// value from. So the caller gives that value, as for a record whose
+    /// declaration states no field.
+    pub(crate) fn with_fields_read_given(&self) -> ContextAttributes {
+        let mut given = self.clone();
+        for component in &mut given.components {
+            if let Value::Field(_) = component.value {
+                component.value = Value::Given;
+            }
+        }
+        given
     }
 
     /// Each partition and bind that reads its value from a field, as in
@@ -615,28 +632,46 @@ impl ContextAttributes {
         self.path.segment.is_some()
     }
 
+    /// The call of `segment!` with the segment of `path = ".."`, when the
+    /// struct states one. The whole call has the span of the string, so
+    /// its refusal of the text points there.
+    pub(crate) fn segment_call(&self, declared: &TokenStream) -> Option<TokenStream> {
+        self.path.segment.as_ref().map(|text| {
+            let declared: TokenStream = declared
+                .clone()
+                .into_iter()
+                .map(|mut token| {
+                    token.set_span(token.span().located_at(text.span()));
+                    token
+                })
+                .collect();
+            quote_spanned!(text.span()=> #declared::segment!(#text))
+        })
+    }
+
     /// Each adapter after the indexes, in `form`: the segment of the path,
     /// then the partition, then the bind.
     ///
     /// `segment` is what the fields make of a segment. In the type form, it
     /// is the type of a segment. In the value form, it is the function that
-    /// makes a segment from the `PathSegment` of `segment!`.
-    fn adapters(&self, form: Form, declared: &TokenStream, segment: &TokenStream) -> Vec<Adapter> {
+    /// makes a segment from a `PathSegment`: the `PathSegment` of
+    /// `path_segment`, or of `segment!` when `path_segment` is `None`.
+    fn adapters(
+        &self,
+        form: Form,
+        declared: &TokenStream,
+        segment: &TokenStream,
+        path_segment: Option<&TokenStream>,
+    ) -> Vec<Adapter> {
         let segments = self.path.segment.iter().map(|text| {
             let argument = match form {
                 Form::Type => segment.clone(),
                 Form::Value => {
-                    // The whole call of `segment!` has the span of the
-                    // string, so its refusal of the text points there.
-                    let declared: TokenStream = declared
-                        .clone()
-                        .into_iter()
-                        .map(|mut token| {
-                            token.set_span(token.span().located_at(text.span()));
-                            token
-                        })
-                        .collect();
-                    quote_spanned!(text.span()=> #segment(#declared::segment!(#text)))
+                    let path_segment = path_segment
+                        .cloned()
+                        .or_else(|| self.segment_call(declared))
+                        .unwrap_or_default();
+                    quote_spanned!(text.span()=> #segment(#path_segment))
                 }
             };
             Adapter {
@@ -662,7 +697,7 @@ impl ContextAttributes {
         indexed: TokenStream,
         segment: &TokenStream,
     ) -> TokenStream {
-        self.adapters(Form::Type, declared, segment)
+        self.adapters(Form::Type, declared, segment, None)
             .into_iter()
             .fold(indexed, |inner, adapter| {
                 let ty = Ident::new(adapter.ty, Span::call_site());
@@ -685,7 +720,21 @@ impl ContextAttributes {
         indexed: TokenStream,
         segment: &TokenStream,
     ) -> TokenStream {
-        self.adapters(Form::Value, declared, segment)
+        self.declaration_value_of(declared, indexed, segment, None)
+    }
+
+    /// [`declaration_value`](Self::declaration_value), with the
+    /// `PathSegment` of `path_segment` in place of a call of `segment!`.
+    /// The derive of a stored record writes the segment once, in a `const`
+    /// item. So the refusal of a segment that breaks the rule is one error.
+    pub(crate) fn declaration_value_of(
+        &self,
+        declared: &TokenStream,
+        indexed: TokenStream,
+        segment: &TokenStream,
+        path_segment: Option<&TokenStream>,
+    ) -> TokenStream {
+        self.adapters(Form::Value, declared, segment, path_segment)
             .into_iter()
             .fold(indexed, |inner, adapter| {
                 let method = Ident::new(adapter.method, Span::call_site());
@@ -759,6 +808,24 @@ mod tests {
         }
         attributes.check().map_err(|error| error.to_string())?;
         Ok(attributes)
+    }
+
+    /// The attributes that the stored record `input` declares.
+    fn read_record(input: DeriveInput) -> ContextAttributes {
+        let mut attributes = ContextAttributes::default();
+        for attr in &input.attrs {
+            attr.parse_nested_meta(|meta| {
+                match attributes.read(&meta, PathItem::StoredRecord)? {
+                    Item::Read => Ok(()),
+                    Item::OtherKey => Err(meta.error("not a key of these tests")),
+                }
+            })
+            .expect("the attributes of the record should be read");
+        }
+        attributes
+            .check()
+            .expect("the attributes of the record should be read");
+        attributes
     }
 
     /// The refusal of `input`.
@@ -1091,6 +1158,56 @@ mod tests {
             assert!(
                 refused.contains("`bind(..)` needs `path` on the struct"),
                 "a bind with no path should be refused: {refused}"
+            );
+        }
+    }
+
+    mod given_a_value_read_from_a_field {
+        use super::*;
+
+        /// An account of a tenant read from the field `tenant`, bound to
+        /// its own `id`, with a labelled bind.
+        fn account() -> ContextAttributes {
+            read_record(parse_quote! {
+                #[stash(path = "accounts", partition(TenantId<u64> = field(tenant)))]
+                #[stash(bind(label, UniqueId<u64> = field(id)))]
+                struct Account;
+            })
+        }
+
+        #[test]
+        fn the_record_reads_each_value_from_its_field() {
+            let attributes = account();
+
+            assert_eq!(
+                squeezed(attributes.declaration_type(&declared(), quote!(I), &segment())),
+                "D::Bind<D::Partition<D::Path<I,S>,D::FromField<TenantId<u64>>>,D::Labelled<\
+                 D::FromField<UniqueId<u64>>>>",
+                "each value should be read from its field"
+            );
+        }
+
+        #[test]
+        fn a_field_alone_takes_each_value_from_the_caller() {
+            let given = account().with_fields_read_given();
+
+            assert_eq!(
+                squeezed(given.declaration_value(&declared(), quote!(I), &segment())),
+                "D::Declaration::bind(D::Declaration::partition(D::Declaration::path(I,S(D::\
+                 segment!(\"accounts\"))),D::given::<TenantId<u64>>()),D::label(D::given::<\
+                 UniqueId<u64>>()))",
+                "each value read from a field should be given by the caller, with its label"
+            );
+            assert_eq!(
+                squeezed(given.declaration_type(&declared(), quote!(I), &segment())),
+                "D::Bind<D::Partition<D::Path<I,S>,D::Given<TenantId<u64>>>,D::Labelled<\
+                 D::Given<UniqueId<u64>>>>",
+                "the type should name each value as given"
+            );
+            assert_eq!(
+                given.fields_read().count(),
+                0,
+                "a field alone should read no field"
             );
         }
     }

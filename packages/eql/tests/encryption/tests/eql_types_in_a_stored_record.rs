@@ -13,6 +13,12 @@
 //! the tenant in `l`.
 //!
 //! `decrypt_stored` opens the record back into the `User`.
+//!
+//! `encrypt_with(EncryptedUser::EMAIL, ..)` seals one email alone, as an
+//! UPDATE of one column does. The `TextEq` stores the table `users` and
+//! the column `email` in `i`, and the tenant in `l`, as in the whole
+//! record. So it opens as the email of the whole record, and the email of
+//! the whole record opens alone.
 
 mod common;
 
@@ -127,6 +133,101 @@ mod given_a_stored_record_of_eql_types {
                 Some(TranscodeError::PathOutsideRecord { field: "age" })
             ),
             "the refusal should name the field whose table is not the record, got {error:?}"
+        );
+    }
+}
+
+mod given_one_field_alone {
+    use super::*;
+
+    #[tokio::test]
+    async fn stores_the_table_and_the_column_of_the_field() {
+        let (cipher, _) = cipher().await;
+
+        let email: TextEq = cipher
+            .default_keyset()
+            .encrypt_with(EncryptedUser::EMAIL, String::from("ada@example.com"))
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the call should seal the email alone");
+        let nickname: TextEq = cipher
+            .default_keyset()
+            .encrypt_with(EncryptedUser::NICKNAME, String::from("the Countess"))
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the call should seal the nickname alone");
+
+        assert_eq!(
+            (column(&email.i), column(&nickname.i)),
+            (("users", "email"), ("users", "alias")),
+            "each EQL value alone should store the table and the column of its field"
+        );
+        assert_eq!(
+            serde_json::to_value(&email.l).expect("the labels write as JSON"),
+            serde_json::json!({ "tenant_id": 42 }),
+            "the EQL value alone should store the tenant in `l`"
+        );
+    }
+
+    #[tokio::test]
+    async fn opens_as_the_field_of_the_whole_record() {
+        let (cipher, _) = cipher().await;
+        let stored: EncryptedUser = cipher
+            .default_keyset()
+            .encrypt_stored(ada())
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the call should seal the record");
+        let email: TextEq = cipher
+            .default_keyset()
+            .encrypt_with(EncryptedUser::EMAIL, String::from("ada@ada.org"))
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the call should seal the email alone");
+
+        let alone: String = cipher
+            .decrypt_with(EncryptedUser::EMAIL, stored.email.clone())
+            .expect(TenantId(42u64))
+            .await
+            .expect("the email of the whole record should open alone");
+        let user: User = cipher
+            .decrypt_stored(EncryptedUser { email, ..stored })
+            .expect(TenantId(42u64))
+            .await
+            .expect("the email sealed alone should open in the whole record");
+
+        assert_eq!(
+            alone, "ada@example.com",
+            "the email should open to its text"
+        );
+        assert_eq!(
+            user.email, "ada@ada.org",
+            "the record should open to the email sealed alone"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_another_tenant_before_any_key_request() {
+        let (cipher, calls) = cipher().await;
+        let email: TextEq = cipher
+            .default_keyset()
+            .encrypt_with(EncryptedUser::EMAIL, String::from("ada@example.com"))
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the call should seal the email alone");
+
+        let refused: Result<String, Error> = cipher
+            .decrypt_with(EncryptedUser::EMAIL, email)
+            .expect(TenantId(43u64))
+            .await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "an email of the tenant 42 should be refused for the tenant 43, got {refused:?}"
+        );
+        assert!(
+            calls.lock().unwrap().retrieve.is_empty(),
+            "the refusal should come before any key request"
         );
     }
 }

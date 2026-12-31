@@ -118,7 +118,7 @@ help: the following other types implement trait `Answers<Op, In>`
    | |     }
    | |_____- in this macro invocation
    = note: required for `Encrypted<(EqualityTerm, MatchTerms, OreTerm<std::string::String>, OpeTerm<std::string::String>)>` to implement `Answers<stack_encrypt::op::Eq, _>`
-note: required by a bound in `FieldReference::<W, T, C, P, D>::eq`
+note: required by a bound in `stack_encrypt::FieldReference::<W, T, C, P, D>::eq`
   --> src/field_reference.rs
    |
    |                   T: Answers<$op, Q::Value> + LabelledTarget,
@@ -161,7 +161,7 @@ help: the following other types implement trait `LabelledTarget`
    | |     }
    | |_____- in this macro invocation
    = note: required for `Encrypted<(EqualityTerm, MatchTerms, OreTerm<std::string::String>, OpeTerm<std::string::String>)>` to implement `LabelledTarget`
-note: required by a bound in `FieldReference::<W, T, C, P, D>::eq`
+note: required by a bound in `stack_encrypt::FieldReference::<W, T, C, P, D>::eq`
   --> src/field_reference.rs
    |
    |                   T: Answers<$op, Q::Value> + LabelledTarget,
