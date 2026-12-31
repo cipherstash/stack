@@ -13,7 +13,7 @@ error[E0277]: `stack_encrypt::encrypt::Sequence` does not take a path
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
              OrderIndex<S, T>
              stack_encrypt::Equality
@@ -43,7 +43,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
              OrderIndex<S, T>
              stack_encrypt::Equality
@@ -73,7 +73,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
-             stack_encrypt::encrypt::Path<MatchIndex, P>
+             stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
@@ -218,7 +218,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
@@ -250,7 +250,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
@@ -280,7 +280,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`

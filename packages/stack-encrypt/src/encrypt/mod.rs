@@ -868,8 +868,10 @@ pub use adapters::{IndexPlaintext, Nullness, TakesValue};
 pub use call::EncryptCall;
 pub use operations::{
     ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
-    sequence, short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, JsonTreeQuery,
-    MatchIndex, MatchIndexUnder, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
+    sequence, short_words, Ciphertext, DefaultBloomFilter, DefaultTokenizer, Each,
+    ElementDeclaration, IndexQuery, JsonTreeQuery, MatchIndex, MatchIndexUnder, NoExpectedTokens,
+    NoFilter, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter, WithBloomFilter,
+    WithExpectedTokens, WithFilter, WithTokenizer,
 };
 pub use record::{
     record, FieldDeclaration, OnlyField, Record, RecordDeclaration, TakesAField, WithField,

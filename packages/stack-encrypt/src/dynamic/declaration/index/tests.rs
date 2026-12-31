@@ -26,10 +26,13 @@ mod given_the_data_of_an_index {
     fn each_form() -> Vec<(serde_json::Value, DynamicIndex)> {
         vec![
             (json!("equality"), DynamicIndex::Equality),
-            (json!("matching"), DynamicIndex::Matching(matching())),
+            (
+                json!("matching"),
+                DynamicIndex::Matching(matching().into_fixed()),
+            ),
             (
                 json!({ "matching": { "filters": ["downcase"] } }),
-                DynamicIndex::Matching(matching().with_filter(downcase())),
+                DynamicIndex::Matching(matching().with_filter(downcase()).into_fixed()),
             ),
             (
                 json!({ "ore": "uint32" }),

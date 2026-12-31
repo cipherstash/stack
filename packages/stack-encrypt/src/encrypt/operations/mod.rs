@@ -31,10 +31,14 @@ mod passthrough;
 mod query;
 mod sequence;
 
-#[doc(hidden)]
-pub use crate::index::matching::MatchText;
 pub use crate::index::matching::{
-    downcase, matching, short_words, MatchIndex, MatchIndexUnder, TokenFilter,
+    downcase, matching, short_words, DefaultBloomFilter, DefaultTokenizer, MatchIndex,
+    MatchIndexUnder, NoExpectedTokens, NoFilter, TokenFilter, WithBloomFilter, WithExpectedTokens,
+    WithFilter, WithTokenizer,
+};
+#[doc(hidden)]
+pub use crate::index::matching::{
+    MatchText, NoOptionSet, TakesABloomFilter, TakesATokenizer, TakesExpectedTokens,
 };
 pub use ciphertext::{ciphertext, Ciphertext};
 pub(crate) use ciphertext::{not_a_scalar, wrong_type};

@@ -896,7 +896,7 @@ pub(super) mod tests {
         #[test]
         fn is_text_that_is_never_null_with_the_match_index() {
             assert_eq!(
-                MatchIndex::plaintext_with(StatedPlaintext::of::<Unstated>()),
+                <MatchIndex>::plaintext_with(StatedPlaintext::of::<Unstated>()),
                 Some(StatedPlaintext::of::<String>()),
                 "the match index should state `String`"
             );

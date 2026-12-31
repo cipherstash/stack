@@ -1,6 +1,7 @@
 //! The impls of the traits of [`encrypt`](crate::encrypt) for
 //! [`MatchIndex`]: its sink, what it stages, and its fold. Each impl for
-//! [`MatchIndexUnder`] calls the impl for its `MatchIndex`. Only the
+//! `MatchIndex` is for the index in every state of its options. Each impl
+//! for [`MatchIndexUnder`] calls the impl for its `MatchIndex`. Only the
 //! type of the terms differs.
 
 use recipher_aead::plaintext::__private::discard_one;
@@ -39,34 +40,52 @@ use crate::{
 };
 use crate::{Encrypt, KeysetCipher, Pending, StackCipherText};
 
-impl PrivateTrait for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PrivateTrait
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
 /// An index has no context of its own, and takes no value from the
 /// caller.
-impl Declaration for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> Declaration
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type GivenPartitions = ();
     type GivenBinds = ();
 }
 
 /// A term alone takes a path, as a ciphertext does.
-impl PathDeclaration for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PathDeclaration
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
 /// The first segment of a path can be a label, or not.
-impl<Segment> PathLabelling<Segment> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, Segment> PathLabelling<Segment>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
 /// A term alone takes a partition after its path. A term alone takes no
 /// bind: a term is never derived under a bind.
-impl<P: IntoPath> PartitionDeclaration for Path<MatchIndex, P> {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, P> PartitionDeclaration
+    for Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
+where
+    P: IntoPath,
+{
+}
 
 /// The match index answers `op::Matches`, and no other operator.
-impl OperatorAnswer<Matches> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> OperatorAnswer<Matches>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type Answer = Yes;
 }
 
 /// The match index answers no operator but `op::Matches`.
 macro_rules! answers_no {
     ($($op:ident),+) => {$(
-        impl OperatorAnswer<$op> for MatchIndex {
+        impl<TOKENIZER, FILTER, BLOOM, EXPECTED> OperatorAnswer<$op> for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED> {
             type Answer = No;
         }
 
@@ -81,13 +100,20 @@ macro_rules! answers_no {
 answers_no!(Eq, Lt, Lte, Gt, Gte, Between);
 
 /// Two match indexes, whatever their options.
-impl<Op> TakesIndex<Op, MatchIndex> for Found<MatchIndex> where
-    MatchIndex: TwoIndexes<Op, MatchIndex>
+impl<Op, TOKENIZER, FILTER, BLOOM, EXPECTED, TOKENIZER2, FILTER2, BLOOM2, EXPECTED2>
+    TakesIndex<Op, MatchIndex<TOKENIZER2, FILTER2, BLOOM2, EXPECTED2>>
+    for Found<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>>
+where
+    MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>:
+        TwoIndexes<Op, MatchIndex<TOKENIZER2, FILTER2, BLOOM2, EXPECTED2>>,
 {
 }
 
 /// Each element of a sequence can have the match index.
-impl ElementDeclaration for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> ElementDeclaration
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
 impl<C> PrivateTrait for MatchIndexUnder<C> {}
 
@@ -123,18 +149,20 @@ where
 }
 
 /// Two match indexes, whatever their options.
-impl<Op, C> TakesIndex<Op, MatchIndexUnder<C>> for Found<MatchIndex>
+impl<Op, TOKENIZER, FILTER, BLOOM, EXPECTED, C> TakesIndex<Op, MatchIndexUnder<C>>
+    for Found<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>>
 where
     C: MatchConfig,
-    MatchIndex: TwoIndexes<Op, MatchIndexUnder<C>>,
+    MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>: TwoIndexes<Op, MatchIndexUnder<C>>,
 {
 }
 
 /// Two match indexes, whatever their options.
-impl<Op, C> TakesIndex<Op, MatchIndex> for Found<MatchIndexUnder<C>>
+impl<Op, TOKENIZER, FILTER, BLOOM, EXPECTED, C>
+    TakesIndex<Op, MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>> for Found<MatchIndexUnder<C>>
 where
     C: MatchConfig,
-    MatchIndexUnder<C>: TwoIndexes<Op, MatchIndex>,
+    MatchIndexUnder<C>: TwoIndexes<Op, MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>>,
 {
 }
 
@@ -338,7 +366,9 @@ impl TakesNull for MatchSink {
 
 /// The terms under the key `match`. A null has no match terms, so the
 /// index writes no output for it.
-impl EncryptFold for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> EncryptFold
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type StagedPlaintext = MatchStaged;
     type Sink<'s> = MatchSink;
 
@@ -362,7 +392,7 @@ impl EncryptFold for MatchIndex {
     {
         let output_key = self.spec().output_key();
         staged
-            .derive_terms::<K, Self>(cipher, &outer)
+            .derive_terms::<K, MatchIndex>(cipher, &outer)
             .map(move |terms| {
                 terms.map_or_else(outputs::nothing, |terms| {
                     outputs::term(output_key, terms.into())
@@ -441,7 +471,11 @@ impl MatchText for &String {
 }
 
 /// The match index takes text ([`MatchText`]).
-impl<V: MatchText> Encrypts<V> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, V> Encrypts<V>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    V: MatchText,
+{
     /// Options that the index cannot use are refused first, before the
     /// walk. The value is then not walked into the sink of the index. It
     /// is walked into a sink that stores nothing instead, so that it is
@@ -478,29 +512,46 @@ where
 
 /// The match index tokenizes text. So it states `String` when nothing is
 /// stated.
-impl PrivateTrait<IndexPlaintextOf<Unstated>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PrivateTrait<IndexPlaintextOf<Unstated>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
-impl IndexPlaintext<Unstated> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<Unstated>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type Plaintext = String;
 }
 
 /// The match index takes a stated `String`.
-impl PrivateTrait<IndexPlaintextOf<String>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PrivateTrait<IndexPlaintextOf<String>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
-impl IndexPlaintext<String> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<String>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type Plaintext = String;
 }
 
 /// The match index takes a stated `Option<String>`.
-impl PrivateTrait<IndexPlaintextOf<Option<String>>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PrivateTrait<IndexPlaintextOf<Option<String>>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+}
 
-impl IndexPlaintext<Option<String>> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<Option<String>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type Plaintext = Option<String>;
 }
 
 /// Each type that the match index has an impl of [`IndexPlaintext`] for.
 #[cfg(feature = "dynamic")]
-impl IndexStatedPlaintext for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexStatedPlaintext
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     fn plaintext_with(stated: StatedPlaintext) -> Option<StatedPlaintext> {
         plaintext_of_type_with::<Self, Unstated>(stated)
             .or_else(|| plaintext_of_type_with::<Self, String>(stated))
@@ -509,26 +560,51 @@ impl IndexStatedPlaintext for MatchIndex {
 }
 
 /// The match index takes text ([`MatchText`]) under every plaintext.
-impl<VALUE: MatchText, PLAINTEXT> TakesValue<VALUE, PLAINTEXT> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, VALUE, PLAINTEXT> TakesValue<VALUE, PLAINTEXT>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    VALUE: MatchText,
+{
+}
 
-impl<VALUE: MatchText, PLAINTEXT> PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, VALUE, PLAINTEXT>
+    PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    VALUE: MatchText,
+{
+}
 
 /// Under a plaintext of `Option<String>`, the match index takes an
 /// `Option` of text.
-impl<VALUE: MatchText> TakesValue<Option<VALUE>, Option<String>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, VALUE> TakesValue<Option<VALUE>, Option<String>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    VALUE: MatchText,
+{
+}
 
-impl<VALUE: MatchText> PrivateTrait<TakesValueOf<(Option<VALUE>, Option<String>)>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, VALUE>
+    PrivateTrait<TakesValueOf<(Option<VALUE>, Option<String>)>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    VALUE: MatchText,
+{
+}
 
 /// Under a plaintext of `Option<String>`, the match index takes a
 /// reference to an `Option` of text.
-impl<'a, VALUE> TakesValue<&'a Option<VALUE>, Option<String>> for MatchIndex
+impl<'a, TOKENIZER, FILTER, BLOOM, EXPECTED, VALUE> TakesValue<&'a Option<VALUE>, Option<String>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
 where
     VALUE: MatchText,
     &'a Option<VALUE>: Encrypt,
 {
 }
 
-impl<'a, VALUE> PrivateTrait<TakesValueOf<(&'a Option<VALUE>, Option<String>)>> for MatchIndex
+impl<'a, TOKENIZER, FILTER, BLOOM, EXPECTED, VALUE>
+    PrivateTrait<TakesValueOf<(&'a Option<VALUE>, Option<String>)>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
 where
     VALUE: MatchText,
     &'a Option<VALUE>: Encrypt,
@@ -587,9 +663,12 @@ where
 /// The terms are the frozen encoding of [`MatchTerms`]: each position as a
 /// little-endian `u16`, sorted. Their options are the options of the
 /// index, a value, so the type of the terms names the index and not a
-/// [`MatchConfig`]. The terms of [`MatchIndexUnder`] name its
-/// `MatchConfig`.
-impl IndexDeclaration for MatchIndex {
+/// [`MatchConfig`]. In every state of the options, the terms are
+/// `MatchTerms<MatchIndex>`, the terms of `matching()`. The terms of
+/// [`MatchIndexUnder`] name its `MatchConfig`.
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexDeclaration
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     type Term = MatchTerms<MatchIndex>;
     type OutputTerm<NULLNESS: Nullness> = NULLNESS::Item<MatchTerms<MatchIndex>>;
 
@@ -607,7 +686,7 @@ impl IndexDeclaration for MatchIndex {
 
     #[cfg(feature = "dynamic")]
     fn to_dynamic_index(&self) -> Option<DynamicIndex> {
-        Some(DynamicIndex::Matching(self.clone()))
+        Some(DynamicIndex::Matching(self.clone().into_fixed()))
     }
 
     /// The terms of [`MatchStaged::derive_term`].
@@ -690,7 +769,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::matching::matching;
+    use crate::index::matching::{
+        matching, DefaultTokenizer, NoFilter, WithBloomFilter, WithTokenizer,
+    };
     use crate::kms::FakeDataKeySource;
     use crate::tests::{cipher, with_paths};
     use crate::Error;
@@ -703,9 +784,9 @@ mod tests {
     // itself.
 
     /// The match terms of `value` through `index`, derived under `outer`.
-    async fn derive(
+    async fn derive<TOKENIZER, FILTER, BLOOM, EXPECTED>(
         cipher: &StackCipher<FakeDataKeySource>,
-        index: MatchIndex,
+        index: MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>,
         value: impl Encrypt,
         outer: OuterContext,
     ) -> Result<MatchTerms<MatchIndex>, Error> {
@@ -736,7 +817,10 @@ mod tests {
 
     /// What the walk of `value` into the sink of `index` stages, or the
     /// crate's error for its refusal.
-    fn walk(index: &MatchIndex, value: impl Encrypt) -> Result<MatchStaged, Error> {
+    fn walk<TOKENIZER, FILTER, BLOOM, EXPECTED>(
+        index: &MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>,
+        value: impl Encrypt,
+    ) -> Result<MatchStaged, Error> {
         value
             .visit(index.sink().checked())
             .map_err(|refused| StageError::of(refused).into())
@@ -758,9 +842,9 @@ mod tests {
     }
 
     /// What `index` writes for `value`, under `outer`.
-    async fn fold(
+    async fn fold<TOKENIZER, FILTER, BLOOM, EXPECTED>(
         cipher: &StackCipher<FakeDataKeySource>,
-        index: MatchIndex,
+        index: MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>,
         value: impl Encrypt,
         outer: OuterContext,
     ) -> Result<StackCipherText, Error> {
@@ -777,7 +861,7 @@ mod tests {
 
     /// The match index under options that it cannot use: a filter of 100
     /// positions.
-    fn bad_size() -> MatchIndex {
+    fn bad_size() -> MatchIndex<DefaultTokenizer, NoFilter, WithBloomFilter> {
         matching().with_bloom_filter(3, 100)
     }
 
@@ -897,7 +981,7 @@ mod tests {
         use crate::index::Tokenizer;
         use crate::{op, segment};
 
-        fn too_long() -> MatchIndex {
+        fn too_long() -> MatchIndex<WithTokenizer> {
             matching().with_tokenizer(Tokenizer::Ngram {
                 length: MAX_NGRAM_LENGTH + 1,
             })

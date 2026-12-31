@@ -16,7 +16,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<User>`
@@ -49,7 +49,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u64>>`
@@ -82,7 +82,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShap
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<OfAnyShape>`
@@ -115,7 +115,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
@@ -145,7 +145,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
@@ -175,7 +175,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `recipher_
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<recipher_aead::Seq<std::array::IntoIter<&str, 1>>>`
@@ -208,7 +208,7 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
