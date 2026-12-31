@@ -77,6 +77,13 @@ where
 /// The record has a path. It may have a partition and a bind. It has no
 /// field. The path of the field comes from the declaration of the field.
 ///
+/// The caller gives each partition and bind that the whole record reads
+/// from a field. So `RECORD` has [`given`](crate::context::given()) in
+/// place of each [`from_field`](crate::context::from_field()). The field
+/// alone has no field to compare a label of those with. So a decryption
+/// must expect each such label. A call with no `expect(..)` for one is
+/// refused with [`Error::ContextMismatch`] before any key is requested.
+///
 /// The field seals and opens with the context that it has as a field of
 /// the whole record. So a value of the field sealed alone opens as that
 /// field of the whole record, and a field of the whole record opens alone.

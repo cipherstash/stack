@@ -91,6 +91,22 @@ impl<K> PrivateTrait for FromField<K> {}
 ///   refused the same way. A typed call with no `expect(..)` does not
 ///   compile.
 ///
+/// # A field alone
+///
+/// A [field alone](crate::encrypt::RecordDeclaration::field_alone) of the
+/// record has no other field to read the value from. In the field alone,
+/// the part is [`given::<K>()`](crate::context::given()), and the caller
+/// gives the value at each call. A labelled part is `label(given::<K>())`.
+/// So a field alone of the account 7 takes `with_bind(UniqueId(7u64))`. It
+/// has the key context of the field of the account 7.
+///
+/// The whole record compares a labelled part with its field. The field
+/// alone has no field to compare the label with. So a decryption of the
+/// field alone must expect the label, for a partition and for a bind, such
+/// as `expect(UniqueId(7u64))`. A call with no `expect(..)` for the label
+/// is refused with [`Error::ContextMismatch`] before any key is requested.
+/// A typed call with no `expect(..)` does not compile.
+///
 /// # What a bind read from a field protects
 ///
 /// A passthrough field is not encrypted and not authenticated. The bind
@@ -267,6 +283,11 @@ impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 /// The caller gives the value of a `given` part at each call. So the field
 /// alone has the context of the field of the whole record whose field has
 /// that value.
+///
+/// The whole record compares a labelled part with its field. The field
+/// alone has no field for that. So a decryption of the field alone must
+/// expect the label. [`label_to_expect`](Self::label_to_expect) gives its
+/// key, and the field alone refuses a call that does not expect it.
 pub trait ForAFieldAlone<P> {
     /// The part in the record of the field alone.
     type Part;

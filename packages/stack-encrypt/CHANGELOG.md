@@ -37,8 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `RecordDeclaration::field_alone(declaration)` declares a field alone
     by hand, as `encrypt::FieldAlone`. The path of the field is the path
     that the declaration states. The field alone is the only field of its
-    record: after `field(..)`, it does not compile. Under a record that
-    reads a partition or a bind from a field, it does not compile either.
+    record: after `field(..)`, it does not compile. The record can read a
+    partition or a bind from a field. The field alone then takes that value
+    from the caller: `from_field::<K>(..)` becomes `given::<K>()` in its
+    record. So one record value gives the whole record and each field
+    alone. A labelled value has no field to compare it with in the field
+    alone. So a decryption must expect it with `expect(..)`, and the tree
+    route refuses a call without it before any key is requested.
   - A stored call that lacks a `given` value names the value and the
     method that gives it. An example is "the call lacks a partition of
     the type `TenantId<u64>`: give it with `.with_partition(..)`". The

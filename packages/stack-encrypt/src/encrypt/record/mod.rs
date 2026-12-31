@@ -419,11 +419,81 @@ pub trait RecordDeclaration: TakesAField {
     ///
     /// A field alone is the only field of its record. So this method
     /// follows the path, the partition, or the bind of the record, and no
-    /// field. A partition or a bind that the record reads from a field, as
-    /// [`from_field`](crate::context::from_field()) says, has no field to
-    /// read here. Such a record does not compile. Write
-    /// [`given`](crate::context::given()) in place of `from_field`, and
-    /// give the value at each call.
+    /// field.
+    ///
+    /// # A value that the record reads from a field
+    ///
+    /// A record can read its partition or its bind from one of its fields,
+    /// as [`from_field`](crate::context::from_field()) says. A field alone
+    /// has no other field to read it from. So the caller gives that value,
+    /// as for a [`given`](crate::context::given()) value:
+    ///
+    /// | The whole record | The field alone |
+    /// |---|---|
+    /// | `from_field::<K>(..)` | `given::<K>()` |
+    /// | `label(from_field::<K>(..))` | `label(given::<K>())` |
+    ///
+    /// At encryption, the caller gives the value with `with_partition(..)`
+    /// or `with_bind(..)`. A call without it does not compile. At
+    /// decryption, the caller gives a value that is not a label, and
+    /// expects a label with `expect(..)`. A query has no bind.
+    ///
+    /// The whole record compares a labelled value with its field. The field
+    /// alone has no field to compare it with, so the caller must expect the
+    /// label. A call with no `expect(..)` for it is refused with
+    /// [`Error::ContextMismatch`] before any key is requested. A typed call
+    /// with no `expect(..)` does not compile.
+    ///
+    /// So one record value gives the whole record and each field alone. A
+    /// value sealed alone with the bind 7 opens as the field of the whole
+    /// record that reads 7 from its field. A field of that record opens
+    /// alone with the bind 7.
+    ///
+    /// ```
+    /// use stack_encrypt::context::{from_field, given, label, TenantId, UniqueId};
+    /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    /// use stack_encrypt::encrypt::{
+    ///     ciphertext, passthrough, record, Declaration as _, EncryptionDeclaration as _,
+    ///     RecordDeclaration as _,
+    /// };
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let users = record()
+    ///     .path(segment!("users"))
+    ///     .partition(label(given::<TenantId<u64>>()))
+    ///     .bind(from_field::<UniqueId<u64>>("id"));
+    /// let email = ciphertext().of::<String>().path(segment!("email"));
+    ///
+    /// // The whole record reads the bind from its field `id`.
+    /// let _whole = users
+    ///     .field("id", passthrough().of::<u64>())
+    ///     .field("email", email);
+    /// // The field alone takes the bind from the caller.
+    /// let email_alone = users.field_alone(email);
+    ///
+    /// // The email of the user 7, as the whole record of the user 7 seals it.
+    /// let sealed = email_alone
+    ///     .encrypt(String::from("ada@example.com"), &cipher.default_keyset())
+    ///     .with_partition(TenantId(42u64))
+    ///     .with_bind(UniqueId(7u64))
+    ///     .await?;
+    /// let opened: String = email_alone
+    ///     .decrypt(sealed, &cipher)
+    ///     .expect(TenantId(42u64))
+    ///     .with_bind(UniqueId(7u64))
+    ///     .await?;
+    /// assert_eq!(opened, "ada@example.com", "the email should open alone");
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
     fn field_alone<D>(self, field: D) -> FieldAlone<<Self as RecordOfAFieldAlone>::Record, D>
     where
         Self: RecordOfAFieldAlone,

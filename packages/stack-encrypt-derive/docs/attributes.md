@@ -1650,6 +1650,13 @@ differs from the value in `expect(..)` is refused with
 an unlabelled partition of another tenant fails as `Error::Aead`, after
 the key request.
 
+A field alone by hand, `record()..field_alone(..)`, takes the same
+values. Its record can read a partition or a bind from a field, such as
+`bind(from_field::<UniqueId<u64>>("id"))`. The field alone then takes
+that value from the caller. A decryption of the field alone must expect
+a labelled value with `expect(..)`. The field alone has no field to
+compare the label with.
+
 These do not compile:
 
 - a field alone into a type that is not built from its output, such as
@@ -1661,10 +1668,6 @@ These do not compile:
 - `query::<op::Gt>()` of a field with no order index;
 - `encrypt_with` or `decrypt_with` of a declaration that cannot encrypt
   or decrypt, such as `ciphertext().of::<String>()` with no path;
-- `field_alone(..)` by hand, under a record that reads a partition or a
-  bind from a field, such as `bind(from_field::<UniqueId<u64>>("id"))`.
-  Write `given::<UniqueId<u64>>()` in its place, and give the value at
-  each call;
 - a constant of the record with the name of a field reference, such as
   `EncryptedUser::EMAIL` written by hand.
 

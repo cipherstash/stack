@@ -232,10 +232,9 @@ pub fn field_alone<RECORD, FIELD>(record: RECORD, field: FIELD) -> FieldAlone<RE
     FieldAlone(record, field, LabelsToExpect::none())
 }
 
-/// Compiles when `RECORD` is the record of a field alone: a record before
-/// its fields that reads no value from a field. The derive of a stored
-/// record checks the record part of its field references with it, in one
-/// `const` item.
+/// Compiles when `RECORD` has a record of a field alone: a record before
+/// its fields. The derive of a stored record checks the record part of its
+/// field references with it, in one `const` item.
 pub fn check_field_alone_record<RECORD>()
 where
     RECORD: RecordOfAFieldAlone,
