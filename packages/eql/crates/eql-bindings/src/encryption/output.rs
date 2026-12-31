@@ -427,6 +427,7 @@ mod tests {
                 "eq" => "hm",
                 "ore_block" => "ob",
                 "ope" => "op",
+                "match" => "bf",
                 other => panic!("an EQL v4 scalar type stores no term of the kind `{other}`"),
             };
             [key].into_iter().chain(REST::json_keys()).collect()
@@ -460,7 +461,9 @@ mod tests {
     #[test]
     fn each_stored_type_reads_the_terms_that_the_catalog_names_in_its_order() {
         let types = terms_of_each![
-            text(String): [Text, TextEq, TextOrdOre, TextOrd, TextOrdOpe],
+            text(String): [
+                Text, TextEq, TextMatch, TextOrdOre, TextOrd, TextOrdOpe, TextSearchOre, TextSearch
+            ],
             boolean(bool): [Boolean],
             smallint(i16): [Smallint, SmallintEq, SmallintOrdOre, SmallintOrd, SmallintOrdOpe],
             integer(i32): [Integer, IntegerEq, IntegerOrdOre, IntegerOrd, IntegerOrdOpe],
@@ -474,8 +477,8 @@ mod tests {
 
         assert_eq!(
             types.len(),
-            46,
-            "nine families should have five stored types each, and boolean one"
+            49,
+            "text should have eight stored types, eight families five each, and boolean one"
         );
         for (name, (read, catalog)) in types {
             assert_eq!(
