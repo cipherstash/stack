@@ -13,7 +13,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciph
    = note: a ciphertext field, or a JSON document, needs a path of its own: `ciphertext().path(segment!("email"))`
    = note: a record is not a field of a record
 help: the following other types implement trait `FieldDeclaration<PathLabel>`
-  --> src/encrypt/record/field.rs
+  --> src/encrypt/record/field_declaration.rs
    |
    |   impl<A> FieldDeclaration<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `FieldDeclaration<NotALabel>`

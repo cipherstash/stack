@@ -4,9 +4,10 @@
 //! | File | What it has |
 //! |---|---|
 //! | `mod` | [`record()`], and [`RecordDeclaration`]: the calls that add a field |
-//! | `field` | [`WithField`], and the three traits that say what can be a field |
 //! | `field_alone` | [`FieldAlone`]: one field of a record, alone |
+//! | `field_declaration` | The three traits that say what can be a field: [`FieldDeclaration`], [`TakesThePartition`], and [`TakesTheBind`] |
 //! | `sink` | The sink of the walk of a record |
+//! | `with_field` | [`WithField`]: a record with one more field |
 //!
 //! A record is an operation: [`record()`] starts a declaration. A record
 //! writes no output of its own. The encrypted record is a map of what the
@@ -16,17 +17,18 @@
 //! it, one for each field.
 
 mod declared;
-mod field;
 mod field_alone;
+mod field_declaration;
 mod sink;
+mod with_field;
 
 pub use field_alone::FieldAlone;
 
 pub(crate) use declared::DeclaredRecord;
-pub(crate) use field::{
-    FieldContext, FoldedFields, RecordDecryptFold, RecordEncryptFold, RecordFields, UnderAFieldPath,
-};
-pub use field::{FieldDeclaration, TakesTheBind, TakesThePartition, WithField, WithPassthrough};
+pub(crate) use field_declaration::{FieldContext, UnderAFieldPath};
+pub use field_declaration::{FieldDeclaration, TakesTheBind, TakesThePartition};
+pub(crate) use with_field::{FoldedFields, RecordDecryptFold, RecordEncryptFold, RecordFields};
+pub use with_field::{WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;
 use crate::context::{

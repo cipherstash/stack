@@ -80,14 +80,14 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` with 
    |          |
    |          required by a bound introduced by this call
    |
-   = help: the trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
+   = help: the trait `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<NotALabel>` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
    = note: a record, a term alone, and a query are not fields of a record
-   = help: the following other types implement trait `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`:
-             `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-             `JsonTree` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<PathLabel>`
-             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<IsALabel>`
-             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>`
+   = help: the following other types implement trait `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`:
+             `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
+             `JsonTree` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
+             `stack_encrypt::encrypt::Ciphertext<T>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
+             `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<IsALabel>`
+             `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<NotALabel>`
    = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` to implement `FieldDeclaration<NotALabel>`
 note: required by a bound in `field`
   --> src/encrypt/record/mod.rs
@@ -97,7 +97,7 @@ note: required by a bound in `field`
    |     where
    |         D: FieldDeclaration<Self::PathLabel>
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RecordDeclaration::field`
-help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>: stack_encrypt::encrypt::record::field::UnderAFieldPath<NotALabel>` trivially holds
+help: consider removing this method call, as the receiver has type `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>` and `stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>: stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<NotALabel>` trivially holds
    |
 23 -         .field("tags", tag().query::<op::Eq>());
 23 +         .field("tags", tag());

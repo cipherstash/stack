@@ -7,7 +7,7 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{FieldValues, OuterContext};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition};
-use crate::encrypt::record::field::{RecordExpectsBind, RecordExpectsPartition};
+use crate::encrypt::record::with_field::{RecordExpectsBind, RecordExpectsPartition};
 use crate::encrypt::record::RecordBase;
 use crate::encrypt::traits::StageError;
 use crate::encrypt::typed::{

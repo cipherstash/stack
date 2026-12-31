@@ -82,15 +82,15 @@ help: remove the `.await`
 81 +         ?;
    |
 
-error[E0277]: the trait bound `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>: stack_encrypt::encrypt::record::field::RecordExpectsBind<UniqueId<u64>>` is not satisfied
+error[E0277]: the trait bound `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>: stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>` is not satisfied
   --> tests/ui/stored_call_with_a_value_read_from_a_field.rs:89:59
    |
 89 |     let _account: Account = cipher.decrypt_stored(record).expect(UniqueId(7u64)).await?;
    |                                                           ^^^^^^ unsatisfied trait bound
    |
-   = help: the trait `stack_encrypt::encrypt::record::field::RecordExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>`
-help: the following other types implement trait `stack_encrypt::encrypt::record::field::RecordExpectsBind<V>`
-  --> src/encrypt/record/field.rs
+   = help: the trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>`
+help: the following other types implement trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<V>`
+  --> src/encrypt/record/with_field.rs
    |
    | / impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
    | | where
@@ -101,7 +101,7 @@ help: the following other types implement trait `stack_encrypt::encrypt::record:
    | | where
    | |     A: RecordBase,
    | |__________________^ `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>`
-   = note: required for `WithField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, stack_encrypt::encrypt::Passthrough<u64>>` to implement `stack_encrypt::encrypt::record::field::RecordExpectsBind<UniqueId<u64>>`
+   = note: required for `WithField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, stack_encrypt::encrypt::Passthrough<u64>>` to implement `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>`
 
 error[E0277]: the call does not expect the label `TenantId<u64>`: give the value that you expect with `.expect(..)`
   --> tests/ui/stored_call_with_a_value_read_from_a_field.rs:97:53
