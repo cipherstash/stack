@@ -139,6 +139,7 @@ impl DomainType for TextEq {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextMatch {
@@ -371,6 +372,7 @@ impl DomainType for TextOrdOpe {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextSearchOre {
@@ -430,6 +432,7 @@ impl DomainType for TextSearchOre {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget, stack_encrypt::DecryptSource)]
 #[stash(plaintext = String)]
+#[stash(error = crate::encryption::OutputError)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TextSearch {

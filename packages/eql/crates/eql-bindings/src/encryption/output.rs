@@ -31,7 +31,7 @@
 
 use std::convert::Infallible;
 
-use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::index::{EqualityTerm, MatchTerms};
 use stack_encrypt::output::stored::{
     LabelValueError, Nothing, StoredLabels, Stores, TranscodeError, VisitorError,
 };
@@ -40,8 +40,8 @@ use stack_encrypt::output::{
 };
 use stack_encrypt::{SealedValue, SealedValueError};
 
-use super::IdentifierError;
-use crate::v4::terms::{Ciphertext, Hmac256};
+use super::{EqlMatch, IdentifierError};
+use crate::v4::terms::{BloomFilter, Ciphertext, Hmac256};
 use crate::v4::{LabelError, Labels};
 use crate::{Identifier, SchemaVersion};
 
@@ -82,9 +82,15 @@ pub enum OutputError {
     /// [`Identifier::for_column`] refused the table or the column.
     #[error("the labelled path does not name a column")]
     Column(#[source] IdentifierError),
-    /// The output has a term that the EQL type has no key for: a term of
-    /// another kind, or a second term of one kind.
-    #[error("the EQL type has no key for the term `{key}`")]
+    /// The output has a term that the EQL type does not store. The term is
+    /// one of these:
+    ///
+    /// - a term of a kind that the type has no key for;
+    /// - a second term of one kind;
+    /// - a term of the right kind, but of another type. A `TextMatch`
+    ///   stores only the match terms under [`EqlMatch`]. So it refuses the
+    ///   match terms of `matching()`.
+    #[error("the output has a term of the kind `{key}` that the EQL type does not store")]
     TermNotStored {
         /// The key of the term in the output, such as `ore_block`.
         key: &'static str,
@@ -93,6 +99,16 @@ pub enum OutputError {
     #[error("there is no term for the key `{key}` of the EQL type")]
     TermMissing {
         /// The key of the term in the EQL value, such as `hm`.
+        key: &'static str,
+    },
+    /// A term of the output cannot be written to its key of the EQL type.
+    ///
+    /// A `bf` stores each position of a filter as a `smallint`. Each
+    /// position of a filter under [`EqlMatch`] is below 2048, so it fits a
+    /// `smallint`. No type of this crate returns this error.
+    #[error("a term of the kind `{key}` cannot be written to the EQL type")]
+    TermNotWritten {
+        /// The key of the kind of term, such as `match` for `bf`.
         key: &'static str,
     },
     /// A term of the stored value cannot be read as its kind of term, such
@@ -307,6 +323,43 @@ impl<T> Stores<T> for Hmac256 {
     }
 }
 
+/// `bf`: each position of the match terms under [`EqlMatch`], as a
+/// `smallint`, for a plaintext of `String` only. A null has no match
+/// terms. So a stored type with a `bf` is built from text, and never from
+/// an `Option` of text.
+impl Stores<String> for BloomFilter {
+    type Component = MatchTerms<EqlMatch>;
+    type Error = OutputError;
+
+    /// # Errors
+    ///
+    /// [`OutputError::TermNotWritten`] of the kind `match` for a position
+    /// that does not fit a `smallint`. No filter under [`EqlMatch`] has
+    /// one.
+    fn from_component(terms: MatchTerms<EqlMatch>) -> Result<Self, OutputError> {
+        super::bloom_filter(terms.positions()).map_err(|_| OutputError::TermNotWritten {
+            key: <MatchTerms<EqlMatch> as Term>::KEY,
+        })
+    }
+
+    /// # Errors
+    ///
+    /// [`OutputError::TermNotRead`] of the kind `match` for a negative
+    /// position. The same error refuses a position of 2048 or more, the
+    /// size of the filter of [`EqlMatch`].
+    fn try_into_component(self) -> Result<MatchTerms<EqlMatch>, OutputError> {
+        let not_read = || OutputError::TermNotRead {
+            key: <MatchTerms<EqlMatch> as Term>::KEY,
+        };
+        let positions = self
+            .0
+            .into_iter()
+            .map(|position| u16::try_from(position).map_err(|_| not_read()))
+            .collect::<Result<Vec<u16>, OutputError>>()?;
+        MatchTerms::from_positions(positions).map_err(|_| not_read())
+    }
+}
+
 /// `l`: each label as the JSON of its value, under its key. See
 /// [`Labels::with_label`] and [`Labels::label`].
 impl StoredLabels for Labels {
@@ -448,6 +501,71 @@ mod tests {
                     Some("eq"),
                     "an `hm` that is {why} should be refused as a term of the kind `eq`"
                 );
+            }
+        }
+    }
+
+    mod given_a_stored_bf {
+        use proptest::prelude::*;
+
+        use super::*;
+
+        /// The size of the filter of [`EqlMatch`].
+        const FILTER_SIZE: i16 = 2048;
+
+        /// A stored position. Most are in the filter. Some are at its
+        /// edges, or anywhere.
+        fn position() -> impl Strategy<Value = i16> {
+            prop_oneof![
+                8 => 0..FILTER_SIZE,
+                1 => Just(-1),
+                1 => Just(FILTER_SIZE),
+                1 => any::<i16>(),
+            ]
+        }
+
+        proptest! {
+            /// `MatchTerms::from_positions` sorts the positions and drops
+            /// each duplicate. It has no rule on the count of positions.
+            #[test]
+            fn is_read_exactly_when_each_position_is_in_the_filter(
+                positions in prop::collection::vec(position(), 0..64),
+            ) {
+                let in_filter = positions
+                    .iter()
+                    .all(|position| (0..FILTER_SIZE).contains(position));
+
+                let read = <BloomFilter as Stores<String>>::try_into_component(BloomFilter(
+                    positions.clone(),
+                ));
+
+                match read {
+                    Ok(terms) => {
+                        prop_assert!(in_filter, "a position outside the filter should be refused");
+                        let mut expected = positions;
+                        expected.sort_unstable();
+                        expected.dedup();
+                        let read_back: Vec<i16> = terms
+                            .positions()
+                            .iter()
+                            .map(|&position| i16::try_from(position).expect("below 2048"))
+                            .collect();
+                        prop_assert_eq!(
+                            read_back,
+                            expected,
+                            "the terms should be the positions, sorted, with no duplicate"
+                        );
+                    }
+                    Err(error) => {
+                        prop_assert!(!in_filter, "positions in the filter should be read");
+                        prop_assert!(
+                            matches!(error, OutputError::TermNotRead { key: "match" }),
+                            "a position outside the filter should be refused as a term of the \
+                             kind `match`, got: {:?}",
+                            error
+                        );
+                    }
+                }
             }
         }
     }
