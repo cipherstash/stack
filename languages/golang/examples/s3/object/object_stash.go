@@ -13,27 +13,40 @@ import (
 // Stops compiling when the library does not accept this version of generated file.
 const _ = gensupport.GeneratedVersion2
 
+// EncryptedObject is the stored form of Object, which Encrypt writes and
+// Decrypt reads: each passthrough field as it is, and each sealed field
+// encrypted.
 type EncryptedObject struct {
 	Body EncryptedObjectBody
 }
 
+// EncryptedObjectBody is the stored form of the Body field of Object: one
+// member for each column the field is stored in.
 type EncryptedObjectBody struct {
 	Ciphertext encrypt.Ciphertext
 }
 
+// String formats EncryptedObject with the values of its passthrough fields, and
+// each sealed field as [sealed].
 func (e EncryptedObject) String() string {
 	return gensupport.Redacted("EncryptedObject", nil, "Body")
 }
 
+// LogValue is String for log/slog: a group with the values of the passthrough
+// fields of EncryptedObject, and each sealed field as [sealed].
 func (e EncryptedObject) LogValue() slog.Value {
 	return gensupport.RedactedLog(nil, "Body")
 }
 
-// Written because of -redact: Object no longer prints its sealed fields.
+// String formats Object with the values of its passthrough fields, and each
+// sealed field as [sealed]. stashgen wrote it because of -redact, so that
+// Object no longer prints its sealed fields.
 func (o Object) String() string {
 	return gensupport.Redacted("Object", nil, "Body")
 }
 
+// LogValue is String for log/slog: a group with the values of the passthrough
+// fields of Object, and each sealed field as [sealed].
 func (o Object) LogValue() slog.Value {
 	return gensupport.RedactedLog(nil, "Body")
 }
@@ -54,6 +67,7 @@ type objectShape struct {
 var declaration = gensupport.Declare("objects").
 	Encrypt("body", gensupport.Bytes)
 
+// codec converts between Object and EncryptedObject for Encrypt and Decrypt.
 var codec = gensupport.New(gensupport.Generated[Object, EncryptedObject]{
 	TypeName:    "Object",
 	Declaration: declaration,
@@ -81,8 +95,8 @@ var codec = gensupport.New(gensupport.Generated[Object, EncryptedObject]{
 // Encrypt seals each Object, with one ZeroKMS request for each 500 sealed
 // values, plus one the first time a keyset is used. The result has one element
 // for each input, in the same order.
-func Encrypt(ctx context.Context, cipher *encrypt.Cipher, object []Object) ([]EncryptedObject, error) {
-	return codec.Encrypt(ctx, cipher, object)
+func Encrypt(ctx context.Context, cipher *encrypt.Cipher, values []Object) ([]EncryptedObject, error) {
+	return codec.Encrypt(ctx, cipher, values)
 }
 
 // Decrypt opens each EncryptedObject, with one ZeroKMS request for each 500
@@ -91,17 +105,25 @@ func Decrypt(ctx context.Context, d encrypt.Decrypter, encrypted []EncryptedObje
 	return codec.Decrypt(ctx, d, encrypted)
 }
 
+// Fields provides operations for the sealed fields of Object. Each entry binds
+// queries and encrypts updates using its field's declaration.
 var Fields = struct {
 	Body BodyField
 }{
 	Body: BodyField{gensupport.NewField[[]byte](declaration, "body")},
 }
 
+// BodyField is the Fields entry for the Body field: it encrypts a value for an
+// update of the field's stored columns.
 type BodyField struct {
 	field gensupport.Field[[]byte]
 }
 
+// Encrypt seals v for an update of the stored columns of Body.
 func (f BodyField) Encrypt(ctx context.Context, c *encrypt.Cipher, v []byte) (EncryptedObjectBody, error) {
 	out, err := f.field.Encrypt(ctx, c, v)
-	return EncryptedObjectBody{Ciphertext: out.Ciphertext}, err
+	if err != nil {
+		return EncryptedObjectBody{}, err
+	}
+	return EncryptedObjectBody{Ciphertext: out.Ciphertext}, nil
 }
