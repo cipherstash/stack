@@ -8,7 +8,7 @@ use crate::error::refusal::{self, Reason};
 use crate::{CipherText, ContextPiece, Error, PassthroughFrame, StackCipherText};
 
 /// What a record declares: each field, and the keys of the labels of the
-/// record. [`RecordFields::declared`](super::field::RecordFields::declared)
+/// record. [`RecordFields::declared`](super::with_field::RecordFields::declared)
 /// reads it from the declaration.
 ///
 /// `DeclaredRecord` is `pub` because a method of the public trait

@@ -3,7 +3,7 @@
 use recipher_aead::plaintext::{Checked, Location, MapOnly, MapSink, Sink, Step, TakesMap};
 use recipher_aead::{EncryptError, Refusal, Unencryptable};
 
-use crate::encrypt::record::field::{FieldNotStaged, RecordEncryptFold};
+use crate::encrypt::record::with_field::{FieldNotStaged, RecordEncryptFold};
 use crate::encrypt::WalkError;
 
 /// The error of a walk that a record refuses for `reason`. `key` is the
