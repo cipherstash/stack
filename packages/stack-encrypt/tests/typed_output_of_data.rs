@@ -12,9 +12,11 @@ mod common;
 use std::sync::Mutex;
 
 use common::{recording_cipher, RecordingSource, SentDescriptors};
-use stack_encrypt::context::{label, TenantId, UniqueId};
+use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
-use stack_encrypt::dynamic::{DynamicDeclaration, DynamicEncrypted, DynamicOutput};
+use stack_encrypt::dynamic::{
+    DynamicDeclaration, DynamicEncrypted, DynamicGivenValues, DynamicOutput, GivenError,
+};
 use stack_encrypt::encrypt::{
     ciphertext, equality, matching, ore, ore_block, sequence, Declaration as _,
     EncryptionDeclaration as _, MatchIndex,
@@ -312,6 +314,164 @@ mod given_one_value_with_labels {
         assert_eq!(
             sent.lock().expect("the lock").retrieve.len(),
             0,
+            "no key should be requested"
+        );
+    }
+}
+
+mod given_labels_that_the_caller_gives {
+    use super::*;
+
+    /// `email!()`, whose caller gives the tenant and the unique ID.
+    macro_rules! email_of_the_caller {
+        () => {
+            ciphertext()
+                .of::<String>()
+                .path(label(segment!("users")))
+                .partition(label(given::<TenantId<u64>>()))
+                .bind(label(given::<UniqueId<NonEmpty<String>>>()))
+        };
+    }
+
+    /// The data of `email_of_the_caller!()`.
+    fn data() -> DynamicDeclaration {
+        DynamicDeclaration::from_declaration(email_of_the_caller!())
+            .expect("the declaration has a form as data")
+    }
+
+    /// The values of a call for the tenant 42 and the row `row-7`.
+    fn values() -> DynamicGivenValues {
+        serde_json::from_value(serde_json::json!({
+            "partition": { "tenant_id": 42 },
+            "bind": { "unique_id": "row-7" },
+        }))
+        .expect("the data has the values of a call")
+    }
+
+    #[tokio::test]
+    async fn one_visitor_writes_the_same_value_from_the_data_and_from_rust() {
+        let (cipher, sent) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let typed: EmailOutput = email_of_the_caller!()
+            .encrypt("ada@example.com", &keyset)
+            .typed()
+            .with_partition(TenantId(42))
+            .with_bind(UniqueId(tenant_text("row-7")))
+            .await
+            .expect("the static declaration should seal the value");
+        let of_data: DynamicOutput = data()
+            .encrypt("ada@example.com", &keyset)
+            .typed()
+            .with_given(values())
+            .await
+            .expect("the data should seal the value");
+
+        let written = of_data.read(Written::without_sealed_bytes());
+        assert_eq!(
+            written,
+            Ok(vec![
+                "sealed at users tenant_id=2a unique_id=a5726f772d37".to_owned()
+            ]),
+            "the output should have the labels that the caller gave"
+        );
+        assert_eq!(
+            typed.read(Written::without_sealed_bytes()),
+            written,
+            "the data and the static declaration should give the same labels"
+        );
+        let generated = sent.lock().expect("the lock").generated();
+        assert_eq!(generated.len(), 2, "each should request one key");
+        assert_eq!(
+            generated[0], generated[1],
+            "the two should request their keys under one descriptor"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_values_can_be_given_before_or_after_typed() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let call = || data().encrypt("ada@example.com", &keyset);
+
+        let before = call().with_given(values()).typed().await;
+        let after = call().typed().with_given(values()).await;
+
+        assert_eq!(
+            before
+                .expect("the data should seal the value")
+                .read(Written::without_sealed_bytes()),
+            after
+                .expect("the data should seal the value")
+                .read(Written::without_sealed_bytes()),
+            "the order of the two methods should not change the output"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_data_opens_its_output_for_the_labels_that_the_call_expects() {
+        let (cipher, sent) = recording_cipher().await;
+        let seal = || async {
+            data()
+                .encrypt("ada@example.com", &cipher.default_keyset())
+                .typed()
+                .with_given(values())
+                .await
+                .expect("the data should seal the value")
+        };
+
+        let refused: Result<String, _> = data()
+            .decrypt_typed(seal().await, &cipher)
+            .expect(TenantId(7u64))
+            .expect(UniqueId(tenant_text("row-7")))
+            .await;
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "the output of another tenant should be refused, got: {refused:?}"
+        );
+        assert!(
+            sent.lock().expect("the lock").retrieve.is_empty(),
+            "no key should be requested for a value that is refused"
+        );
+
+        let opened: Result<String, _> = data()
+            .decrypt_typed(seal().await, &cipher)
+            .expect(TenantId(42u64))
+            .expect(UniqueId(tenant_text("row-7")))
+            .await;
+        assert_eq!(
+            opened.ok().as_deref(),
+            Some("ada@example.com"),
+            "the labels of the output should open it"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_data_refuses_a_typed_decrypt_call_that_does_not_expect_a_label() {
+        // The same call of the static declaration does not compile.
+        let (cipher, sent) = recording_cipher().await;
+        let output = data()
+            .encrypt("ada@example.com", &cipher.default_keyset())
+            .typed()
+            .with_given(values())
+            .await
+            .expect("the data should seal the value");
+
+        let refused: Result<String, _> = data()
+            .decrypt_typed(output, &cipher)
+            .expect(TenantId(42u64))
+            .await;
+
+        assert!(
+            matches!(
+                &refused,
+                Err(Error::Other(inside))
+                    if inside.downcast_ref() == Some(&GivenError::NoValue("unique_id"))
+            ),
+            "the unique ID should be refused as not given, got: {refused:?}"
+        );
+        assert!(
+            sent.lock().expect("the lock").retrieve.is_empty(),
             "no key should be requested"
         );
     }

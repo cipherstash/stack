@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use recipher_aead::output::HNil;
 
 use super::{EnclosingContext, EncryptOutputFold};
-use crate::context::GivenValues;
+use crate::context::{GivenValues, OuterContext};
 use crate::encrypt::EncryptFold;
 use crate::kms::MaybeSend;
 use crate::{Error, KeysetCipher, Pending};
@@ -177,6 +177,10 @@ where
     /// What the walk staged, or why the walk refused the value.
     staged: Result<DECLARATION::StagedPlaintext, Error>,
     cipher: &'a KeysetCipher<'a, K>,
+    /// The context that the fold starts with. It is empty for a static
+    /// declaration, whose given values are in `partitions` and `binds`. A
+    /// dynamic declaration has its given values here.
+    outer: OuterContext,
     /// The given partitions.
     partitions: PARTITIONS,
     /// The given binds.
@@ -199,8 +203,18 @@ where
             declaration,
             staged,
             cipher,
+            outer: OuterContext::empty(),
             partitions,
             binds,
+        }
+    }
+
+    /// This call with the context that its fold starts with changed by
+    /// `change`.
+    pub(crate) fn with_outer(self, change: impl FnOnce(OuterContext) -> OuterContext) -> Self {
+        Self {
+            outer: change(self.outer),
+            ..self
         }
     }
 }
@@ -227,6 +241,7 @@ where
             values.into_typed_list(),
             self.binds,
         )
+        .with_outer(|_| self.outer)
     }
 }
 
@@ -253,6 +268,7 @@ where
             self.partitions,
             values.into_typed_list(),
         )
+        .with_outer(|_| self.outer)
     }
 }
 
@@ -274,7 +290,7 @@ where
             Ok(staged) => self.declaration.fold_encrypt_output(
                 staged,
                 self.cipher,
-                EnclosingContext::of_the_call(self.partitions, self.binds),
+                EnclosingContext::of_the_call(self.outer, self.partitions, self.binds),
             ),
             Err(error) => Pending::failed(self.cipher, error),
         }

@@ -38,7 +38,7 @@ struct BloomFilterData {
 
 /// Reads the value of a key that is in the data. A null is not a `VALUE`, so
 /// it is refused.
-fn present<'de, D, VALUE>(deserializer: D) -> Result<Option<VALUE>, D::Error>
+pub(crate) fn present<'de, D, VALUE>(deserializer: D) -> Result<Option<VALUE>, D::Error>
 where
     D: Deserializer<'de>,
     VALUE: Deserialize<'de>,
@@ -57,7 +57,7 @@ where
 
 /// Reads `DATA` from a map alone. The `Deserialize` that serde derives for a
 /// struct takes a list of the values too.
-fn read_map<'de, D, DATA>(deserializer: D) -> Result<DATA, D::Error>
+pub(crate) fn read_map<'de, D, DATA>(deserializer: D) -> Result<DATA, D::Error>
 where
     D: Deserializer<'de>,
     DATA: Deserialize<'de>,

@@ -46,6 +46,19 @@ impl DynamicLabel {
         }
     }
 
+    /// The label under `key` with `value`, as they are in a context, or
+    /// `None` when no label has that key or that value.
+    pub(crate) fn from_context(key: &str, value: &ContextPiece<'static>) -> Option<Self> {
+        let value = DynamicValue::new(value)?;
+        if key == <TenantId<DynamicValue> as Label>::KEY {
+            Some(Self::Tenant(TenantId(value)))
+        } else if key == <UniqueId<DynamicValue> as Label>::KEY {
+            Some(Self::Unique(UniqueId(value)))
+        } else {
+            None
+        }
+    }
+
     /// The key of this label and its value in a context, as decryption
     /// reads it.
     pub(crate) fn into_context(self) -> (&'static str, ContextPiece<'static>) {
@@ -158,3 +171,37 @@ macro_rules! order_kinds {
 }
 
 order_value_types!(order_kinds);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_label_in_a_context {
+        use super::*;
+
+        #[test]
+        fn is_the_label_of_its_key_with_the_same_value() {
+            for key in ["tenant_id", "unique_id"] {
+                let label = DynamicLabel::from_context(key, &ContextPiece::U32(42));
+
+                assert_eq!(
+                    label.map(DynamicLabel::into_context),
+                    Some((key, ContextPiece::U32(42))),
+                    "the label should keep its key and the width of its value"
+                );
+            }
+        }
+
+        #[test]
+        fn is_no_label_under_another_key_or_with_an_empty_value() {
+            assert_eq!(
+                [
+                    DynamicLabel::from_context("path", &ContextPiece::U32(42)),
+                    DynamicLabel::from_context("tenant_id", &ContextPiece::Unit),
+                ],
+                [None, None],
+                "only a tenant ID and a unique ID with a value should be a label"
+            );
+        }
+    }
+}

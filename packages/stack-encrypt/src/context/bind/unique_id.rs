@@ -182,6 +182,11 @@ where
     fn into_declared(self) -> Option<ContextPiece<'static>> {
         None
     }
+
+    #[cfg(feature = "dynamic")]
+    fn given_name(&self) -> Option<&'static str> {
+        Some(UNIQUE_ID)
+    }
 }
 
 /// A unique ID that is a label, in a typed output. The output has it as

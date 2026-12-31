@@ -1,13 +1,14 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use stack_encrypt::dynamic::DynamicDeclaration;
+use stack_encrypt::dynamic::{DynamicDeclaration, DynamicGivenValues};
 use vitaminc_protected::Controlled as _;
 
-// Fuzz the reader of a dynamic declaration (`DynamicDeclaration`). A
-// language SDK sends it as JSON or as a transport frame, and the caller
-// writes it. So reading it must never panic, in either form. A declaration
-// that is read must be written in a form that reads back as itself:
+// Fuzz the readers of a dynamic declaration (`DynamicDeclaration`) and of
+// the values of one call (`DynamicGivenValues`). A language SDK sends each
+// as JSON or as a transport frame, and the caller writes it. So reading it
+// must never panic, in either form. A declaration that is read must be
+// written in a form that reads back as itself:
 //
 // - the first byte says the form of the rest: an even byte for JSON, and
 //   an odd byte for a frame;
@@ -23,8 +24,10 @@ fuzz_target!(|bytes: &[u8]| {
     };
     let from_json = form % 2 == 0;
     let read = if from_json {
+        let _ = serde_json::from_slice::<DynamicGivenValues>(input);
         serde_json::from_slice::<DynamicDeclaration>(input).ok()
     } else {
+        let _ = recipher_frame::serde::from_slice::<DynamicGivenValues>(input);
         recipher_frame::serde::from_slice::<DynamicDeclaration>(input).ok()
     };
     let Some(declaration) = read else {

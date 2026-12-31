@@ -10,11 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
 use super::path::Paths;
-use super::DynamicValue;
 use crate::__private::PrivateTrait;
 use crate::context::{
-    IntoBind, IntoPartition, IntoPath, Labelled, NotReadFromAField, OuterContext, TenantId,
-    UniqueId, LABEL,
+    named, IntoBind, IntoPartition, IntoPath, Labelled, NotReadFromAField, OuterContext, LABEL,
 };
 use crate::ContextPiece;
 
@@ -66,8 +64,13 @@ impl IntoPath for MaybeLabelled<Paths> {
 }
 
 /// The partition that the data chose: the tenant ID, or the tenant ID as
-/// a label. The data has the value of both, so no call gives one.
-impl IntoPartition for MaybeLabelled<TenantId<DynamicValue>> {
+/// a label. The type says only when the code runs whether the caller gives
+/// the value. So the lists of the given types stay as they are.
+impl<P> IntoPartition for MaybeLabelled<P>
+where
+    P: IntoPartition,
+    Labelled<P>: IntoPartition,
+{
     type Given<Inner> = Inner;
     type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = Inner;
@@ -87,9 +90,14 @@ impl IntoPartition for MaybeLabelled<TenantId<DynamicValue>> {
     }
 }
 
-/// The bind that the data chose: the unique ID, or the unique ID as a
-/// label. The data has the value of both, so no call gives one.
-impl IntoBind for MaybeLabelled<UniqueId<DynamicValue>> {
+/// The bind that the data chose: the unique ID, or the unique ID as
+/// a label. The type says only when the code runs whether the caller gives
+/// the value. So the lists of the given types stay as they are.
+impl<P> IntoBind for MaybeLabelled<P>
+where
+    P: IntoBind,
+    Labelled<P>: IntoBind,
+{
     type Given<Inner> = Inner;
     type Source = NotReadFromAField;
     type GivenAtDecryption<Inner> = Inner;
@@ -133,7 +141,6 @@ where
 impl<'de, P> Deserialize<'de> for MaybeLabelled<P>
 where
     P: Deserialize<'de>,
-    Labelled<P>: Deserialize<'de>,
 {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -149,7 +156,6 @@ struct Either<P>(PhantomData<fn() -> P>);
 impl<'de, P> Visitor<'de> for Either<P>
 where
     P: Deserialize<'de>,
-    Labelled<P>: Deserialize<'de>,
 {
     type Value = MaybeLabelled<P>;
 
@@ -175,7 +181,9 @@ where
         let labelled = first.as_deref() == Some(LABEL);
         let whole = MapAccessDeserializer::new(FromFirstKey { first, rest: map });
         if labelled {
-            Labelled::deserialize(whole).map(MaybeLabelled::Label)
+            named::deserialize(LABEL, whole)
+                .map(Labelled)
+                .map(MaybeLabelled::Label)
         } else {
             P::deserialize(whole).map(MaybeLabelled::Plain)
         }
@@ -185,11 +193,12 @@ where
 /// A map that was read up to its first key. It gives that key again, and
 /// then the rest of the map.
 ///
-/// [`Either`] reads the first key to choose what the map is. The value
-/// that it chose then reads the whole map, the first key included.
-struct FromFirstKey<A> {
-    first: Option<String>,
-    rest: A,
+/// A reader such as [`Either`] reads the first key to choose what the map
+/// is. The value that it chose then reads the whole map, the first key
+/// included.
+pub(super) struct FromFirstKey<A> {
+    pub(super) first: Option<String>,
+    pub(super) rest: A,
 }
 
 impl<'de, A> MapAccess<'de> for FromFirstKey<A>
@@ -221,6 +230,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::context::{TenantId, UniqueId};
+    use crate::dynamic::DynamicValue;
     use crate::tests::{pair, text, with_paths};
 
     /// `outer` with `partition`, as the adapter of a declaration adds it.

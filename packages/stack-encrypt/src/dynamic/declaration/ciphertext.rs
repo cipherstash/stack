@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
+use super::given::{with_components, GivenError, MaybeGiven};
 use super::index::{DynamicIndex, DynamicIndexes, IndexError, IndexSinks, StagedIndexes};
 use super::maybe_labelled::MaybeLabelled;
 use super::path::Paths;
@@ -18,12 +19,11 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
-use crate::dynamic::DynamicLabel;
 use crate::encrypt::operations::CiphertextSink;
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
-    ciphertext, outputs, Bind, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
-    EncryptionDeclaration, Encrypts, Partition, Path, PathLabelling, StatedPlaintext, Unstated,
+    ciphertext, outputs, Ciphertext, Declaration, ElementDeclaration, EncryptFold,
+    EncryptionDeclaration, Encrypts, Path, PathLabelling, StatedPlaintext, Unstated,
 };
 use crate::error::refusal::{self, Reason};
 use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
@@ -164,9 +164,24 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// | `{ "label": { "tenant_id": 42 } }` | `.partition(label(TenantId(42u64)))` |
 /// | `{ "label": { "unique_id": 9 } }` | `.bind(label(UniqueId(9u64)))` |
 ///
-/// A label in the data has its value, as every component of the data has
-/// today. So at decryption the label of the encrypted value must be that
-/// value.
+/// A partition or a bind with its value in the data is the same at every
+/// call. At decryption, a label in the encrypted value must be the value in
+/// the data.
+///
+/// The partition and the bind can each be [`given`](crate::context::given())
+/// too. The data then has the name of the kind in the place of the value:
+///
+/// | The data | In a static declaration |
+/// |---|---|
+/// | `"partition": { "given": "tenant_id" }` | `.partition(given::<TenantId<_>>())` |
+/// | `"partition": { "label": { "given": "tenant_id" } }` | `.partition(label(given::<TenantId<_>>()))` |
+/// | `"bind": { "given": "unique_id" }` | `.bind(given::<UniqueId<_>>())` |
+/// | `"bind": { "label": { "given": "unique_id" } }` | `.bind(label(given::<UniqueId<_>>()))` |
+///
+/// The caller gives the value on the call, with `with_given`. The calls of
+/// a [`DynamicDeclaration`] have that method, so run such data as
+/// [`DynamicDeclaration::Ciphertext`]. See
+/// [`DynamicGivenValues`](super::DynamicGivenValues).
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
 #[serde(try_from = "CiphertextData")]
 pub struct DynamicCiphertext {
@@ -174,10 +189,10 @@ pub struct DynamicCiphertext {
     path: MaybeLabelled<Paths>,
     #[non_sensitive]
     #[serde(skip_serializing_if = "Option::is_none")]
-    partition: Option<MaybeLabelled<TenantId<DynamicValue>>>,
+    partition: Option<MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>>,
     #[non_sensitive]
     #[serde(skip_serializing_if = "Option::is_none")]
-    bind: Option<MaybeLabelled<UniqueId<DynamicValue>>>,
+    bind: Option<MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>>,
     #[non_sensitive]
     #[serde(skip_serializing_if = "Option::is_none")]
     plaintext: Option<DynamicPlaintext>,
@@ -194,9 +209,9 @@ pub struct DynamicCiphertext {
 struct CiphertextData {
     path: MaybeLabelled<Paths>,
     #[serde(default)]
-    partition: Option<MaybeLabelled<TenantId<DynamicValue>>>,
+    partition: Option<MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>>,
     #[serde(default)]
-    bind: Option<MaybeLabelled<UniqueId<DynamicValue>>>,
+    bind: Option<MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>>,
     #[serde(default)]
     plaintext: Option<DynamicPlaintext>,
     #[serde(default)]
@@ -242,9 +257,6 @@ impl DynamicCiphertext {
         outer: &OuterContext,
         plaintext: StatedPlaintext,
     ) -> Result<Self, NotDynamic> {
-        if outer.lacks_a_given_value() {
-            return Err(NotDynamic::GivenValue);
-        }
         let labels = outer.labels();
         let is_a_label = |key: &str| labels.iter().any(|(found, _)| *found == key);
         let mut segments = Vec::new();
@@ -269,13 +281,13 @@ impl DynamicCiphertext {
             path: MaybeLabelled::new(path, is_a_label(<Labelled<Paths> as Label>::KEY)),
             partition: partition.map(|partition| {
                 MaybeLabelled::new(
-                    partition,
+                    MaybeGiven::Stated(partition),
                     is_a_label(<Labelled<TenantId<DynamicValue>> as Label>::KEY),
                 )
             }),
             bind: bind.map(|bind| {
                 MaybeLabelled::new(
-                    bind,
+                    MaybeGiven::Stated(bind),
                     is_a_label(<Labelled<UniqueId<DynamicValue>> as Label>::KEY),
                 )
             }),
@@ -303,38 +315,53 @@ impl DynamicCiphertext {
         stated(self.plaintext)
     }
 
-    /// The plaintext, the stored path, and the labels of a typed output of
-    /// this data.
-    ///
-    /// The path is stored when it is labelled. The labels are the labelled
-    /// partition, then the labelled bind, in the order of a static
-    /// declaration. For the data
-    /// `{ "path": { "label": ["users", "email"] }, "partition": { "label": { "tenant_id": 42 } } }`,
-    /// the path is `users`, `email`. The one label is `TenantId(42)`.
+    /// This data with a partition of the kind `name` that the caller gives.
+    /// It is a label when `labelled`.
     ///
     /// # Errors
     ///
-    /// `no_plaintext` when this data states no plaintext. Only a stated
-    /// plaintext gives a typed output.
-    pub(super) fn output_parts(
-        &self,
-    ) -> Result<(DynamicPlaintext, crate::output::Path, Vec<DynamicLabel>), Error> {
-        let plaintext = self.typed_plaintext()?;
-        let path = match &self.path {
-            MaybeLabelled::Label(Labelled(paths)) => paths.to_output_path()?,
-            MaybeLabelled::Plain(_) => crate::output::Path::default(),
-        };
-        let partition = match &self.partition {
-            Some(MaybeLabelled::Label(Labelled(partition))) => {
-                Some(DynamicLabel::Tenant(partition.clone()))
-            }
-            _ => None,
-        };
-        let bind = match &self.bind {
-            Some(MaybeLabelled::Label(Labelled(bind))) => Some(DynamicLabel::Unique(bind.clone())),
-            _ => None,
-        };
-        Ok((plaintext, path, partition.into_iter().chain(bind).collect()))
+    /// [`NotDynamic::Kind`] when the data has no such kind of partition.
+    pub(super) fn with_given_partition(
+        self,
+        name: &str,
+        labelled: bool,
+    ) -> Result<Self, NotDynamic> {
+        let given = MaybeGiven::of_kind(name).ok_or(NotDynamic::Kind)?;
+        let partition = Some(MaybeLabelled::new(given, labelled));
+        Ok(Self { partition, ..self })
+    }
+
+    /// This data with a bind of the kind `name` that the caller gives. See
+    /// [`with_given_partition`](Self::with_given_partition).
+    pub(super) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
+        let given = MaybeGiven::of_kind(name).ok_or(NotDynamic::Kind)?;
+        let bind = Some(MaybeLabelled::new(given, labelled));
+        Ok(Self { bind, ..self })
+    }
+
+    /// The path that a typed output of this data stores. It is the path of
+    /// the data when that path is labelled. Otherwise it is an empty path.
+    pub(super) fn output_path(&self) -> Result<crate::output::Path, Error> {
+        match &self.path {
+            MaybeLabelled::Label(Labelled(paths)) => Ok(paths.to_output_path()?),
+            MaybeLabelled::Plain(_) => Ok(crate::output::Path::default()),
+        }
+    }
+
+    /// Checks that a typed decrypt call expects each `given` label. `outer`
+    /// has what the call expects.
+    ///
+    /// # Errors
+    ///
+    /// [`GivenError::NoValue`] for a `given` label with no `expect`.
+    pub(super) fn expects_each_given_label(&self, outer: &OuterContext) -> Result<(), GivenError> {
+        let partition = self.partition.as_ref().and_then(MaybeLabelled::given_label);
+        let bind = self.bind.as_ref().and_then(MaybeLabelled::given_label);
+        partition
+            .into_iter()
+            .chain(bind)
+            .find(|key| !outer.expects(key))
+            .map_or(Ok(()), |key| Err(GivenError::NoValue(key)))
     }
 
     /// The plaintext of a typed output of this data.
@@ -359,16 +386,16 @@ impl DynamicCiphertext {
     /// The indexes are not in what it returns. Decryption drops them, as a
     /// static declaration does. Encryption takes them from what the walk
     /// staged.
-    pub(super) fn inside(self, outer: OuterContext) -> (Ciphertext, OuterContext) {
-        let outer = match self.bind {
-            Some(bind) => Bind((), bind).inside(outer).1,
-            None => outer,
-        };
-        let outer = match self.partition {
-            Some(partition) => Partition((), partition).inside(outer).1,
-            None => outer,
-        };
-        Path(ciphertext(), self.path).inside(outer)
+    ///
+    /// # Errors
+    ///
+    /// A [`GivenError`] when the values of the call do not fit this data.
+    pub(super) fn inside(
+        self,
+        outer: OuterContext,
+    ) -> Result<(Ciphertext, OuterContext), GivenError> {
+        with_components(outer, self.partition, self.bind)
+            .map(|outer| Path(ciphertext(), self.path).inside(outer))
     }
 }
 
@@ -386,21 +413,17 @@ fn value_of(piece: &ContextPiece<'static>) -> Result<DynamicValue, NotDynamic> {
 
 impl PrivateTrait for DynamicCiphertext {}
 
-/// The data has each of its values. So no call gives a value. The data has
-/// no form for a [`given`](crate::context::given()) value.
+/// The data says which components the caller gives only when the code runs.
+/// So the lists of the given types are empty.
 ///
-/// The data of the data is the data: the same context, the same stated
-/// plaintext, and the same indexes.
+/// The data of the data is the data. No adapter goes outside the data, so
+/// there is no context to add to it.
 impl Declaration for DynamicCiphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
 
-    fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
-        let plaintext = self.stated_plaintext();
-        let index = self.index.clone();
-        let (_, outer) = self.inside(outer);
-        DynamicCiphertext::from_outer(&outer, plaintext)
-            .map(|data| DynamicDeclaration::Ciphertext(Self { index, ..data }))
+    fn to_dynamic(self, _: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
+        Ok(DynamicDeclaration::Ciphertext(self))
     }
 }
 
@@ -427,7 +450,10 @@ impl EncryptFold for DynamicCiphertext {
     where
         K: 'static,
     {
-        let (inside, outer) = self.inside(outer);
+        let (inside, outer) = match self.inside(outer) {
+            Ok(parts) => parts,
+            Err(refused) => return Pending::failed(cipher, refused.into()),
+        };
         let (staged, indexes) = staged;
         // Every side folds under the same outer context, as in a static
         // declaration with an index.
@@ -461,7 +487,10 @@ impl DecryptFold for DynamicCiphertext {
         K: 'a,
     {
         let plaintext = self.stated_plaintext();
-        let (inside, outer) = self.inside(outer);
+        let (inside, outer) = match self.inside(outer) {
+            Ok(parts) => parts,
+            Err(refused) => return Pending::failed(cipher, refused.into()),
+        };
         inside
             .fold_decrypt(encrypted, cipher, outer)
             .try_map(move |opened| plaintext.opened(opened))

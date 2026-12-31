@@ -190,6 +190,7 @@ where
             D::GivenPartitions::start(),
             D::GivenBinds::start(),
         )
+        .with_outer(|_| self.outer)
     }
 }
 
@@ -400,7 +401,7 @@ where
 
     /// This call with the values from the caller changed by `change`, and
     /// with the lists `P2` and `B2` of what it still needs.
-    fn with_outer<P2, B2>(
+    pub(crate) fn with_outer<P2, B2>(
         self,
         change: impl FnOnce(OuterContext) -> OuterContext,
     ) -> EncryptCall<'a, D, K, P2, B2> {

@@ -540,6 +540,26 @@ impl OuterContext {
         matches!(self.refusal, Some(Refusal::MissingValue))
     }
 
+    /// Whether the caller gave a partition that no component has taken.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn has_a_given_partition_left(&self) -> bool {
+        !self.given_partitions.is_empty()
+    }
+
+    /// Whether the caller gave a bind that no component has taken.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn has_a_given_bind_left(&self) -> bool {
+        !self.given_binds.is_empty()
+    }
+
+    /// Whether the caller expects the label under `key` to have a value.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn expects(&self, key: &str) -> bool {
+        self.expected
+            .iter()
+            .any(|expected| named::value_of(key, expected).is_some())
+    }
+
     /// Each path, partition, and bind of the ciphertext context, in the
     /// order of the declaration.
     #[cfg(feature = "dynamic")]
@@ -1023,6 +1043,50 @@ mod tests {
             assert!(
                 is_internal(&outer),
                 "a missing value should be the internal error"
+            );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_a_value_that_no_component_took {
+        use super::*;
+
+        #[test]
+        fn says_which_kind_is_left() {
+            let outer = OuterContext::empty()
+                .with_given_partitions(given(["tenant"]))
+                .with_given_binds(given(["record"]));
+            assert!(
+                outer.has_a_given_partition_left() && outer.has_a_given_bind_left(),
+                "no component took a value"
+            );
+
+            let outer = outer.preceded_by_bind(None, None);
+            assert!(
+                outer.has_a_given_partition_left() && !outer.has_a_given_bind_left(),
+                "the bind should be taken, and the partition left"
+            );
+
+            let outer = outer.preceded_by_partition(None, None);
+            assert!(
+                !outer.has_a_given_partition_left(),
+                "the partition should be taken"
+            );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_a_label_that_the_caller_expects {
+        use super::*;
+
+        #[test]
+        fn is_expected_under_its_own_key_alone() {
+            let outer = OuterContext::empty().expecting(tenant("acme"));
+
+            assert!(outer.expects("tenant_id"), "the tenant should be expected");
+            assert!(
+                !outer.expects("unique_id"),
+                "the unique ID should not be expected"
             );
         }
     }

@@ -185,6 +185,11 @@ where
     fn into_declared(self) -> Option<ContextPiece<'static>> {
         None
     }
+
+    #[cfg(feature = "dynamic")]
+    fn given_name(&self) -> Option<&'static str> {
+        Some(TENANT_ID)
+    }
 }
 
 /// A tenant that is a label, in a typed output. The output has it as

@@ -44,6 +44,12 @@ where
         self,
         outer: OuterContext,
     ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        // The data has the name of a `given` bind in the place of its
+        // value. So there is no value to add to `outer`.
+        if let Some(name) = self.1.given_name() {
+            let labelled = self.1.label().is_some();
+            return self.0.to_dynamic(outer)?.with_given_bind(name, labelled);
+        }
         let (inside, outer) = self.inside(outer);
         inside.to_dynamic(outer)
     }

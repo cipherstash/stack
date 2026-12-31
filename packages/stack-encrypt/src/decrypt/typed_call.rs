@@ -243,7 +243,7 @@ where
     /// This call with the values from the caller changed by `change`.
     /// `NEXTPARTITIONS`, `NEXTBINDS`, and `NEXTEXPECTED` list what the call
     /// needs from the caller after the change.
-    fn with_outer<NEXTPARTITIONS, NEXTBINDS, NEXTEXPECTED>(
+    pub(crate) fn with_outer<NEXTPARTITIONS, NEXTBINDS, NEXTEXPECTED>(
         self,
         change: impl FnOnce(OuterContext) -> OuterContext,
     ) -> TypedDecryptCall<'a, DECLARATION, T, K, NEXTPARTITIONS, NEXTBINDS, NEXTEXPECTED> {
