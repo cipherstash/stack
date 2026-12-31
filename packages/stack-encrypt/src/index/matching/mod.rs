@@ -554,6 +554,17 @@ impl<C> Clone for MatchIndexUnder<C> {
     }
 }
 
+/// Written by hand, so that `C` needs no `Debug`. The fields are those that
+/// the derive shows.
+impl<C> fmt::Debug for MatchIndexUnder<C> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MatchIndexUnder")
+            .field("index", &self.index)
+            .field("config", &self.config)
+            .finish()
+    }
+}
+
 /// A token filter of the match index: a step that changes the tokens of
 /// text, or adds to them. [`downcase()`] and [`short_words()`] make one,
 /// and [`MatchIndex::with_filter`] adds it to an index.
@@ -689,6 +700,19 @@ mod tests {
                 .with_bloom_filter(6, 1024)
                 .with_expected_tokens(20),
             "the index should have the options and the prior of the type"
+        );
+    }
+
+    /// `Configured` has no `Debug`. The index under it shows its options,
+    /// and the name of the type.
+    #[test]
+    fn under_a_type_with_no_debug_shows_its_options() {
+        let shown = format!("{:?}", matching().under::<Configured>());
+
+        assert!(
+            shown.starts_with("MatchIndexUnder { index: MatchIndex { tokenizer: Standard,")
+                && shown.contains("Configured"),
+            "the index should show its options and its type, got: {shown}"
         );
     }
 
