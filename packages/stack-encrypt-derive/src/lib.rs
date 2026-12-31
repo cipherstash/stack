@@ -324,7 +324,8 @@
 //! the things an output has: the sealed value, the path, one term, or one
 //! label. A field needs no attribute for
 //! its component. `SealedValue` stores the sealed value, `Path` the labelled
-//! path, `EqualityTerm` an equality term, and `TenantId<V>` the tenant.
+//! path, `EqualityTerm` an equality term, `MatchTerms<C>` the match terms
+//! under the options of `C`, and `TenantId<V>` the tenant.
 //!
 //! A field type implements `stack_encrypt::output::stored::Stores` for
 //! each plaintext. A crate that stores a component in a form of its own

@@ -191,7 +191,9 @@ pub(crate) use matching::MatchOption;
 pub use matching::MatchTerm;
 pub(crate) use matching::Side;
 pub use matching::Tokenizer;
-pub use matching::{downcase, short_words, MatchIndex, MatchVerifier, TokenFilter};
+pub use matching::{
+    downcase, short_words, MatchIndex, MatchIndexUnder, MatchVerifier, TokenFilter,
+};
 pub use matching::{DefaultMatch, MatchConfig, MatchOptions, MatchQuery, MatchTerms, QueryTokens};
 
 use std::fmt;

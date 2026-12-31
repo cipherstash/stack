@@ -21,7 +21,7 @@
 //! |---|---|---|
 //! | [`SealedValue`] | the sealed value. One field only. | `SealedValue` |
 //! | [`Path`] | the labelled path. At most one field. | `Path` |
-//! | a term | one term, in the order of the terms | [`EqualityTerm`], [`OreTerm<T>`], [`OpeTerm<T>`], [`OreBlockTerm<T>`] |
+//! | a term | one term, in the order of the terms | [`EqualityTerm`], [`OreTerm<T>`], [`OpeTerm<T>`], [`OreBlockTerm<T>`], [`MatchTerms<C>`] |
 //! | a label | one label of its own kind | `TenantId<V>`, `UniqueId<V>` |
 //! | a type that implements [`StoredLabels`] | every label, of any kind | none |
 //!
@@ -87,6 +87,7 @@
 //! [`OreTerm<T>`]: crate::index::OreTerm
 //! [`OpeTerm<T>`]: crate::index::OpeTerm
 //! [`OreBlockTerm<T>`]: crate::index::OreBlockTerm
+//! [`MatchTerms<C>`]: crate::index::MatchTerms
 //!
 //! # Example
 //!
@@ -211,7 +212,8 @@ use crate::{SealedValue, SealedValueError};
 /// types store their component for every plaintext. An order term stores
 /// its component for its own plaintext only: an order index has no term
 /// for a null. So `OreBlockTerm<String>` stores a component of a `String`,
-/// and not of an `Option<String>`.
+/// and not of an `Option<String>`. Match terms, `MatchTerms<C>`, store a
+/// component of a `String` only.
 ///
 /// The engine types store themselves. A crate that stores a component in
 /// another form implements this trait for its own type. See the
@@ -261,7 +263,8 @@ pub trait Stores<PLAINTEXT>: Sized {
 ///
 /// - the plaintext, with `ciphertext().of::<PLAINTEXT>()`;
 /// - one index for each field whose encrypted component is a term, in the
-///   order of the fields, such as `equality()` for an [`EqualityTerm`];
+///   order of the fields, such as `equality()` for an [`EqualityTerm`],
+///   and `matching().under::<C>()` for a `MatchTerms<C>`;
 /// - the segment of `path`, as a label when a field stores the [`Path`];
 /// - the partition and the bind of `partition(..)` and `bind(..)`.
 ///

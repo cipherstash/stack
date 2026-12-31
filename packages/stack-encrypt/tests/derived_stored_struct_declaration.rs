@@ -16,6 +16,9 @@
 //! reads the typed output back, and opens it. The tests of the two calls
 //! cover each kind of partition and bind that a caller gives, and a batch.
 //!
+//! A field of the type `MatchTerms<C>` adds `matching().under::<C>()` to the
+//! declaration.
+//!
 //! The refusals are in `tests/ui/derive_declared_*.rs` and
 //! `tests/ui/stored_call_*.rs`.
 
@@ -27,9 +30,11 @@ use common::{recording_cipher, RecordingSource, SentDescriptors};
 use stack_encrypt::context::{given, label, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
-    ciphertext, equality, ore_block, Declaration as _, EncryptionDeclaration as _,
+    ciphertext, equality, matching, ore_block, Declaration as _, EncryptionDeclaration as _,
 };
-use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
+use stack_encrypt::index::{
+    EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OreBlockTerm, Tokenizer,
+};
 use stack_encrypt::output::stored::{
     Declared, LabelValueError, StoredLabels, Stores, TranscodeError, VisitorError,
 };
@@ -2046,6 +2051,132 @@ mod given_a_value_of_another_keyset {
             key_requests(&sent),
             (0, 0),
             "a value of another keyset should be refused before any key request"
+        );
+    }
+}
+
+/// The options of the words of a bio: the standard tokenizer, with the case
+/// folded.
+struct Words;
+
+impl MatchConfig for Words {
+    fn options() -> MatchOptions {
+        MatchOptions {
+            tokenizer: Tokenizer::Standard,
+            ..MatchOptions::default()
+        }
+    }
+}
+
+/// A bio, with its equality term and the match terms of its words. The type
+/// of `words` names the options of its match index.
+#[derive(Debug, EncryptTarget)]
+#[stash(plaintext = String, error = StoredError)]
+#[stash(path = "bios")]
+struct Bio {
+    sealed: SealedValue,
+    hm: EqualityTerm,
+    words: MatchTerms<Words>,
+}
+
+/// The declaration of a bio, written by hand.
+macro_rules! bio {
+    () => {
+        ciphertext()
+            .of::<String>()
+            .index(equality())
+            .index(matching().under::<Words>())
+            .path(segment!("bios"))
+    };
+}
+
+mod given_a_match_term {
+    use super::*;
+    use stack_encrypt::{op, CipherText, StackCipherText};
+
+    /// The match terms that the query `sent` sends.
+    fn query_terms(sent: &StackCipherText) -> MatchTerms<Words> {
+        let CipherText::Map(outputs) = sent else {
+            panic!("a query should send a map, got: {sent:?}");
+        };
+        let bytes = outputs
+            .iter()
+            .find_map(|(key, node)| match node {
+                CipherText::Term(term) if key == "match" => Some(term.as_bytes().to_vec()),
+                _ => None,
+            })
+            .expect("a query of `op::Matches` should send match terms");
+        MatchTerms::from_bytes(&bytes).expect("the bytes should be match terms")
+    }
+
+    #[test]
+    fn has_the_type_of_the_declaration_written_by_hand() {
+        let _declaration: <Bio as Declared<String>>::Declaration = bio!();
+    }
+
+    #[tokio::test]
+    async fn the_stored_call_derives_the_terms_of_the_declaration_written_by_hand() {
+        let (cipher, sent) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let derived: Bio = keyset
+            .encrypt_stored(String::from("Ada Lovelace"))
+            .await
+            .expect("the call should seal the bio");
+        let (derived_generated, _) = take_descriptors(&sent);
+        let by_hand: Bio = bio!()
+            .encrypt("Ada Lovelace", &keyset)
+            .typed()
+            .await
+            .expect("the declaration written by hand should seal the bio")
+            .transcode()
+            .expect("the output should build the bio");
+        let (by_hand_generated, _) = take_descriptors(&sent);
+
+        assert_eq!(
+            derived_generated, by_hand_generated,
+            "the two declarations should send the same key descriptors"
+        );
+        assert_eq!(
+            (&derived.hm, &derived.words),
+            (&by_hand.hm, &by_hand.words),
+            "the two declarations should derive the same terms"
+        );
+
+        let text: String = cipher
+            .decrypt_stored(derived)
+            .await
+            .expect("the call should open the bio");
+        assert_eq!(text, "Ada Lovelace", "the bio should open to its text");
+    }
+
+    #[tokio::test]
+    async fn a_query_of_the_declaration_written_by_hand_finds_the_stored_terms() {
+        let (cipher, _) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+        let bio: Bio = keyset
+            .encrypt_stored(String::from("Ada Lovelace"))
+            .await
+            .expect("the call should seal the bio");
+
+        let found = bio!()
+            .query::<op::Matches>()
+            .encrypt("LOVELACE", &keyset)
+            .await
+            .expect("the query should be derived");
+        let missed = bio!()
+            .query::<op::Matches>()
+            .encrypt("Hopper", &keyset)
+            .await
+            .expect("the query should be derived");
+
+        assert!(
+            bio.words.contains(&query_terms(&found)),
+            "the stored terms should contain the query of a word of the bio"
+        );
+        assert!(
+            !bio.words.contains(&query_terms(&missed)),
+            "the stored terms should not contain the query of another word"
         );
     }
 }

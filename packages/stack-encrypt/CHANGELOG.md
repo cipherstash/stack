@@ -1146,6 +1146,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `recipher-aead`.
   - The tree route does not change. No stored byte changes.
 
+- **A match index takes its options from a type:
+  `matching().under::<C>()` (#2196).** The terms of `matching()` are
+  `MatchTerms<MatchIndex>` under every set of options. So the type of a
+  match term could not name the options that cut it.
+  - `MatchIndex::under::<C>()` returns an `encrypt::MatchIndexUnder<C>`.
+    It takes every option from `C::options()`, and the prior from
+    `C::expected_tokens()`. Options chained before it are not kept.
+  - `MatchIndexUnder<C>` has no method that changes an option. Its terms
+    are `MatchTerms<C>`. They equal the terms of `matching()` with the same
+    options chained, and the terms of the older match index under `C`.
+  - A query of `op::Matches`, its verifier, and the data of a dynamic
+    declaration are those of `matching()` with the options of `C`.
+  - Options of `C` that the index cannot use are refused with
+    `TermError::InvalidOptions`, before any key request.
+  - `MatchTerms<C>` is an encrypted component of a stored struct. It
+    stores a component of a `String` only, because the match index has no
+    terms for a null.
+  - No stored byte changes.
+
+- **`stack-encrypt-derive`: a stored struct takes a field of match terms
+  (#2196).** A field of the type `MatchTerms<C>` adds
+  `matching().under::<C>()` to the declaration of the struct. A struct
+  with a `MatchTerms<A>` field is not built from the output of a match
+  index with other options. The compiler names the two types of options.
+
 ### Changed
 
 - **Breaking: the length of an n-gram in a match index is at most 16**

@@ -2,20 +2,24 @@
 //!
 //! [`matching()`] makes the match index of a declaration, a
 //! [`MatchIndex`]. The methods of the index set its options.
+//! [`MatchIndex::under`] sets them all from a [`MatchConfig`], as a
+//! [`MatchIndexUnder`].
 //! [`downcase()`] and [`short_words()`] make its token filters. The module
 //! docs of [`index`](crate::index) say what a match index reveals, and how
 //! its terms are encoded.
 //!
 //! | File | What it has |
 //! |---|---|
-//! | `mod.rs` | [`matching()`], [`MatchIndex`] and its methods, and the token filters |
+//! | `mod.rs` | [`matching()`], [`MatchIndex`] and its methods, [`MatchIndexUnder`], and the token filters |
 //! | `data.rs` | A [`MatchIndex`] as data, with the `dynamic` feature |
-//! | `encrypt.rs` | The traits of [`encrypt`](crate::encrypt) for [`MatchIndex`]: its sink, what it stages, and its fold |
+//! | `encrypt.rs` | The traits of [`encrypt`](crate::encrypt) for [`MatchIndex`] and [`MatchIndexUnder`]: the sink, what it stages, and the fold |
 //! | `query.rs` | A query of the match index, and the verifier of the rows that it finds |
 //! | `verifier.rs` | [`MatchVerifier`]: the check of a decrypted row that a query finds |
 //! | `text.rs` | `TokenizedText`: the tokens of one text, before its terms are derived |
 //! | `tokenize.rs` | [`Tokenizer`]: how text is split into tokens |
 //! | `terms.rs` | The older match index: [`MatchOptions`], [`MatchConfig`], [`MatchTerms`], [`MatchQuery`], [`QueryTokens`], and the Bloom filter |
+
+use std::marker::PhantomData;
 
 #[cfg(feature = "dynamic")]
 mod data;
@@ -75,6 +79,10 @@ pub use verifier::MatchVerifier;
 /// | The token filters | None | [`with_filter`](MatchIndex::with_filter), with [`downcase()`] or [`short_words()`] |
 /// | The Bloom filter | 3 positions for each token, in a filter of 256 positions | [`with_bloom_filter`](MatchIndex::with_bloom_filter) |
 ///
+/// [`under`](MatchIndex::under) sets every option from a [`MatchConfig`]:
+/// `matching().under::<C>()`. Its terms are `MatchTerms<C>`, so their type
+/// names the options.
+///
 /// With no token filter, a query finds text only in the same case. These
 /// options are not [`MatchOptions::default()`]. That default folds the
 /// case. The index has no filter that the caller did not add. So
@@ -90,7 +98,7 @@ pub use verifier::MatchVerifier;
 /// requested. The error is
 /// [`TermError::InvalidOptions`](crate::index::TermError::InvalidOptions).
 pub fn matching() -> MatchIndex {
-    MatchIndex::under(MatchOptions {
+    MatchIndex::from_options(MatchOptions {
         downcase: false,
         ..MatchOptions::default()
     })
@@ -190,6 +198,68 @@ impl MatchIndex {
         self
     }
 
+    /// The match index under the options of `C`, a [`MatchConfig`]. Its
+    /// terms are `MatchTerms<C>`. So the type of a term names the options
+    /// that cut it. A stored struct reads the index from that type.
+    ///
+    /// The options of `C` replace every option of this index, and
+    /// `C::expected_tokens()` replaces its prior. So call it on
+    /// `matching()` alone. The index that it returns has no method that
+    /// changes an option.
+    ///
+    /// ```
+    /// use stack_encrypt::encrypt::{ciphertext, matching, Declaration as _, EncryptionDeclaration as _};
+    /// use stack_encrypt::index::{MatchConfig, MatchOptions, MatchTerms};
+    /// use stack_encrypt::output::{Encrypted, HList};
+    /// use stack_encrypt::{segment, StackCipher};
+    ///
+    /// /// The options of every name: 3-grams of the text, with the case folded.
+    /// struct Names;
+    ///
+    /// impl MatchConfig for Names {
+    ///     fn options() -> MatchOptions {
+    ///         MatchOptions::default()
+    ///     }
+    /// }
+    ///
+    /// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+    /// // `with_detected_credentials` reads the credentials from the environment,
+    /// // or from the profile that `npx stash auth login` writes.
+    /// # #[cfg(feature = "http")]
+    /// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+    /// let cipher = StackCipher::with_detected_credentials().await?;
+    /// # drop(cipher); Ok(()) }
+    /// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+    /// let keyset = cipher.default_keyset();
+    /// let name = ciphertext()
+    ///     .of::<String>()
+    ///     .index(matching().under::<Names>())
+    ///     .path(segment!("users"))
+    ///     .path(segment!("name"));
+    ///
+    /// // The type of the terms names `Names`.
+    /// let stored: Encrypted<String, HList![MatchTerms<Names>]> =
+    ///     name.encrypt("Ada Lovelace", &keyset).typed().await?;
+    /// # let _ = stored;
+    /// # Ok::<(), stack_encrypt::Error>(())
+    /// # }).unwrap();
+    /// ```
+    ///
+    /// Options of `C` that the index cannot use are refused when a value or
+    /// a query is encrypted, before any key is requested.
+    pub fn under<C>(self) -> MatchIndexUnder<C>
+    where
+        C: MatchConfig,
+    {
+        MatchIndexUnder {
+            index: Self {
+                expected_tokens: C::expected_tokens(),
+                ..Self::from_options(C::options())
+            },
+            config: PhantomData,
+        }
+    }
+
     /// This index, with every option of `options`. The prior of
     /// [`with_expected_tokens`](Self::with_expected_tokens) does not
     /// change.
@@ -201,7 +271,7 @@ impl MatchIndex {
     pub(crate) fn with_options(self, options: MatchOptions) -> Self {
         Self {
             expected_tokens: self.expected_tokens,
-            ..Self::under(options)
+            ..Self::from_options(options)
         }
     }
 
@@ -222,7 +292,7 @@ impl MatchIndex {
     }
 
     /// The index under `options`, with no prior.
-    fn under(options: MatchOptions) -> Self {
+    fn from_options(options: MatchOptions) -> Self {
         let filters = [
             (options.downcase, downcase()),
             (options.short_words, short_words()),
@@ -247,6 +317,29 @@ impl PartialEq for MatchIndex {
 }
 
 impl Eq for MatchIndex {}
+
+/// The match index under the options of the [`MatchConfig`] `C`, from
+/// [`matching().under::<C>()`](MatchIndex::under). Its terms are
+/// `MatchTerms<C>`.
+///
+/// `C` fixes every option, so the index has no method that changes one.
+/// Its prior is `C::expected_tokens()`. Its terms, its queries, and its
+/// data are those of `matching()` with the options of `C` set by its
+/// methods. Only the type of the terms differs.
+pub struct MatchIndexUnder<C> {
+    /// `matching()` with the options and the prior of `C`.
+    index: MatchIndex,
+    config: PhantomData<fn() -> C>,
+}
+
+impl<C> Clone for MatchIndexUnder<C> {
+    fn clone(&self) -> Self {
+        Self {
+            index: self.index.clone(),
+            config: PhantomData,
+        }
+    }
+}
 
 /// A token filter of the match index: a step that changes the tokens of
 /// text, or adds to them. [`downcase()`] and [`short_words()`] make one,
@@ -357,6 +450,79 @@ mod tests {
                 "the prior should not change"
             );
         }
+    }
+
+    /// Options that no default has, and a prior.
+    struct Configured;
+
+    impl MatchConfig for Configured {
+        fn options() -> MatchOptions {
+            MatchOptions {
+                tokenizer: Tokenizer::Standard,
+                downcase: false,
+                short_words: false,
+                k: 6,
+                m: 1024,
+            }
+        }
+
+        fn expected_tokens() -> Option<u32> {
+            Some(20)
+        }
+    }
+
+    #[test]
+    fn under_a_type_replaces_every_option_and_the_prior() {
+        let index = matching()
+            .with_filter(short_words())
+            .with_expected_tokens(9)
+            .under::<Configured>()
+            .index;
+
+        assert_eq!(
+            index,
+            matching()
+                .with_options(Configured::options())
+                .with_expected_tokens(20),
+            "the options and the prior of the type should replace those of the index"
+        );
+    }
+
+    #[test]
+    fn under_a_type_with_no_prior_has_no_prior() {
+        let index = matching()
+            .with_expected_tokens(9)
+            .under::<DefaultMatch>()
+            .index;
+
+        assert_eq!(
+            index.options(),
+            DefaultMatch::options(),
+            "the index should have the options of the type"
+        );
+        assert_eq!(index.expected_tokens(), None, "and no prior");
+    }
+
+    /// The data of the index under a type is the data of its `MatchIndex`.
+    /// So the data names the options, and not the type.
+    #[cfg(feature = "dynamic")]
+    #[test]
+    fn under_a_type_is_the_index_with_its_options_as_data() {
+        use crate::dynamic::DynamicIndex;
+        use crate::encrypt::IndexDeclaration as _;
+
+        let under = matching().under::<Configured>();
+
+        assert_eq!(
+            under.to_dynamic_index(),
+            Some(DynamicIndex::Matching(under.index.clone())),
+            "the data should be the data of its `MatchIndex`"
+        );
+        assert_eq!(
+            under.spec(),
+            under.index.spec(),
+            "the spec should be the spec of its `MatchIndex`"
+        );
     }
 
     #[test]

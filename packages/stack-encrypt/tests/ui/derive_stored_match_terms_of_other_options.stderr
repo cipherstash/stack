@@ -1,0 +1,31 @@
+error[E0277]: `Bio` is not built from the output `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<MatchTerms<MatchIndex>, HNil>>`
+  --> tests/ui/derive_stored_match_terms_of_other_options.rs:44:20
+   |
+44 |     let _ = output.transcode::<Bio>();
+   |                    ^^^^^^^^^ `Bio` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<MatchTerms<MatchIndex>, HNil>, HNil>>` is not implemented for `Bio`
+      but trait `Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<MatchTerms<Words>, HNil>, _>>` is implemented for it
+  --> tests/ui/derive_stored_match_terms_of_other_options.rs:27:10
+   |
+27 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Words`, found `MatchIndex`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Bio` is not built from the output `recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<MatchTerms, HNil>>`
+  --> tests/ui/derive_stored_match_terms_of_other_options.rs:57:20
+   |
+57 |     let _ = output.transcode::<Bio>();
+   |                    ^^^^^^^^^ `Bio` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<MatchTerms<DefaultMatch>, HNil>, HNil>>` is not implemented for `Bio`
+      but trait `Transcode<SealedValue, recipher_aead::output::shape::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<MatchTerms<Words>, HNil>, _>>` is implemented for it
+  --> tests/ui/derive_stored_match_terms_of_other_options.rs:27:10
+   |
+27 | #[derive(EncryptTarget)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `Words`, found `DefaultMatch`
+   = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

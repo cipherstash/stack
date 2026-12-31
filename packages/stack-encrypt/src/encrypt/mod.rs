@@ -65,7 +65,7 @@
 //! | [`ore::<T>()`](ore()) | `ore` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`. And `op::Eq` when `T` is not text | [`Ore`](crate::Ore), of a `T` |
 //! | [`ope::<T>()`](ope()) | `ope` | The same as `ore()` | [`Ope`](crate::Ope), of a `T` |
 //! | [`ore_block::<T>()`](ore_block()) | `ore_block` | The same as `ore()` | [`OreBlock`](crate::OreBlock), of a `T` |
-//! | [`matching()`] | `match` | `op::Matches` | [`MatchIndex`]: a filter of the tokens of the text |
+//! | [`matching()`] | `match` | `op::Matches` | [`MatchIndex`], or [`MatchIndexUnder`] after [`under`](MatchIndex::under): a filter of the tokens of the text |
 //!
 //! The docs of each index type say what its term reveals.
 //!
@@ -284,6 +284,12 @@
 //!   of positions for each token, and the size of the filter;
 //! - [`with_expected_tokens`](MatchIndex::with_expected_tokens) sets the
 //!   number of tokens that a stored value is expected to have.
+//!
+//! [`under`](MatchIndex::under) takes every option and the prior from a
+//! [`MatchConfig`](crate::index::MatchConfig) instead:
+//! `matching().under::<C>()`. Its terms are `MatchTerms<C>`, so their type
+//! names the options. A stored struct with a field of that type adds that
+//! index to its declaration.
 //!
 //! With no token filter, a query finds text only in the same case. Add
 //! [`downcase()`] to fold the case. The stored terms are the terms that
@@ -864,7 +870,7 @@ pub use call::EncryptCall;
 pub use operations::{
     ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
     sequence, short_words, Ciphertext, Each, ElementDeclaration, IndexQuery, JsonTreeQuery,
-    MatchIndex, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
+    MatchIndex, MatchIndexUnder, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
     record, FieldAlone, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField,

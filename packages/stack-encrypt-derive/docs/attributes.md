@@ -689,7 +689,7 @@ type `Component` names the component:
 |---|---|---|
 | `SealedValue` | The sealed value. One field only. | `SealedValue` |
 | `Path` | The labelled path, such as `users` and `email`. At most one field. | `stack_encrypt::output::Path` |
-| a term | One term. The fields of the terms are in the order of the terms of the output. | `EqualityTerm`, `OreTerm<T>`, `OpeTerm<T>`, `OreBlockTerm<T>` |
+| a term | One term. The fields of the terms are in the order of the terms of the output. | `EqualityTerm`, `OreTerm<T>`, `OpeTerm<T>`, `OreBlockTerm<T>`, `MatchTerms<C>` |
 | a label | One label of its own kind, such as `TenantId<u64>`. Two fields of one kind take two labels of that kind, in the order of the fields. | `TenantId<V>`, `UniqueId<V>` |
 | a type that implements `StoredLabels` | Every label, of any kind. At most one field. Not with a field of one label. | none |
 
@@ -967,8 +967,10 @@ The declaration has these parts, in this order:
 2. One index for each field whose encrypted component is a term, in the
    order of the fields. The index comes from the term: a field of the type
    `EqualityTerm` adds `equality()`, and a field of the type
-   `OreBlockTerm<String>` adds `ore_block::<String>()`. A field type of
-   your own whose component is an `EqualityTerm` adds `equality()` too.
+   `OreBlockTerm<String>` adds `ore_block::<String>()`. A field of the
+   type `MatchTerms<C>` adds `matching().under::<C>()`: its match index
+   has the options of the `MatchConfig` `C`. A field type of your own
+   whose component is an `EqualityTerm` adds `equality()` too.
 3. The segment of `path`. The segment is a label when a field stores the
    `Path`. With no such field, the path is in the key context only.
 4. The partition of `partition(..)`, then the bind of `bind(..)`.

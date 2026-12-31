@@ -1,5 +1,7 @@
 //! The impls of the traits of [`encrypt`](crate::encrypt) for
-//! [`MatchIndex`]: its sink, what it stages, and its fold.
+//! [`MatchIndex`]: its sink, what it stages, and its fold. Each impl for
+//! [`MatchIndexUnder`] calls the impl for its `MatchIndex`. Only the
+//! type of the terms differs.
 
 use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::plaintext::{
@@ -7,7 +9,10 @@ use recipher_aead::plaintext::{
 };
 use vitaminc_prf::IntoPrfContext as _;
 
-use super::{MatchIndex, MatchOptions, MatchTerms, MatchVerifier, TokenizedText};
+use super::{
+    MatchConfig, MatchIndex, MatchIndexUnder, MatchOptions, MatchTerms, MatchVerifier,
+    TokenizedText,
+};
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::{
@@ -64,6 +69,13 @@ macro_rules! answers_no {
         impl OperatorAnswer<$op> for MatchIndex {
             type Answer = No;
         }
+
+        impl<C> OperatorAnswer<$op> for MatchIndexUnder<C>
+        where
+            C: MatchConfig,
+        {
+            type Answer = No;
+        }
     )+};
 }
 answers_no!(Eq, Lt, Lte, Gt, Gte, Between);
@@ -76,6 +88,67 @@ impl<Op> TakesIndex<Op, MatchIndex> for Found<MatchIndex> where
 
 /// Each element of a sequence can have the match index.
 impl ElementDeclaration for MatchIndex {}
+
+impl<C> PrivateTrait for MatchIndexUnder<C> {}
+
+/// As for `matching()`.
+impl<C> Declaration for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+{
+    type GivenPartitions = ();
+    type GivenBinds = ();
+}
+
+/// As for `matching()`.
+impl<C> PathDeclaration for MatchIndexUnder<C> where C: MatchConfig {}
+
+/// As for `matching()`.
+impl<C, Segment> PathLabelling<Segment> for MatchIndexUnder<C> where C: MatchConfig {}
+
+/// As for `matching()`.
+impl<C, P> PartitionDeclaration for Path<MatchIndexUnder<C>, P>
+where
+    C: MatchConfig,
+    P: IntoPath,
+{
+}
+
+/// The match index answers `op::Matches`, whatever its options.
+impl<C> OperatorAnswer<Matches> for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+{
+    type Answer = Yes;
+}
+
+/// Two match indexes, whatever their options.
+impl<Op, C> TakesIndex<Op, MatchIndexUnder<C>> for Found<MatchIndex>
+where
+    C: MatchConfig,
+    MatchIndex: TwoIndexes<Op, MatchIndexUnder<C>>,
+{
+}
+
+/// Two match indexes, whatever their options.
+impl<Op, C> TakesIndex<Op, MatchIndex> for Found<MatchIndexUnder<C>>
+where
+    C: MatchConfig,
+    MatchIndexUnder<C>: TwoIndexes<Op, MatchIndex>,
+{
+}
+
+/// Two match indexes, whatever their options.
+impl<Op, C, D> TakesIndex<Op, MatchIndexUnder<D>> for Found<MatchIndexUnder<C>>
+where
+    C: MatchConfig,
+    D: MatchConfig,
+    MatchIndexUnder<C>: TwoIndexes<Op, MatchIndexUnder<D>>,
+{
+}
+
+/// As for `matching()`.
+impl<C> ElementDeclaration for MatchIndexUnder<C> where C: MatchConfig {}
 
 /// What the walk stages for the match index: the tokenized text, or
 /// `None` for a null.
@@ -117,11 +190,14 @@ impl MatchStaged {
     /// The walk refused every value that the index refuses. So the context
     /// is the one thing left to refuse. It is refused whatever the walk
     /// staged.
-    fn derive_terms<'a, K>(
+    ///
+    /// `O` is the type that the terms name: the index, or the
+    /// [`MatchConfig`] of the index.
+    fn derive_terms<'a, K, O>(
         self,
         cipher: &'a KeysetCipher<'_, K>,
         outer: &OuterContext,
-    ) -> Pending<'a, Option<MatchTerms<MatchIndex>>, K>
+    ) -> Pending<'a, Option<MatchTerms<O>>, K>
     where
         K: 'static,
     {
@@ -142,6 +218,40 @@ impl MatchStaged {
                 None => Pending::ready(cipher, Ok(None)),
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+
+    /// The terms of a query, or of a term alone. A query takes text only,
+    /// so it never stages a null. A null here is refused with an internal
+    /// error.
+    fn derive_term<'a, K, O>(
+        self,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, MatchTerms<O>, K>
+    where
+        K: 'static,
+    {
+        self.derive_terms(cipher, outer)
+            .try_map(|terms| terms.ok_or_else(|| refusal::Error::Internal.into()))
+    }
+
+    /// The item of a value to store. Under a plaintext that can be null, a
+    /// null has no match terms, so it gives `None`. The tree of the same
+    /// value stores no terms either. Under a plaintext that is never null, the
+    /// sink has refused the null already. A null there is refused with an
+    /// internal error.
+    fn derive_output_term<'a, NULLNESS, K, O>(
+        self,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, NULLNESS::Item<MatchTerms<O>>, K>
+    where
+        NULLNESS: Nullness,
+        K: 'static,
+        O: 'static,
+    {
+        self.derive_terms(cipher, outer)
+            .try_map(|terms| NULLNESS::item(terms).ok_or_else(|| refusal::Error::Internal.into()))
     }
 }
 
@@ -251,11 +361,38 @@ impl EncryptFold for MatchIndex {
         K: 'static,
     {
         let output_key = self.spec().output_key();
-        staged.derive_terms(cipher, &outer).map(move |terms| {
-            terms.map_or_else(outputs::nothing, |terms| {
-                outputs::term(output_key, terms.into())
+        staged
+            .derive_terms::<K, Self>(cipher, &outer)
+            .map(move |terms| {
+                terms.map_or_else(outputs::nothing, |terms| {
+                    outputs::term(output_key, terms.into())
+                })
             })
-        })
+    }
+}
+
+/// The sink and the fold of its `MatchIndex`.
+impl<C> EncryptFold for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+{
+    type StagedPlaintext = MatchStaged;
+    type Sink<'s> = MatchSink;
+
+    fn sink(&self) -> MatchSink {
+        self.index.sink()
+    }
+
+    fn fold_encrypt<'a, K>(
+        self,
+        staged: MatchStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, StackCipherText, K>
+    where
+        K: 'static,
+    {
+        self.index.fold_encrypt(staged, cipher, outer)
     }
 }
 
@@ -328,6 +465,17 @@ impl<V: MatchText> Encrypts<V> for MatchIndex {
     }
 }
 
+/// As for `matching()`.
+impl<C, V> Encrypts<V> for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+    V: MatchText,
+{
+    fn stage(&self, value: V) -> Result<MatchStaged, StageError> {
+        self.index.stage(value)
+    }
+}
+
 /// The match index tokenizes text. So it states `String` when nothing is
 /// stated.
 impl PrivateTrait<IndexPlaintextOf<Unstated>> for MatchIndex {}
@@ -387,10 +535,60 @@ where
 {
 }
 
+/// As for `matching()`.
+impl<C> PrivateTrait<IndexPlaintextOf<Unstated>> for MatchIndexUnder<C> {}
+
+impl<C> IndexPlaintext<Unstated> for MatchIndexUnder<C> {
+    type Plaintext = String;
+}
+
+impl<C> PrivateTrait<IndexPlaintextOf<String>> for MatchIndexUnder<C> {}
+
+impl<C> IndexPlaintext<String> for MatchIndexUnder<C> {
+    type Plaintext = String;
+}
+
+impl<C> PrivateTrait<IndexPlaintextOf<Option<String>>> for MatchIndexUnder<C> {}
+
+impl<C> IndexPlaintext<Option<String>> for MatchIndexUnder<C> {
+    type Plaintext = Option<String>;
+}
+
+/// As for `matching()`.
+impl<C, VALUE: MatchText, PLAINTEXT> TakesValue<VALUE, PLAINTEXT> for MatchIndexUnder<C> {}
+
+impl<C, VALUE: MatchText, PLAINTEXT> PrivateTrait<TakesValueOf<(VALUE, PLAINTEXT)>>
+    for MatchIndexUnder<C>
+{
+}
+
+impl<C, VALUE: MatchText> TakesValue<Option<VALUE>, Option<String>> for MatchIndexUnder<C> {}
+
+impl<C, VALUE: MatchText> PrivateTrait<TakesValueOf<(Option<VALUE>, Option<String>)>>
+    for MatchIndexUnder<C>
+{
+}
+
+impl<'a, C, VALUE> TakesValue<&'a Option<VALUE>, Option<String>> for MatchIndexUnder<C>
+where
+    VALUE: MatchText,
+    &'a Option<VALUE>: Encrypt,
+{
+}
+
+impl<'a, C, VALUE> PrivateTrait<TakesValueOf<(&'a Option<VALUE>, Option<String>)>>
+    for MatchIndexUnder<C>
+where
+    VALUE: MatchText,
+    &'a Option<VALUE>: Encrypt,
+{
+}
+
 /// The terms are the frozen encoding of [`MatchTerms`]: each position as a
 /// little-endian `u16`, sorted. Their options are the options of the
 /// index, a value, so the type of the terms names the index and not a
-/// [`MatchConfig`](crate::index::MatchConfig).
+/// [`MatchConfig`]. The terms of [`MatchIndexUnder`] name its
+/// `MatchConfig`.
 impl IndexDeclaration for MatchIndex {
     type Term = MatchTerms<MatchIndex>;
     type OutputTerm<NULLNESS: Nullness> = NULLNESS::Item<MatchTerms<MatchIndex>>;
@@ -412,9 +610,7 @@ impl IndexDeclaration for MatchIndex {
         Some(DynamicIndex::Matching(self.clone()))
     }
 
-    /// The terms of a query, or of a term alone. A query takes text only,
-    /// so it never stages a null. A null here is refused with an internal
-    /// error.
+    /// The terms of [`MatchStaged::derive_term`].
     fn derive_term<'a, K>(
         self,
         staged: MatchStaged,
@@ -424,16 +620,10 @@ impl IndexDeclaration for MatchIndex {
     where
         K: 'static,
     {
-        staged
-            .derive_terms(cipher, outer)
-            .try_map(|terms| terms.ok_or_else(|| refusal::Error::Internal.into()))
+        staged.derive_term(cipher, outer)
     }
 
-    /// The item of a value to store. Under a plaintext that can be null, a
-    /// null has no match terms, so it gives `None`. The tree of the same
-    /// value stores no terms either. Under a plaintext that is never null, the
-    /// sink has refused the null already. A null there is refused with an
-    /// internal error.
+    /// The item of [`MatchStaged::derive_output_term`].
     fn derive_output_term<'a, NULLNESS, K>(
         self,
         staged: MatchStaged,
@@ -444,9 +634,56 @@ impl IndexDeclaration for MatchIndex {
         NULLNESS: Nullness,
         K: 'static,
     {
-        staged
-            .derive_terms(cipher, outer)
-            .try_map(|terms| NULLNESS::item(terms).ok_or_else(|| refusal::Error::Internal.into()))
+        staged.derive_output_term::<NULLNESS, _, _>(cipher, outer)
+    }
+}
+
+/// The terms of its `MatchIndex`, as `MatchTerms<C>`. Their bytes
+/// are the bytes of the terms of `matching()` with the options of `C`.
+/// The data of the index is the data of that index too.
+impl<C> IndexDeclaration for MatchIndexUnder<C>
+where
+    C: MatchConfig,
+{
+    type Term = MatchTerms<C>;
+    type OutputTerm<NULLNESS: Nullness> = NULLNESS::Item<MatchTerms<C>>;
+
+    fn sink_for<PLAINTEXT: StatedKind>(&self) -> MatchSink {
+        self.index.sink_for::<PLAINTEXT>()
+    }
+
+    fn spec(&self) -> IndexSpec {
+        self.index.spec()
+    }
+
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic_index(&self) -> Option<DynamicIndex> {
+        self.index.to_dynamic_index()
+    }
+
+    fn derive_term<'a, K>(
+        self,
+        staged: MatchStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, MatchTerms<C>, K>
+    where
+        K: 'static,
+    {
+        staged.derive_term(cipher, outer)
+    }
+
+    fn derive_output_term<'a, NULLNESS, K>(
+        self,
+        staged: MatchStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, NULLNESS::Item<MatchTerms<C>>, K>
+    where
+        NULLNESS: Nullness,
+        K: 'static,
+    {
+        staged.derive_output_term::<NULLNESS, _, _>(cipher, outer)
     }
 }
 
