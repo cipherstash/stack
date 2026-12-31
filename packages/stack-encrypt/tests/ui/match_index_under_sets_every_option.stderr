@@ -1,0 +1,111 @@
+error[E0277]: `under` sets every option, and this match index has an option set
+ --> tests/ui/match_index_under_sets_every_option.rs:9:48
+  |
+9 |     let _ = matching().with_filter(downcase()).under::<DefaultMatch>();
+  |                                                ^^^^^ an option is set before this call
+  |
+  = help: the trait `NoOptionSet` is not implemented for `(DefaultTokenizer, WithFilter, DefaultBloomFilter, NoExpectedTokens)`
+  = note: the options of the type would replace that option: call `under` on `matching()` alone, as `matching().under::<C>()`
+help: the trait `NoOptionSet` is implemented for `(DefaultTokenizer, NoFilter, DefaultBloomFilter, NoExpectedTokens)`
+ --> src/index/matching/state.rs
+  |
+  | / impl NoOptionSet
+  | |     for (
+  | |         DefaultTokenizer,
+  | |         NoFilter,
+  | |         DefaultBloomFilter,
+  | |         NoExpectedTokens,
+  | |     )
+  | |_____^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+ --> src/index/matching/mod.rs
+  |
+  |     pub fn under<C>(self) -> MatchIndexUnder<C>
+  |            ----- required by a bound in this associated function
+...
+  |         (TOKENIZER, FILTER, BLOOM, EXPECTED): NoOptionSet,
+  |                                               ^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+
+error[E0277]: `under` sets every option, and this match index has an option set
+  --> tests/ui/match_index_under_sets_every_option.rs:14:10
+   |
+14 |         .under::<DefaultMatch>();
+   |          ^^^^^ an option is set before this call
+   |
+   = help: the trait `NoOptionSet` is not implemented for `(WithTokenizer, NoFilter, DefaultBloomFilter, NoExpectedTokens)`
+   = note: the options of the type would replace that option: call `under` on `matching()` alone, as `matching().under::<C>()`
+help: the trait `NoOptionSet` is implemented for `(DefaultTokenizer, NoFilter, DefaultBloomFilter, NoExpectedTokens)`
+  --> src/index/matching/state.rs
+   |
+   | / impl NoOptionSet
+   | |     for (
+   | |         DefaultTokenizer,
+   | |         NoFilter,
+   | |         DefaultBloomFilter,
+   | |         NoExpectedTokens,
+   | |     )
+   | |_____^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn under<C>(self) -> MatchIndexUnder<C>
+   |            ----- required by a bound in this associated function
+...
+   |         (TOKENIZER, FILTER, BLOOM, EXPECTED): NoOptionSet,
+   |                                               ^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+
+error[E0277]: `under` sets every option, and this match index has an option set
+  --> tests/ui/match_index_under_sets_every_option.rs:17:51
+   |
+17 |     let _ = matching().with_bloom_filter(6, 1024).under::<DefaultMatch>();
+   |                                                   ^^^^^ an option is set before this call
+   |
+   = help: the trait `NoOptionSet` is not implemented for `(DefaultTokenizer, NoFilter, WithBloomFilter, NoExpectedTokens)`
+   = note: the options of the type would replace that option: call `under` on `matching()` alone, as `matching().under::<C>()`
+help: the trait `NoOptionSet` is implemented for `(DefaultTokenizer, NoFilter, DefaultBloomFilter, NoExpectedTokens)`
+  --> src/index/matching/state.rs
+   |
+   | / impl NoOptionSet
+   | |     for (
+   | |         DefaultTokenizer,
+   | |         NoFilter,
+   | |         DefaultBloomFilter,
+   | |         NoExpectedTokens,
+   | |     )
+   | |_____^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn under<C>(self) -> MatchIndexUnder<C>
+   |            ----- required by a bound in this associated function
+...
+   |         (TOKENIZER, FILTER, BLOOM, EXPECTED): NoOptionSet,
+   |                                               ^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+
+error[E0277]: `under` sets every option, and this match index has an option set
+  --> tests/ui/match_index_under_sets_every_option.rs:20:49
+   |
+20 |     let _ = matching().with_expected_tokens(20).under::<DefaultMatch>();
+   |                                                 ^^^^^ an option is set before this call
+   |
+   = help: the trait `NoOptionSet` is not implemented for `(DefaultTokenizer, NoFilter, DefaultBloomFilter, WithExpectedTokens)`
+   = note: the options of the type would replace that option: call `under` on `matching()` alone, as `matching().under::<C>()`
+help: the trait `NoOptionSet` is implemented for `(DefaultTokenizer, NoFilter, DefaultBloomFilter, NoExpectedTokens)`
+  --> src/index/matching/state.rs
+   |
+   | / impl NoOptionSet
+   | |     for (
+   | |         DefaultTokenizer,
+   | |         NoFilter,
+   | |         DefaultBloomFilter,
+   | |         NoExpectedTokens,
+   | |     )
+   | |_____^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn under<C>(self) -> MatchIndexUnder<C>
+   |            ----- required by a bound in this associated function
+...
+   |         (TOKENIZER, FILTER, BLOOM, EXPECTED): NoOptionSet,
+   |                                               ^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::under`

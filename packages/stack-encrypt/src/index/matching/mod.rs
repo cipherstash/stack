@@ -697,6 +697,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_state_is_copied_and_shown_by_its_name() {
+        let state = WithTokenizer;
+        let copy = state;
+
+        assert_eq!(
+            format!("{state:?}"),
+            "WithTokenizer",
+            "the state should show its name"
+        );
+        assert_eq!(
+            format!("{copy:?}"),
+            "WithTokenizer",
+            "and so should its copy"
+        );
+    }
+
     #[cfg(feature = "dynamic")]
     #[test]
     fn each_token_filter_is_found_by_its_name() {

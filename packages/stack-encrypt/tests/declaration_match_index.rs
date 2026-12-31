@@ -1405,6 +1405,37 @@ mod given_the_older_derivation {
         assert_terms_under::<Prior>(matching().with_expected_tokens(20)).await;
     }
 
+    /// Whatever its options, an index set by its methods derives the terms
+    /// of `matching()`, `MatchTerms<MatchIndex>`, on the typed route. Their
+    /// bytes are the older terms under the same options.
+    #[tokio::test]
+    async fn derives_the_terms_of_matching_whatever_the_options() {
+        type Typed = stack_encrypt::output::Encrypted<String, HList![MatchTerms<MatchIndex>]>;
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let typed: Typed = ciphertext()
+            .of::<String>()
+            .index(
+                matching()
+                    .with_expected_tokens(20)
+                    .with_bloom_filter(6, 1024)
+                    .with_tokenizer(Tokenizer::Standard),
+            )
+            .path(segment!("users"))
+            .path(segment!("name"))
+            .encrypt("Ada Lovelace", &keyset)
+            .typed()
+            .await
+            .expect("the typed route should derive the terms");
+
+        assert_eq!(
+            typed.term::<MatchTerms<MatchIndex>, _>().to_bytes(),
+            older::<Words>(&keyset, "Ada Lovelace").await.to_bytes(),
+            "the terms should be the older terms under the same options"
+        );
+    }
+
     /// The older index refuses the same options, with the same message.
     #[tokio::test]
     async fn refuses_the_options_that_the_older_index_refuses() {

@@ -1,0 +1,43 @@
+error[E0277]: the match index has a Bloom filter already
+ --> tests/ui/match_index_sets_a_bloom_filter_once.rs:8:51
+  |
+8 |     let _ = matching().with_bloom_filter(6, 1024).with_bloom_filter(3, 256);
+  |                                                   ^^^^^^^^^^^^^^^^^ a second Bloom filter
+  |
+  = help: the trait `TakesABloomFilter` is not implemented for `WithBloomFilter`
+  = note: a match index has one Bloom filter: call `with_bloom_filter` once
+help: the trait `TakesABloomFilter` is implemented for `DefaultBloomFilter`
+ --> src/index/matching/state.rs
+  |
+  | impl TakesABloomFilter for DefaultBloomFilter {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_bloom_filter`
+ --> src/index/matching/mod.rs
+  |
+  |     pub fn with_bloom_filter(
+  |            ----------------- required by a bound in this associated function
+...
+  |         BLOOM: TakesABloomFilter,
+  |                ^^^^^^^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_bloom_filter`
+
+error[E0277]: the match index has a Bloom filter already
+  --> tests/ui/match_index_sets_a_bloom_filter_once.rs:14:10
+   |
+14 |         .with_bloom_filter(6, 1024);
+   |          ^^^^^^^^^^^^^^^^^ a second Bloom filter
+   |
+   = help: the trait `TakesABloomFilter` is not implemented for `WithBloomFilter`
+   = note: a match index has one Bloom filter: call `with_bloom_filter` once
+help: the trait `TakesABloomFilter` is implemented for `DefaultBloomFilter`
+  --> src/index/matching/state.rs
+   |
+   | impl TakesABloomFilter for DefaultBloomFilter {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_bloom_filter`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn with_bloom_filter(
+   |            ----------------- required by a bound in this associated function
+...
+   |         BLOOM: TakesABloomFilter,
+   |                ^^^^^^^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_bloom_filter`
