@@ -1,7 +1,8 @@
 //! The state of each option of a [`MatchIndex`]: as [`matching()`] starts
 //! it, or set by a method. Each method that sets an option takes the index
 //! only while that option is in its first state. So a second call does not
-//! compile, and neither does [`under`](MatchIndex::under) after an option.
+//! compile. A call of [`under`](MatchIndex::under) after an option does not
+//! compile either.
 //!
 //! | Option | First state | Set by its method |
 //! |---|---|---|
@@ -16,8 +17,8 @@
 use super::MatchIndex;
 use crate::__private::PrivateTrait;
 
-/// The tokenizer of [`matching()`](super::matching()), 3-grams, which
-/// [`with_tokenizer`](MatchIndex::with_tokenizer) can set.
+/// The tokenizer of [`matching()`](super::matching()), 3-grams, before
+/// [`with_tokenizer`](MatchIndex::with_tokenizer) sets one.
 #[derive(Clone, Copy, Debug)]
 pub struct DefaultTokenizer;
 
@@ -34,8 +35,8 @@ pub struct NoFilter;
 #[derive(Clone, Copy, Debug)]
 pub struct WithFilter;
 
-/// The Bloom filter of [`matching()`](super::matching()), which
-/// [`with_bloom_filter`](MatchIndex::with_bloom_filter) can set.
+/// The Bloom filter of [`matching()`](super::matching()), before
+/// [`with_bloom_filter`](MatchIndex::with_bloom_filter) sets one.
 #[derive(Clone, Copy, Debug)]
 pub struct DefaultBloomFilter;
 

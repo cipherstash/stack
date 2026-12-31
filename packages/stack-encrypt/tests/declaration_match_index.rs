@@ -1406,8 +1406,8 @@ mod given_the_older_derivation {
     }
 
     /// Whatever its options, an index set by its methods derives the terms
-    /// of `matching()`, `MatchTerms<MatchIndex>`, on the typed route. Their
-    /// bytes are the older terms under the same options.
+    /// of `matching()`, `MatchTerms<MatchIndex>`, on the typed route. The
+    /// bytes of the terms are the older terms under the same options.
     #[tokio::test]
     async fn derives_the_terms_of_matching_whatever_the_options() {
         type Typed = stack_encrypt::output::Encrypted<String, HList![MatchTerms<MatchIndex>]>;

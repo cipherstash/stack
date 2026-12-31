@@ -1,9 +1,11 @@
 //! The match index: match terms, the filter of the tokens of text.
 //!
 //! [`matching()`] makes the match index of a declaration, a
-//! [`MatchIndex`]. The methods of the index set its options.
-//! [`MatchIndex::under`] sets them all from a [`MatchConfig`], as a
-//! [`MatchIndexUnder`].
+//! [`MatchIndex`]. The methods of the index set its options, each one
+//! once. The type of the index has the state of each option, so a second
+//! call of a method does not compile. [`MatchIndex::under`] sets every
+//! option from a [`MatchConfig`], as a [`MatchIndexUnder`]. The method
+//! `under` is called on `matching()` alone.
 //! [`downcase()`] and [`short_words()`] make its token filters. The module
 //! docs of [`index`](crate::index) say what a match index reveals, and how
 //! its terms are encoded.
@@ -11,6 +13,7 @@
 //! | File | What it has |
 //! |---|---|
 //! | `mod.rs` | [`matching()`], [`MatchIndex`] and its methods, [`MatchIndexUnder`], and the token filters |
+//! | `state.rs` | The state of each option of a [`MatchIndex`], and the traits that the methods need of each state |
 //! | `data.rs` | A [`MatchIndex`] as data, with the `dynamic` feature |
 //! | `encrypt.rs` | The traits of [`encrypt`](crate::encrypt) for [`MatchIndex`] and [`MatchIndexUnder`]: the sink, what it stages, and the fold |
 //! | `query.rs` | A query of the match index, and the verifier of the rows that it finds |
@@ -60,7 +63,11 @@ pub(crate) use tokenize::MAX_NGRAM_LENGTH;
 pub use verifier::MatchVerifier;
 
 /// The match index: the filter of the tokens of text, under the key
-/// `match`. Each method sets one option, and returns the index:
+/// `match`. Each method sets one option and returns an index whose type
+/// has the state of that option. Each method is called once, in any
+/// order. A second call does not compile.
+/// The method [`with_filter`](MatchIndex::with_filter) is called once for
+/// each filter:
 ///
 /// ```
 /// use stack_encrypt::encrypt::{ciphertext, downcase, matching, short_words, Declaration as _};
@@ -116,10 +123,60 @@ pub fn matching() -> MatchIndex {
 }
 
 /// The match index of a declaration. [`matching()`] makes one with the
-/// default options, and each method returns it with one option changed.
+/// default options. Each method takes the index and returns an index whose
+/// type has the state of that option. So the options are written in one
+/// chain. A result does not go back in a variable of the first type.
 ///
 /// The docs of [`matching()`] list the options and their defaults. The
 /// docs of [`index`](crate::index) say what the terms reveal.
+///
+/// # The state of each option
+///
+/// Each type parameter is the state of one option: as `matching()` starts
+/// it, or set by its method. `MatchIndex` with no parameter is the index
+/// that `matching()` returns. A method that sets an option takes the index
+/// only while that option is in its first state. So each option is set
+/// once. A second call does not compile.
+///
+/// | Parameter | Option | `matching()` | After the method |
+/// |---|---|---|---|
+/// | `TOKENIZER` | The tokenizer | [`DefaultTokenizer`] | [`WithTokenizer`], after [`with_tokenizer`](Self::with_tokenizer) |
+/// | `FILTER` | The token filters | [`NoFilter`] | [`WithFilter`], after [`with_filter`](Self::with_filter) |
+/// | `BLOOM` | The Bloom filter | [`DefaultBloomFilter`] | [`WithBloomFilter`], after [`with_bloom_filter`](Self::with_bloom_filter) |
+/// | `EXPECTED` | The number of expected tokens | [`NoExpectedTokens`] | [`WithExpectedTokens`], after [`with_expected_tokens`](Self::with_expected_tokens) |
+///
+/// The method [`with_filter`](Self::with_filter) takes the index in every
+/// state, because an index can have two filters.
+/// The method [`under`](Self::under) takes the index only in the states of
+/// `matching()`, because it sets every option.
+///
+/// ```compile_fail
+/// use stack_encrypt::encrypt::matching;
+/// use stack_encrypt::index::Tokenizer;
+///
+/// // The second tokenizer would replace the first.
+/// let index = matching()
+///     .with_tokenizer(Tokenizer::Standard)
+///     .with_tokenizer(Tokenizer::Ngram { length: 4 });
+/// ```
+///
+/// The terms of the index in every state are `MatchTerms<MatchIndex>`,
+/// the terms of `matching()`. A function that takes an index in any state
+/// names the four parameters:
+///
+/// ```
+/// use stack_encrypt::encrypt::{ciphertext, downcase, matching, Declaration as _};
+/// use stack_encrypt::index::{MatchIndex, Tokenizer};
+/// use stack_encrypt::segment;
+///
+/// fn name<TOKENIZER, FILTER, BLOOM, EXPECTED>(index: MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>) {
+///     let name = ciphertext().index(index).path(segment!("name"));
+///     # let _ = name;
+/// }
+///
+/// name(matching());
+/// name(matching().with_filter(downcase()).with_tokenizer(Tokenizer::Standard));
+/// ```
 ///
 /// Two match indexes are equal when they have the same options and the same
 /// prior. The order of the token filters changes no term, so it does not
@@ -139,8 +196,11 @@ pub fn matching() -> MatchIndex {
 /// | `bloom_filter` | [`with_bloom_filter`](Self::with_bloom_filter) | `{ "k": 6, "m": 2048 }` |
 /// | `expected_tokens` | [`with_expected_tokens`](Self::with_expected_tokens) | A number |
 ///
-/// A key or a filter with another name is refused when the data is read. So
-/// is a null, and so are options that are not a map.
+/// Data is read into the index in the state in which every option is set:
+/// `MatchIndex<WithTokenizer, WithFilter, WithBloomFilter,
+/// WithExpectedTokens>`. A key or a filter with another name is refused
+/// when the data is read. A null is refused too. Options that are not a
+/// map are refused too.
 /// Options that the index cannot use are refused when a value is encrypted,
 /// as for an index made in Rust.
 pub struct MatchIndex<
@@ -166,9 +226,9 @@ where
 /// function type is `Send`, `Sync`, and `Copy`, whatever the states.
 type States<TOKENIZER, FILTER, BLOOM, EXPECTED> = fn() -> (TOKENIZER, FILTER, BLOOM, EXPECTED);
 
-/// The match index in the one state in which every option is set: the
-/// type of an index that is read from data, and of the index under a
-/// [`MatchConfig`]. No method but `with_filter` takes it.
+/// The match index in the one state in which every option is set. An index
+/// read from data has this type. The index under a [`MatchConfig`] has
+/// it too. No method but `with_filter` takes it.
 pub(crate) type FixedMatchIndex =
     MatchIndex<WithTokenizer, WithFilter, WithBloomFilter, WithExpectedTokens>;
 
@@ -240,6 +300,9 @@ impl<TOKENIZER, FILTER, BLOOM, EXPECTED> MatchIndex<TOKENIZER, FILTER, BLOOM, EX
     /// This index, with `tokenizer` to split text into tokens. The default
     /// is 3-grams: `Tokenizer::Ngram { length: 3 }`.
     ///
+    /// An index has one tokenizer, so this method is called once. A second
+    /// call does not compile.
+    ///
     #[doc = concat!("The length of an n-gram must be from 1 to ", max_ngram_length!(), ".")]
     /// Another length is refused when a value or a query is encrypted,
     /// before any key is requested.
@@ -262,8 +325,9 @@ impl<TOKENIZER, FILTER, BLOOM, EXPECTED> MatchIndex<TOKENIZER, FILTER, BLOOM, EX
     /// This index, with the token filter `filter` added. The index has no
     /// filter that this method did not add.
     ///
-    /// Adding a filter that the index has already changes nothing. The
-    /// order of the filters does not change the terms.
+    /// The method is called once for each filter. Adding a filter that the
+    /// index has already changes nothing. The order of the filters does not
+    /// change the terms.
     pub fn with_filter(
         self,
         filter: TokenFilter,
@@ -280,6 +344,9 @@ impl<TOKENIZER, FILTER, BLOOM, EXPECTED> MatchIndex<TOKENIZER, FILTER, BLOOM, EX
     /// `k` must be from 3 to 16. `m` must be a power of 2 from 32 to 65536.
     /// Other values are refused when a value or a query is encrypted,
     /// before any key is requested.
+    ///
+    /// An index has one Bloom filter, so this method is called once. A
+    /// second call does not compile.
     pub fn with_bloom_filter(
         self,
         k: usize,
@@ -304,7 +371,8 @@ impl<TOKENIZER, FILTER, BLOOM, EXPECTED> MatchIndex<TOKENIZER, FILTER, BLOOM, EX
     /// reads it when the filters of the column have not been measured.
     ///
     /// It changes no term. The index has no prior until this method gives
-    /// it one.
+    /// it one. An index has one prior, so this method is called once. A
+    /// second call does not compile.
     pub fn with_expected_tokens(
         self,
         tokens: u32,
@@ -325,10 +393,19 @@ impl<TOKENIZER, FILTER, BLOOM, EXPECTED> MatchIndex<TOKENIZER, FILTER, BLOOM, EX
     /// terms are `MatchTerms<C>`. So the type of a term names the options
     /// that cut it. A stored struct reads the index from that type.
     ///
-    /// The options of `C` replace every option of this index, and
-    /// `C::expected_tokens()` replaces its prior. So call it on
-    /// `matching()` alone. The index that it returns has no method that
-    /// changes an option.
+    /// The index takes every option from `C::options()`, and its prior from
+    /// `C::expected_tokens()`. So the method takes `matching()` alone. After
+    /// another method, the call does not compile, as the options of `C`
+    /// would replace the option of that method. The index that it returns
+    /// has no method that changes an option.
+    ///
+    /// ```compile_fail
+    /// use stack_encrypt::encrypt::{downcase, matching};
+    /// use stack_encrypt::index::DefaultMatch;
+    ///
+    /// // The options of `DefaultMatch` would replace the filter.
+    /// let index = matching().with_filter(downcase()).under::<DefaultMatch>();
+    /// ```
     ///
     /// ```
     /// use stack_encrypt::encrypt::{ciphertext, matching, Declaration as _, EncryptionDeclaration as _};

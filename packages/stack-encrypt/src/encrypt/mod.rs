@@ -273,7 +273,9 @@
 //!
 //! [`matching()`] is the match index: 3-grams of the text, with no token
 //! filter. Its methods set the other options. Each method takes the index
-//! and returns it, so the options are written in one chain:
+//! and returns an index whose type has the state of that option. So the
+//! options are written in one chain. A result does not go back in a
+//! variable of the first type:
 //!
 //! - [`with_tokenizer`](MatchIndex::with_tokenizer) sets how the text is
 //!   tokenized;
@@ -284,10 +286,15 @@
 //! - [`with_expected_tokens`](MatchIndex::with_expected_tokens) sets the
 //!   number of tokens that a stored value is expected to have.
 //!
+//! Each method is called once, in any order. A second call does not
+//! compile. The method `with_filter` is called once for each filter.
+//!
 //! [`under`](MatchIndex::under) takes every option and the prior from a
 //! [`MatchConfig`](crate::index::MatchConfig) instead:
-//! `matching().under::<C>()`. Its terms are `MatchTerms<C>`, so their type
-//! names the options. A stored struct with a field of that type adds that
+//! `matching().under::<C>()`. The method `under` is called on
+//! `matching()` alone. After another method, the call does not compile.
+//! The terms of that index are `MatchTerms<C>`, so their type names the
+//! options. A stored struct with a field of that type adds that
 //! index to its declaration.
 //!
 //! With no token filter, a query finds text only in the same case. Add

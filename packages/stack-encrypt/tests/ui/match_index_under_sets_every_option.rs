@@ -5,17 +5,17 @@ use stack_encrypt::encrypt::{downcase, matching};
 use stack_encrypt::index::{DefaultMatch, Tokenizer};
 
 fn main() {
-    // After a token filter.
+    // A call after a token filter.
     let _ = matching().with_filter(downcase()).under::<DefaultMatch>();
 
-    // After a tokenizer.
+    // A call after a tokenizer.
     let _ = matching()
         .with_tokenizer(Tokenizer::Standard)
         .under::<DefaultMatch>();
 
-    // After a Bloom filter.
+    // A call after a Bloom filter.
     let _ = matching().with_bloom_filter(6, 1024).under::<DefaultMatch>();
 
-    // After a number of expected tokens.
+    // A call after a number of expected tokens.
     let _ = matching().with_expected_tokens(20).under::<DefaultMatch>();
 }
