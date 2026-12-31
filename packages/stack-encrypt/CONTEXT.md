@@ -287,19 +287,19 @@ produces)
 
 **Field alone**:
 One field of a record, encrypted, decrypted, or queried without the other
-fields (`FieldAlone`). It has the context that it has in the whole
+fields (`OnlyField`). It has the context that it has in the whole
 record. So a value sealed alone opens as that field of the whole record,
 and a field of the whole record opens alone.
 
-`record()` and then `field_alone(field)` declares one by hand. The call
+`record()` and then `only(field)` declares one by hand. The call
 comes after the path, the partition, or the bind of the record, and
 before any field. The path of the field is the path that its declaration
 states. The derive of a stored record builds one for each encrypted
 field, in its field reference.
 
 The output of a field alone has the labels of the record, then the labels
-of the field. A record that reads a partition or a bind from a field has
-no field alone: the caller gives that value.
+of the field. The record can read a partition or a bind from a field. Its
+field alone takes that value from the caller, as a `given` value.
 _Avoid_: column, single field, field handle (that is the dynamic form)
 
 **Reader**:

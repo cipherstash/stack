@@ -16,7 +16,7 @@
 //! such a record. Its field reference states that bind as one that the
 //! caller gives.
 //!
-//! The calls that do not compile are in `tests/ui/field_alone_*.rs`.
+//! The calls that do not compile are in `tests/ui/only_*.rs`.
 
 mod common;
 
@@ -113,6 +113,31 @@ fn query_term(query: &StackCipherText, key: &str) -> Vec<u8> {
             _ => None,
         })
         .unwrap_or_else(|| panic!("expected a term node under `{key}`, got: {query:?}"))
+}
+
+/// The outputs of the field `email` of a record that the tree route
+/// stored.
+fn email_of(stored: StackCipherText) -> StackCipherText {
+    let CipherText::Map(fields) = stored else {
+        panic!("a record should store a map");
+    };
+    fields
+        .into_iter()
+        .find_map(|(name, outputs)| (name == "email").then_some(outputs))
+        .expect("the record should store the field `email`")
+}
+
+/// `stored` with the outputs of its field `email` replaced by `email`.
+fn with_email(stored: StackCipherText, email: StackCipherText) -> StackCipherText {
+    let CipherText::Map(mut fields) = stored else {
+        panic!("a record should store a map");
+    };
+    let (_, outputs) = fields
+        .iter_mut()
+        .find(|(name, _)| name == "email")
+        .expect("the record should store the field `email`");
+    *outputs = email;
+    CipherText::Map(fields)
 }
 
 /// A text as a field of a record stores it: the labelled path, the sealed
@@ -941,7 +966,7 @@ mod given_a_field_with_a_labelled_partition_of_its_own {
         let (whole_generated, _) = take_descriptors(&sent);
         let email: Email = record()
             .path(segment!("users"))
-            .field_alone(email_of_the_tenant_7!())
+            .only(email_of_the_tenant_7!())
             .encrypt(String::from("ada@example.com"), &keyset)
             .typed()
             .await
@@ -960,7 +985,7 @@ mod given_a_field_with_a_labelled_partition_of_its_own {
         );
         let opened: String = record()
             .path(segment!("users"))
-            .field_alone(email_of_the_tenant_7!())
+            .only(email_of_the_tenant_7!())
             .decrypt_typed(email, &cipher)
             .await
             .expect("the email alone should open");
@@ -1049,7 +1074,7 @@ mod given_a_label_on_the_record_and_a_label_on_the_field {
     async fn a_value_sealed_alone_opens_in_the_whole_record() {
         let (cipher, sent) = recording_cipher().await;
         let email: EmailAlone = users!()
-            .field_alone(email!())
+            .only(email!())
             .encrypt(String::from("ada@example.com"), &cipher.default_keyset())
             .typed()
             .with_bind(UniqueId(7u64))
@@ -1092,7 +1117,7 @@ mod given_a_label_on_the_record_and_a_label_on_the_field {
             "the record should open the email sealed alone"
         );
         let opened: String = users!()
-            .field_alone(email!())
+            .only(email!())
             .decrypt_typed(alone(whole), &cipher)
             .expect(UniqueId(7u64))
             .await
@@ -1135,31 +1160,6 @@ mod given_the_tree_route {
         };
     }
 
-    /// The outputs of the field `email` of a record that the tree route
-    /// stored.
-    fn email_of(stored: StackCipherText) -> StackCipherText {
-        let CipherText::Map(fields) = stored else {
-            panic!("a record should store a map");
-        };
-        fields
-            .into_iter()
-            .find_map(|(name, outputs)| (name == "email").then_some(outputs))
-            .expect("the record should store the field `email`")
-    }
-
-    /// `stored` with the outputs of its field `email` replaced by `email`.
-    fn with_email(stored: StackCipherText, email: StackCipherText) -> StackCipherText {
-        let CipherText::Map(mut fields) = stored else {
-            panic!("a record should store a map");
-        };
-        let (_, outputs) = fields
-            .iter_mut()
-            .find(|(name, _)| name == "email")
-            .expect("the record should store the field `email`");
-        *outputs = email;
-        CipherText::Map(fields)
-    }
-
     /// The record of Grace, the tenant 42, and the ID 7.
     async fn grace(keyset: &stack_encrypt::KeysetCipher<'_, RecordingSource>) -> StackCipherText {
         users!()
@@ -1181,7 +1181,7 @@ mod given_the_tree_route {
         let (cipher, sent) = recording_cipher().await;
         let keyset = cipher.default_keyset();
         let email: StackCipherText = users!()
-            .field_alone(email!())
+            .only(email!())
             .encrypt(String::from("ada@example.com"), &keyset)
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(7u64))
@@ -1207,7 +1207,7 @@ mod given_the_tree_route {
             "the record should open the email sealed alone"
         );
         let opened: String = users!()
-            .field_alone(email!())
+            .only(email!())
             .decrypt(email_of(grace(&keyset).await), &cipher)
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(7u64))
@@ -1223,7 +1223,7 @@ mod given_the_tree_route {
     async fn another_bind_does_not_open() {
         let (cipher, sent) = recording_cipher().await;
         let email: StackCipherText = users!()
-            .field_alone(email!())
+            .only(email!())
             .encrypt(String::from("ada@example.com"), &cipher.default_keyset())
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(7u64))
@@ -1232,7 +1232,7 @@ mod given_the_tree_route {
         take_descriptors(&sent);
 
         let refused: Result<String, Error> = users!()
-            .field_alone(email!())
+            .only(email!())
             .decrypt(email, &cipher)
             .with_partition(TenantId(42u64))
             .with_bind(UniqueId(8u64))
@@ -1260,7 +1260,7 @@ mod given_a_json_tree {
             record()
                 .path(segment!("customers"))
                 .partition(TenantId(42u64))
-                .field_alone(json_tree().path(segment!("profile")))
+                .only(json_tree().path(segment!("profile")))
         };
     }
 
@@ -1288,5 +1288,872 @@ mod given_a_json_tree {
             query.is_ok(),
             "the profile alone should have a query of `op::Contains`, got {query:?}"
         );
+    }
+}
+
+/// A text with no path: its sealed value, every label of its record, and
+/// an equality term.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct LabelledToken {
+    sealed: SealedValue,
+    labels: Labels,
+    hash: EqualityTerm,
+}
+
+/// One account bound to its own id, stored as a label beside each field.
+/// The field stores no path.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(record = Account, path = "accounts", bind(label, UniqueId<u64> = field(id)))]
+struct TaggedAccount {
+    #[stash(passthrough)]
+    id: u64,
+    email: LabelledToken,
+}
+
+/// The plaintext of one member of a tenant.
+#[derive(Debug, Clone, PartialEq, Encrypt, Decrypt, Zeroize)]
+struct Member {
+    tenant: u64,
+    email: String,
+}
+
+/// Ada, a member of the tenant 42.
+fn member() -> Member {
+    Member {
+        tenant: 42,
+        email: "ada@example.com".to_owned(),
+    }
+}
+
+/// One member as a stored record of `members`, in the partition of its own
+/// tenant.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(record = Member, path = "members", partition(TenantId<u64> = field(tenant)))]
+struct EncryptedMember {
+    #[stash(passthrough)]
+    tenant: u64,
+    email: Token,
+}
+
+/// One member in the partition of its own tenant, stored as a label beside
+/// each field.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(record = Member, path = "members", partition(label, TenantId<u64> = field(tenant)))]
+struct LabelledMember {
+    #[stash(passthrough)]
+    tenant: u64,
+    email: LabelledToken,
+}
+
+/// A record by hand that reads its bind or its partition from a field. One
+/// record value and one field value give the whole record and the field
+/// alone. In the field alone, the caller gives the value that the whole
+/// record reads from the field.
+///
+/// Each module has one form: a bind or a partition, with a label or not.
+/// The forms share the setup and the assertions here. The tests of a
+/// refusal stay in each module, because the forms fail in different ways.
+mod given_a_record_by_hand_that_reads_a_field {
+    use super::*;
+    use stack_encrypt::context::from_field;
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{equality, passthrough, record, RecordDeclaration as _};
+
+    /// The field `email`, with an equality index.
+    macro_rules! email {
+        () => {
+            ciphertext()
+                .of::<String>()
+                .index(equality())
+                .path(segment!("email"))
+        };
+    }
+
+    /// The text of the email of the whole record.
+    const IN_THE_RECORD: &str = "ada@example.com";
+
+    /// The text of an email that is not the email of the whole record.
+    const SEALED_ALONE: &str = "grace@example.com";
+
+    /// A whole record and an email alone, each sealed on the typed route,
+    /// with the key descriptors of each call.
+    struct Scenario<RECORD, EMAIL> {
+        cipher: Cipher,
+        sent: Arc<Mutex<SentDescriptors>>,
+        /// The whole record, with the email `IN_THE_RECORD`.
+        record: RECORD,
+        /// The email alone.
+        email: EMAIL,
+        /// The key descriptors of the call that sealed the whole record.
+        whole_generated: Vec<String>,
+        /// The key descriptors of the call that sealed the email alone.
+        alone_generated: Vec<String>,
+    }
+
+    /// The assertions that every form makes.
+    mod assertions {
+        use super::*;
+
+        /// The email alone has the key descriptor of the email of the
+        /// whole record.
+        pub(super) fn same_key_descriptor(alone: &[String], whole: &[String]) {
+            assert_eq!(
+                alone, whole,
+                "the email alone should have the key descriptor of the email of the whole record"
+            );
+        }
+
+        /// The email of the whole record opens alone to its text, and the
+        /// email sealed alone opens in the whole record.
+        pub(super) fn opens_each_way(opened_alone: &str, in_the_record: &str) {
+            assert_eq!(
+                opened_alone, IN_THE_RECORD,
+                "the email should open to its text"
+            );
+            assert_eq!(
+                in_the_record, SEALED_ALONE,
+                "the record should open to the email sealed alone"
+            );
+        }
+
+        /// The email alone has the term of the email of the whole record.
+        pub(super) fn same_term(alone: &EqualityTerm, whole: &EqualityTerm) {
+            assert_eq!(alone, whole, "the term should be the term of the field");
+        }
+
+        /// The query sends the term that the whole record stores.
+        pub(super) fn sends_the_stored_term(query: &StackCipherText, stored: &EqualityTerm) {
+            assert_eq!(
+                query_term(query, "eq"),
+                stored.as_bytes().to_vec(),
+                "the query should send the term that the whole record stores"
+            );
+        }
+    }
+
+    mod given_a_bind_read_from_a_field {
+        use super::*;
+
+        /// The whole record of an account and its email alone, from one
+        /// record value and one field value.
+        macro_rules! declarations {
+            () => {{
+                let accounts = record()
+                    .path(segment!("accounts"))
+                    .bind(from_field::<UniqueId<u64>>("id"));
+                let email = email!();
+                (
+                    accounts
+                        .field("id", passthrough().of::<u64>())
+                        .field("email", email),
+                    accounts.only(email),
+                )
+            }};
+        }
+
+        /// The account 7 sealed whole, and `text` sealed alone with the
+        /// bind `id`.
+        async fn scenario(text: &str, id: u64) -> Scenario<EncryptedAccount, Token> {
+            let (cipher, sent) = recording_cipher().await;
+            let (whole, alone) = declarations!();
+            let record = cipher
+                .default_keyset()
+                .encrypt_with(whole, account())
+                .await
+                .expect("the call should seal the account");
+            let (whole_generated, _) = take_descriptors(&sent);
+            let email = cipher
+                .default_keyset()
+                .encrypt_with(alone, String::from(text))
+                .with_bind(UniqueId(id))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                whole_generated,
+                alone_generated,
+            }
+        }
+
+        #[tokio::test]
+        async fn seals_alone_with_the_context_of_the_whole_record() {
+            let scenario = scenario(IN_THE_RECORD, 7).await;
+
+            assertions::same_key_descriptor(&scenario.alone_generated, &scenario.whole_generated);
+            assertions::same_term(&scenario.email.hash, &scenario.record.email.hash);
+        }
+
+        #[tokio::test]
+        async fn opens_each_way() {
+            let Scenario {
+                cipher,
+                record,
+                email,
+                ..
+            } = scenario(SEALED_ALONE, 7).await;
+            let (whole, alone) = declarations!();
+
+            let opened_alone: String = cipher
+                .decrypt_with(alone, record.email.clone())
+                .with_bind(UniqueId(7u64))
+                .await
+                .expect("the email of the account should open alone");
+            let in_the_record: Account = cipher
+                .decrypt_with(whole, EncryptedAccount { email, ..record })
+                .await
+                .expect("the email sealed alone should open in the account 7");
+
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        /// The bind is not a label. So a call of another ID asks for the
+        /// key, and the key does not open the value.
+        #[tokio::test]
+        async fn does_not_open_under_another_bind_after_the_key_request() {
+            let Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                ..
+            } = scenario(IN_THE_RECORD, 8).await;
+            let (whole, alone) = declarations!();
+
+            let alone_refused: Result<String, Error> = cipher
+                .decrypt_with(alone, record.email.clone())
+                .with_bind(UniqueId(8u64))
+                .await;
+            assert!(
+                matches!(alone_refused, Err(Error::Aead)),
+                "an email of the account 7 should not open as the account 8, got {alone_refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 1), "after one key request");
+
+            let whole_refused: Result<Account, Error> = cipher
+                .decrypt_with(whole, EncryptedAccount { email, ..record })
+                .await;
+            assert!(
+                matches!(whole_refused, Err(Error::Aead)),
+                "an email bound to 8 should not open in the account 7, got {whole_refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 2), "after one more key request");
+        }
+
+        #[tokio::test]
+        async fn seals_and_opens_each_way_on_the_tree_route() {
+            let (cipher, sent) = recording_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (whole, alone) = declarations!();
+            let email: StackCipherText = alone
+                .encrypt(String::from(SEALED_ALONE), &keyset)
+                .with_bind(UniqueId(7u64))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            let stored: StackCipherText = whole
+                .encrypt(account(), &keyset)
+                .await
+                .expect("the call should seal the account");
+            let (whole_generated, _) = take_descriptors(&sent);
+
+            let opened_alone: String = alone
+                .decrypt(
+                    email_of(
+                        whole
+                            .encrypt(account(), &keyset)
+                            .await
+                            .expect("the call should seal the account"),
+                    ),
+                    &cipher,
+                )
+                .with_bind(UniqueId(7u64))
+                .await
+                .expect("the email of the account should open alone");
+            let in_the_record: Account = whole
+                .decrypt(with_email(stored, email), &cipher)
+                .await
+                .expect("the email sealed alone should open in the account 7");
+
+            assertions::same_key_descriptor(&alone_generated, &whole_generated);
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        #[tokio::test]
+        async fn queries_the_term_that_the_whole_record_stores() {
+            let Scenario { cipher, record, .. } = scenario(IN_THE_RECORD, 7).await;
+            let (_, alone) = declarations!();
+
+            let query = alone
+                .query::<op::Eq>()
+                .encrypt(IN_THE_RECORD, &cipher.default_keyset())
+                .await
+                .expect("the query should be derived with no bind");
+
+            assertions::sends_the_stored_term(&query, &record.email.hash);
+        }
+    }
+
+    mod given_a_labelled_bind_read_from_a_field {
+        use super::*;
+
+        /// The whole record of an account and its email alone, from one
+        /// record value and one field value.
+        macro_rules! declarations {
+            () => {{
+                let accounts = record()
+                    .path(segment!("accounts"))
+                    .bind(label(from_field::<UniqueId<u64>>("id")));
+                let email = email!();
+                (
+                    accounts
+                        .field("id", passthrough().of::<u64>())
+                        .field("email", email),
+                    accounts.only(email),
+                )
+            }};
+        }
+
+        /// The account 7 sealed whole, and `text` sealed alone with the
+        /// bind `id`.
+        async fn scenario(text: &str, id: u64) -> Scenario<TaggedAccount, LabelledToken> {
+            let (cipher, sent) = recording_cipher().await;
+            let (whole, alone) = declarations!();
+            let record = cipher
+                .default_keyset()
+                .encrypt_with(whole, account())
+                .await
+                .expect("the call should seal the account");
+            let (whole_generated, _) = take_descriptors(&sent);
+            let email = cipher
+                .default_keyset()
+                .encrypt_with(alone, String::from(text))
+                .with_bind(UniqueId(id))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                whole_generated,
+                alone_generated,
+            }
+        }
+
+        #[tokio::test]
+        async fn seals_alone_with_the_context_of_the_whole_record() {
+            let scenario = scenario(IN_THE_RECORD, 7).await;
+
+            assertions::same_key_descriptor(&scenario.alone_generated, &scenario.whole_generated);
+            assert_eq!(
+                scenario.email.labels, scenario.record.email.labels,
+                "the email alone should store the id 7 as a label"
+            );
+            assertions::same_term(&scenario.email.hash, &scenario.record.email.hash);
+        }
+
+        #[tokio::test]
+        async fn opens_each_way() {
+            let Scenario {
+                cipher,
+                record,
+                email,
+                ..
+            } = scenario(SEALED_ALONE, 7).await;
+            let (whole, alone) = declarations!();
+
+            let opened_alone: String = cipher
+                .decrypt_with(alone, record.email.clone())
+                .expect(UniqueId(7u64))
+                .await
+                .expect("the email of the account should open alone");
+            let in_the_record: Account = cipher
+                .decrypt_with(whole, TaggedAccount { email, ..record })
+                .await
+                .expect("the email sealed alone should open in the account 7");
+
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        /// The bind is a label. So a call that expects another ID is
+        /// refused before any key request. So is the whole record, when
+        /// the label of the field differs from its `id`.
+        #[tokio::test]
+        async fn refuses_another_bind_before_any_key_request() {
+            let Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                ..
+            } = scenario(IN_THE_RECORD, 8).await;
+            let (whole, alone) = declarations!();
+
+            let alone_refused: Result<String, Error> = cipher
+                .decrypt_with(alone, record.email.clone())
+                .expect(UniqueId(8u64))
+                .await;
+            let whole_refused: Result<Account, Error> = cipher
+                .decrypt_with(whole, TaggedAccount { email, ..record })
+                .await;
+
+            assert!(
+                matches!(alone_refused, Err(Error::ContextMismatch { .. })),
+                "an email of the account 7 should be refused for the account 8, got {alone_refused:?}"
+            );
+            assert!(
+                matches!(whole_refused, Err(Error::ContextMismatch { .. })),
+                "an email bound to 8 should be refused in the account 7, got {whole_refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+        }
+
+        /// The field alone has no field `id` to compare the label with. So
+        /// the tree route refuses a call that expects no ID, before any key
+        /// request, as the whole record refuses a label that is not its
+        /// `id`.
+        #[tokio::test]
+        async fn refuses_a_call_that_expects_no_id_before_any_key_request() {
+            let (cipher, sent) = recording_cipher().await;
+            let (whole, alone) = declarations!();
+            let stored: StackCipherText = whole
+                .encrypt(account(), &cipher.default_keyset())
+                .await
+                .expect("the call should seal the account");
+            take_descriptors(&sent);
+
+            let refused: Result<String, Error> = alone.decrypt(email_of(stored), &cipher).await;
+
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "an email alone should be refused when the call expects no ID, got {refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+        }
+
+        #[tokio::test]
+        async fn seals_and_opens_each_way_on_the_tree_route() {
+            let (cipher, sent) = recording_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (whole, alone) = declarations!();
+            let email: StackCipherText = alone
+                .encrypt(String::from(SEALED_ALONE), &keyset)
+                .with_bind(UniqueId(7u64))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            let stored: StackCipherText = whole
+                .encrypt(account(), &keyset)
+                .await
+                .expect("the call should seal the account");
+            let (whole_generated, _) = take_descriptors(&sent);
+
+            let opened_alone: String = alone
+                .decrypt(
+                    email_of(
+                        whole
+                            .encrypt(account(), &keyset)
+                            .await
+                            .expect("the call should seal the account"),
+                    ),
+                    &cipher,
+                )
+                .expect(UniqueId(7u64))
+                .await
+                .expect("the email of the account should open alone");
+            let in_the_record: Account = whole
+                .decrypt(with_email(stored, email), &cipher)
+                .await
+                .expect("the email sealed alone should open in the account 7");
+
+            assertions::same_key_descriptor(&alone_generated, &whole_generated);
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        #[tokio::test]
+        async fn queries_the_term_that_the_whole_record_stores() {
+            let Scenario { cipher, record, .. } = scenario(IN_THE_RECORD, 7).await;
+            let (_, alone) = declarations!();
+
+            let query = alone
+                .query::<op::Eq>()
+                .encrypt(IN_THE_RECORD, &cipher.default_keyset())
+                .await
+                .expect("the query should be derived with no bind");
+
+            assertions::sends_the_stored_term(&query, &record.email.hash);
+        }
+    }
+
+    mod given_a_partition_read_from_a_field {
+        use super::*;
+
+        /// The whole record of a member and its email alone, from one
+        /// record value and one field value.
+        macro_rules! declarations {
+            () => {{
+                let members = record()
+                    .path(segment!("members"))
+                    .partition(from_field::<TenantId<u64>>("tenant"));
+                let email = email!();
+                (
+                    members
+                        .field("tenant", passthrough().of::<u64>())
+                        .field("email", email),
+                    members.only(email),
+                )
+            }};
+        }
+
+        /// A member of the tenant 42 sealed whole, and `text` sealed alone
+        /// for the tenant `tenant`.
+        async fn scenario(text: &str, tenant: u64) -> Scenario<EncryptedMember, Token> {
+            let (cipher, sent) = recording_cipher().await;
+            let (whole, alone) = declarations!();
+            let record = cipher
+                .default_keyset()
+                .encrypt_with(whole, member())
+                .await
+                .expect("the call should seal the member");
+            let (whole_generated, _) = take_descriptors(&sent);
+            let email = cipher
+                .default_keyset()
+                .encrypt_with(alone, String::from(text))
+                .with_partition(TenantId(tenant))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                whole_generated,
+                alone_generated,
+            }
+        }
+
+        #[tokio::test]
+        async fn seals_alone_with_the_context_of_the_whole_record() {
+            let scenario = scenario(IN_THE_RECORD, 42).await;
+
+            assertions::same_key_descriptor(&scenario.alone_generated, &scenario.whole_generated);
+            assertions::same_term(&scenario.email.hash, &scenario.record.email.hash);
+        }
+
+        #[tokio::test]
+        async fn opens_each_way() {
+            let Scenario {
+                cipher,
+                record,
+                email,
+                ..
+            } = scenario(SEALED_ALONE, 42).await;
+            let (whole, alone) = declarations!();
+
+            let opened_alone: String = cipher
+                .decrypt_with(alone, record.email.clone())
+                .with_partition(TenantId(42u64))
+                .await
+                .expect("the email of the member should open alone");
+            let in_the_record: Member = cipher
+                .decrypt_with(whole, EncryptedMember { email, ..record })
+                .expect(TenantId(42u64))
+                .await
+                .expect("the email sealed alone should open in a member of 42");
+
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        /// The partition is not a label. So a call of another tenant asks
+        /// for the key, and the key does not open the value.
+        #[tokio::test]
+        async fn does_not_open_for_another_tenant_after_the_key_request() {
+            let Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                ..
+            } = scenario(IN_THE_RECORD, 43).await;
+            let (whole, alone) = declarations!();
+
+            let alone_refused: Result<String, Error> = cipher
+                .decrypt_with(alone, record.email.clone())
+                .with_partition(TenantId(43u64))
+                .await;
+            assert!(
+                matches!(alone_refused, Err(Error::Aead)),
+                "an email of the tenant 42 should not open for the tenant 43, got {alone_refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 1), "after one key request");
+
+            let whole_refused: Result<Member, Error> = cipher
+                .decrypt_with(whole, EncryptedMember { email, ..record })
+                .expect(TenantId(42u64))
+                .await;
+            assert!(
+                matches!(whole_refused, Err(Error::Aead)),
+                "an email of the tenant 43 should not open in a member of 42, got {whole_refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 2), "after one more key request");
+        }
+
+        #[tokio::test]
+        async fn seals_and_opens_each_way_on_the_tree_route() {
+            let (cipher, sent) = recording_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (whole, alone) = declarations!();
+            let email: StackCipherText = alone
+                .encrypt(String::from(SEALED_ALONE), &keyset)
+                .with_partition(TenantId(42u64))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            let stored: StackCipherText = whole
+                .encrypt(member(), &keyset)
+                .await
+                .expect("the call should seal the member");
+            let (whole_generated, _) = take_descriptors(&sent);
+
+            let opened_alone: String = alone
+                .decrypt(
+                    email_of(
+                        whole
+                            .encrypt(member(), &keyset)
+                            .await
+                            .expect("the call should seal the member"),
+                    ),
+                    &cipher,
+                )
+                .with_partition(TenantId(42u64))
+                .await
+                .expect("the email of the member should open alone");
+            let in_the_record: Member = whole
+                .decrypt(with_email(stored, email), &cipher)
+                .expect(TenantId(42u64))
+                .await
+                .expect("the email sealed alone should open in a member of 42");
+
+            assertions::same_key_descriptor(&alone_generated, &whole_generated);
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        #[tokio::test]
+        async fn queries_the_term_that_the_whole_record_stores() {
+            let Scenario { cipher, record, .. } = scenario(IN_THE_RECORD, 42).await;
+            let (_, alone) = declarations!();
+
+            let query = alone
+                .query::<op::Eq>()
+                .encrypt(IN_THE_RECORD, &cipher.default_keyset())
+                .with_partition(TenantId(42u64))
+                .await
+                .expect("the query should be derived");
+
+            assertions::sends_the_stored_term(&query, &record.email.hash);
+        }
+    }
+
+    mod given_a_labelled_partition_read_from_a_field {
+        use super::*;
+
+        /// The whole record of a member and its email alone, from one
+        /// record value and one field value.
+        macro_rules! declarations {
+            () => {{
+                let members = record()
+                    .path(segment!("members"))
+                    .partition(label(from_field::<TenantId<u64>>("tenant")));
+                let email = email!();
+                (
+                    members
+                        .field("tenant", passthrough().of::<u64>())
+                        .field("email", email),
+                    members.only(email),
+                )
+            }};
+        }
+
+        /// A member of the tenant 42 sealed whole, and `text` sealed alone
+        /// for the tenant `tenant`.
+        async fn scenario(text: &str, tenant: u64) -> Scenario<LabelledMember, LabelledToken> {
+            let (cipher, sent) = recording_cipher().await;
+            let (whole, alone) = declarations!();
+            let record = cipher
+                .default_keyset()
+                .encrypt_with(whole, member())
+                .await
+                .expect("the call should seal the member");
+            let (whole_generated, _) = take_descriptors(&sent);
+            let email = cipher
+                .default_keyset()
+                .encrypt_with(alone, String::from(text))
+                .with_partition(TenantId(tenant))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                whole_generated,
+                alone_generated,
+            }
+        }
+
+        #[tokio::test]
+        async fn seals_alone_with_the_context_of_the_whole_record() {
+            let scenario = scenario(IN_THE_RECORD, 42).await;
+
+            assertions::same_key_descriptor(&scenario.alone_generated, &scenario.whole_generated);
+            assert_eq!(
+                scenario.email.labels, scenario.record.email.labels,
+                "the email alone should store the tenant 42 as a label"
+            );
+            assertions::same_term(&scenario.email.hash, &scenario.record.email.hash);
+        }
+
+        #[tokio::test]
+        async fn opens_each_way() {
+            let Scenario {
+                cipher,
+                record,
+                email,
+                ..
+            } = scenario(SEALED_ALONE, 42).await;
+            let (whole, alone) = declarations!();
+
+            let opened_alone: String = cipher
+                .decrypt_with(alone, record.email.clone())
+                .expect(TenantId(42u64))
+                .await
+                .expect("the email of the member should open alone");
+            let in_the_record: Member = cipher
+                .decrypt_with(whole, LabelledMember { email, ..record })
+                .expect(TenantId(42u64))
+                .await
+                .expect("the email sealed alone should open in a member of 42");
+
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        /// The partition is a label. So a call that expects another tenant
+        /// is refused before any key request. So is the whole record, when
+        /// the label of the field differs from its `tenant`.
+        #[tokio::test]
+        async fn refuses_another_tenant_before_any_key_request() {
+            let Scenario {
+                cipher,
+                sent,
+                record,
+                email,
+                ..
+            } = scenario(IN_THE_RECORD, 43).await;
+            let (whole, alone) = declarations!();
+
+            let alone_refused: Result<String, Error> = cipher
+                .decrypt_with(alone, record.email.clone())
+                .expect(TenantId(43u64))
+                .await;
+            let whole_refused: Result<Member, Error> = cipher
+                .decrypt_with(whole, LabelledMember { email, ..record })
+                .expect(TenantId(42u64))
+                .await;
+
+            assert!(
+                matches!(alone_refused, Err(Error::ContextMismatch { .. })),
+                "an email of the tenant 42 should be refused for the tenant 43, got {alone_refused:?}"
+            );
+            assert!(
+                matches!(whole_refused, Err(Error::ContextMismatch { .. })),
+                "an email of the tenant 43 should be refused in a member of 42, got {whole_refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+        }
+
+        /// The field alone has no field `tenant` to read the tenant from.
+        /// So the tree route refuses a call that expects no tenant, before
+        /// any key request, as the whole record refuses it.
+        #[tokio::test]
+        async fn refuses_a_call_that_expects_no_tenant_before_any_key_request() {
+            let (cipher, sent) = recording_cipher().await;
+            let (whole, alone) = declarations!();
+            let stored: StackCipherText = whole
+                .encrypt(member(), &cipher.default_keyset())
+                .await
+                .expect("the call should seal the member");
+            take_descriptors(&sent);
+
+            let refused: Result<String, Error> = alone.decrypt(email_of(stored), &cipher).await;
+
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "an email alone should be refused when the call expects no tenant, got {refused:?}"
+            );
+            assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+        }
+
+        #[tokio::test]
+        async fn seals_and_opens_each_way_on_the_tree_route() {
+            let (cipher, sent) = recording_cipher().await;
+            let keyset = cipher.default_keyset();
+            let (whole, alone) = declarations!();
+            let email: StackCipherText = alone
+                .encrypt(String::from(SEALED_ALONE), &keyset)
+                .with_partition(TenantId(42u64))
+                .await
+                .expect("the call should seal the email alone");
+            let (alone_generated, _) = take_descriptors(&sent);
+            let stored: StackCipherText = whole
+                .encrypt(member(), &keyset)
+                .await
+                .expect("the call should seal the member");
+            let (whole_generated, _) = take_descriptors(&sent);
+
+            let opened_alone: String = alone
+                .decrypt(
+                    email_of(
+                        whole
+                            .encrypt(member(), &keyset)
+                            .await
+                            .expect("the call should seal the member"),
+                    ),
+                    &cipher,
+                )
+                .expect(TenantId(42u64))
+                .await
+                .expect("the email of the member should open alone");
+            let in_the_record: Member = whole
+                .decrypt(with_email(stored, email), &cipher)
+                .expect(TenantId(42u64))
+                .await
+                .expect("the email sealed alone should open in a member of 42");
+
+            assertions::same_key_descriptor(&alone_generated, &whole_generated);
+            assertions::opens_each_way(&opened_alone, &in_the_record.email);
+        }
+
+        #[tokio::test]
+        async fn queries_the_term_that_the_whole_record_stores() {
+            let Scenario { cipher, record, .. } = scenario(IN_THE_RECORD, 42).await;
+            let (_, alone) = declarations!();
+
+            let query = alone
+                .query::<op::Eq>()
+                .encrypt(IN_THE_RECORD, &cipher.default_keyset())
+                .with_partition(TenantId(42u64))
+                .await
+                .expect("the query should be derived");
+
+            assertions::sends_the_stored_term(&query, &record.email.hash);
+        }
     }
 }

@@ -34,7 +34,7 @@ async fn by_hand(cipher: &StackCipher<FakeDataKeySource>) -> Result<(), Error> {
         .path(segment!("users"))
         .partition(label(given::<TenantId<u64>>()))
         .bind(given::<UniqueId<u64>>())
-        .field_alone(
+        .only(
             ciphertext()
                 .of::<String>()
                 .index(equality())

@@ -1,5 +1,5 @@
 error[E0599]: no associated item named `ID` found for struct `EncryptedUser` in the current scope
-  --> tests/ui/field_alone_of_a_passthrough_field.rs:13:38
+  --> tests/ui/only_of_a_passthrough_field.rs:13:38
    |
 13 |         .encrypt_with(EncryptedUser::ID, 7u64)
    |                                      ^^ associated item not found in `EncryptedUser`

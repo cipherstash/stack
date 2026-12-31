@@ -1,4 +1,4 @@
-//! One field of a record, alone: [`FieldAlone`].
+//! One field of a record, alone: [`OnlyField`].
 
 use recipher_aead::output::{Concat, Encrypted, HCons, HNil};
 use recipher_aead::{Node, Plaintext};
@@ -69,13 +69,19 @@ where
     }
 }
 
-/// One field of a record, alone.
-/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) returns
-/// it.
+/// One field of a record, alone. It is the only field of its record.
+/// [`only`](crate::encrypt::RecordDeclaration::only) returns it.
 ///
 /// It has the record before the field, and the declaration of the field.
 /// The record has a path. It may have a partition and a bind. It has no
 /// field. The path of the field comes from the declaration of the field.
+///
+/// The caller gives each partition and bind that the whole record reads
+/// from a field. So `RECORD` has [`given`](crate::context::given()) in
+/// place of each [`from_field`](crate::context::from_field()). The field
+/// alone has no field to compare a label of those with. So a decryption
+/// must expect each such label. A call with no `expect(..)` for one is
+/// refused with [`Error::ContextMismatch`] before any key is requested.
 ///
 /// The field seals and opens with the context that it has as a field of
 /// the whole record. So a value of the field sealed alone opens as that
@@ -86,32 +92,91 @@ where
 /// the record, then the labelled path of the field. An EQL type of the
 /// field is built from that output.
 #[derive(Clone, Copy)]
-pub struct FieldAlone<RECORD, FIELD>(pub(crate) RECORD, pub(crate) FIELD);
+pub struct OnlyField<RECORD, FIELD>(
+    pub(crate) RECORD,
+    pub(crate) FIELD,
+    pub(crate) LabelsToExpect,
+);
 
-impl<RECORD, FIELD> PrivateTrait for FieldAlone<RECORD, FIELD> {}
+/// The keys of the labels of the record of a field alone that a
+/// decryption of the field alone must expect.
+///
+/// The whole record compares a label that it reads from a field, such as
+/// `label(from_field::<TenantId<u64>>("tenant"))`, with that field. The
+/// record of the field alone has `label(given::<TenantId<u64>>())` in its
+/// place, and no field to compare the label with. That record has the type
+/// of a record that states `label(given::<TenantId<u64>>())` itself, so its
+/// type cannot state this rule. A field alone has these keys instead.
+/// Decryption then refuses a call that expects no value for one of them.
+///
+/// A record has at most one partition and at most one bind. So a field
+/// alone has at most two such keys.
+#[derive(Clone, Copy)]
+pub struct LabelsToExpect {
+    /// The key of the label of the partition, when the caller must expect
+    /// it.
+    partition: Option<&'static str>,
+    /// The key of the label of the bind, when the caller must expect it.
+    bind: Option<&'static str>,
+}
 
-impl<RECORD, FIELD> FieldAlone<RECORD, FIELD>
+impl LabelsToExpect {
+    /// No label to expect.
+    pub(crate) fn none() -> Self {
+        Self {
+            partition: None,
+            bind: None,
+        }
+    }
+
+    /// These keys, with `key` as the key of the label of the partition.
+    pub(crate) fn with_partition(self, key: Option<&'static str>) -> Self {
+        Self {
+            partition: key,
+            ..self
+        }
+    }
+
+    /// These keys, with `key` as the key of the label of the bind.
+    pub(crate) fn with_bind(self, key: Option<&'static str>) -> Self {
+        Self { bind: key, ..self }
+    }
+
+    /// `outer` with each of these keys as the key of a label that the
+    /// caller must expect.
+    fn required_in(self, outer: OuterContext) -> OuterContext {
+        [self.partition, self.bind]
+            .into_iter()
+            .flatten()
+            .fold(outer, OuterContext::with_a_label_to_expect)
+    }
+}
+
+impl<RECORD, FIELD> PrivateTrait for OnlyField<RECORD, FIELD> {}
+
+impl<RECORD, FIELD> OnlyField<RECORD, FIELD>
 where
     RECORD: RecordBase,
 {
     /// The field, and `outer` with what the record adds for it: the
-    /// partition, the bind, and the paths of the record. Encryption and
-    /// decryption both call it, so the two add the same components.
+    /// partition, the bind, and the paths of the record, and the keys of
+    /// the labels that the caller must expect. Encryption and decryption
+    /// both call it, so the two add the same components.
     ///
     /// # Errors
     ///
     /// The refusal that `outer` records, such as a label that differs
     /// from the one that the caller expects.
     fn inside(self, outer: OuterContext) -> Result<(FIELD, OuterContext), Error> {
-        let FieldAlone(record, field) = self;
+        let OnlyField(record, field, labels) = self;
         outer.check_refusal()?;
-        Ok((field, record.for_a_field(outer)))
+        Ok((field, labels.required_in(record.for_a_field(outer))))
     }
 }
 
 /// The caller gives what the record takes. A field takes no given value
 /// of its own.
-impl<RECORD, FIELD> Declaration for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD> Declaration for OnlyField<RECORD, FIELD>
 where
     RECORD: Declaration,
     FIELD: Declaration,
@@ -123,7 +188,7 @@ where
 /// The field walks the value. The record adds its partition, its bind,
 /// and its paths to the context of the field. It does the same for each
 /// field of the whole record.
-impl<RECORD, FIELD> EncryptFold for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD> EncryptFold for OnlyField<RECORD, FIELD>
 where
     Self: Declaration,
     RECORD: RecordBase,
@@ -159,7 +224,7 @@ where
 
 /// A field alone encrypts what its field encrypts: the value of the field,
 /// and not a map.
-impl<RECORD, FIELD, V> Encrypts<V> for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD, V> Encrypts<V> for OnlyField<RECORD, FIELD>
 where
     Self: EncryptFold<StagedPlaintext = FIELD::StagedPlaintext>,
     FIELD: Encrypts<V>,
@@ -170,9 +235,9 @@ where
 }
 
 /// A field alone encrypts, as a query of it does.
-impl<RECORD, FIELD> EncryptionDeclaration for FieldAlone<RECORD, FIELD> where Self: EncryptFold {}
+impl<RECORD, FIELD> EncryptionDeclaration for OnlyField<RECORD, FIELD> where Self: EncryptFold {}
 
-impl<RECORD, FIELD> DecryptFold for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD> DecryptFold for OnlyField<RECORD, FIELD>
 where
     Self: Declaration,
     RECORD: RecordBase,
@@ -199,10 +264,10 @@ where
     }
 }
 
-impl<RECORD, FIELD> DecryptionDeclaration for FieldAlone<RECORD, FIELD> where Self: DecryptFold {}
+impl<RECORD, FIELD> DecryptionDeclaration for OnlyField<RECORD, FIELD> where Self: DecryptFold {}
 
 /// A field alone decrypts into what its field decrypts into.
-impl<RECORD, FIELD, T> Decrypts<T> for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD, T> Decrypts<T> for OnlyField<RECORD, FIELD>
 where
     Self: DecryptFold,
     FIELD: Decrypts<T>,
@@ -215,7 +280,7 @@ where
 /// the record, then any labels that the field states itself. The whole
 /// record has its labels in the same order: its own around the map, then
 /// those of the field in the entry.
-impl<RECORD, FIELD, CIPHERTEXT, TERMS, OWN> DeclaredOutput<HNil, HNil> for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD, CIPHERTEXT, TERMS, OWN> DeclaredOutput<HNil, HNil> for OnlyField<RECORD, FIELD>
 where
     RECORD: RecordContext<HNil>,
     FIELD: DeclaredOutput<HNil, HNil, Output = Encrypted<CIPHERTEXT, TERMS, OWN>>,
@@ -230,7 +295,7 @@ where
 /// of the field. Its labels are the labels of the record, then those of
 /// the field.
 impl<RECORD, FIELD, CIPHERTEXT, TERMS, OWN, GIVEN> EncryptOutputFold<HNil, HNil, GIVEN>
-    for FieldAlone<RECORD, FIELD>
+    for OnlyField<RECORD, FIELD>
 where
     Self: EncryptFold<StagedPlaintext = FIELD::StagedPlaintext>
         + DeclaredOutput<HNil, HNil, Output = Encrypted<CIPHERTEXT, TERMS, LabelsAlone<RECORD, OWN>>>,
@@ -252,7 +317,7 @@ where
         K: 'static,
         Self::Output: MaybeSend + 'a,
     {
-        let FieldAlone(record, field) = self;
+        let OnlyField(record, field, _) = self;
         match record.enclosing_of_a_field(enclosing, &FieldValues::none()) {
             Ok((segments, labels, enclosing)) => {
                 let enclosing = EnclosingContext {
@@ -283,7 +348,7 @@ where
 /// The returned `Pending` fails, before any key is requested, with the
 /// refusal that `outer` records.
 impl<RECORD, FIELD, CIPHERTEXT, TERMS, LABELS, OWN> DecryptOutputFold<HNil, HNil>
-    for FieldAlone<RECORD, FIELD>
+    for OnlyField<RECORD, FIELD>
 where
     Self: DecryptFold + DeclaredOutput<HNil, HNil, Output = Encrypted<CIPHERTEXT, TERMS, LABELS>>,
     RECORD: RecordBase + RecordContext<HNil> + RecordExpected,
@@ -318,7 +383,7 @@ where
 
 /// A partition of the record that is a label. The caller says what it
 /// expects that label to be, with `expect`.
-impl<RECORD, FIELD, V> ExpectsPartition<V> for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD, V> ExpectsPartition<V> for OnlyField<RECORD, FIELD>
 where
     Self: DecryptFold,
     RECORD: RecordExpectsPartition<V>,
@@ -328,7 +393,7 @@ where
 
 /// A bind of the record that is a label. The caller says what it expects
 /// that label to be, with `expect`.
-impl<RECORD, FIELD, V> ExpectsBind<V> for FieldAlone<RECORD, FIELD>
+impl<RECORD, FIELD, V> ExpectsBind<V> for OnlyField<RECORD, FIELD>
 where
     Self: DecryptFold,
     RECORD: RecordExpectsBind<V>,
@@ -339,17 +404,17 @@ where
 /// The query of a field alone is the query of the field. It has the
 /// paths of the record and the partition of the record. A term is never
 /// derived under a bind, so the query has no bind.
-impl<Op, RECORD, FIELD> Queries<Op> for FieldAlone<RECORD, FIELD>
+impl<Op, RECORD, FIELD> Queries<Op> for OnlyField<RECORD, FIELD>
 where
     Op: Operator,
     RECORD: RecordBase + Declaration,
     FIELD: Queries<Op>,
     RECORD::Query: Declaration<GivenPartitions = RECORD::GivenPartitions, GivenBinds = ()>,
 {
-    type Query = FieldAlone<RECORD::Query, FIELD::Query>;
+    type Query = OnlyField<RECORD::Query, FIELD::Query>;
 
     fn into_query(self) -> Self::Query {
-        let FieldAlone(record, field) = self;
-        FieldAlone(record.into_query(), field.into_query())
+        let OnlyField(record, field, labels) = self;
+        OnlyField(record.into_query(), field.into_query(), labels)
     }
 }

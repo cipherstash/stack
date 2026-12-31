@@ -72,12 +72,12 @@ pub mod record {
     pub use recipher_aead::{field_key, NamedFields};
 
     pub use crate::encrypt::{
-        passthrough, record, FieldAlone, Passthrough, Record, RecordDeclaration, WithField,
+        passthrough, record, OnlyField, Passthrough, Record, RecordDeclaration, WithField,
     };
     pub use crate::output;
     pub use crate::output::stored::record::{
-        check_field_alone_record, check_field_read, check_passthrough, check_plaintext_field,
-        check_record_fields, check_stored_field, declaration_of, field_alone, segment_of,
+        check_field_read, check_only_field_record, check_passthrough, check_plaintext_field,
+        check_record_fields, check_stored_field, declaration_of, only_field, segment_of,
         takes_field_name, FieldOutputOf, PassthroughVisitor, PlaintextFieldType, RecordParts,
     };
     pub use crate::output::stored::{DeclaredOutputOf, FieldReference, TranscodeError};

@@ -7,7 +7,9 @@ use core::marker::PhantomData;
 use recipher_aead::{Decrypt, OwnedFrame};
 
 use crate::__private::PrivateTrait;
-use crate::context::{IntoBind, IntoPartition, Label, LabelValue, Labelled, TenantId, UniqueId};
+use crate::context::{
+    given, Given, IntoBind, IntoPartition, Label, LabelValue, Labelled, TenantId, UniqueId,
+};
 use crate::encrypt::operations::value_in_frame;
 use crate::encrypt::outputs::passthrough_in;
 use crate::encrypt::record::RecordBase;
@@ -88,6 +90,22 @@ impl<K> PrivateTrait for FromField<K> {}
 ///   key is requested. A call with no `expect(..)` for the tenant is
 ///   refused the same way. A typed call with no `expect(..)` does not
 ///   compile.
+///
+/// # A field alone
+///
+/// A [field alone](crate::encrypt::RecordDeclaration::only) of the
+/// record has no other field to read the value from. In the field alone,
+/// the part is [`given::<K>()`](crate::context::given()), and the caller
+/// gives the value at each call. A labelled part is `label(given::<K>())`.
+/// So a field alone of the account 7 takes `with_bind(UniqueId(7u64))`. It
+/// has the key context of the field of the account 7.
+///
+/// The whole record compares a labelled part with its field. The field
+/// alone has no field to compare the label with. So a decryption of the
+/// field alone must expect the label, for a partition and for a bind, such
+/// as `expect(UniqueId(7u64))`. A call with no `expect(..)` for the label
+/// is refused with [`Error::ContextMismatch`] before any key is requested.
+/// A typed call with no `expect(..)` does not compile.
 ///
 /// # What a bind read from a field protects
 ///
@@ -215,10 +233,12 @@ where
 
 /// Where the value of a partition or a bind comes from: a field of the
 /// record. [`from_field`] makes such a part.
+#[doc(hidden)]
 pub struct ReadFromAField;
 
 /// Where the value of a partition or a bind comes from: the declaration,
 /// or the caller.
+#[doc(hidden)]
 pub struct NotReadFromAField;
 
 /// A source of the value of a partition or a bind that the declaration `D`
@@ -233,6 +253,7 @@ pub struct NotReadFromAField;
 /// [`IntoPartition::Source`] or the [`IntoBind::Source`] of the part. So
 /// the compiler refuses `from_field` anywhere else, with the text of this
 /// trait.
+#[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "a value read from a field is for the partition or the bind of a record",
     label = "this value is read from a field, and this declaration has no fields",
@@ -247,24 +268,91 @@ impl<D> PartOf<D> for NotReadFromAField {}
 #[diagnostic::do_not_recommend]
 impl<D> PartOf<D> for ReadFromAField where D: RecordBase {}
 
-/// A source of the value of a partition or a bind of the record of a
-/// field alone.
+/// The partition or the bind `P` in the record of a field alone, by the
+/// source of its value.
 ///
 /// A field alone is the only field of its record. So it has no other
 /// field to read a value from, and the caller gives the value.
-/// [`field_alone`](crate::encrypt::RecordDeclaration::field_alone) is
-/// bounded by this trait, for the source of each partition and bind of
-/// the record. So the compiler refuses a record that reads one from a
-/// field, with the text of this trait.
-#[diagnostic::on_unimplemented(
-    message = "a field alone has no field to read this value from: the caller gives it",
-    label = "the record of this field alone reads a partition or a bind from a field",
-    note = "write `given` in place of `from_field` in the record, with the same type, such as `given::<UniqueId<u64>>()` for `from_field::<UniqueId<u64>>(\"id\")`",
-    note = "then give the value at each call, with `.with_bind(..)` or `.with_partition(..)`"
-)]
-pub trait ForAFieldAlone {}
+/// [`only`](crate::encrypt::RecordDeclaration::only) gives each partition
+/// and bind of the record to this trait, for the source of its value:
+///
+/// | Part of the record | Part of the record of the field alone |
+/// |---|---|
+/// | A value not read from a field | The same part |
+/// | `from_field::<K>(..)` | `given::<K>()` |
+/// | `label(from_field::<K>(..))` | `label(given::<K>())` |
+///
+/// The caller gives the value of a `given` part at each call. So the field
+/// alone has the context of the field of the whole record whose field has
+/// that value.
+///
+/// The whole record compares a labelled part with its field. The field
+/// alone has no field for that. So a decryption of the field alone must
+/// expect the label. [`label_to_expect`](Self::label_to_expect) gives its
+/// key, and the field alone refuses a call that does not expect it.
+#[doc(hidden)]
+pub trait ForAnOnlyField<P> {
+    /// The part in the record of the field alone.
+    type Part;
 
-impl ForAFieldAlone for NotReadFromAField {}
+    /// `part` in the record of the field alone.
+    fn part(part: P) -> Self::Part;
+
+    /// The key of the label of `part` that a decryption of the field alone
+    /// must expect, or `None` when it has none.
+    fn label_to_expect(part: &P) -> Option<&'static str>;
+}
+
+/// A value not read from a field is the same part in a field alone.
+impl<P> ForAnOnlyField<P> for NotReadFromAField {
+    type Part = P;
+
+    fn part(part: P) -> P {
+        part
+    }
+
+    fn label_to_expect(_: &P) -> Option<&'static str> {
+        None
+    }
+}
+
+/// The caller gives a value that the whole record reads from a field.
+impl<K> ForAnOnlyField<FromField<K>> for ReadFromAField
+where
+    K: IntoContext<'static>,
+{
+    type Part = Given<K>;
+
+    fn part(_: FromField<K>) -> Given<K> {
+        given()
+    }
+
+    /// The part is not a label.
+    fn label_to_expect(_: &FromField<K>) -> Option<&'static str> {
+        None
+    }
+}
+
+/// The caller gives a labelled value that the whole record reads from a
+/// field. It is a label in the field alone too.
+///
+/// The whole record compares the label with its field. The field alone has
+/// no field to compare it with, so a decryption must expect the label.
+impl<K> ForAnOnlyField<Labelled<FromField<K>>> for ReadFromAField
+where
+    K: IntoContext<'static>,
+    Labelled<FromField<K>>: Label,
+{
+    type Part = Labelled<Given<K>>;
+
+    fn part(_: Labelled<FromField<K>>) -> Labelled<Given<K>> {
+        Labelled(given())
+    }
+
+    fn label_to_expect(_: &Labelled<FromField<K>>) -> Option<&'static str> {
+        Some(<Labelled<FromField<K>> as Label>::KEY)
+    }
+}
 
 /// A labelled tenant read from a field is a label under `tenant_id`.
 impl<T> Label for Labelled<FromField<TenantId<T>>>

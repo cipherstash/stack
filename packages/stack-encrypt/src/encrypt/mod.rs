@@ -265,9 +265,8 @@
 //! same field in two records has two terms, and a query of the field's
 //! declaration alone is a query of another context. The query of a field
 //! of a record is the query of its field alone:
-//! [`field_alone(..)`](RecordDeclaration::field_alone), then
-//! `query::<Op>()`. The field reference of a stored record gives the same
-//! query, with
+//! [`only(..)`](RecordDeclaration::only), then `query::<Op>()`. The field
+//! reference of a stored record gives the same query, with
 //! [`FieldReference::query`](crate::output::stored::FieldReference::query).
 //!
 //! ## The match index
@@ -873,7 +872,7 @@ pub use operations::{
     MatchIndex, MatchIndexUnder, OrderIndex, OrderValue, Passthrough, Sequence, TokenFilter,
 };
 pub use record::{
-    record, FieldAlone, FieldDeclaration, Record, RecordDeclaration, TakesAField, WithField,
+    record, FieldDeclaration, OnlyField, Record, RecordDeclaration, TakesAField, WithField,
     WithPassthrough,
 };
 pub(crate) use stated_plaintext::StatedPlaintext;

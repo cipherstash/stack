@@ -219,8 +219,8 @@ impl<T> InTheDeclaration for UniqueId<T> {}
 impl<V> InTheDeclaration for Labelled<V> where V: InTheDeclaration {}
 
 /// A value read from a field is not `given`. A field of a record never
-/// has one: [`PartOf`](crate::context::PartOf) refuses it on the
-/// declaration of the field, with its own text.
+/// has one: `PartOf` refuses it on the declaration of the field, with
+/// its own text.
 impl<K> InTheDeclaration for FromField<K> {}
 
 /// A field that takes the partition of its record. `Partition` says

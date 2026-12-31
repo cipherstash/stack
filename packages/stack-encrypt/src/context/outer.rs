@@ -57,6 +57,10 @@ pub struct OuterContext {
     /// At decryption, each partition and bind that the caller expects a
     /// label to be, as it is in a context.
     expected: Vec<ContextPiece<'static>>,
+    /// At decryption, the key of each label that the caller must expect.
+    /// A label under one of these keys refuses when `expected` has no
+    /// value for its key.
+    labels_to_expect: Vec<&'static str>,
     /// Whether the fold is for decryption. A label with no value in the
     /// declaration is then read from the encrypted value.
     decrypting: bool,
@@ -108,6 +112,7 @@ impl OuterContext {
             given_partitions: Vec::new(),
             given_binds: Vec::new(),
             expected: Vec::new(),
+            labels_to_expect: Vec::new(),
             decrypting: false,
             refusal: None,
             stored_record_context: None,
@@ -342,6 +347,14 @@ impl OuterContext {
         self
     }
 
+    /// This outer context with `key`: the key of a label that the caller
+    /// must expect. At decryption, the label under `key` refuses when the
+    /// caller expects no value for it.
+    pub(crate) fn with_a_label_to_expect(mut self, key: &'static str) -> Self {
+        self.labels_to_expect.push(key);
+        self
+    }
+
     /// This outer context inside a record of a typed output. The record
     /// stores `path` and `labels` once, over its fields: its
     /// [`StoredRecordContext`]. A value inside the record reads them before
@@ -393,15 +406,17 @@ impl OuterContext {
     /// - `labels` lacks a label that the declaration names;
     /// - a label differs from the value in the declaration;
     /// - a label differs from what the caller expects;
+    /// - the caller expects no value for a label that it must expect;
     /// - the label of the path differs from the path of the declaration;
     /// - on the typed route, a path is stored where the declaration labels
     ///   no path segment.
     pub(crate) fn with_labels_read(self, labels: impl LabelSource) -> Self {
         let path_refusal = self.refusal_of_the_path_label(&labels);
+        let wanted = (&self.expected[..], &self.labels_to_expect[..]);
         let (binds, bind_refusal) =
-            Component::each_with_its_label_read(self.binds, &labels, &self.expected);
+            Component::each_with_its_label_read(self.binds, &labels, wanted);
         let (partitions, partition_refusal) =
-            Component::each_with_its_label_read(self.partitions, &labels, &self.expected);
+            Component::each_with_its_label_read(self.partitions, &labels, wanted);
         // The first refusal is kept: the one the outer context already
         // has, then the binds, then the partitions, then the path.
         bind_refusal
@@ -572,18 +587,18 @@ impl OuterContext {
 impl Component {
     /// Each of `components` with the value of its label read from
     /// `labels`, in the same order, and the first refusal among them, or
-    /// `None` when none refuses. `expected` has what the caller expects
-    /// each label to be.
+    /// `None` when none refuses. `wanted` has what the caller expects each
+    /// label to be, and the key of each label that the caller must expect.
     fn each_with_its_label_read(
         components: Vec<Self>,
         labels: &impl LabelSource,
-        expected: &[ContextPiece<'static>],
+        wanted: (&[ContextPiece<'static>], &[&'static str]),
     ) -> (Vec<Self>, Option<Refusal>) {
         let len = components.len();
         components.into_iter().fold(
             (Vec::with_capacity(len), None),
             |(mut read, first), component| {
-                let (component, why) = component.with_its_label_read(labels, expected);
+                let (component, why) = component.with_its_label_read(labels, wanted);
                 read.push(component);
                 (read, first.or(why))
             },
@@ -592,30 +607,36 @@ impl Component {
 
     /// This component with the value of its label read from `labels`, and
     /// why the label refuses the outer context, or `None` when it does not.
-    /// `expected` has what the caller expects each label to be.
+    /// `wanted` has what the caller expects each label to be, and the key
+    /// of each label that the caller must expect.
     ///
     /// A component that is not a label is returned as it is. A label that
     /// is read takes the value that was read. It refuses when it differs
     /// from the value in the declaration, or from what the caller expects.
-    /// A label that could not be read keeps its value, and refuses.
+    /// A label that the caller must expect refuses when the caller expects
+    /// no value for it. A label that could not be read keeps its value, and
+    /// refuses.
     fn with_its_label_read(
         self,
         labels: &impl LabelSource,
-        expected: &[ContextPiece<'static>],
+        (expected, to_expect): (&[ContextPiece<'static>], &[&'static str]),
     ) -> (Self, Option<Refusal>) {
         match self.label.map(|key| (key, labels.label_value(key))) {
             None => (self, None),
             Some((key, Ok(value))) => {
                 let found = named::pair(key, value);
-                let expected_here = expected
+                let mut expected_here = expected
                     .iter()
-                    .filter(|expected| named::value_of(key, expected).is_some());
-                let refusal = self
+                    .filter(|expected| named::value_of(key, expected).is_some())
+                    .peekable();
+                let not_expected = to_expect.contains(&key) && expected_here.peek().is_none();
+                let differs = self
                     .value
                     .iter()
                     .chain(expected_here)
-                    .any(|wanted| *wanted != found)
-                    .then(|| Refusal::LabelDiffers(found.clone()));
+                    .any(|wanted| *wanted != found);
+                let refusal =
+                    (not_expected || differs).then(|| Refusal::LabelDiffers(found.clone()));
                 let component = Self {
                     value: Some(found),
                     ..self

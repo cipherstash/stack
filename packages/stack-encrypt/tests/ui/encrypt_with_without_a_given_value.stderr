@@ -47,7 +47,7 @@ help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATI
    | |     Pending<'a, STORED, K>: IntoFuture,
    | |_______________________________________^
    = note: required for `(UniqueId<u64>, ())` to implement `TakesBinds<()>`
-   = note: required for `StoredEncryptCall<'_, FieldAlone<stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, Email, FakeDataKeySource, (TenantId<u64>,), ()>` to implement `IntoFuture`
+   = note: required for `StoredEncryptCall<'_, OnlyField<stack_encrypt::encrypt::Bind<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>, Given<UniqueId<u64>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, stack_encrypt::context::PathSegment>>, Email, FakeDataKeySource, (TenantId<u64>,), ()>` to implement `IntoFuture`
 help: remove the `.await`
    |
 47 -         .await?;

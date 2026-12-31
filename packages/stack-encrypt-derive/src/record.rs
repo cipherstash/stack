@@ -1146,7 +1146,7 @@ impl StoredRecord {
     ///
     /// The declaration of the record adds each field with
     /// `RecordDeclaration::field`. It has the bounds on the field that
-    /// `field_alone` has. So a field reference builds its field alone with
+    /// `only` has. So a field reference builds its field alone with
     /// no bound, and a field that does not fit its record is one error.
     /// One `const` item checks the record part of the field references.
     fn field_references(&self) -> TokenStream {
@@ -1169,9 +1169,9 @@ impl StoredRecord {
             Some(quote! {
                 #[doc = #doc]
                 #vis const #constant: #items::FieldReference<
-                    #items::FieldAlone<#record_type, #field_type>,
+                    #items::OnlyField<#record_type, #field_type>,
                 > = #items::FieldReference::new(#entry, || {
-                    #items::field_alone(#record_value, #field_value)
+                    #items::only_field(#record_value, #field_value)
                 });
             })
         });
@@ -1182,7 +1182,7 @@ impl StoredRecord {
         // names the record in place of each `Self`.
         let checked = self_named(record_type.clone(), name);
         quote! {
-            const _: fn() = #items::check_field_alone_record::<#checked>;
+            const _: fn() = #items::check_only_field_record::<#checked>;
 
             #[allow(dead_code)]
             impl #name {
@@ -1571,7 +1571,7 @@ mod tests {
                 has(
                     &text,
                     ":: stack_encrypt :: __private :: record :: FieldReference :: new (\"email\" , \
-                     || { :: stack_encrypt :: __private :: record :: field_alone (:: \
+                     || { :: stack_encrypt :: __private :: record :: only_field (:: \
                      stack_encrypt :: __private :: declared :: Declaration :: \
                      partition (:: stack_encrypt :: __private :: declared :: Declaration :: path \
                      (:: stack_encrypt :: __private :: record :: record () ,"
@@ -1582,7 +1582,7 @@ mod tests {
                 has(
                     &text,
                     "const _ : fn () = :: stack_encrypt :: __private :: record :: \
-                     check_field_alone_record :: < :: stack_encrypt :: __private :: declared :: \
+                     check_only_field_record :: < :: stack_encrypt :: __private :: declared :: \
                      Partition <"
                 ),
                 "one item should check the record part of the field references: {text}"
