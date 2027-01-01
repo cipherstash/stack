@@ -21,14 +21,14 @@ help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`
    |
   ::: src/output/stored/query.rs
    |
-   | /         impl<T> EncryptedFrom<QueryPlaintext> for $term<T>
+   | /         impl<T> EncryptedFrom<(T, T)> for $term<T>
    | |         where
    | |             T: Orderable + 'static,
-   | |___________________________________^ `OreBlockTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
+   | |___________________________________^ `OreBlockTerm<T>` implements `EncryptedFrom<(T, T)>`
 ...
-   |   order_terms_store_a_query!(OreTerm, OpeTerm, OreBlockTerm);
+   |   order_terms_store_a_range!(OreTerm, OpeTerm, OreBlockTerm);
    |   ---------------------------------------------------------- in this macro invocation
-   = note: this error originates in the macro `order_terms_store_themselves` which comes from the expansion of the macro `order_terms_store_a_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `order_terms_store_themselves` which comes from the expansion of the macro `order_terms_store_a_range` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `OreBlockTerm<std::string::String>` does not store a component of an encrypted `Option<std::string::String>`
   --> tests/ui/derive_stored_order_term_of_a_null.rs:11:10
@@ -53,14 +53,14 @@ help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`
    |
   ::: src/output/stored/query.rs
    |
-   | /         impl<T> EncryptedFrom<QueryPlaintext> for $term<T>
+   | /         impl<T> EncryptedFrom<(T, T)> for $term<T>
    | |         where
    | |             T: Orderable + 'static,
-   | |___________________________________^ `OreBlockTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
+   | |___________________________________^ `OreBlockTerm<T>` implements `EncryptedFrom<(T, T)>`
 ...
-   |   order_terms_store_a_query!(OreTerm, OpeTerm, OreBlockTerm);
+   |   order_terms_store_a_range!(OreTerm, OpeTerm, OreBlockTerm);
    |   ---------------------------------------------------------- in this macro invocation
-   = note: this error originates in the derive macro `EncryptTarget` which comes from the expansion of the macro `order_terms_store_a_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `EncryptTarget` which comes from the expansion of the macro `order_terms_store_a_range` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `OreBlockTerm<std::string::String>` does not store a component of an encrypted `Option<std::string::String>`
   --> tests/ui/derive_stored_order_term_of_a_null.rs:16:9
@@ -85,11 +85,11 @@ help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`
    |
   ::: src/output/stored/query.rs
    |
-   | /         impl<T> EncryptedFrom<QueryPlaintext> for $term<T>
+   | /         impl<T> EncryptedFrom<(T, T)> for $term<T>
    | |         where
    | |             T: Orderable + 'static,
-   | |___________________________________^ `OreBlockTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
+   | |___________________________________^ `OreBlockTerm<T>` implements `EncryptedFrom<(T, T)>`
 ...
-   |   order_terms_store_a_query!(OreTerm, OpeTerm, OreBlockTerm);
+   |   order_terms_store_a_range!(OreTerm, OpeTerm, OreBlockTerm);
    |   ---------------------------------------------------------- in this macro invocation
-   = note: this error originates in the macro `order_terms_store_themselves` which comes from the expansion of the macro `order_terms_store_a_query` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the macro `order_terms_store_themselves` which comes from the expansion of the macro `order_terms_store_a_range` (in Nightly builds, run with -Z macro-backtrace for more info)

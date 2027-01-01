@@ -1,0 +1,19 @@
+error[E0271]: type mismatch resolving `<Option<&str> as QueryInput>::Value == String`
+  --> tests/ui/query_target_of_a_plaintext_it_does_not_state.rs:48:23
+   |
+48 |         .encrypt_with(EncryptedPerson::NICKNAME.query::<op::Eq>(), Some("Countess"))
+   |          ------------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `String`, found `Option<String>`
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = note: expected struct `std::string::String`
+                found enum `Option<std::string::String>`
+   = note: required for `stack_encrypt::output::stored::FieldQuery<OnlyField<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<Option<std::string::String>>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Nickname, stack_encrypt::op::Eq>` to implement `IntoDeclaration<NicknameQuery, Option<&str>>`
+note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
+   |            ------------ required by a bound in this associated function
+...
+   |         INTO: IntoDeclaration<STORED, PLAINTEXT>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`

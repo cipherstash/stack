@@ -1,0 +1,28 @@
+error[E0277]: a query struct stores no sealed value and no label
+  --> tests/ui/query_target_with_a_label.rs:18:17
+   |
+18 |     pub tenant: TenantId<u64>,
+   |                 ^^^^^^^^^^^^^ this field stores the sealed value or a label
+   |
+   = help: the trait `QueryKind` is not implemented for `stack_encrypt::output::stored::LabelKind`
+   = note: a query is never decrypted, so its output has no sealed value and no label
+   = note: a field of a query struct stores a term, as `EqualityTerm` does, or the path, as `Path` does. A version field takes `#[stash(default = Self::VERSION)]`
+help: the following other types implement trait `QueryKind`
+  --> src/output/stored/query.rs
+   |
+   | impl QueryKind for PathKind {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `PathKind`
+   |
+   | impl QueryKind for TermKind {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ `TermKind`
+   |
+   | impl QueryKind for NothingKind {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `NothingKind`
+note: required by a bound in `check_query_field`
+  --> src/output/stored/query.rs
+   |
+   | pub fn check_query_field<FIELD, PLAINTEXT>()
+   |        ----------------- required by a bound in this function
+...
+   |     KindOf<FIELD, PLAINTEXT>: QueryKind,
+   |                               ^^^^^^^^^ required by this bound in `check_query_field`

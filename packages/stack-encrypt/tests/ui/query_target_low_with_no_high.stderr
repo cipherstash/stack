@@ -1,0 +1,5 @@
+error: the query struct `AgeRange` marks `lo` `low`, and no field `high`: a range has two bounds. Mark the field of the high bound `#[stash(high)]`
+  --> tests/ui/query_target_low_with_no_high.rs:15:9
+   |
+15 |     pub lo: OreTerm<u32>,
+   |         ^^

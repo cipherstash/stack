@@ -1,0 +1,58 @@
+error[E0277]: `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>` has no index that answers `stack_encrypt::op::Matches`
+  --> tests/ui/query_target_of_an_operator_with_no_index.rs:26:46
+   |
+26 |         .encrypt_with(EncryptedPerson::EMAIL.query::<op::Matches>(), "ada")
+   |                                              ^^^^^ this declaration has no `query::<stack_encrypt::op::Matches>()`
+   |
+   = help: the trait `Queries<stack_encrypt::op::Matches>` is not implemented for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>`
+   = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+   = note: a value in the clear, a JSON document, and a record take no index. A JSON tree, `json_tree()`, still has queries: it answers `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or of an ordering
+help: the trait `Queries<Op>` is implemented for `OnlyField<RECORD, FIELD>`
+  --> src/encrypt/record/only_field.rs
+   |
+   | / impl<Op, RECORD, FIELD> Queries<Op> for OnlyField<RECORD, FIELD>
+   | | where
+   | |     Op: Operator,
+   | |     RECORD: RecordBase + Declaration,
+   | |     FIELD: Queries<Op>,
+   | |     RECORD::Query: Declaration<GivenPartitions = RECORD::GivenPartitions, GivenBinds = ()>,
+   | |___________________________________________________________________________________________^
+note: required by a bound in `stack_encrypt::output::stored::FieldReference::<DECLARATION, STORED>::query`
+  --> src/output/stored/field_reference.rs
+   |
+   |     pub fn query<Op>(self) -> FieldQuery<DECLARATION, STORED, Op>
+   |            ----- required by a bound in this associated function
+...
+   |         DECLARATION: Queries<Op>,
+   |                      ^^^^^^^^^^^ required by this bound in `FieldReference::<DECLARATION, STORED>::query`
+
+error[E0277]: the first argument of this call has no declaration for the plaintext of this call
+  --> tests/ui/query_target_of_an_operator_with_no_index.rs:26:23
+   |
+26 |         .encrypt_with(EncryptedPerson::EMAIL.query::<op::Matches>(), "ada")
+   |          ------------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a declaration with a typed output, a field reference, or the query of a field reference
+   |          |
+   |          required by a bound introduced by this call
+   |
+   = help: the trait `IntoDeclaration<_, _>` is not implemented for `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, stack_encrypt::op::Matches>`
+   = note: the stored type of a field names the query struct of an operator, with an impl of `Satisfies`
+   = note: a query struct states each plaintext of its query, with an impl of `DeclaredQuery`: a borrow, such as a `&str`, takes the impl of its owned type
+help: the trait `IntoDeclaration<OUT, V>` is implemented for `stack_encrypt::output::stored::FieldQuery<DECLARATION, STORED, OP>`
+  --> src/output/stored/field_reference.rs
+   |
+   | / impl<DECLARATION, STORED, OP, OUT, V> IntoDeclaration<OUT, V>
+   | |     for FieldQuery<DECLARATION, STORED, OP>
+   | | where
+   | |     OP: Operator,
+...  |
+   | |     STORED: Satisfies<OP, OUT>,
+   | |     OUT: DeclaredQuery<DECLARATION, OP, V::Value>,
+   | |__________________________________________________^
+note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
+   |            ------------ required by a bound in this associated function
+...
+   |         INTO: IntoDeclaration<STORED, PLAINTEXT>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
