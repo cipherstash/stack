@@ -26,6 +26,14 @@
 //! So one [`Visitor`](crate::output::Visitor) reads the output of a static
 //! declaration and the dynamic output of the same declaration. It builds
 //! the same stored value from each, apart from the sealed bytes.
+//!
+//! Match terms under a [`MatchConfig`](crate::index::MatchConfig) are the
+//! exception. The dynamic output gives match terms as
+//! `MatchTerms<MatchIndex>`, under any options. A static declaration gives
+//! that type for `matching()`, so the two agree there. For
+//! `matching().under::<C>()`, a static declaration gives `MatchTerms<C>`.
+//! So a visitor that takes `MatchTerms<C>` refuses the match terms of the
+//! dynamic output.
 
 mod kinds;
 

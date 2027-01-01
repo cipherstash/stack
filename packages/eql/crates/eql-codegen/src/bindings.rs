@@ -304,14 +304,13 @@ pub const TYPED_OUTPUT_FAMILIES: &[&str] = &[
 ];
 
 /// Whether `domain` gets the attribute of the typed half of the derives:
-/// a scalar EQL v4 domain of a family in [`TYPED_OUTPUT_FAMILIES`], with no
-/// match term. The terms of a match index use options that are a value,
-/// not a type, so a visitor cannot check that they are EQL's options.
+/// a scalar EQL v4 domain of a family in [`TYPED_OUTPUT_FAMILIES`].
+///
+/// A domain with a match term gets it too. Its `bf` stores the match terms
+/// under EQL's options, `MatchTerms<EqlMatch>`. The type of the terms names
+/// the options, so the visitor refuses terms under any other options.
 pub fn is_built_from_typed_output(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> bool {
-    eql == EqlVersion::V4
-        && domain.is_scalar()
-        && TYPED_OUTPUT_FAMILIES.contains(&family.name)
-        && !domain.terms.contains(&Term::Bloom)
+    eql == EqlVersion::V4 && domain.is_scalar() && TYPED_OUTPUT_FAMILIES.contains(&family.name)
 }
 
 /// The attribute of the typed half of the `stack-encrypt` derives, for a
@@ -333,10 +332,11 @@ pub fn is_built_from_typed_output(eql: EqlVersion, family: &DomainFamily, domain
 /// | `i` | `Identifier` | the path |
 /// | `c` | `Ciphertext` | the sealed value |
 /// | `hm`, `ob`, `op` | the type of the term | one term |
+/// | `bf` | `BloomFilter` | the match terms under `EqlMatch` |
 /// | `l` | `Labels` | every label |
 ///
 /// The order of the term fields is the order of the terms: `hm`, then `ob`
-/// or `op`. The older half reads `context_field` on `i`, and `default` on
+/// or `op`, then `bf`. The older half reads `context_field` on `i`, and `default` on
 /// `v` and `l`. The typed half ignores both.
 ///
 /// The attribute is empty for a domain that [`is_built_from_typed_output`]
@@ -1865,11 +1865,20 @@ mod tests {
     }
 
     #[test]
-    fn the_v4_scalar_types_with_no_match_term_get_the_typed_half_of_the_derives() {
+    fn each_v4_scalar_type_gets_the_typed_half_of_the_derives() {
         let families: [(&str, &[&str]); 10] = [
             (
                 "text",
-                &["Text", "TextEq", "TextOrdOre", "TextOrd", "TextOrdOpe"],
+                &[
+                    "Text",
+                    "TextEq",
+                    "TextMatch",
+                    "TextOrdOre",
+                    "TextOrd",
+                    "TextOrdOpe",
+                    "TextSearchOre",
+                    "TextSearch",
+                ],
             ),
             ("boolean", &["Boolean"]),
             (
@@ -1965,10 +1974,10 @@ mod tests {
         }
 
         let text = render_family_bindings(EqlVersion::V4, family("text"));
-        for ident in ["TextMatch", "TextSearchOre", "TextSearch", "TextEqQuery"] {
+        for ident in ["TextEqQuery", "TextMatchQuery", "TextSearchQuery"] {
             assert!(
                 !has_typed_half(&text, ident),
-                "{ident} has match terms or is a query, so it should not get the typed half"
+                "{ident} is a query, so it should not get the typed half"
             );
         }
         let boolean = render_family_bindings(EqlVersion::V4, family("boolean"));

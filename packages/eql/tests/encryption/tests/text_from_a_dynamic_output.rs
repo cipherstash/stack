@@ -16,8 +16,14 @@
 //! `TenantId<DynamicValue>`. The JSON of that label in `l` must be the JSON
 //! of the static value, such as the JSON number `42` of a `u64`.
 //!
-//! A `DynamicDeclaration` states no index. So the tests of a
-//! `DynamicDeclaration` compare `Text`, the EQL type with no terms.
+//! The declaration of the column has no index. So these tests compare
+//! `Text`, the EQL type with no terms.
+//!
+//! The match terms of a dynamic output have the type of the terms of
+//! `matching()`, not the type of the match terms of EQL. So the visitors
+//! of `TextMatch`, `TextSearch`, and `TextSearchOre` refuse a dynamic
+//! output. The tests of a declaration with the match index of EQL check
+//! this refusal.
 //!
 //! A host can build a dynamic output itself, from terms that it already
 //! has. The last tests build that output by hand, from the encrypted
@@ -34,14 +40,18 @@
 
 mod common;
 
-use eql_bindings::v4::text::{Text, TextEqVisitor, TextOrdOreVisitor, TextVisitor};
+use eql_bindings::encryption::{EqlMatch, OutputError};
+use eql_bindings::v4::text::{
+    Text, TextEqVisitor, TextMatchVisitor, TextOrdOreVisitor, TextSearchOreVisitor,
+    TextSearchVisitor, TextVisitor,
+};
 use stack_encrypt::context::{label, TenantId};
 use stack_encrypt::dynamic::{
     DynamicDeclaration, DynamicEncrypted, DynamicLabel, DynamicOutput, DynamicTerm, DynamicValue,
     OrderTerms,
 };
 use stack_encrypt::encrypt::{
-    ciphertext, equality, ore_block, Declaration as _, EncryptionDeclaration as _,
+    ciphertext, equality, matching, ope, ore_block, Declaration as _, EncryptionDeclaration as _,
 };
 use stack_encrypt::output::{CiphertextOfKind, HCons, HNil, Reader as _, Tree};
 use stack_encrypt::{segment, NonEmpty};
@@ -251,6 +261,118 @@ mod given_terms_that_a_host_puts_in_a_dynamic_output {
         assert_eq!(
             from_dynamic, from_static,
             "the dynamic output should give the TextOrdOre of the static output, c included"
+        );
+    }
+}
+
+mod given_a_dynamic_declaration_with_the_match_index_of_eql {
+    use super::*;
+
+    /// The declaration of [`email!`] with each `$index`, then the match
+    /// index under the options of EQL, in the partition of the tenant 42.
+    macro_rules! matched_email {
+        ($($index:expr),*) => {
+            ciphertext()
+                .of::<String>()
+                $(.index($index))*
+                .index(matching().under::<EqlMatch>())
+                .path(label(segment!("users")))
+                .path(label(segment!("email")))
+                .partition(label(TenantId(42u64)))
+        };
+    }
+
+    /// The output of `$declaration` as a `DynamicDeclaration`.
+    macro_rules! dynamic_output {
+        ($cipher:expr, $declaration:expr) => {{
+            let dynamic: DynamicOutput = DynamicDeclaration::from_declaration($declaration)
+                .expect("each index and label of the declaration should have a dynamic form")
+                .encrypt(EMAIL, &$cipher.default_keyset())
+                .typed()
+                .await
+                .expect("the dynamic declaration should seal the value");
+            dynamic
+        }};
+    }
+
+    /// The output of `$declaration` itself.
+    macro_rules! static_output {
+        ($cipher:expr, $declaration:expr) => {
+            $declaration
+                .encrypt(EMAIL, &$cipher.default_keyset())
+                .typed()
+                .await
+                .expect("the static declaration should seal the value")
+        };
+    }
+
+    /// Whether `result` is the refusal of the match terms of a dynamic
+    /// output.
+    fn refuses_the_match_terms<T>(result: &Result<T, OutputError>) -> bool {
+        matches!(result, Err(OutputError::TermNotStored { key: "match" }))
+    }
+
+    #[tokio::test]
+    async fn the_visitor_of_text_match_refuses_the_dynamic_output() {
+        let (cipher, _) = common::cipher().await;
+
+        let from_static =
+            static_output!(cipher, matched_email!()).read(TextMatchVisitor::<String>::new());
+        let from_dynamic =
+            dynamic_output!(cipher, matched_email!()).read(TextMatchVisitor::<String>::new());
+
+        assert!(
+            from_static.is_ok(),
+            "the visitor should build the TextMatch from the static output, got: {:?}",
+            from_static.err()
+        );
+        assert!(
+            refuses_the_match_terms(&from_dynamic),
+            "the match terms of a dynamic output have the type of another match index, got: {:?}",
+            from_dynamic.err()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_visitor_of_text_search_refuses_the_dynamic_output() {
+        let (cipher, _) = common::cipher().await;
+
+        let from_static = static_output!(cipher, matched_email!(equality(), ope::<String>()))
+            .read(TextSearchVisitor::<String>::new());
+        let from_dynamic = dynamic_output!(cipher, matched_email!(equality(), ope::<String>()))
+            .read(TextSearchVisitor::<String>::new());
+
+        assert!(
+            from_static.is_ok(),
+            "the visitor should build the TextSearch from the static output, got: {:?}",
+            from_static.err()
+        );
+        assert!(
+            refuses_the_match_terms(&from_dynamic),
+            "the match terms of a dynamic output have the type of another match index, got: {:?}",
+            from_dynamic.err()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_visitor_of_text_search_ore_refuses_the_dynamic_output() {
+        let (cipher, _) = common::cipher().await;
+
+        let from_static = static_output!(cipher, matched_email!(equality(), ore_block::<String>()))
+            .read(TextSearchOreVisitor::<String>::new());
+        let from_dynamic =
+            dynamic_output!(cipher, matched_email!(equality(), ore_block::<String>()))
+                .read(TextSearchOreVisitor::<String>::new());
+
+        assert!(
+            from_static.is_ok(),
+            "the visitor should build the TextSearchOre from the static output, got: {:?}",
+            from_static.err()
+        );
+        assert!(
+            refuses_the_match_terms(&from_dynamic),
+            "the match terms of a dynamic output have the type of another match index, got: {:?}",
+            from_dynamic.err()
         );
     }
 }

@@ -3,7 +3,11 @@
 //!
 //! Each variant has the real type of its kind. So a visitor is given the
 //! same type from the dynamic output as from the output of a static
-//! declaration.
+//! declaration. Match terms under a
+//! [`MatchConfig`](crate::index::MatchConfig) are the exception. The
+//! variant [`DynamicTerm::Match`] has the type of the terms of
+//! `matching()`, `MatchTerms<MatchIndex>`. A static declaration of
+//! `matching().under::<C>()` gives `MatchTerms<C>`.
 
 use recipher_aead::output::{AnyLabel, Label, MaybeTerm, OutputVisitor};
 
