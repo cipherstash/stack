@@ -24,11 +24,11 @@ pub mod scalar_domains;
 #[macro_use]
 pub mod scalar_types;
 
-// Re-export `paste` under a stable path so the `scalar_domain_matrix!` macro
-// can refer to `$crate::paste::paste!` without requiring callers to depend on
-// the `paste` crate directly.
+// Re-export `pastey` under a stable path so the `scalar_domain_matrix!` macro
+// can refer to `$crate::pastey::paste!` without requiring callers to depend on
+// the `pastey` crate directly.
 #[doc(hidden)]
-pub use paste;
+pub use pastey;
 
 // Re-export the harness proc-macro crate under a stable path so the
 // `scalar_types!` macro can refer to `$crate::eql_tests_macros::<emitter>!`
