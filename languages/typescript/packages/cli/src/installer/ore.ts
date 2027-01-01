@@ -47,10 +47,7 @@ export const ORE_OPCLASS_PRESENT_EXPR = `EXISTS (
  * bundle never produces on its own.
  */
 export type OreSurfaceState =
-  | 'indexable'
-  | 'fallback'
-  | 'incoherent-unpoisoned'
-  | 'incoherent-poisoned'
+  'indexable' | 'fallback' | 'incoherent-unpoisoned' | 'incoherent-poisoned'
 
 /** Classify an observed ORE state. Pure. */
 export function classifyOreState(observed: {

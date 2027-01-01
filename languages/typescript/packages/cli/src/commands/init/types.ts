@@ -60,11 +60,7 @@ export interface SchemaDef {
 }
 
 export type HandoffChoice =
-  | 'claude-code'
-  | 'codex'
-  | 'agents-md'
-  | 'lovable'
-  | 'wizard'
+  'claude-code' | 'codex' | 'agents-md' | 'lovable' | 'wizard'
 
 /**
  * Whether the handoff agent should produce a plan first (`plan`) or go

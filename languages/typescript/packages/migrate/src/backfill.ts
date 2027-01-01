@@ -40,8 +40,7 @@ export interface BulkEncryptResultFailure {
  * vs `if (r.data)`. No exceptions are thrown by the underlying operation.
  */
 export type BulkEncryptResult<T> =
-  | BulkEncryptResultSuccess<T>
-  | BulkEncryptResultFailure
+  BulkEncryptResultSuccess<T> | BulkEncryptResultFailure
 
 /**
  * A thenable wrapper around {@link BulkEncryptResult}. `@cipherstash/stack`'s

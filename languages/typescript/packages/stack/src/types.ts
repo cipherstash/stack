@@ -70,8 +70,7 @@ export type Encrypted = CipherStashEncryptedPayload
  * value-selector, ordering, and `eql_v3.query_json` containment queries.
  * Carries no ciphertext — matched against stored values, never decrypted. */
 export type EncryptedQuery =
-  | CipherStashEncryptedQuery
-  | CipherStashEncryptedV3Query
+  CipherStashEncryptedQuery | CipherStashEncryptedV3Query
 
 /**
  * Plaintext values the SDK accepts for encryption.
@@ -354,9 +353,7 @@ export type EncryptOptions = {
 
 /** Format for encrypted query/search term return values */
 export type EncryptedReturnType =
-  | 'eql'
-  | 'composite-literal'
-  | 'escaped-composite-literal'
+  'eql' | 'composite-literal' | 'escaped-composite-literal'
 
 export type SearchTerm = {
   value: Plaintext

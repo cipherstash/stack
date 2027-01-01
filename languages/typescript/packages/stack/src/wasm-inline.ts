@@ -469,8 +469,7 @@ export type WasmBulkPlaintext = {
  * Declaring it here keeps the published types self-contained.
  */
 export type WasmResult<T> =
-  | { data: T; failure?: never }
-  | { data?: never; failure: EncryptionError }
+  { data: T; failure?: never } | { data?: never; failure: EncryptionError }
 
 /**
  * Read an FFI error code STRUCTURALLY, and validate it.

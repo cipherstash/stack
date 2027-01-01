@@ -40,12 +40,7 @@ export type DateLikeCast = (typeof DATE_LIKE_CASTS)[number]
 /** The plaintext (TypeScript) kind a v3 domain decrypts to. A subset of the
  * SDK `CastAs` enum, restricted to the scalar kinds v3 domains actually use. */
 type PlaintextKind =
-  | 'string'
-  | 'number'
-  | 'bigint'
-  | 'boolean'
-  | 'json'
-  | DateLikeCast
+  'string' | 'number' | 'bigint' | 'boolean' | 'json' | DateLikeCast
 
 /**
  * The full, literal definition of a v3 domain. This is the LOAD-BEARING type:
@@ -758,12 +753,7 @@ export type EncryptedV3TableColumn = {
 
 /** A JSON value at any depth. Used for the values NESTED inside a document. */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue }
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
 /**
  * The plaintext a `public.eql_v3_json_search` column encrypts and reconstructs: a JSON

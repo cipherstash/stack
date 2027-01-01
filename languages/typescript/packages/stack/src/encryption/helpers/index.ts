@@ -16,9 +16,7 @@ import type { Encrypted, EncryptedQueryResult, KeysetIdentifier } from '@/types'
  * (https://github.com/cipherstash/stack/pull/473).
  */
 type EncryptedQueryTerm =
-  | CipherStashEncrypted
-  | CipherStashEncryptedQuery
-  | CipherStashEncryptedV3Query
+  CipherStashEncrypted | CipherStashEncryptedQuery | CipherStashEncryptedV3Query
 
 export type EncryptedPgComposite = {
   data: Encrypted

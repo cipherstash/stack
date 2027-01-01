@@ -191,8 +191,7 @@ export type SearchableJsonKeys<
  * raw PostgREST string form, which cannot be encrypted.
  */
 export type EncryptedJsonContainsValue =
-  | Record<string, unknown>
-  | readonly unknown[]
+  Record<string, unknown> | readonly unknown[]
 
 /**
  * The scalar leaf value the selector methods compare at a JSONPath: exactly the
@@ -717,8 +716,7 @@ export type DbPendingOrFilter =
 
 type OrderOp = Extract<TransformOp, { kind: 'order' }>
 export type DbTransformOp =
-  | Exclude<TransformOp, OrderOp>
-  | (Omit<OrderOp, 'column'> & { column: DbName })
+  Exclude<TransformOp, OrderOp> | (Omit<OrderOp, 'column'> & { column: DbName })
 
 type InsertOp = Extract<MutationOp, { kind: 'insert' }>
 type UpsertOp = Extract<MutationOp, { kind: 'upsert' }>

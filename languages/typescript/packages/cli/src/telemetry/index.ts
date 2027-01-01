@@ -83,15 +83,10 @@ function projectKey(): string {
 const FLUSH_TIMEOUT_MS = 1500
 
 export type TelemetryDisabledReason =
-  | 'do-not-track'
-  | 'stash-disabled'
-  | 'ci'
-  | 'config'
-  | 'unconfigured'
+  'do-not-track' | 'stash-disabled' | 'ci' | 'config' | 'unconfigured'
 
 export type TelemetryStatus =
-  | { enabled: true }
-  | { enabled: false; reason: TelemetryDisabledReason }
+  { enabled: true } | { enabled: false; reason: TelemetryDisabledReason }
 
 /** The only property keys allowed to leave the machine. Everything else is dropped. */
 export const ALLOWED_PROP_KEYS: ReadonlySet<string> = new Set([

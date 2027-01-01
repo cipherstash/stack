@@ -22,13 +22,7 @@ import type { QueryCapabilities } from '@cipherstash/stack/eql/v3'
 type V3ColumnFactory = (name: string) => AnyEncryptedV3Column
 
 export type V3CastAs =
-  | 'string'
-  | 'number'
-  | 'bigint'
-  | 'boolean'
-  | 'date'
-  | 'timestamp'
-  | 'json'
+  'string' | 'number' | 'bigint' | 'boolean' | 'date' | 'timestamp' | 'json'
 
 export interface V3DomainMeta {
   readonly nativeType: `public.${string}`

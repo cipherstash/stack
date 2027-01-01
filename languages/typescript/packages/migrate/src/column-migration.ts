@@ -362,11 +362,7 @@ export class ColumnMigrationError extends Error {
 
 /** How a column migration's twin was decided. */
 export type TwinSource =
-  | 'flag'
-  | 'recorded'
-  | 'manifest'
-  | 'convention'
-  | 'fallback'
+  'flag' | 'recorded' | 'manifest' | 'convention' | 'fallback'
 
 export interface LoadColumnMigrationOptions {
   /** Physical table; `schema.table` supported. */
