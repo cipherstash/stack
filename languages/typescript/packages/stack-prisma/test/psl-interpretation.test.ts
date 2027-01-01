@@ -17,7 +17,11 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { defineConfig } from '@prisma/orm-postgres/config'
+import {
+  defineConfig,
+  postgres15,
+  postgresDriver,
+} from '@prisma/orm-postgres/config'
 import { createPostgresControlClient } from '@prisma/orm-postgres/control'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import cipherstash from '../src/exports/control'
@@ -37,7 +41,11 @@ async function emit(schema: string) {
   // Prisma 8 reads a schema file only when it opts in with this directive.
   await writeFile(path, `// use prisma-8\n\n${schema}`)
   const { contract } = defineConfig({
-    contract: path,
+    contract: {
+      path,
+      // Prisma 8.0.1 refuses a contract that names no capabilities.
+      requiredCapabilities: [...postgres15, ...postgresDriver],
+    },
     output: dir,
     extensions: [cipherstash],
   })
