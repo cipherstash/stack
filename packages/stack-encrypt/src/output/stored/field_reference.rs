@@ -3,6 +3,8 @@
 //! [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
 //! [`decrypt_with`](crate::StackCipher::decrypt_with).
 
+use core::marker::PhantomData;
+
 use crate::__private::PrivateTrait;
 use crate::encrypt::{Declaration, DeclaredOutput, Queries};
 use crate::op::Operator;
@@ -48,6 +50,9 @@ where
 /// that it has in the whole record. So a value of the field encrypted
 /// alone opens as that field of the whole record, and the other way
 /// around.
+///
+/// `STORED` is the stored type of the field, such as `Email` for the field
+/// `email: Email`.
 ///
 /// A field reference is the first argument of
 /// [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
@@ -138,21 +143,27 @@ where
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
 /// ```
-pub struct FieldReference<DECLARATION> {
+pub struct FieldReference<DECLARATION, STORED> {
     /// The name of the field in the record.
     name: &'static str,
     /// Builds the declaration of the field alone.
     declaration: fn() -> DECLARATION,
+    /// The stored type of the field.
+    stored: PhantomData<fn() -> STORED>,
 }
 
-impl<DECLARATION> FieldReference<DECLARATION> {
+impl<DECLARATION, STORED> FieldReference<DECLARATION, STORED> {
     /// The field `name`, whose declaration alone `declaration` builds.
     ///
     /// The derive calls it. A program names the constant that the derive
     /// writes.
     #[doc(hidden)]
     pub const fn new(name: &'static str, declaration: fn() -> DECLARATION) -> Self {
-        Self { name, declaration }
+        Self {
+            name,
+            declaration,
+            stored: PhantomData,
+        }
     }
 
     /// The name of the field in the record, such as `"email"`.
@@ -178,19 +189,19 @@ impl<DECLARATION> FieldReference<DECLARATION> {
 }
 
 /// A field reference is a constant. So it is `Copy`, whatever the type of
-/// its declaration.
-impl<DECLARATION> Clone for FieldReference<DECLARATION> {
+/// its declaration and of its stored type.
+impl<DECLARATION, STORED> Clone for FieldReference<DECLARATION, STORED> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<DECLARATION> Copy for FieldReference<DECLARATION> {}
+impl<DECLARATION, STORED> Copy for FieldReference<DECLARATION, STORED> {}
 
-impl<DECLARATION> PrivateTrait for FieldReference<DECLARATION> {}
+impl<DECLARATION, STORED> PrivateTrait for FieldReference<DECLARATION, STORED> {}
 
 /// A field reference gives the declaration of its field alone.
-impl<DECLARATION> IntoDeclaration for FieldReference<DECLARATION>
+impl<DECLARATION, STORED> IntoDeclaration for FieldReference<DECLARATION, STORED>
 where
     DECLARATION: Declaration + DeclaredOutput<HNil, HNil>,
 {

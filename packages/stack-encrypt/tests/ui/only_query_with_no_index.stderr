@@ -18,7 +18,7 @@ help: the trait `Queries<Op>` is implemented for `OnlyField<RECORD, FIELD>`
    | |     RECORD::Query: Declaration<GivenPartitions = RECORD::GivenPartitions, GivenBinds = ()>,
    | |___________________________________________________________________________________________^
 
-error[E0599]: the method `query` exists for struct `stack_encrypt::output::stored::FieldReference<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u32>, Labelled<stack_encrypt::context::PathSegment>>>>`, but its trait bounds were not satisfied
+error[E0599]: the method `query` exists for struct `stack_encrypt::output::stored::FieldReference<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u32>, Labelled<stack_encrypt::context::PathSegment>>>, Age>`, but its trait bounds were not satisfied
   --> tests/ui/only_query_with_no_index.rs:16:37
    |
 16 |     let _query = EncryptedUser::AGE.query::<op::Eq>();

@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alone.** The derive of a stored record writes a field reference for
   each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant
   with the name of the field in capitals. It has the visibility of the
-  field. Its type is `output::stored::FieldReference<OnlyField<..>>`. A passthrough
-  field has none. Part of #2028.
+  field. Its type is `output::stored::FieldReference<OnlyField<..>, Email>`:
+  the declaration of the field alone, then the stored type of the field. A
+  passthrough field has none. Part of #2028.
   - `keyset.encrypt_with(EncryptedUser::EMAIL, email)` encrypts the field
     alone, into the type that the `let` names: a stored struct, or an EQL
     type. `cipher.decrypt_with(EncryptedUser::EMAIL, stored)` opens it, on
