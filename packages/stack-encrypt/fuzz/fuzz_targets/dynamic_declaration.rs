@@ -17,7 +17,10 @@ use vitaminc_protected::Controlled as _;
 // - a declaration read from JSON reads back from its JSON as itself;
 // - a declaration read from a frame may have a value with no form in JSON,
 //   such as a `u32`. Writing it to JSON is then refused. If it is written,
-//   it reads back as the same declaration.
+//   it reads back as the same declaration;
+// - a frame holds data one level deeper than JSON does. So a declaration
+//   with sequences inside sequences can be too deep for the reader of JSON.
+//   That reader then refuses it with an error.
 fuzz_target!(|bytes: &[u8]| {
     let Some((form, input)) = bytes.split_first() else {
         return;
@@ -43,11 +46,17 @@ fuzz_target!(|bytes: &[u8]| {
     );
 
     match serde_json::to_vec(&declaration) {
-        Ok(json) => assert_eq!(
-            serde_json::from_slice::<DynamicDeclaration>(&json).ok(),
-            Some(declaration),
-            "a declaration is not read back from its JSON as itself"
-        ),
+        Ok(json) => match serde_json::from_slice::<DynamicDeclaration>(&json) {
+            Err(refused) if !from_json => assert!(
+                refused.to_string().contains("recursion limit exceeded"),
+                "a declaration is not read back from its JSON: {refused}"
+            ),
+            read_back => assert_eq!(
+                read_back.ok(),
+                Some(declaration),
+                "a declaration is not read back from its JSON as itself"
+            ),
+        },
         Err(_) => assert!(
             !from_json,
             "a declaration read from JSON is not written to JSON"

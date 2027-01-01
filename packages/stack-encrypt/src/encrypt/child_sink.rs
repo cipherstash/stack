@@ -138,12 +138,8 @@ impl ChildLocation for ChildStep {
 /// The container is itself a child, and no sink outside it adds its steps. A
 /// child borrows the location of its container, so a step allocates nothing.
 #[cfg(feature = "dynamic")]
-#[allow(
-    dead_code,
-    reason = "only the sinks of a declaration that is read from data make one"
-)]
 #[derive(Clone, Copy)]
-pub(crate) struct Steps<'o> {
+pub struct Steps<'o> {
     step: ChildStep,
     /// `None` when the container is not a child, or when a sink outside the
     /// child adds the steps before `step`.
@@ -208,10 +204,6 @@ impl<S> ChildSink<S> {
     /// Only a child with one step has this method. So the location that it
     /// returns has every step of `outer`, and the step to the child.
     #[cfg(feature = "dynamic")]
-    #[allow(
-        dead_code,
-        reason = "only the sinks of a declaration that is read from data call it"
-    )]
     pub(crate) fn inside<'o>(self, outer: &'o Steps<'o>) -> ChildSink<S, Steps<'o>> {
         ChildSink {
             location: Steps {
@@ -227,6 +219,33 @@ impl<S, LOCATION> ChildSink<S, LOCATION>
 where
     LOCATION: ChildLocation,
 {
+    /// The sink `sink` of the child at `location`.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn at(location: LOCATION, sink: S) -> Self {
+        Self { location, sink }
+    }
+
+    /// This child, with the sink that `change` makes from its sink.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn over<SINK>(self, change: impl FnOnce(S) -> SINK) -> ChildSink<SINK, LOCATION> {
+        ChildSink {
+            location: self.location,
+            sink: change(self.sink),
+        }
+    }
+
+    /// This child, with its location as [`Steps`].
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn with_steps<'o>(self) -> ChildSink<S, Steps<'o>>
+    where
+        LOCATION: Into<Steps<'o>>,
+    {
+        ChildSink {
+            location: self.location.into(),
+            sink: self.sink,
+        }
+    }
+
     /// `result`, with its error under each step of `location`.
     ///
     /// The error happened under each step. The innermost step is added
@@ -325,6 +344,19 @@ where
     }
 }
 
+impl<S, LOCATION> ChildSink<S, LOCATION>
+where
+    LOCATION: ChildLocation,
+    S: SeqSink<Error = WalkError>,
+{
+    /// The sink of the next element of the sequence that the child opened,
+    /// and the location of the child.
+    pub(crate) fn next_child(&mut self) -> Result<(&LOCATION, S::Element<'_>), WalkError> {
+        let Self { location, sink } = self;
+        ChildSink::<S, LOCATION>::placed(*location, sink.element()).map(|sink| (&*location, sink))
+    }
+}
+
 /// The elements of a sequence that the child opened. A refusal of an
 /// element, or of the sequence's end, comes back under the location of the
 /// child.
@@ -341,9 +373,8 @@ where
         Self: 'e;
 
     fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
-        let location = self.location;
-        ChildSink::<S, LOCATION>::placed(location, self.sink.element())
-            .map(|sink| ChildSink { location, sink })
+        self.next_child()
+            .map(|(&location, sink)| ChildSink { location, sink })
     }
 
     fn end(self) -> Result<S::Ok, WalkError> {

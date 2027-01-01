@@ -134,8 +134,8 @@ pub(crate) use declaration::DynamicIndex;
 #[doc(hidden)]
 pub use declaration::LabelForm;
 pub use declaration::{
-    DynamicCiphertext, DynamicDeclaration, DynamicGivenValues, DynamicValue, GivenError,
-    NotDynamic, PathError,
+    DynamicCiphertext, DynamicDeclaration, DynamicGivenValues, DynamicPassthrough, DynamicSequence,
+    DynamicValue, GivenError, NotDynamic, PathError,
 };
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};

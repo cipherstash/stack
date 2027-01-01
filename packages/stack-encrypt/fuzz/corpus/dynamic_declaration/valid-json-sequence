@@ -1,0 +1,1 @@
+0{"sequence":{"each":{"ciphertext":{"path":["tags"],"partition":{"given":"tenant_id"},"plaintext":{"kind":"string"},"index":["equality"]}}}}

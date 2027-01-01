@@ -60,9 +60,13 @@ pub(crate) use order::{order_value_types, OrderScheme, OrderStaged};
 pub use order::{OrderValueOf, QueryValueOf};
 pub(crate) use passthrough::value_in_frame;
 pub use passthrough::{passthrough, Passthrough};
+#[cfg(feature = "dynamic")]
+pub(crate) use passthrough::{stated_plaintext_of, PassthroughSink};
 pub use query::IndexQuery;
 pub(crate) use query::{PreparesQuery, QueryOf, QueryStaged};
 #[doc(hidden)]
 pub use query::{StagesQuery, TakesQuery};
 pub(crate) use sequence::sequence_of;
+#[cfg(feature = "dynamic")]
+pub(crate) use sequence::{not_a_sequence, SequenceElements, SequenceSink};
 pub use sequence::{sequence, Each, ElementDeclaration, Sequence};

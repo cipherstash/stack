@@ -296,7 +296,7 @@ mod given_a_ciphertext_that_is_not_a_document {
             // The message names the type wanted, and none of the text.
             assert_eq!(
                 refused.to_string(),
-                "the ciphertext opened, but it does not hold a value of the type JSON document"
+                "the value is not of the type JSON document"
             );
         }
     }

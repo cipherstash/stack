@@ -4,6 +4,9 @@
 //! |---|---|
 //! | `ciphertext` | A ciphertext and its context, as data |
 //! | `index` | The indexes of a ciphertext |
+//! | `passthrough` | A value in the clear, as data |
+//! | `sequence` | A sequence, and the declaration of each element, as data |
+//! | `sinks` | The sinks of a sequence |
 //! | `given` | A `given` partition or bind, and the values of one call |
 //! | `path` | The paths, as a list of segments |
 //! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
@@ -14,27 +17,37 @@ mod ciphertext;
 mod given;
 mod index;
 mod maybe_labelled;
+mod passthrough;
 mod path;
 mod plaintext;
+mod sequence;
 mod serialize;
+mod sinks;
 mod typed;
 mod value;
 
 use std::fmt;
 
 use recipher_aead::decrypt::Either;
-use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
+use recipher_aead::frame::OwnedFrameSink;
+use recipher_aead::plaintext::Sink as _;
+use recipher_aead::{Decrypt, Encrypt, Node, OwnedFrame, Plaintext};
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{Error as _, IgnoredAny, IntoDeserializer as _, MapAccess, Unexpected, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::de::{Error as _, IgnoredAny, IntoDeserializer as _, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
 pub use ciphertext::DynamicCiphertext;
 pub use given::{DynamicGivenValues, GivenError};
 pub(crate) use index::DynamicIndex;
+pub use passthrough::DynamicPassthrough;
+use passthrough::PassthroughData;
 pub use path::PathError;
+use sequence::CheckCall;
+pub use sequence::DynamicSequence;
 pub use serialize::NotDynamic;
+use sinks::{DynamicSequenceSink, StagedSequence};
 pub use value::DynamicValue;
 #[doc(hidden)]
 pub use value::LabelForm;
@@ -43,13 +56,15 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
-use crate::encrypt::traits::{stage_any_shape, StageError};
+use crate::dynamic::serde::StrictMap;
+use crate::encrypt::operations::PassthroughSink;
+use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    passthrough, Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts,
-    Passthrough, PathLabelling,
+    Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
+    StatedPlaintext, Unstated, WalkError,
 };
 use crate::error::refusal;
-use crate::{KeysetCipher, Pending, StackCipherText};
+use crate::{Error, KeysetCipher, Pending, StackCipherText};
 
 /// A declaration that is read from data.
 ///
@@ -99,6 +114,8 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | [`expect`](crate::decrypt::DecryptCall::expect) on a component that is not a label does not compile. A typed decrypt call with no `expect` for a `given` label does not compile | The two are refused with a [`GivenError`] when the call runs, before any key request | The data says which components are labels |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
 /// | The walk stages the value for the one operation | The walk stages the value for the operation that the data says. The fold checks that the staged value is of that operation | The data says its operation only when the program runs |
+/// | A call gives a `given` value with `with_partition` or `with_bind`, on a declaration and on `sequence().each(..)` of one | `with_given` gives it on the data, a sequence in the data included. The values are checked once for a sequence, and again for each element | An empty sequence has no element to check them with |
+/// | The type that a passthrough with a stated plaintext decrypts into is checked when the program compiles | The value is checked when it is read back | The data decrypts into any type |
 /// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the type of an integer: its width of 8, 16, 32, 64 or 128 bits, and whether it has a sign. JSON has no integer types, so a JSON number is read as a `u64`, or as an `i64` when it is negative. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
 /// | A partition or a bind that is not a label takes a type of the caller's own | The data takes text, bytes, an integer, or a list of those. A declaration whose value has a part with no form as data, such as the unit context `()` in a tuple, is refused when it is written | A frame and JSON have no form for such a part |
 ///
@@ -118,6 +135,16 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// "passthrough"
 /// ```
 ///
+/// ```json
+/// { "passthrough": { "plaintext": { "kind": "uint64" } } }
+/// ```
+///
+/// ```json
+/// { "sequence": { "each": { "ciphertext": { "path": ["users", "tags"] } } } }
+/// ```
+///
+/// A ciphertext has these keys:
+///
 /// | Key | Needed | What it is |
 /// |---|---|---|
 /// | `path` | Yes | One or more segments. A segment is text that is not empty, with no control character, and with no whitespace at its start or end |
@@ -128,17 +155,27 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// [`DynamicCiphertext`] says more of the last two.
 ///
+/// A passthrough with no stated plaintext is the text `"passthrough"`. A
+/// passthrough that states one is a map, with the key `plaintext` that a
+/// ciphertext has. [`DynamicPassthrough`] says what the plaintext checks.
+///
+/// A sequence has the one key `each`, and it is needed. The value is the
+/// declaration of each element. It can be any form of this data, a sequence
+/// included. [`DynamicSequence`] says more.
+///
 /// The data has no order to get wrong. A value in the clear has no place
 /// for a context.
 ///
 /// The reader refuses these forms:
 ///
-/// - A list of the values, with no keys, in place of a map. A ciphertext,
-///   its plaintext, and the options of a match index are maps.
+/// - A list of the values, with no keys, in place of a map. A ciphertext, a
+///   passthrough with a plaintext, a sequence, a plaintext, and the options
+///   of a match index are maps.
 /// - A null under a key, such as `"partition": null`. Leave the key out
 ///   instead.
-/// - The map `{ "passthrough": null }`. A passthrough is the text
-///   `"passthrough"`.
+/// - The maps `{ "passthrough": null }` and `{ "passthrough": {} }`. A
+///   passthrough with no plaintext is the text `"passthrough"`.
+/// - A key that the form does not have.
 /// - The tokenizer `{ "standard": null }` of a match index. The standard
 ///   tokenizer is the text `"standard"`.
 ///
@@ -225,14 +262,15 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// );
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub enum DynamicDeclaration {
     /// The value is encrypted, under the context in the data.
     Ciphertext(#[non_sensitive] DynamicCiphertext),
-    /// The value is kept in the clear. It has no context. It states no
-    /// plaintext, so it takes a value of any kind.
-    Passthrough,
+    /// The value is kept in the clear. It has no context. It can state its
+    /// plaintext. Without one, it takes a value of any shape.
+    Passthrough(#[non_sensitive] DynamicPassthrough),
+    /// The value is a sequence. One declaration encrypts every element.
+    Sequence(#[non_sensitive] DynamicSequence),
 }
 
 impl PrivateTrait for DynamicDeclaration {}
@@ -242,14 +280,15 @@ impl DynamicDeclaration {
     ///
     /// # Errors
     ///
-    /// The refusal of `change`, and [`NotDynamic::Kind`] for a passthrough.
+    /// The refusal of `change`, and [`NotDynamic::Kind`] for a passthrough or
+    /// a sequence.
     fn map_ciphertext(
         self,
         change: impl FnOnce(DynamicCiphertext) -> Result<DynamicCiphertext, NotDynamic>,
     ) -> Result<Self, NotDynamic> {
         match self {
             Self::Ciphertext(data) => change(data).map(Self::Ciphertext),
-            Self::Passthrough => Err(NotDynamic::Kind),
+            Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
         }
     }
 
@@ -259,8 +298,8 @@ impl DynamicDeclaration {
     /// # Errors
     ///
     /// [`NotDynamic::Kind`] when the data takes no such index. A passthrough
-    /// takes none. The compiler checks the rules of the indexes on a static
-    /// declaration, so its ciphertext takes each one.
+    /// and a sequence take none. The compiler checks the rules of the
+    /// indexes on a static declaration, so its ciphertext takes each one.
     pub(crate) fn with_index(self, index: DynamicIndex) -> Result<Self, NotDynamic> {
         self.map_ciphertext(|data| data.with_index(index).map_err(|_| NotDynamic::Kind))
     }
@@ -289,17 +328,49 @@ impl DynamicDeclaration {
     pub(crate) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
         self.map_ciphertext(|data| data.with_given_bind(name, labelled))
     }
+
+    /// Checks the values of a call, in `outer`, with no value to encrypt or
+    /// decrypt. `check` is the check of a ciphertext for that call. A
+    /// sequence uses it, because a sequence can have no element.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of `check`, or a [`GivenError`] for a value that a
+    /// passthrough does not take.
+    fn check_call(&self, outer: &OuterContext, check: CheckCall) -> Result<(), Error> {
+        match self {
+            Self::Ciphertext(data) => check(data, outer),
+            Self::Passthrough(_) => given::with_no_component(outer.clone())
+                .map(drop)
+                .map_err(Error::from),
+            Self::Sequence(data) => data.check_call(outer, check),
+        }
+    }
 }
 
-/// The operations of a [`DynamicDeclaration`], as serde reads them.
-///
-/// serde reads an operation with no data from its name, and from a map of
-/// its name to a null. [`OperationVisitor`] refuses the map.
+/// An operation that is written as text, with no data.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OperationName {
+    Passthrough,
+}
+
+/// An operation that is a map of its name to its data, as serde reads it.
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum OperationData {
     Ciphertext(DynamicCiphertext),
-    Passthrough,
+    Passthrough(StrictMap<PassthroughData>),
+    Sequence(DynamicSequence),
+}
+
+/// An operation that is a map of its name to its data, as serde writes it.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum OperationRef<'a> {
+    Ciphertext(&'a DynamicCiphertext),
+    Passthrough(PassthroughData),
+    Sequence(&'a DynamicSequence),
 }
 
 /// Reads a declaration from the name of an operation, or from a map of the
@@ -310,33 +381,33 @@ impl<'de> Visitor<'de> for OperationVisitor {
     type Value = DynamicDeclaration;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("`\"passthrough\"`, or a map with the one key `ciphertext`")
+        formatter.write_str(
+            "`\"passthrough\"`, or a map with the one key `ciphertext`, `passthrough`, or `sequence`",
+        )
     }
 
     fn visit_str<E>(self, name: &str) -> Result<DynamicDeclaration, E>
     where
         E: serde::de::Error,
     {
-        match OperationData::deserialize(name.into_deserializer())? {
-            OperationData::Ciphertext(data) => Ok(DynamicDeclaration::Ciphertext(data)),
-            OperationData::Passthrough => Ok(DynamicDeclaration::Passthrough),
-        }
+        OperationName::deserialize(name.into_deserializer()).map(|OperationName::Passthrough| {
+            DynamicDeclaration::Passthrough(DynamicPassthrough::of(
+                StatedPlaintext::of::<Unstated>(),
+            ))
+        })
     }
 
     fn visit_map<A>(self, mut map: A) -> Result<DynamicDeclaration, A::Error>
     where
         A: MapAccess<'de>,
     {
-        let OperationData::Ciphertext(data) =
-            OperationData::deserialize(MapAccessDeserializer::new(&mut map))?
-        else {
-            return Err(A::Error::invalid_type(
-                Unexpected::Map,
-                &"the text `\"passthrough\"` alone",
-            ));
+        let declaration = match OperationData::deserialize(MapAccessDeserializer::new(&mut map))? {
+            OperationData::Ciphertext(data) => DynamicDeclaration::Ciphertext(data),
+            OperationData::Passthrough(data) => DynamicDeclaration::Passthrough(data.into()),
+            OperationData::Sequence(data) => DynamicDeclaration::Sequence(data),
         };
         match map.next_key::<IgnoredAny>()? {
-            None => Ok(DynamicDeclaration::Ciphertext(data)),
+            None => Ok(declaration),
             Some(_) => Err(A::Error::invalid_length(2, &self)),
         }
     }
@@ -351,6 +422,23 @@ impl<'de> Deserialize<'de> for DynamicDeclaration {
     }
 }
 
+impl Serialize for DynamicDeclaration {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let data = match self {
+            Self::Ciphertext(data) => OperationRef::Ciphertext(data),
+            Self::Passthrough(data) => match data.data() {
+                Some(data) => OperationRef::Passthrough(data),
+                None => return OperationName::Passthrough.serialize(serializer),
+            },
+            Self::Sequence(data) => OperationRef::Sequence(data),
+        };
+        data.serialize(serializer)
+    }
+}
+
 /// The data says which components the caller gives only when the code runs.
 /// So the lists of the given types are empty.
 impl Declaration for DynamicDeclaration {
@@ -360,7 +448,7 @@ impl Declaration for DynamicDeclaration {
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         match self {
             Self::Ciphertext(data) => data.to_dynamic(outer),
-            Self::Passthrough => passthrough().to_dynamic(outer),
+            Self::Passthrough(_) | Self::Sequence(_) => Ok(self),
         }
     }
 }
@@ -368,22 +456,26 @@ impl Declaration for DynamicDeclaration {
 /// The steps of the operation that the data says.
 ///
 /// The operation is known only when the program runs. So the staged value
-/// is the staged value of one operation or the other. The sink is the sink
-/// of the operation that the data says.
+/// is the staged value of one operation or another. The sink is the sink of
+/// the operation that the data says.
 impl EncryptFold for DynamicDeclaration {
     type StagedPlaintext = Either<
         <DynamicCiphertext as EncryptFold>::StagedPlaintext,
-        <Passthrough as EncryptFold>::StagedPlaintext,
+        Either<Either<OwnedFrame, OwnedFrame>, StagedSequence>,
     >;
     type Sink<'s> = Either<
         <DynamicCiphertext as EncryptFold>::Sink<'s>,
-        <Passthrough as EncryptFold>::Sink<'s>,
+        Either<
+            Either<OwnedFrameSink<WalkError>, PassthroughSink<OwnedFrame>>,
+            DynamicSequenceSink<'s>,
+        >,
     >;
 
     fn sink(&self) -> Self::Sink<'_> {
         match self {
             Self::Ciphertext(data) => Either::Left(data.sink()),
-            Self::Passthrough => Either::Right(EncryptFold::sink(&passthrough())),
+            Self::Passthrough(data) => Either::Right(Either::Left(data.sink())),
+            Self::Sequence(data) => Either::Right(Either::Right(data.sink())),
         }
     }
 
@@ -400,13 +492,15 @@ impl EncryptFold for DynamicDeclaration {
             (Self::Ciphertext(data), Either::Left(staged)) => {
                 data.fold_encrypt(staged, cipher, outer)
             }
-            (Self::Passthrough, Either::Right(staged)) => match given::with_no_component(outer) {
-                Ok(outer) => passthrough().fold_encrypt(staged, cipher, outer),
-                Err(refused) => Pending::failed(cipher, refused.into()),
-            },
+            (Self::Passthrough(data), Either::Right(Either::Left(staged))) => {
+                data.fold_encrypt(staged, cipher, outer)
+            }
+            (Self::Sequence(data), Either::Right(Either::Right(staged))) => {
+                data.fold_encrypt(staged, cipher, outer)
+            }
             // The sink of the same data stages the value, so the operation
             // of the data and of the staged value agree. A staged value of
-            // the other operation is a bug of this crate. It is refused as
+            // another operation is a bug of this crate. It is refused as
             // an internal error. Nothing is sealed.
             _ => Pending::failed(cipher, refusal::Error::Internal.into()),
         }
@@ -429,10 +523,8 @@ impl DecryptFold for DynamicDeclaration {
     {
         match self {
             Self::Ciphertext(data) => data.fold_decrypt(encrypted, cipher, outer),
-            Self::Passthrough => match given::with_no_component(outer) {
-                Ok(outer) => passthrough().fold_decrypt(encrypted, cipher, outer),
-                Err(refused) => Pending::failed(cipher, refused.into()),
-            },
+            Self::Passthrough(data) => data.fold_decrypt(encrypted, cipher, outer),
+            Self::Sequence(data) => data.fold_decrypt(encrypted, cipher, outer),
         }
     }
 }
@@ -442,7 +534,8 @@ impl DecryptFold for DynamicDeclaration {
 impl<Segment> PathLabelling<Segment> for DynamicDeclaration {}
 
 /// A ciphertext as data always has a path, and a passthrough needs no
-/// context. So the data can encrypt.
+/// context. The declaration of an element is such data too. So the data can
+/// encrypt.
 impl EncryptionDeclaration for DynamicDeclaration {}
 
 /// The data can be the declaration of each element of a sequence.
@@ -454,13 +547,21 @@ impl DecryptionDeclaration for DynamicDeclaration {}
 /// The data names its operation only when the code runs, so the data
 /// takes a value of any shape. The operation checks the value when the
 /// code runs. A ciphertext in the data takes a scalar or a null, and
-/// refuses any other shape. A passthrough in the data takes every shape.
+/// refuses any other shape. A passthrough in the data takes every shape,
+/// or the scalar that it states. A sequence in the data takes a sequence.
+///
+/// The refusal of an element names it as its row, as the refusal of a
+/// static sequence does.
 impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,
 {
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
-        stage_any_shape(self, value)
+        let walked = value.visit(self.sink().checked());
+        walked.map_err(match self {
+            Self::Sequence(_) => StageError::of_batch,
+            Self::Ciphertext(_) | Self::Passthrough(_) => StageError::of,
+        })
     }
 }
 

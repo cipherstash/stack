@@ -187,9 +187,15 @@ impl StatedPlaintext {
         match self.takes_opened(&opened) {
             true => Ok(opened),
             false => Err(Error::OpenedType {
-                expected: self.kind.map_or("a scalar or a null", ValueKind::name),
+                expected: self.name(),
             }),
         }
+    }
+
+    /// What a value of this plaintext is, for the text of a refusal.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn name(self) -> &'static str {
+        self.kind.map_or("a scalar or a null", ValueKind::name)
     }
 
     /// Whether `opened` is one leaf of a value that this plaintext takes.
