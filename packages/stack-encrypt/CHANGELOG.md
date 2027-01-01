@@ -55,7 +55,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The limits: `encrypt_with` does not check that the stored type states
     the declaration, so a stored struct encrypted under another path is
     refused by `decrypt_stored`. A field alone has no form for the dynamic
-    interface. A query encrypts into a `StackCipherText`.
+    interface.
+- **A query encrypts into a query struct.** A query struct is the operand
+  of a query, such as the value that SQL compares a column with. It stores
+  a path and the terms of the query, with no sealed value and no label.
+  - `keyset.encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), email)`
+    encrypts the query of a field into its query struct. The `let` names
+    no type. The stored type of the field names the query struct, through
+    the new marker trait `output::stored::Satisfies<OP, OPERAND>`: the
+    line `impl Satisfies<op::Eq, EmailQuery> for Email {}`.
+  - `output::stored::DeclaredQuery<FIELD, OP>` gives the declaration of
+    the query struct from the declaration of the field.
+    `output::stored::IntoDeclaration` takes the stored type as a
+    parameter: `IntoDeclaration<STORED>`. A declaration with a typed
+    output and a field reference implement it for any stored type. The
+    query of a field implements it for the query struct of its stored
+    type. `decrypt_with` takes a first argument whose output has a sealed
+    value only.
+  - `FieldReference` has a second type parameter, the stored type of the
+    field. `FieldReference::query` returns an
+    `output::stored::FieldQueryNew`. Its `encrypt(value, &keyset)` is the
+    tree route of the query, as before.
+  - `IndexQuery` has a typed output. `.typed()` on its call gives an
+    `output::EncryptedQuery`: the path of the query, with its one term. The
+    term of a pair of bounds, such as the query of `op::Between`, is a
+    `RangeQuery` of two terms.
+  - recipher-aead has the output of a query: `EncryptedQuery`, and the leaf
+    type `NoCiphertext` with no value. A query struct implements
+    `Transcode<NoCiphertext, EncryptedQuery<..>>`.
 - **The derive writes a stored record.** A struct with
   `#[stash(record = User, path = "users")]` stores the encrypted form of
   one plaintext struct, field by field. The type of each encrypted field

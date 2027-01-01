@@ -17,17 +17,39 @@ help: the trait `Queries<Op>` is implemented for `OnlyField<RECORD, FIELD>`
    | |     FIELD: Queries<Op>,
    | |     RECORD::Query: Declaration<GivenPartitions = RECORD::GivenPartitions, GivenBinds = ()>,
    | |___________________________________________________________________________________________^
+note: required by a bound in `stack_encrypt::output::stored::FieldReference::<DECLARATION, STORED>::query`
+  --> src/output/stored/field_reference.rs
+   |
+   |     pub fn query<Op>(self) -> FieldQueryNew<DECLARATION, STORED, Op>
+   |            ----- required by a bound in this associated function
+...
+   |         DECLARATION: Queries<Op>,
+   |                      ^^^^^^^^^^^ required by this bound in `FieldReference::<DECLARATION, STORED>::query`
 
-error[E0599]: the method `query` exists for struct `stack_encrypt::output::stored::FieldReference<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u32>, Labelled<stack_encrypt::context::PathSegment>>>, Age>`, but its trait bounds were not satisfied
+error[E0277]: `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u32>, Labelled<stack_encrypt::context::PathSegment>>>` has no index that answers `stack_encrypt::op::Eq`
   --> tests/ui/only_query_with_no_index.rs:16:37
    |
 16 |     let _query = EncryptedUser::AGE.query::<op::Eq>();
-   |                                     ^^^^^ method cannot be called due to unsatisfied trait bounds
+   |                                     ^^^^^ this declaration has no `query::<stack_encrypt::op::Eq>()`
    |
-  ::: src/encrypt/record/only_field.rs
+   = help: the trait `Queries<stack_encrypt::op::Eq>` is not implemented for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u32>, Labelled<stack_encrypt::context::PathSegment>>>`
+   = note: an index goes on a ciphertext, with `ciphertext().index(..)`: the equality index, `equality()`, answers `op::Eq`. An order index, `ore()`, `ope()`, or `ore_block()`, answers `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Between`, and `op::Eq` when its type is not text. The match index, `matching()`, answers `op::Matches`
+   = note: a value in the clear, a JSON document, and a record take no index. A JSON tree, `json_tree()`, still has queries: it answers `op::Contains`, `op::ContainedBy`, and `op::AtPath` of `op::Eq` or of an ordering
+help: the trait `Queries<Op>` is implemented for `OnlyField<RECORD, FIELD>`
+  --> src/encrypt/record/only_field.rs
    |
-   | pub struct OnlyField<RECORD, FIELD>(
-   | ----------------------------------- doesn't satisfy `_: Queries<_>`
+   | / impl<Op, RECORD, FIELD> Queries<Op> for OnlyField<RECORD, FIELD>
+   | | where
+   | |     Op: Operator,
+   | |     RECORD: RecordBase + Declaration,
+   | |     FIELD: Queries<Op>,
+   | |     RECORD::Query: Declaration<GivenPartitions = RECORD::GivenPartitions, GivenBinds = ()>,
+   | |___________________________________________________________________________________________^
+note: required by a bound in `stack_encrypt::output::stored::FieldReference::<DECLARATION, STORED>::query`
+  --> src/output/stored/field_reference.rs
    |
-   = note: the following trait bounds were not satisfied:
-           `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<u32>, Labelled<stack_encrypt::context::PathSegment>>>: Queries<_>`
+   |     pub fn query<Op>(self) -> FieldQueryNew<DECLARATION, STORED, Op>
+   |            ----- required by a bound in this associated function
+...
+   |         DECLARATION: Queries<Op>,
+   |                      ^^^^^^^^^^^ required by this bound in `FieldReference::<DECLARATION, STORED>::query`

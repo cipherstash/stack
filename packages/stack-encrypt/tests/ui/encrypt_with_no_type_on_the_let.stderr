@@ -30,8 +30,8 @@ note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetC
    |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
    |            ------------ required by a bound in this associated function
 ...
-   |         STORED: Transcode<SealedValue, TypedOutputOf<INTO::Declaration>>,
-   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+   |         STORED: Transcode<INTO::Leaf, TypedOutputOf<INTO::Declaration>>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0284]: type annotations needed

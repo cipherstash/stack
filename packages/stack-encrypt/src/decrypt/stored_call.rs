@@ -19,7 +19,7 @@ use crate::output::stored::{
     IntoOutputErrorOf, StoredDeclarationOf, StoredExpectedOf, TypedOutputOf,
 };
 use crate::output::IntoOutput;
-use crate::{KeysetCipher, Pending, StackCipher};
+use crate::{KeysetCipher, Pending, SealedValue, StackCipher};
 
 /// The call that `decrypt_stored` returns for `STORED`: under the
 /// declaration that `STORED` states, with nothing from the caller yet.
@@ -253,7 +253,7 @@ impl<K> StackCipher<K> {
         (),
     >
     where
-        INTO: IntoDeclaration,
+        INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
         IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
@@ -307,7 +307,7 @@ impl<'k, K> KeysetCipher<'k, K> {
         (),
     >
     where
-        INTO: IntoDeclaration,
+        INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
         IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
