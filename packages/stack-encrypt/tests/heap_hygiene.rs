@@ -1338,7 +1338,10 @@ fn a_declaration_with_a_match_index_of_long_tokens_leaves_no_plaintext_on_the_he
 /// is `TOKEN_MARK`. The word is shorter than one gram, so it is a short
 /// word. `TOKEN_MARK` has no separator, so no tokenizer splits it.
 /// `TOKEN_MARK` is in lower case, so folding the case does not change it.
-fn long_tokens() -> stack_encrypt::index::MatchIndex {
+fn long_tokens() -> stack_encrypt::index::MatchIndex<
+    stack_encrypt::index::WithTokenizer,
+    stack_encrypt::index::WithFilter,
+> {
     use stack_encrypt::encrypt::short_words;
     downcased()
         .with_tokenizer(stack_encrypt::index::Tokenizer::Ngram { length: 12 })
@@ -1354,7 +1357,10 @@ fn match_text() -> String {
 /// The match index that folds the case before it tokenizes. The cases of
 /// the match index use it, so the watch covers the code that folds the
 /// case.
-fn downcased() -> stack_encrypt::index::MatchIndex {
+fn downcased() -> stack_encrypt::index::MatchIndex<
+    stack_encrypt::index::DefaultTokenizer,
+    stack_encrypt::index::WithFilter,
+> {
     use stack_encrypt::encrypt::{downcase, matching};
     matching().with_filter(downcase())
 }
@@ -1362,9 +1368,9 @@ fn downcased() -> stack_encrypt::index::MatchIndex {
 /// Watch each call of a declaration with the match index `index`. The
 /// calls encrypt a value and a record, make a query with and without its
 /// tokens, and decrypt the value.
-fn match_index_leaves_no_plaintext_on_the_heap(
+fn match_index_leaves_no_plaintext_on_the_heap<TOKENIZER, FILTER, BLOOM, EXPECTED>(
     what: &str,
-    index: stack_encrypt::index::MatchIndex,
+    index: stack_encrypt::index::MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>,
 ) {
     use stack_encrypt::decrypt::DecryptionDeclaration as _;
     use stack_encrypt::encrypt::{

@@ -1,0 +1,43 @@
+error[E0277]: the match index has a tokenizer already
+  --> tests/ui/match_index_sets_a_tokenizer_once.rs:10:10
+   |
+10 |         .with_tokenizer(Tokenizer::Ngram { length: 4 });
+   |          ^^^^^^^^^^^^^^ a second tokenizer
+   |
+   = help: the trait `TakesATokenizer` is not implemented for `WithTokenizer`
+   = note: a match index has one tokenizer: call `with_tokenizer` once
+help: the trait `TakesATokenizer` is implemented for `DefaultTokenizer`
+  --> src/index/matching/state.rs
+   |
+   | impl TakesATokenizer for DefaultTokenizer {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_tokenizer`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn with_tokenizer(
+   |            -------------- required by a bound in this associated function
+...
+   |         TOKENIZER: TakesATokenizer,
+   |                    ^^^^^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_tokenizer`
+
+error[E0277]: the match index has a tokenizer already
+  --> tests/ui/match_index_sets_a_tokenizer_once.rs:16:10
+   |
+16 |         .with_tokenizer(Tokenizer::Standard);
+   |          ^^^^^^^^^^^^^^ a second tokenizer
+   |
+   = help: the trait `TakesATokenizer` is not implemented for `WithTokenizer`
+   = note: a match index has one tokenizer: call `with_tokenizer` once
+help: the trait `TakesATokenizer` is implemented for `DefaultTokenizer`
+  --> src/index/matching/state.rs
+   |
+   | impl TakesATokenizer for DefaultTokenizer {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_tokenizer`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn with_tokenizer(
+   |            -------------- required by a bound in this associated function
+...
+   |         TOKENIZER: TakesATokenizer,
+   |                    ^^^^^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_tokenizer`

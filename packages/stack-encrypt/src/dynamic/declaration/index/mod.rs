@@ -23,7 +23,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub(super) use staged::{IndexSinks, StagedIndexes};
 
 use crate::encrypt::adapters::IndexStatedPlaintext as _;
-use crate::encrypt::{matching, MatchIndex, StatedPlaintext};
+use crate::encrypt::{
+    matching, MatchIndex, StatedPlaintext, WithBloomFilter, WithExpectedTokens, WithFilter,
+    WithTokenizer,
+};
 use crate::op::{operators_answered_by, Op};
 use crate::target::{Equality, IndexSpec, Ope, Ore, OreBlock};
 
@@ -52,8 +55,10 @@ const ORE_BLOCK: &str = "ore_block";
 pub enum DynamicIndex {
     /// The index of [`equality()`](crate::encrypt::equality()).
     Equality,
-    /// The index of [`matching()`](crate::encrypt::matching()).
-    Matching(MatchIndex),
+    /// The index of [`matching()`](crate::encrypt::matching()), with its
+    /// options. The index is in the one state in which every option is
+    /// set, whatever its options: the data names them when the code runs.
+    Matching(MatchIndex<WithTokenizer, WithFilter, WithBloomFilter, WithExpectedTokens>),
     /// The index of [`ore()`](crate::encrypt::ore()), over a kind.
     Ore(ValueKind),
     /// The index of [`ope()`](crate::encrypt::ope()), over a kind.
@@ -106,7 +111,7 @@ impl DynamicIndex {
     fn plaintext_with(&self, stated: StatedPlaintext) -> Option<StatedPlaintext> {
         match self {
             Self::Equality => Equality::plaintext_with(stated),
-            Self::Matching(_) => MatchIndex::plaintext_with(stated),
+            Self::Matching(_) => <MatchIndex>::plaintext_with(stated),
             Self::Ore(kind) => order::plaintext_with::<Ore>(*kind, stated),
             Self::Ope(kind) => order::plaintext_with::<Ope>(*kind, stated),
             Self::OreBlock(kind) => order::plaintext_with::<OreBlock>(*kind, stated),
@@ -167,7 +172,7 @@ impl<'de> Visitor<'de> for NameOrMap {
     {
         match name {
             EQUALITY => Ok(DynamicIndex::Equality),
-            MATCHING => Ok(DynamicIndex::Matching(matching())),
+            MATCHING => Ok(DynamicIndex::Matching(matching().into_fixed())),
             ORE | OPE | ORE_BLOCK => Err(E::custom(IndexError::NoKind(name.to_owned()))),
             _ => Err(E::custom(IndexError::NotAnIndex(name.to_owned()))),
         }

@@ -45,7 +45,7 @@ use stack_encrypt::context::label;
 use stack_encrypt::decrypt::{DecryptionDeclaration, Decrypts};
 use stack_encrypt::encrypt::{
     ciphertext, downcase, equality, matching, ope, ore, ore_block, sequence, short_words,
-    Declaration as _, EncryptionDeclaration, Encrypts, MatchIndex,
+    Declaration as _, DefaultTokenizer, EncryptionDeclaration, Encrypts, MatchIndex, WithFilter,
 };
 use stack_encrypt::index::{
     DefaultMatch, EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OpeTerm, OreBlockTerm,
@@ -127,7 +127,7 @@ fn with_the_label_of(declared: StackCipherText, ciphertext: StackCipherText) -> 
 
 /// The match index with the options of the older default, `DefaultMatch`:
 /// 3-grams and the `downcase` filter.
-fn default_matching() -> MatchIndex {
+fn default_matching() -> MatchIndex<DefaultTokenizer, WithFilter> {
     matching().with_filter(downcase())
 }
 
@@ -673,7 +673,11 @@ mod given_match_terms {
 
     /// The match terms of `text` under the column `users`, `email`: the
     /// older target's, then those of a declaration with `index`.
-    async fn both<O: MatchConfig>(index: MatchIndex, text: &'static str) -> (Vec<u8>, Vec<u8>) {
+    /// The index is in any state of its options.
+    async fn both<O: MatchConfig>(
+        index: MatchIndex<impl Sized, impl Sized, impl Sized, impl Sized>,
+        text: &'static str,
+    ) -> (Vec<u8>, Vec<u8>) {
         let (cipher, _) = recording_cipher().await;
         let keyset = cipher.default_keyset();
         let older: MatchTerms<O> = text

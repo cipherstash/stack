@@ -15,7 +15,7 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              Each<D>
              Indexed<A, I>
              JsonTree
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
              OrderIndex<S, T>
            and $N others
@@ -51,7 +51,7 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>` canno
              Each<D>
              Indexed<A, I>
              JsonTree
-             MatchIndex
+             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
              OrderIndex<S, T>
            and $N others
@@ -116,8 +116,9 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
 help: the following other types implement trait `IndexDeclaration`
   --> src/index/matching/encrypt.rs
    |
-   |   impl IndexDeclaration for MatchIndex {
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex`
+   | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexDeclaration
+   | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+   | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>`
 ...
    | / impl<C> IndexDeclaration for MatchIndexUnder<C>
    | | where
@@ -158,9 +159,9 @@ error[E0277]: the index `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::
    = note: the match index takes a plaintext of `String` or `Option<String>`
    = note: the equality index takes a plaintext of any kind
    = help: the following other types implement trait `IndexPlaintext<PLAINTEXT>`:
-             `MatchIndex` implements `IndexPlaintext<Option<std::string::String>>`
-             `MatchIndex` implements `IndexPlaintext<Unstated>`
-             `MatchIndex` implements `IndexPlaintext<std::string::String>`
+             `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<Option<std::string::String>>`
+             `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<Unstated>`
+             `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<std::string::String>`
              `MatchIndexUnder<C>` implements `IndexPlaintext<Option<std::string::String>>`
              `MatchIndexUnder<C>` implements `IndexPlaintext<Unstated>`
              `MatchIndexUnder<C>` implements `IndexPlaintext<std::string::String>`

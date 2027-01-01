@@ -1,20 +1,23 @@
-//! A [`MatchIndex`] as data: [`MatchingData`].
+//! A [`MatchIndex`] as data: [`MatchingData`]. An index of any state is
+//! written. An index is read in the one state in which every option is
+//! set, [`FixedMatchIndex`]: the data names its options when the code
+//! runs.
 
 use std::fmt;
 use std::marker::PhantomData;
 
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{matching, MatchIndex, TokenFilter};
+use super::{matching, FixedMatchIndex, MatchIndex, Options, TokenFilter};
 use crate::dynamic::TokenizerWire;
 
 /// The options as they are written. A key is missing, or it has a value: a
 /// null is refused.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub(super) struct MatchingData {
+struct MatchingData {
     #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     tokenizer: Option<TokenizerWire>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -85,15 +88,31 @@ where
     deserializer.deserialize_map(MapOnly(PhantomData))
 }
 
-/// Reads the options from a map, and calls the method of each key.
-impl<'de> Deserialize<'de> for MatchIndex {
+/// Reads the options from a map, and sets the option of each key.
+impl<'de> Deserialize<'de> for FixedMatchIndex {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
-        read_map::<D, MatchingData>(deserializer)?
+        let options = read_map::<D, MatchingData>(deserializer)?
             .try_into()
-            .map_err(D::Error::custom)
+            .map_err(D::Error::custom)?;
+        Ok(MatchIndex {
+            options,
+            state: PhantomData,
+        })
+    }
+}
+
+/// Writes each option that is not the default of [`matching()`].
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> Serialize
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        MatchingData::from(self.options.clone()).serialize(serializer)
     }
 }
 
@@ -108,41 +127,43 @@ pub(super) enum MatchingError {
     NgramLength,
 }
 
-/// Each key calls its method.
-impl TryFrom<MatchingData> for MatchIndex {
+/// Each key sets the option that its method sets. A missing key is the
+/// default of [`matching()`].
+impl TryFrom<MatchingData> for Options {
     type Error = MatchingError;
 
     fn try_from(data: MatchingData) -> Result<Self, MatchingError> {
-        let index = match data.tokenizer {
-            Some(tokenizer) => {
-                matching().with_tokenizer(tokenizer.tokenizer().ok_or(MatchingError::NgramLength)?)
-            }
-            None => matching(),
+        let default = matching().options;
+        let tokenizer = match data.tokenizer {
+            Some(tokenizer) => tokenizer.tokenizer().ok_or(MatchingError::NgramLength)?,
+            None => default.tokenizer,
         };
-        let index = data.filters.into_iter().try_fold(index, |index, name| {
+        let (k, m) = match data.bloom_filter {
+            Some(BloomFilterData { k, m }) => (k, m),
+            None => (default.k, default.m),
+        };
+        let options = Self {
+            tokenizer,
+            k,
+            m,
+            expected_tokens: data.expected_tokens,
+            ..default
+        };
+        data.filters.into_iter().try_fold(options, |options, name| {
             TokenFilter::named(&name)
-                .map(|filter| index.with_filter(filter))
+                .map(|filter| options.with_filter(filter))
                 .ok_or(MatchingError::NotAFilter(name))
-        })?;
-        let index = match data.bloom_filter {
-            Some(BloomFilterData { k, m }) => index.with_bloom_filter(k, m),
-            None => index,
-        };
-        Ok(match data.expected_tokens {
-            Some(tokens) => index.with_expected_tokens(tokens),
-            None => index,
         })
     }
 }
 
 /// Each option that is not the default of [`matching()`].
-impl From<MatchIndex> for MatchingData {
-    fn from(index: MatchIndex) -> Self {
-        let options = index.options();
-        let default = matching().options();
+impl From<Options> for MatchingData {
+    fn from(options: Options) -> Self {
+        let default = matching().options;
         Self {
             tokenizer: (options.tokenizer != default.tokenizer).then(|| options.tokenizer.into()),
-            filters: index
+            filters: options
                 .filters
                 .iter()
                 .map(|filter| filter.name().to_owned())
@@ -153,7 +174,7 @@ impl From<MatchIndex> for MatchingData {
                     m: options.m,
                 },
             ),
-            expected_tokens: index.expected_tokens,
+            expected_tokens: options.expected_tokens,
         }
     }
 }
@@ -166,7 +187,7 @@ mod tests {
     use super::*;
     use crate::index::matching::{downcase, short_words, Tokenizer};
 
-    fn read(data: serde_json::Value) -> Result<MatchIndex, String> {
+    fn read(data: serde_json::Value) -> Result<FixedMatchIndex, String> {
         serde_json::from_value(data).map_err(|refused| refused.to_string())
     }
 
@@ -190,7 +211,7 @@ mod tests {
 
             assert_eq!(
                 read(data.clone()),
-                Ok(index.clone()),
+                Ok(index.clone().into_fixed()),
                 "each key should call its method"
             );
             assert_eq!(
@@ -204,7 +225,7 @@ mod tests {
         fn read_the_standard_tokenizer_by_its_name() {
             assert_eq!(
                 read(json!({ "tokenizer": "standard" })),
-                Ok(matching().with_tokenizer(Tokenizer::Standard)),
+                Ok(matching().with_tokenizer(Tokenizer::Standard).into_fixed()),
                 "`standard` should be the standard tokenizer"
             );
         }
@@ -214,7 +235,7 @@ mod tests {
             let index = read(json!({})).expect("the data is read");
 
             assert!(
-                index == matching() && index.filters.is_empty(),
+                index == matching() && index.options.filters.is_empty(),
                 "no key should be `matching()`, got: {index:?}"
             );
         }
@@ -319,7 +340,7 @@ mod tests {
                 json!({ "expected_tokens": null }),
             ] {
                 let frame = recipher_frame::serde::to_vec(&data).expect("the data has a frame");
-                let read = recipher_frame::serde::from_slice::<MatchIndex>(frame.risky_ref());
+                let read = recipher_frame::serde::from_slice::<FixedMatchIndex>(frame.risky_ref());
 
                 assert!(read.is_err(), "{data} should be refused, got: {read:?}");
             }

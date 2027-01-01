@@ -176,7 +176,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
-             stack_encrypt::encrypt::Path<MatchIndex, P>
+             stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>
@@ -212,7 +212,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
              stack_encrypt::encrypt::Path<JsonTree, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
-             stack_encrypt::encrypt::Path<MatchIndex, P>
+             stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>
              stack_encrypt::encrypt::Path<OrderIndex<S, T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::Equality, P>

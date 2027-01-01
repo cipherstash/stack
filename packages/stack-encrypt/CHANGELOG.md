@@ -576,8 +576,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `encrypt::matching()` returns the match index, a `MatchIndex`:
     3-grams of the text, with no token filter. Its methods set the
     other options: `with_tokenizer`, `with_filter`, `with_bloom_filter`,
-    and `with_expected_tokens`. Each one takes the index and returns it.
+    and `with_expected_tokens`. Each one takes the index and returns an
+    index whose type has the state of that option. So the options are
+    written in one chain. A result does not go back in a variable of the
+    first type.
     The token filters are `downcase()` and `short_words()`.
+  - Each method is called once, in any order. A second call of
+    `with_tokenizer`, `with_bloom_filter`, or `with_expected_tokens` does
+    not compile, and the message names the option. The method
+    `with_filter` is called once for each filter.
+  - The type `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` has the
+    state of each option. Each state is a type at `stack_encrypt::encrypt`
+    and at `stack_encrypt::index`:
+    - the tokenizer: `DefaultTokenizer`, then `WithTokenizer`;
+    - the token filters: `NoFilter`, then `WithFilter`;
+    - the Bloom filter: `DefaultBloomFilter`, then `WithBloomFilter`;
+    - the prior: `NoExpectedTokens`, then `WithExpectedTokens`.
+  - `MatchIndex` with no parameter is the index of `matching()`. The terms
+    of every state are `MatchTerms<MatchIndex>`.
   - With no token filter, a query finds text only in the same case. So
     these options are not `MatchOptions::default()`. That default folds
     the case: `matching().with_filter(downcase())` has its options.
@@ -1102,9 +1118,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `"matching"` alone is `matching()`, with no token filter. The options
     have the names of the methods:
     `{ "matching": { "tokenizer": { "ngram": 4 }, "filters": ["downcase", "short_words"], "bloom_filter": { "k": 6, "m": 2048 }, "expected_tokens": 20 } }`.
-  - `MatchIndex` implements `Serialize` and `Deserialize` with those keys,
-    with the `dynamic` feature. It implements `PartialEq` and `Eq` without
-    that feature too. The order of the token filters does not count.
+  - `MatchIndex` implements `Serialize` with those keys in every state,
+    with the `dynamic` feature. `MatchIndex` implements `Deserialize` only
+    in the state in which every option is set:
+    `MatchIndex<WithTokenizer, WithFilter, WithBloomFilter, WithExpectedTokens>`.
+    `MatchIndex` implements `PartialEq` and `Eq` without that feature too.
+    Two indexes in any states are equal when they have the same options
+    and the same prior. The order of the token filters does not count.
   - Each term is the term of the static declaration with that index. A
     typed output has a `dynamic::DynamicTerm` for each index, in the order
     of the data. A null has no order term and no match terms, so the list
@@ -1157,7 +1177,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   match term could not name the options that cut it.
   - `MatchIndex::under::<C>()` returns an `encrypt::MatchIndexUnder<C>`.
     It takes every option from `C::options()`, and the prior from
-    `C::expected_tokens()`. Options chained before it are not kept.
+    `C::expected_tokens()`. The method is called on `matching()` alone.
+    After another method, the call does not compile.
   - `MatchIndexUnder<C>` has no method that changes an option. Its terms
     are `MatchTerms<C>`. They equal the terms of `matching()` with the same
     options chained, and the terms of the older match index under `C`.

@@ -11,8 +11,8 @@ use crate::context::OuterContext;
 use crate::dynamic::DynamicTerm;
 use crate::encrypt::adapters::IndexDeclaration as _;
 use crate::encrypt::operations::{not_a_scalar, EqualityStaged};
-use crate::encrypt::{EncryptFold as _, MatchIndex, WalkError};
-use crate::index::matching::MatchStaged;
+use crate::encrypt::{EncryptFold as _, WalkError};
+use crate::index::matching::{FixedMatchIndex, MatchStaged};
 use crate::target::{Equality, Ope, Ore, OreBlock};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
@@ -157,7 +157,7 @@ impl StagedIndexes {
 enum StagedIndex {
     Equality(EqualityStaged),
     Matching {
-        index: MatchIndex,
+        index: FixedMatchIndex,
         nullable: bool,
         staged: MatchStaged,
     },

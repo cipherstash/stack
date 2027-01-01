@@ -26,8 +26,9 @@ use stack_encrypt::context::{given, label, PathSegment, TenantId, UniqueId};
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
     ciphertext, downcase, equality, matching, ore, record, sequence, short_words, Ciphertext,
-    Declaration as _, EncryptionDeclaration, Encrypts, Indexed, MatchIndex, Path,
-    RecordDeclaration as _,
+    Declaration as _, DefaultTokenizer, EncryptionDeclaration, Encrypts, Indexed, MatchIndex,
+    NoFilter as NoTokenFilter, Path, RecordDeclaration as _, WithBloomFilter, WithFilter,
+    WithTokenizer,
 };
 use stack_encrypt::error::refusal::{self, Reason, Step};
 use stack_encrypt::index::{
@@ -75,7 +76,7 @@ impl MatchConfig for ShortWords {
 }
 
 /// The match index under the options of [`ShortWords`].
-fn short_words_downcased() -> MatchIndex {
+fn short_words_downcased() -> MatchIndex<DefaultTokenizer, WithFilter> {
     matching()
         .with_filter(downcase())
         .with_filter(short_words())
@@ -113,7 +114,7 @@ impl MatchConfig for Words {
 }
 
 /// The match index under the options of [`Words`].
-fn words() -> MatchIndex {
+fn words() -> MatchIndex<WithTokenizer, NoTokenFilter, WithBloomFilter> {
     matching()
         .with_tokenizer(Tokenizer::Standard)
         .with_bloom_filter(6, 1024)
@@ -191,13 +192,13 @@ impl MatchConfig for BadSize {
 }
 
 /// The match index under the options of [`BadSize`].
-fn bad_size() -> MatchIndex {
+fn bad_size() -> MatchIndex<DefaultTokenizer, NoTokenFilter, WithBloomFilter> {
     matching().with_bloom_filter(3, 100)
 }
 
 /// The match index that folds the case: the options of the older default,
 /// [`DefaultMatch`].
-fn downcased() -> MatchIndex {
+fn downcased() -> MatchIndex<DefaultTokenizer, WithFilter> {
     matching().with_filter(downcase())
 }
 
@@ -1210,10 +1211,11 @@ mod given_the_older_derivation {
     }
 
     /// The terms that a declaration with `index` stores for `text` under
-    /// the paths `users`, `name`, read under the options of `O`.
+    /// the paths `users`, `name`, read under the options of `O`. The index
+    /// is in any state of its options.
     async fn declared<O: MatchConfig>(
         keyset: &KeysetCipher<'_, FakeDataKeySource>,
-        index: MatchIndex,
+        index: MatchIndex<impl Sized, impl Sized, impl Sized, impl Sized>,
         text: &str,
     ) -> MatchTerms<O> {
         let encrypted = stored(
@@ -1230,7 +1232,9 @@ mod given_the_older_derivation {
 
     /// Assert that `index` stores the terms that the older index stores
     /// under the options of `O`, for each text of [`TEXTS`].
-    async fn assert_older_terms<O: MatchConfig>(index: MatchIndex) {
+    async fn assert_older_terms<O: MatchConfig>(
+        index: MatchIndex<impl Sized, impl Sized, impl Sized, impl Sized>,
+    ) {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
 
@@ -1323,7 +1327,9 @@ mod given_the_older_derivation {
     /// on the tree route and on the typed route. They are the older terms
     /// under `O`. They are the terms of `chained` too: the index with the
     /// options of `O` set by its methods.
-    async fn assert_terms_under<O: MatchConfig>(chained: MatchIndex) {
+    async fn assert_terms_under<O: MatchConfig>(
+        chained: MatchIndex<impl Sized, impl Sized, impl Sized, impl Sized>,
+    ) {
         type Typed<O> = stack_encrypt::output::Encrypted<String, HList![MatchTerms<O>]>;
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
@@ -1399,28 +1405,34 @@ mod given_the_older_derivation {
         assert_terms_under::<Prior>(matching().with_expected_tokens(20)).await;
     }
 
-    /// The options of the type replace the options set before `under`.
+    /// Whatever its options, an index set by its methods derives the terms
+    /// of `matching()`, `MatchTerms<MatchIndex>`, on the typed route. The
+    /// bytes of the terms are the older terms under the same options.
     #[tokio::test]
-    async fn derives_the_terms_of_the_type_and_not_of_the_options_before_it() {
+    async fn derives_the_terms_of_matching_whatever_the_options() {
+        type Typed = stack_encrypt::output::Encrypted<String, HList![MatchTerms<MatchIndex>]>;
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let terms: MatchTerms<NoFilter> = match_terms(
-            &stored(
-                &keyset,
-                ciphertext()
-                    .index(short_words_downcased().under::<NoFilter>())
-                    .path(segment!("users"))
-                    .path(segment!("name")),
-                "Mike Ng",
+        let typed: Typed = ciphertext()
+            .of::<String>()
+            .index(
+                matching()
+                    .with_expected_tokens(20)
+                    .with_bloom_filter(6, 1024)
+                    .with_tokenizer(Tokenizer::Standard),
             )
-            .await,
-        );
+            .path(segment!("users"))
+            .path(segment!("name"))
+            .encrypt("Ada Lovelace", &keyset)
+            .typed()
+            .await
+            .expect("the typed route should derive the terms");
 
         assert_eq!(
-            terms,
-            older::<NoFilter>(&keyset, "Mike Ng").await,
-            "the terms should be those of the options of the type"
+            typed.term::<MatchTerms<MatchIndex>, _>().to_bytes(),
+            older::<Words>(&keyset, "Ada Lovelace").await.to_bytes(),
+            "the terms should be the older terms under the same options"
         );
     }
 
@@ -1478,11 +1490,14 @@ mod given_a_query_of_matches {
         name: Encrypted<MatchTerms<ShortWords>>,
     }
 
-    /// A declaration of the name under the paths `users`, `name`.
-    type Name = Path<Path<Indexed<Ciphertext, MatchIndex>, PathSegment>, PathSegment>;
+    /// A declaration of the name under the paths `users`, `name`, with the
+    /// match index `INDEX`.
+    type Name<INDEX> = Path<Path<Indexed<Ciphertext, INDEX>, PathSegment>, PathSegment>;
 
     /// The declaration of the name, with `index`.
-    fn name(index: MatchIndex) -> Name {
+    fn name<TOKENIZER, FILTER, BLOOM, EXPECTED>(
+        index: MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>,
+    ) -> Name<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>> {
         ciphertext()
             .index(index)
             .path(segment!("users"))
@@ -1492,7 +1507,7 @@ mod given_a_query_of_matches {
     /// What the query of `text` sends, and its `MatchVerifier`.
     async fn query(
         keyset: &KeysetCipher<'_, FakeDataKeySource>,
-        index: MatchIndex,
+        index: MatchIndex<impl Sized, impl Sized, impl Sized, impl Sized>,
         text: &str,
     ) -> (StackCipherText, MatchVerifier) {
         name(index)

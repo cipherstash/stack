@@ -13,14 +13,17 @@ error[E0277]: the index `MatchIndex` does not take the stated plaintext `u32`
 help: the following other types implement trait `IndexPlaintext<PLAINTEXT>`
  --> src/index/matching/encrypt.rs
   |
-  | impl IndexPlaintext<Unstated> for MatchIndex {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Unstated>`
+  | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<Unstated>
+  | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+  | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<Unstated>`
 ...
-  | impl IndexPlaintext<String> for MatchIndex {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<std::string::String>`
+  | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<String>
+  | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+  | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<std::string::String>`
 ...
-  | impl IndexPlaintext<Option<String>> for MatchIndex {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Option<std::string::String>>`
+  | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<Option<String>>
+  | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+  | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<Option<std::string::String>>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
  --> src/encrypt/traits/declaration.rs
   |
@@ -45,14 +48,17 @@ error[E0277]: the index `MatchIndex` does not take the stated plaintext `Option<
 help: the following other types implement trait `IndexPlaintext<PLAINTEXT>`
  --> src/index/matching/encrypt.rs
   |
-  | impl IndexPlaintext<Unstated> for MatchIndex {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Unstated>`
+  | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<Unstated>
+  | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+  | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<Unstated>`
 ...
-  | impl IndexPlaintext<String> for MatchIndex {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<std::string::String>`
+  | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<String>
+  | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+  | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<std::string::String>`
 ...
-  | impl IndexPlaintext<Option<String>> for MatchIndex {
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MatchIndex` implements `IndexPlaintext<Option<std::string::String>>`
+  | / impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexPlaintext<Option<String>>
+  | |     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+  | |______________________________________________________^ `MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>` implements `IndexPlaintext<Option<std::string::String>>`
 note: required by a bound in `stack_encrypt::encrypt::Declaration::index`
  --> src/encrypt/traits/declaration.rs
   |

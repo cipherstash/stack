@@ -1,0 +1,43 @@
+error[E0277]: the match index has a number of expected tokens already
+ --> tests/ui/match_index_sets_expected_tokens_once.rs:9:49
+  |
+9 |     let _ = matching().with_expected_tokens(20).with_expected_tokens(200);
+  |                                                 ^^^^^^^^^^^^^^^^^^^^ a second number of expected tokens
+  |
+  = help: the trait `TakesExpectedTokens` is not implemented for `WithExpectedTokens`
+  = note: a match index has one number of expected tokens: call `with_expected_tokens` once
+help: the trait `TakesExpectedTokens` is implemented for `NoExpectedTokens`
+ --> src/index/matching/state.rs
+  |
+  | impl TakesExpectedTokens for NoExpectedTokens {}
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_expected_tokens`
+ --> src/index/matching/mod.rs
+  |
+  |     pub fn with_expected_tokens(
+  |            -------------------- required by a bound in this associated function
+...
+  |         EXPECTED: TakesExpectedTokens,
+  |                   ^^^^^^^^^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_expected_tokens`
+
+error[E0277]: the match index has a number of expected tokens already
+  --> tests/ui/match_index_sets_expected_tokens_once.rs:15:10
+   |
+15 |         .with_expected_tokens(20);
+   |          ^^^^^^^^^^^^^^^^^^^^ a second number of expected tokens
+   |
+   = help: the trait `TakesExpectedTokens` is not implemented for `WithExpectedTokens`
+   = note: a match index has one number of expected tokens: call `with_expected_tokens` once
+help: the trait `TakesExpectedTokens` is implemented for `NoExpectedTokens`
+  --> src/index/matching/state.rs
+   |
+   | impl TakesExpectedTokens for NoExpectedTokens {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_expected_tokens`
+  --> src/index/matching/mod.rs
+   |
+   |     pub fn with_expected_tokens(
+   |            -------------------- required by a bound in this associated function
+...
+   |         EXPECTED: TakesExpectedTokens,
+   |                   ^^^^^^^^^^^^^^^^^^^ required by this bound in `MatchIndex::<TOKENIZER, FILTER, BLOOM, EXPECTED>::with_expected_tokens`

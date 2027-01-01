@@ -4,7 +4,10 @@
 use zeroize::Zeroizing;
 
 use super::encrypt::{MatchStaged, MatchText};
-use super::{MatchConfig, MatchIndex, MatchIndexUnder, MatchOptions, MatchVerifier, TokenizedText};
+use super::{
+    FixedMatchIndex, MatchConfig, MatchIndex, MatchIndexUnder, MatchOptions, MatchVerifier,
+    TokenizedText,
+};
 use crate::__private::PrivateTrait;
 use crate::encrypt::operations::{PreparesQuery, QueryOf, QueryStaged, TakesQuery};
 use crate::encrypt::traits::StageError;
@@ -14,15 +17,24 @@ use crate::op::Matches;
 use crate::target::IndexSpec;
 use crate::{Error, Pending, StackCipherText};
 
-impl<V: MatchText> PrivateTrait<QueryOf<V>> for MatchIndex {}
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, V> PrivateTrait<QueryOf<V>>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    V: MatchText,
+{
+}
 
 /// A query of the match index takes text ([`MatchText`]). The query stores
 /// the text as a `String`. The index answers the query itself.
-impl<V: MatchText> TakesQuery<V> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, V> TakesQuery<V>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+where
+    V: MatchText,
+{
     type Value = String;
-    type Via = MatchIndex;
+    type Via = Self;
 
-    fn via(&self) -> &MatchIndex {
+    fn via(&self) -> &Self {
         self
     }
 
@@ -37,7 +49,9 @@ impl<V: MatchText> TakesQuery<V> for MatchIndex {
 /// field query of a match index refuses, with the same error, before any
 /// key is requested. The text is wiped: the tokens are all that the query
 /// needs. The query sends the filter of the tokens.
-impl PreparesQuery<Matches, String> for MatchIndex {
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PreparesQuery<Matches, String>
+    for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
+{
     fn prepare_query(&self, text: String) -> Result<QueryStaged<MatchStaged>, StageError> {
         let text = Zeroizing::new(text);
         Ok(match TokenizedText::for_query(&text, &self.options()) {
@@ -57,9 +71,9 @@ where
     V: MatchText,
 {
     type Value = String;
-    type Via = MatchIndex;
+    type Via = FixedMatchIndex;
 
-    fn via(&self) -> &MatchIndex {
+    fn via(&self) -> &FixedMatchIndex {
         &self.index
     }
 

@@ -192,7 +192,9 @@ pub use matching::MatchTerm;
 pub(crate) use matching::Side;
 pub use matching::Tokenizer;
 pub use matching::{
-    downcase, short_words, MatchIndex, MatchIndexUnder, MatchVerifier, TokenFilter,
+    downcase, short_words, DefaultBloomFilter, DefaultTokenizer, MatchIndex, MatchIndexUnder,
+    MatchVerifier, NoExpectedTokens, NoFilter, TokenFilter, WithBloomFilter, WithExpectedTokens,
+    WithFilter, WithTokenizer,
 };
 pub use matching::{DefaultMatch, MatchConfig, MatchOptions, MatchQuery, MatchTerms, QueryTokens};
 
