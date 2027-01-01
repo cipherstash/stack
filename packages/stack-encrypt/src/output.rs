@@ -38,6 +38,11 @@
 //!   the value in the clear, as its own type. A visitor is given the
 //!   `u64` through [`Visitor::passthrough`]. It is not encrypted, and nothing
 //!   authenticates it.
+//! - The query of an index gives an [`EncryptedQuery`]: the labelled path, and
+//!   the term of the query as its own type. A query output has no
+//!   ciphertext and no label. A visitor of a query output is a `Visitor<NoCiphertext>`. A
+//!   query of `op::Between` gives one [`RangeQuery`](crate::index::RangeQuery)
+//!   of the terms of its two bounds.
 //!
 //! The value of a label of a static declaration has one of three forms: an
 //! integer of its own width, text, or bytes. A visitor serializes bytes
@@ -213,11 +218,11 @@ back as another value.
 pub mod stored;
 
 pub use recipher_aead::output::{
-    list, AnyLabel, Ciphertext, CiphertextOfKind, Concat, DeserializeLabel, Entry, EntryVisitor,
-    Get, HCons, HList, HNil, IntoLeaf, IntoOutput, Label, LabelList, Map, MapReader, MaybeTerm,
-    OutputVisitor, OutputsReader, Passthrough, Path, PathError, PathSegment, Push, Reader,
-    SegmentError, SequenceReader, Term, TermList, Transcode, Tree, UnderContext, UnsupportedShape,
-    Visitor,
+    list, AnyLabel, Ciphertext, CiphertextOfKind, Concat, DeserializeLabel, EncryptedQuery, Entry,
+    EntryVisitor, Get, HCons, HList, HNil, IntoLeaf, IntoOutput, Label, LabelList, Map, MapReader,
+    MaybeTerm, NoCiphertext, OutputVisitor, OutputsReader, Passthrough, Path, PathError,
+    PathSegment, Push, Reader, SegmentError, SequenceReader, Term, TermList, Transcode, Tree,
+    UnderContext, UnsupportedShape, Visitor,
 };
 /// The Rust type of one kind of value, such as `i32`, `String`, or an
 /// `Option` of one. A declaration states its plaintext as one:

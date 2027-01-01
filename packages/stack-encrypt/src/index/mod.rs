@@ -791,6 +791,11 @@ impl<T> RangeQuery<T> {
     }
 }
 
+/// A range is one term of a typed output. A visitor takes the bounds with
+/// [`downcast`](crate::output::Term::downcast) and
+/// [`into_bounds`](RangeQuery::into_bounds).
+impl<T: crate::output::Term> crate::output::Term for RangeQuery<T> {}
+
 // =============================================================================
 // ORE / OPE
 // =============================================================================

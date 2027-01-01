@@ -9,15 +9,18 @@ use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::adapters::IndexDeclaration;
 use crate::encrypt::traits::StageError;
+use crate::encrypt::typed::IntoStoredPath;
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
-    PathLabelling,
+    outputs, Declaration, DeclaredOutput, EnclosingContext, EncryptFold, EncryptOutputFold,
+    Encrypts, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
 };
 use crate::error::refusal;
 #[cfg(doc)]
 use crate::field_reference::QueryInput;
 use crate::index::RangeQuery;
+use crate::kms::MaybeSend;
 use crate::op::{Arity, Input, One, Operator, Pair, Supports};
+use crate::output::{list, EncryptedQuery, HList, Term};
 use crate::target::Index;
 use crate::{Error, KeysetCipher, Pending, StackCipherText};
 
@@ -73,6 +76,51 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// of one type. Under the key of the index, it writes a sequence of two
 /// terms: the low bound, then the high bound. These are the two terms of
 /// the older [`RangeQuery`], in its order.
+///
+/// The typed output of a query is an [`EncryptedQuery`]: the labelled path,
+/// and the term as its own type. A query of `op::Between` has one
+/// [`RangeQuery`] of the two terms. The output has no label. The term is
+/// derived under each partition, as on the tree route.
+/// [`typed`](crate::encrypt::EncryptCall::typed) returns it:
+///
+/// ```
+/// use stack_encrypt::context::label;
+/// use stack_encrypt::encrypt::{ciphertext, equality, Declaration, EncryptionDeclaration};
+/// use stack_encrypt::index::EqualityTerm;
+/// use stack_encrypt::op;
+/// use stack_encrypt::output::{HList, EncryptedQuery};
+/// use stack_encrypt::{segment, StackCipher};
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// let keyset = cipher.default_keyset();
+///
+/// let email = ciphertext()
+///     .of::<String>()
+///     .index(equality())
+///     .path(label(segment!("users")))
+///     .path(label(segment!("email")));
+///
+/// let query: EncryptedQuery<HList![EqualityTerm]> = email
+///     .query::<op::Eq>()
+///     .encrypt("ada@example.com", &keyset)
+///     .typed()
+///     .await?;
+///
+/// let segments: Vec<&str> = query.path().segments().iter().map(|s| s.as_str()).collect();
+/// assert_eq!(segments, ["users", "email"], "the query should have the labelled path");
+///
+/// let term: &EqualityTerm = query.term();
+/// assert!(!term.as_bytes().is_empty(), "the query should have the equality term");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
 ///
 /// A query takes the value or the pair that its operator takes, and the
 /// compiler checks its type against the index. So a query goes into no
@@ -186,9 +234,27 @@ pub trait QueryArity: Arity {
     /// dropped, and that wipes it.
     fn put<S>(staged: S) -> QueryStaged<Self::Staged<S>>;
 
+    /// The term of the typed output, from the term `T` of the index: `T`,
+    /// or the [`RangeQuery`] of the terms of the two bounds.
+    type Term<T: Term>: Term;
+
+    /// The term of what the walk staged, or the terms of the two bounds,
+    /// as the term of the typed output. Each term is derived under the
+    /// context of a term in `outer`.
+    fn derive_term<'a, I, K>(
+        index: I,
+        staged: Self::Staged<I::StagedPlaintext>,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, Self::Term<I::Term>, K>
+    where
+        I: IndexDeclaration,
+        K: 'static;
+
     /// The node under the key of `index`: the term of what the walk
     /// staged, or the term of each bound. Each term is derived under the
-    /// context of a term in `outer`.
+    /// context of a term in `outer`, as [`derive_term`](Self::derive_term)
+    /// derives it.
     fn derive<'a, I, K>(
         index: I,
         staged: Self::Staged<I::StagedPlaintext>,
@@ -208,6 +274,21 @@ impl QueryArity for One {
         QueryStaged::Staged(staged)
     }
 
+    type Term<T: Term> = T;
+
+    fn derive_term<'a, I, K>(
+        index: I,
+        staged: I::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, I::Term, K>
+    where
+        I: IndexDeclaration,
+        K: 'static,
+    {
+        index.derive_term(staged, cipher, outer)
+    }
+
     fn derive<'a, I, K>(
         index: I,
         staged: I::StagedPlaintext,
@@ -219,8 +300,7 @@ impl QueryArity for One {
         K: 'static,
     {
         let output_key = index.spec().output_key();
-        index
-            .derive_term(staged, cipher, outer)
+        Self::derive_term(index, staged, cipher, outer)
             .map(move |term| outputs::term(output_key, term.into()))
     }
 }
@@ -235,9 +315,28 @@ impl QueryArity for Pair {
         QueryStaged::Refused(refusal::Error::Internal.into())
     }
 
-    fn derive<'a, I, K>(
+    type Term<T: Term> = RangeQuery<T>;
+
+    fn derive_term<'a, I, K>(
         index: I,
         (low, high): (I::StagedPlaintext, I::StagedPlaintext),
+        cipher: &'a KeysetCipher<'_, K>,
+        outer: &OuterContext,
+    ) -> Pending<'a, RangeQuery<I::Term>, K>
+    where
+        I: IndexDeclaration,
+        K: 'static,
+    {
+        index
+            .clone()
+            .derive_term(low, cipher, outer)
+            .zip(index.derive_term(high, cipher, outer))
+            .map(|(low, high)| RangeQuery::new(low, high))
+    }
+
+    fn derive<'a, I, K>(
+        index: I,
+        staged: (I::StagedPlaintext, I::StagedPlaintext),
         cipher: &'a KeysetCipher<'_, K>,
         outer: &OuterContext,
     ) -> Pending<'a, StackCipherText, K>
@@ -246,11 +345,10 @@ impl QueryArity for Pair {
         K: 'static,
     {
         let output_key = index.spec().output_key();
-        index
-            .clone()
-            .derive_term(low, cipher, outer)
-            .zip(index.derive_term(high, cipher, outer))
-            .map(move |(low, high)| outputs::range(output_key, low.into(), high.into()))
+        Self::derive_term(index, staged, cipher, outer).map(move |range| {
+            let (low, high) = range.into_bounds();
+            outputs::range(output_key, low.into(), high.into())
+        })
     }
 }
 
@@ -309,6 +407,53 @@ where
             .map(|(staged, labels)| {
                 <Op::Arity as QueryArity>::derive(self.index, staged, cipher, &outer)
                     .map(move |node| outputs::after_labels(labels, node))
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// The output of a query: the labelled path, and the term that the
+/// operator derives. A query has no label and no ciphertext.
+#[diagnostic::do_not_recommend]
+impl<I, Op, PATH, LABELS> DeclaredOutput<PATH, LABELS> for IndexQuery<I, Op>
+where
+    I: IndexDeclaration,
+    Op: Operator,
+    Op::Arity: QueryArity,
+{
+    type Output = EncryptedQuery<HList![<Op::Arity as QueryArity>::Term<I::Term>]>;
+}
+
+/// The typed route derives the term as the tree route does: under the
+/// paths and the partitions, after the same checks. Each label of the
+/// context goes into the context of the term, and none into the output.
+/// Every refusal comes before any key is requested.
+#[diagnostic::do_not_recommend]
+impl<I, Op, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for IndexQuery<I, Op>
+where
+    I: IndexDeclaration,
+    Op: Operator,
+    Op::Arity: QueryArity,
+    PATH: IntoStoredPath,
+{
+    fn fold_encrypt_output<'a, K>(
+        self,
+        staged: Self::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, K>,
+        enclosing: EnclosingContext<PATH, LABELS, ((), ())>,
+    ) -> Pending<'a, Self::Output, K>
+    where
+        K: 'static,
+        Self::Output: MaybeSend + 'a,
+    {
+        let EnclosingContext { context, path, .. } = enclosing;
+        let path = path.into_stored_path();
+        staged
+            .into_result()
+            .and_then(|staged| context.check().map(|()| staged))
+            .map(|staged| {
+                <Op::Arity as QueryArity>::derive_term(self.index, staged, cipher, &context)
+                    .map(move |term| EncryptedQuery::from_parts(path, list![term]))
             })
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }

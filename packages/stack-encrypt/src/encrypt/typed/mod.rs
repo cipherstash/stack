@@ -197,6 +197,10 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
 /// declaration has the output
 /// `Encrypted<String, HNil, HList![TenantId<u64>, UniqueId<u64>]>`.
 ///
+/// The query of an index gives an
+/// [`EncryptedQuery`](crate::output::EncryptedQuery) in place of an
+/// `Encrypted`: the labelled path, and the term.
+///
 /// The trait gives the output type before the call is made. So
 /// `decrypt_typed` can name the type that it opens. A declaration with no
 /// typed output has no impl, so `typed()` on it does not compile.

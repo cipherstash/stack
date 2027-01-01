@@ -27,7 +27,7 @@ use stack_encrypt::context::{label, TenantId, UniqueId};
 use stack_encrypt::encrypt::{ciphertext, Declaration as _, EncryptionDeclaration as _};
 use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
 use stack_encrypt::output::stored::{EncryptedFrom, StoredLabels, TranscodeError};
-use stack_encrypt::output::{DeserializeLabel, Label, Path};
+use stack_encrypt::output::{DeserializeLabel, EncryptedQuery, HList, Label, Path};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{
     op, segment, CipherText, Decrypt, Encrypt, Error, SealedValue, StackCipher, StackCipherText,
@@ -385,6 +385,31 @@ mod given_a_labelled_partition {
             query_term(&query, "eq"),
             user.email.hash.as_bytes().to_vec(),
             "the query should send the term that the whole record stores"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_typed_query_has_the_path_and_the_term_of_the_field() {
+        let (cipher, sent) = recording_cipher().await;
+        let (user, _) = sealed_user(&cipher, &sent).await;
+
+        let query: EncryptedQuery<HList![EqualityTerm]> = EncryptedUser::EMAIL
+            .query::<op::Eq>()
+            .encrypt("ada@example.com", &cipher.default_keyset())
+            .typed()
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the typed query should be derived");
+
+        let term: &EqualityTerm = query.term();
+        assert_eq!(
+            term, &user.email.hash,
+            "the typed query should have the term that the whole record stores"
+        );
+        assert_eq!(
+            query.path(),
+            &user.email.path,
+            "the typed query should have the path of the field"
         );
     }
 

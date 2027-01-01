@@ -1,6 +1,6 @@
 //! One field of a record, alone: [`OnlyField`].
 
-use recipher_aead::output::{Concat, Encrypted, HCons, HNil};
+use recipher_aead::output::{Concat, Encrypted, EncryptedQuery, HCons, HNil};
 use recipher_aead::{Node, Plaintext};
 
 use crate::__private::PrivateTrait;
@@ -25,10 +25,6 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// The labels of the record `RECORD`. Its field alone stores them before
 /// any labels of the field.
 type LabelsOf<RECORD> = <RECORD as RecordContext<HNil>>::Labels;
-
-/// The labels of a field alone: the labels of the record `RECORD`, then
-/// the labels `OWN` that the field states itself.
-type LabelsAlone<RECORD, OWN> = <LabelsOf<RECORD> as Concat<OWN>>::Output;
 
 /// A list of labels that starts with the list `START`. The labels of a
 /// field alone start with the labels of its record. Decryption splits
@@ -275,37 +271,83 @@ where
     type Opened = FIELD::Opened;
 }
 
-/// The output of the field, under the labels of the record. The output of
-/// the field is one value: an [`Encrypted`]. Its labels are the labels of
-/// the record, then any labels that the field states itself. The whole
+/// The output of a field, as the output of the field alone. A value and a
+/// query of it take the record in different ways, so a field alone asks
+/// its output how.
+///
+/// For the output of a value, [`Encrypted`], the path of the record goes
+/// before the path of the field. The labels of the record `LABELS` go
+/// before the labels of the field. For the output of a query,
+/// [`EncryptedQuery`], the path of the record goes before the path of the
+/// field. A query output has no label, so the labels of the record are
+/// dropped. The record has already put them into the context of each term.
+///
+/// Only this crate implements this trait, and only this crate calls its
+/// method.
+#[doc(hidden)]
+pub trait OutputAlone<LABELS> {
+    /// The output of the field alone.
+    type Alone;
+
+    /// This output, after the labelled path `path` and the labels
+    /// `labels` of the record.
+    fn alone<PATH: IntoStoredPath>(self, path: PATH, labels: LABELS) -> Self::Alone;
+}
+
+/// The labels of the record, then the labels of the field.
+impl<CIPHERTEXT, TERMS, OWN, LABELS> OutputAlone<LABELS> for Encrypted<CIPHERTEXT, TERMS, OWN>
+where
+    LABELS: Concat<OWN>,
+{
+    type Alone = Encrypted<CIPHERTEXT, TERMS, LABELS::Output>;
+
+    fn alone<PATH: IntoStoredPath>(self, path: PATH, labels: LABELS) -> Self::Alone {
+        let (ciphertext, path, terms, own) = path.preceding(self).into_parts();
+        Encrypted::from_parts(ciphertext, path, terms, labels.concat(own))
+    }
+}
+
+/// The path of the record, then the path of the query. No label.
+impl<TERMS, LABELS> OutputAlone<LABELS> for EncryptedQuery<TERMS> {
+    type Alone = EncryptedQuery<TERMS>;
+
+    fn alone<PATH: IntoStoredPath>(self, path: PATH, _: LABELS) -> Self::Alone {
+        let (own, terms) = self.into_parts();
+        let mut segments = path.into_stored_segments();
+        segments.extend(own.into_segments());
+        EncryptedQuery::from_parts(Path::from_segments(segments), terms)
+    }
+}
+
+/// The output of the field under the path and the labels of the record.
+/// The output of the field is one value: an [`Encrypted`], or the
+/// [`EncryptedQuery`] of a query. The labels of an `Encrypted` are the
+/// labels of the record, then any labels that the field states itself. The whole
 /// record has its labels in the same order: its own around the map, then
 /// those of the field in the entry.
-impl<RECORD, FIELD, CIPHERTEXT, TERMS, OWN> DeclaredOutput<HNil, HNil> for OnlyField<RECORD, FIELD>
+impl<RECORD, FIELD> DeclaredOutput<HNil, HNil> for OnlyField<RECORD, FIELD>
 where
     RECORD: RecordContext<HNil>,
-    FIELD: DeclaredOutput<HNil, HNil, Output = Encrypted<CIPHERTEXT, TERMS, OWN>>,
-    LabelsOf<RECORD>: Concat<OWN>,
+    FIELD: DeclaredOutput<HNil, HNil>,
+    FIELD::Output: OutputAlone<LabelsOf<RECORD>>,
 {
-    type Output = Encrypted<CIPHERTEXT, TERMS, LabelsAlone<RECORD, OWN>>;
+    type Output = <FIELD::Output as OutputAlone<LabelsOf<RECORD>>>::Alone;
 }
 
 /// The record gives the field its context, as it gives it to each field
 /// of the whole record. The field seals under that context. The path of
 /// the output is the labelled path of the record, then the labelled path
-/// of the field. Its labels are the labels of the record, then those of
-/// the field.
-impl<RECORD, FIELD, CIPHERTEXT, TERMS, OWN, GIVEN> EncryptOutputFold<HNil, HNil, GIVEN>
-    for OnlyField<RECORD, FIELD>
+/// of the field. An [`Encrypted`] has the labels of the record, then those
+/// of the field. An [`EncryptedQuery`] has no label.
+impl<RECORD, FIELD, GIVEN> EncryptOutputFold<HNil, HNil, GIVEN> for OnlyField<RECORD, FIELD>
 where
     Self: EncryptFold<StagedPlaintext = FIELD::StagedPlaintext>
-        + DeclaredOutput<HNil, HNil, Output = Encrypted<CIPHERTEXT, TERMS, LabelsAlone<RECORD, OWN>>>,
+        + DeclaredOutput<HNil, HNil, Output = <FIELD::Output as OutputAlone<LabelsOf<RECORD>>>::Alone>,
     RECORD: RecordEncryptContext<HNil, GIVEN, Rest = ((), ())>,
     RECORD::Path: IntoStoredPath + MaybeSend + 'static,
-    FIELD: EncryptOutputFold<HNil, HNil, ((), ()), Output = Encrypted<CIPHERTEXT, TERMS, OWN>>,
-    CIPHERTEXT: MaybeSend + 'static,
-    TERMS: MaybeSend + 'static,
-    OWN: MaybeSend + 'static,
-    LabelsOf<RECORD>: Concat<OWN> + MaybeSend + 'static,
+    FIELD: EncryptOutputFold<HNil, HNil, ((), ())>,
+    FIELD::Output: OutputAlone<LabelsOf<RECORD>> + MaybeSend + 'static,
+    LabelsOf<RECORD>: MaybeSend + 'static,
 {
     fn fold_encrypt_output<'a, K>(
         self,
@@ -328,11 +370,7 @@ where
                 };
                 field
                     .fold_encrypt_output(staged, cipher, enclosing)
-                    .map(move |output| {
-                        let (ciphertext, path, terms, own) =
-                            segments.preceding(output).into_parts();
-                        Encrypted::from_parts(ciphertext, path, terms, labels.concat(own))
-                    })
+                    .map(move |output| output.alone(segments, labels))
             }
             Err(refused) => Pending::failed(cipher, refused),
         }
