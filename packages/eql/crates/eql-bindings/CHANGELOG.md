@@ -107,6 +107,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An EQL v4 query type of one term, or a range query type, is built
+  from the typed output of a query** (#2196, `stack-encrypt` feature).
+  `eql-codegen` gives each one `#[derive(stack_encrypt::QueryTarget)]`. The query of a field of a
+  stored record infers its query type from the stored type of the field.
+  So `keyset.encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), value)`
+  returns a `TextEqQuery`, with no type on the `let`.
+  - Each query type is the query struct of its own stored type, for each
+    operator of the terms of that type. `TextEqQuery` is the query of
+    `op::Eq` on a `TextEq`. `IntegerOrdOreQuery` is the query of
+    `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte` on an
+    `IntegerOrdOre`. `TextMatchQuery` is the query of `op::Matches` on a
+    `TextMatch`.
+  - These are the pairs that the SQL supports. EQL's SQL raises on a
+    stored domain compared with the query domain of another domain, such
+    as `text_ord` with `query_text_eq`. So no other pair is listed.
+  - A query type of one term states the plaintexts of the older target.
+    `QueryTarget` reads the same `plaintext` attributes. `TextEqQuery`
+    takes a `String`, or an `Option<String>`: the query of a `None` finds
+    the stored nulls.
+  - Each range query type is the query of `op::Between`, for each stored
+    type that `between(column, range)` takes. `lo` stores the low bound,
+    and `hi` the high bound. `IntegerRangeOpeQuery` is the query of
+    `op::Between` on an `IntegerOrd` and on an `IntegerOrdOpe`. It states
+    `plaintext = (i32, i32)`, so its query takes a pair of two bounds.
+  - For one keyset, value, and column, each query type has the `v`, `i`,
+    `hm`, `bf`, and `op` of the older target. Its `ob` has the order of
+    the older `ob`. A range has the terms of the two single-bound queries.
+  - `i` is the labelled path of the query: the table, then the column. A
+    path that does not name a column of EQL is refused with
+    `OutputError::Column`, inside a `TranscodeError`.
+  - `QueryBloomFilter` implements `EncryptedFrom<String>`. A conversion
+    of match terms with no position returns
+    `OutputError::TermNotWritten`. A match query of text with no token
+    does not reach it: the engine refuses that text first, with
+    `TermError::EmptyTermText`.
+  - The query types of two terms do not get the derive: `TextOrdQuery`,
+    `TextOrdOpeQuery`, and `TextOrdOreQuery`. The query types of optional
+    terms do not get it either: `TextSearchQuery` and `TextSearchOreQuery`.
+    Their SQL takes a query with at least one of its three terms.
+  - The six projection types of those two do not get it:
+    `TextSearchEqualityQuery`, `TextSearchOrderQuery`,
+    `TextSearchMatchQuery`, and the three `TextSearchOre` types of the
+    same names. Each derives `EncryptTarget` only. A `From` impl turns
+    each into its query type, on the older route.
+  - The JSON tree query types and the types of EQL v3 do not change.
+
 - **An EQL type is the type of a field of a stored record**
   (`stack-encrypt` feature). A struct with
   `#[stash(record = User, path = "users")]` can have a field of an EQL
@@ -274,8 +320,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     position outside the filter of 2048 bits. The error is
     `OutputError::TermNotRead` of the match terms.
   - The new variant `OutputError::TermNotWritten` names a term that does
-    not fit its key. No type of this crate returns it: every position of
-    a filter under `EqlMatch` fits a `smallint`.
+    not fit its key. A stored type does not return it: every position of
+    a filter under `EqlMatch` fits a `smallint`. `QueryBloomFilter`
+    returns it for a conversion of match terms with no position. A match
+    query of text with no token does not reach it: the engine refuses
+    that text first, with `TermError::EmptyTermText`.
   - A declaration may state only the labelled path of the column. Then,
     for one keyset, value, and column, each type of the declaration has
     the `v`, `i`, `bf`, `hm`, and `op` of the older target. Its `ob` has
@@ -340,9 +389,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Stack Encrypt says which types' twins carry every term
     (`Target::query_carries_every_term`), so a data plan refuses the same
     queries at the same point.
-  - A field reference has no `between` yet. A range query sends both
-    bounds in one operand, and no SDK builds that operand. A data plan
-    refuses `between` on an EQL type for the same reason. #1286 tracks it.
+  - The query methods of a field reference, such as `eq`, have no
+    `between`. A range query sends both bounds in one operand.
+    `keyset.encrypt_with(field.query::<op::Between>(), (lo, hi))` builds
+    that operand, as a range query type. A data plan refuses `between` on
+    an EQL type: the dynamic route does not build the operand. #1286
+    tracks it.
 
 - **A `JsonTreeDocument` field is queried from its field reference** (#1459,
   #1687). As a field of a derived record, a `JsonTreeDocument` (and an
@@ -566,9 +618,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   envelope, so a range binds as one parameter. The parameter must be cast to
   its exact range domain (`$1::eql_v4.query_integer_range_ore`); anything else
   fails with SQLSTATE 42725. They bind the
-  `eql_v4.query_<family>_range_<ore|ope>` domains in the v4 SQL bundle. No
-  range type derives Stack Encrypt's traits yet, because the ordered types
-  they range over are not producible. There are no v3 range types.
+  `eql_v4.query_<family>_range_<ore|ope>` domains in the v4 SQL bundle.
+  Each range type derives `QueryTarget`, so
+  `keyset.encrypt_with(field.query::<op::Between>(), (lo, hi))` builds one.
+  The dynamic route and the Go SDK do not build one. There are no v3 range
+  types.
 - **Rust queries an EQL v4 field through a field reference**
   (`stack-encrypt` feature, #1238). On a derived record, the field reference of a
   field typed `TextEq`, `SmallintEq`, `IntegerEq`, `BigintEq`, `RealEq`,

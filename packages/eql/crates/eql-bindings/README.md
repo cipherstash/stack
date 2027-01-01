@@ -185,7 +185,7 @@ reads that one, so `Café` and `cafe` are neither `<` nor `>` each other, and
 not `=` either. Text with a code point Unicode 16 does not assign has no
 order term and is refused, stored or queried. A family's `Ord` and `OrdOpe`
 types store the same term under one column. The query value carries one
-bound: `BETWEEN` needs EQL v4's range query domains and is not produced yet.
+bound. `BETWEEN` takes a range query type of EQL v4, as shown below.
 
 `TextMatch` builds its filter under a configuration pinned in this crate,
 `EqlMatch`. Stored values and queries both use it.
@@ -297,9 +297,10 @@ value, in a `{v, i, lo, hi}` envelope. It binds as one parameter to
 both bounds. Cast the parameter to its exact range domain: an uncast `$1`, a
 `jsonb` parameter, or a range of another term or family fails with SQLSTATE
 42725 ("function ... is not unique"), unlike the single-bound operators, which
-resolve an untyped `$1`. Nothing produces a range yet, since the ordered types
-are not producible, and Stack Encrypt will need to build the envelope when
-they are. EQL v3 has no range types or `between`.
+resolve an untyped `$1`. In Rust,
+`keyset.encrypt_with(field.query::<op::Between>(), (lo, hi))` builds a range
+from a field of a stored record. The dynamic route and the Go SDK do not
+build one. EQL v3 has no range types or `between`.
 
 A text column with an equality term, from cipher setup through decryption:
 
