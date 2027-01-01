@@ -421,6 +421,9 @@ pub trait Declared<PLAINTEXT>: Sized {
 ///
 /// The query struct states the plaintext of its query ([`DeclaredQuery`]).
 /// The value given to the call picks that impl.
+///
+/// `#[derive(QueryTarget)]` on the query struct writes this impl for each
+/// pair of `#[stash(satisfies(OP = Stored))]`.
 pub trait Satisfies<OP, OPERAND> {}
 
 /// The declaration of the query that builds this query struct from a
@@ -448,6 +451,10 @@ pub trait Satisfies<OP, OPERAND> {}
 /// declaration is an [`EncryptedQuery`](crate::output::EncryptedQuery).
 /// The struct is built from that output with its [`Transcode`] impl, with
 /// the leaf [`NoCiphertext`](crate::output::NoCiphertext).
+///
+/// `#[derive(QueryTarget)]` writes this impl for each operator of
+/// `#[stash(satisfies(..))]` and each `#[stash(plaintext = ..)]`, and the
+/// `Transcode` impl.
 pub trait DeclaredQuery<FIELD, OP, PLAINTEXT>: Sized {
     /// The declaration of the query that builds this struct.
     type Declaration: Declaration + DeclaredOutput<HNil, HNil> + Encrypts<PLAINTEXT>;

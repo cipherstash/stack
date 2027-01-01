@@ -307,9 +307,10 @@ _Avoid_: column, single field, field handle (that is the dynamic form)
 
 **Query struct**:
 The operand of a query, such as the value that SQL compares a column
-with. A query struct stores a path and the terms of the query. A query
-struct has no sealed value and no label. The stored type of a field names
-its query struct for an operator with `Satisfies<OP, OPERAND>`. So
+with. A query struct stores the terms of the query, and may store its
+path. A query struct has no sealed value and no label. The stored type
+of a field names its query struct for an operator with
+`Satisfies<OP, OPERAND>`. So
 `encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), value)` needs no
 type on the `let`.
 
@@ -318,8 +319,15 @@ of its query, with `DeclaredQuery`. The plaintext of the query is not
 always the plaintext of the field. A range of ages takes a pair of two
 ages.
 
-A query struct is optional. Most programs take the
-`EncryptedQuery` that `.typed()` returns.
+`#[derive(QueryTarget)]` writes both impls, from
+`#[stash(plaintext = String, satisfies(op::Eq = Email))]`, and the
+visitor of the struct. It writes one `DeclaredQuery` impl for each
+`plaintext`. The type of each field says what it stores, as in a stored
+struct. The two bounds of a range are marked `#[stash(low)]` and
+`#[stash(high)]`.
+
+A query struct is optional. Most programs take the `EncryptedQuery` that
+`.typed()` returns.
 _Avoid_: query term (that is one term of a query struct), operand type
 
 **Reader**:

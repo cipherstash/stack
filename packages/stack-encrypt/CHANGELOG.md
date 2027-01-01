@@ -58,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     interface.
 - **A query encrypts into a query struct.** A query struct is the operand
   of a query, such as the value that SQL compares a column with. It stores
-  a path and the terms of the query, with no sealed value and no label.
+  the terms of the query, and may store its path. It has no sealed value
+  and no label.
   - `keyset.encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), email)`
     encrypts the query of a field into its query struct. The `let` names
     no type. The stored type of the field names the query struct, through
@@ -92,6 +93,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - recipher-aead has the output of a query: `EncryptedQuery`, and the leaf
     type `NoCiphertext` with no value. A query struct implements
     `Transcode<NoCiphertext, EncryptedQuery<..>>`.
+- **The derive writes a query struct.** `#[derive(QueryTarget)]` writes
+  the code of a query struct: the `Satisfies` impls, the `DeclaredQuery`
+  impls, a visitor, and a `Transcode` impl. It writes no way back.
+  `#[stash(plaintext = String)]` states each plaintext of the query, and
+  `#[stash(satisfies(op::Eq = Email))]` names each operator and stored
+  type. `(op::Lt, op::Gt) = Age` names several operators of one stored
+  type. The type of each field says what it stores: the term of the
+  query, or the path. A struct with no path field drops the path. The two
+  bounds of a range are marked `#[stash(low)]` and `#[stash(high)]`. A
+  field for the sealed value or for a label does not compile.
+  - The derive is exported as `stack_encrypt::QueryTarget` and
+    `stack_encrypt::target::QueryTarget`.
+  - A struct states one or more plaintexts. The derive writes one
+    `DeclaredQuery` impl for each operator and each plaintext. It checks
+    each field type for each plaintext. A struct with no `plaintext` is
+    refused, with a message that says what to write.
+  - A struct can derive `EncryptTarget` and `QueryTarget`. Both read
+    `plaintext = T`, so one `plaintext` serves both. `QueryTarget`
+    ignores `context_field`. A derive cannot see the other derives of a
+    struct. `EncryptTarget` ignores `satisfies(..)` on a struct with no
+    `error` and no `record`.
+  - The derive refuses one operator written two ways, such as `op::Eq`
+    and `stack_encrypt::op::Eq`.
+  - A field type of a query struct implements
+    `output::stored::EncryptedFrom<T>` for each plaintext `T` of the
+    query. An order term over `T` implements it for the pair `(T, T)` of
+    a range: `OreTerm`, `OpeTerm`, and `OreBlockTerm`.
 - **The derive writes a stored record.** A struct with
   `#[stash(record = User, path = "users")]` stores the encrypted form of
   one plaintext struct, field by field. The type of each encrypted field
