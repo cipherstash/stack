@@ -44,7 +44,14 @@ fn launch_browser(uri: &str) -> std::io::Result<()> {
 /// The device-code flow is interactive and native-only, so it always runs
 /// over the bundled transport.
 fn bundled_transport() -> SharedTransport {
-    transport::share(ReqwestTransport::default())
+    #[cfg(test)]
+    {
+        transport::share(tests::ClockHoldingTransport::default())
+    }
+    #[cfg(not(test))]
+    {
+        transport::share(ReqwestTransport::default())
+    }
 }
 
 /// Authenticates with CipherStash using the

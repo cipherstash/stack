@@ -691,6 +691,7 @@ mod tests {
     use super::*;
     use cts_common::Region;
     use mocktail::prelude::*;
+    use mocktail::server::MockServerConfig;
     use tempfile::TempDir;
 
     /// The hand-written `AuthFailure` discriminated unions in `index.d.ts` and
@@ -894,8 +895,17 @@ mod tests {
         });
     }
 
+    /// Starts a mock server that listens on loopback only. By default it
+    /// listens on every address, and macOS allows that on a port another
+    /// program already holds on 127.0.0.1. Requests then reach that program.
     async fn start_server(mocks: MockSet) -> MockServer {
-        let server = MockServer::new_http("stack-auth-node-test").with_mocks(mocks);
+        let config = MockServerConfig {
+            listen_addr: std::net::Ipv4Addr::LOCALHOST.into(),
+            ..Default::default()
+        };
+        let server = MockServer::new_http("stack-auth-node-test")
+            .with_config(config)
+            .with_mocks(mocks);
         server.start().await.unwrap();
         server
     }
@@ -1074,12 +1084,10 @@ mod tests {
 
     // --- Device code result ---
     //
-    // `start_paused = true` creates a tokio runtime where the internal clock
-    // is paused. Timer operations like `tokio::time::sleep` advance the clock
-    // instantly instead of waiting in real-time. This matters because
-    // `poll_for_token` sleeps 5 seconds between each poll — without paused
-    // time these tests would take 5+ real seconds each. I/O (HTTP requests
-    // to the mock server) still works normally.
+    // These tests use the real clock. The mock server's first reply always ends
+    // the login, so no test waits between polls. A paused clock would make them
+    // fail at random: tokio skips to the next timer while a request waits for
+    // its reply, and that timer is the login code's expiry.
 
     mod device_code_result {
         use super::*;
@@ -1121,7 +1129,7 @@ mod tests {
             mod given_successful_token_exchange {
                 use super::*;
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn returns_expiry_metadata() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
@@ -1150,7 +1158,7 @@ mod tests {
             mod given_access_denied {
                 use super::*;
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn returns_access_denied_error() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
@@ -1171,7 +1179,7 @@ mod tests {
             mod given_expired_token {
                 use super::*;
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn returns_expired_token_error() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
@@ -1192,7 +1200,7 @@ mod tests {
             mod given_invalid_grant {
                 use super::*;
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn returns_invalid_grant_error() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
@@ -1213,7 +1221,7 @@ mod tests {
             mod given_invalid_client {
                 use super::*;
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn returns_invalid_client_error() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
@@ -1240,7 +1248,7 @@ mod tests {
                     result
                 }
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn poll_for_token_returns_consumed_error() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
@@ -1257,7 +1265,7 @@ mod tests {
                     assertions::has_error_code(&err, "ALREADY_CONSUMED");
                 }
 
-                #[tokio::test(start_paused = true)]
+                #[tokio::test]
                 async fn open_in_browser_returns_consumed_error() {
                     let dir = TempDir::new().unwrap();
                     let mut mocks = MockSet::new();
