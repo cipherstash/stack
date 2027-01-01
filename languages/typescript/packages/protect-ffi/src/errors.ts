@@ -74,9 +74,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set(PROTECT_ERROR_CODES)
  * codes become `CUSTOM`. Caller-supplied `help` and `url` are not forwarded.
  */
 export type ProtectAuthErrorCode =
-  | 'USAGE_LIMIT_EXCEEDED'
-  | 'ORG_NOT_PROVISIONED'
-  | (string & {})
+  'USAGE_LIMIT_EXCEEDED' | 'ORG_NOT_PROVISIONED' | (string & {})
 
 /**
  * Read the auth taxonomy code off a thrown FFI error, if it has one.

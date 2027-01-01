@@ -139,9 +139,7 @@ export type EncryptedSteVec = {
  * the public input union so legacy ciphertexts can still be decrypted.
  */
 export type EncryptedQuery =
-  | EncryptedScalarQuery
-  | EncryptedSteVecSelector
-  | EncryptedSteVecQuery
+  EncryptedScalarQuery | EncryptedSteVecSelector | EncryptedSteVecQuery
 
 export type EncryptedSteVecQuery = {
   k: 'sv'
@@ -311,9 +309,7 @@ export type MatchIndexOpts = {
 }
 
 export type ArrayIndexMode =
-  | 'all'
-  | 'none'
-  | { item?: boolean; wildcard?: boolean; position?: boolean }
+  'all' | 'none' | { item?: boolean; wildcard?: boolean; position?: boolean }
 
 /**
  * Encoding mode for SteVec indexes.
@@ -337,8 +333,7 @@ export type SteVecIndexOpts = {
 }
 
 export type Tokenizer =
-  | { kind: 'standard' }
-  | { kind: 'ngram'; token_length: number }
+  { kind: 'standard' } | { kind: 'ngram'; token_length: number }
 
 export type TokenFilter = { kind: 'downcase' }
 
@@ -466,12 +461,7 @@ export type EnsureKeysetResult = {
  *   `number`, silently losing precision beyond `Number.MAX_SAFE_INTEGER`.
  */
 export type JsPlaintext =
-  | string
-  | number
-  | boolean
-  | bigint
-  | Record<string, unknown>
-  | JsPlaintext[]
+  string | number | boolean | bigint | Record<string, unknown> | JsPlaintext[]
 
 export type EncryptOptions = {
   plaintext: JsPlaintext
@@ -502,10 +492,7 @@ export type DecryptBulkOptions = {
 export type IndexTypeName = 'ste_vec' | 'match' | 'ore' | 'ope' | 'unique'
 
 export type QueryOpName =
-  | 'default'
-  | 'ste_vec_selector'
-  | 'ste_vec_value_selector'
-  | 'ste_vec_term'
+  'default' | 'ste_vec_selector' | 'ste_vec_value_selector' | 'ste_vec_term'
 
 export type EncryptQueryOptions = {
   plaintext: JsPlaintext

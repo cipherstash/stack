@@ -10,12 +10,7 @@ export type Integration = 'drizzle' | 'supabase' | 'prisma' | 'generic'
 export type WizardMode = 'plan' | 'implement'
 
 export type RunPhase =
-  | 'idle'
-  | 'detecting'
-  | 'gathering'
-  | 'running'
-  | 'completed'
-  | 'error'
+  'idle' | 'detecting' | 'gathering' | 'running' | 'completed' | 'error'
 
 export interface WizardSession {
   // CLI arguments

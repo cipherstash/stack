@@ -10,8 +10,7 @@ import {
 } from './verify.js'
 
 export type InstalledEqlGeneration =
-  | { status: 'absent' }
-  | { status: 'installed'; version: string | 'unknown' }
+  { status: 'absent' } | { status: 'installed'; version: string | 'unknown' }
 
 export type AssessedOreState =
   | { status: 'absent' }

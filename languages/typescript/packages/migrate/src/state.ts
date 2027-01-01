@@ -76,10 +76,7 @@ export type MigrationPhase =
  * migration the user applies, not a transition the CLI observes.
  */
 export type ReverseMigrationPhase =
-  | 'decrypt-dual-writing'
-  | 'decrypting'
-  | 'decrypted'
-  | 'encrypted-dropped'
+  'decrypt-dual-writing' | 'decrypting' | 'decrypted' | 'encrypted-dropped'
 
 /**
  * The reverse phases as a value, so readers can tell a reverse row from a
