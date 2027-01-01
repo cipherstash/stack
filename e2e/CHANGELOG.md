@@ -1,5 +1,15 @@
 # @cipherstash/e2e
 
+## 0.0.9
+
+### Patch Changes
+
+- Updated dependencies [a6f0417]
+- Updated dependencies [61ff5a5]
+  - stash@1.4.0
+  - @cipherstash/stack@1.4.0
+  - @cipherstash/wizard@1.4.0
+
 ## 0.0.8
 
 ### Patch Changes
