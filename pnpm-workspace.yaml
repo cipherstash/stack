@@ -129,7 +129,8 @@ overrides:
   # Reached only through `read-yaml-file`.
   # #211 CVE-2026-84375 — patched 3.15.2 on the 3.x line (4.3.2 on 4.x); ceiling
   # raised with the pin so it cannot be overtaken again.
-  'js-yaml@<3.15.2': '3.15.2'
+  # #353 CVE-2026-162278 (HIGH) — raised to 3.15.3 (published 2026-12-06).
+  'js-yaml@<3.15.3': '3.15.3'
   # #152 GHSA-h67p-54hq-rp68 / CVE-2026-53550 — js-yaml merge-key DoS, 4.x line.
   # #155 GHSA-52cp-r559-cp3m / CVE-2026-59869 (HIGH, patched 4.3.0) and
   # #188 GHSA-5p4m-2wfm-xmqj / CVE-2026-59870 (HIGH, patched 4.3.1).
@@ -154,7 +155,8 @@ overrides:
   # stays `<5`. Consumers: @changesets/parse and json-schema-to-typescript.
   #
   # #211 CVE-2026-84375 — raised to 4.3.2 (4.x-line security backport).
-  'js-yaml@>=4.0.0 <5': '4.3.2'
+  # #354 CVE-2026-162278 (HIGH) — raised to 4.3.3 (published 2026-12-06).
+  'js-yaml@>=4.0.0 <5': '4.3.3'
   # Cooldown-regression guard AND two live advisories. Re-resolving the lockfile
   # let minimumReleaseAge demote ajv's fast-uri to 3.1.2, un-fixing
   # GHSA-4c8g-83qw-93j6 / CVE-2026-13676 (host confusion via failed IDN
@@ -189,13 +191,15 @@ overrides:
   # peer range starts at 5.51.3 or later.
   'terser@>=5.0.0 <5.51.3': '5.51.3'
   # #309-#330 (CVE-2026-140252 and 21 others) — tar >=7 <8.0.2, patched 8.0.2
-  # (published 2026-11-28); there is no patched 7.x. Reached only through
+  # (published 2026-11-28); there is no patched 7.x. #332-#334, #336 and
+  # #344-#352 (CVE-2026-162092 and 12 others) — raised to 8.2.1 (published
+  # 2026-12-25), the first release that fixes all of them. Reached only through
   # prisma > @prisma/compute-sdk > @vercel/nft > @mapbox/node-pre-gyp, all
   # development dependencies here. node-pre-gyp declares ^7.4.0, and its
   # `install` command cannot unpack with tar 8 (`extract` returns a promise, not
   # a stream). Nothing here runs that command: nft only looks binaries up. Remove
   # this once node-pre-gyp accepts a patched tar.
-  'tar@>=7.0.0 <8.0.2': '8.0.2'
+  'tar@>=7.0.0 <8.2.1': '8.2.1'
 
 # Supply-chain hardening — see skills/stash-supply-chain-security/
 # 7 days in minutes; mirrors the Dependabot cooldown so manual + automated
