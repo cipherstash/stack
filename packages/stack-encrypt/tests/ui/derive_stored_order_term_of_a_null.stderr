@@ -7,11 +7,11 @@ error[E0277]: `OreBlockTerm<std::string::String>` does not store a component of 
    = note: the type of a field says which encrypted component it stores: `SealedValue` the sealed value, `Path` the labelled path, a term such as `EqualityTerm` one term, a label such as `TenantId<u64>` one label, and a type that implements `StoredLabels` every label
    = note: a field that stores no component of the output takes a default, such as `#[stash(default = Self::VERSION)]` on a version field
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
-help: the trait `Stores<Option<std::string::String>>` is not implemented for `OreBlockTerm<std::string::String>`
-      but trait `Stores<std::string::String>` is implemented for it
+help: the trait `EncryptedFrom<Option<std::string::String>>` is not implemented for `OreBlockTerm<std::string::String>`
+      but trait `EncryptedFrom<std::string::String>` is implemented for it
   --> src/output/stored/components.rs
    |
-   | /         impl<T> Stores<T> for $term<T>
+   | /         impl<T> EncryptedFrom<T> for $term<T>
    | |         where
    | |             T: Orderable + 'static,
    | |___________________________________^
@@ -30,11 +30,11 @@ error[E0277]: `OreBlockTerm<std::string::String>` does not store a component of 
    = note: the type of a field says which encrypted component it stores: `SealedValue` the sealed value, `Path` the labelled path, a term such as `EqualityTerm` one term, a label such as `TenantId<u64>` one label, and a type that implements `StoredLabels` every label
    = note: a field that stores no component of the output takes a default, such as `#[stash(default = Self::VERSION)]` on a version field
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
-help: the trait `Stores<Option<std::string::String>>` is not implemented for `OreBlockTerm<std::string::String>`
-      but trait `Stores<std::string::String>` is implemented for it
+help: the trait `EncryptedFrom<Option<std::string::String>>` is not implemented for `OreBlockTerm<std::string::String>`
+      but trait `EncryptedFrom<std::string::String>` is implemented for it
   --> src/output/stored/components.rs
    |
-   | /         impl<T> Stores<T> for $term<T>
+   | /         impl<T> EncryptedFrom<T> for $term<T>
    | |         where
    | |             T: Orderable + 'static,
    | |___________________________________^
@@ -53,11 +53,11 @@ error[E0277]: `OreBlockTerm<std::string::String>` does not store a component of 
    = note: the type of a field says which encrypted component it stores: `SealedValue` the sealed value, `Path` the labelled path, a term such as `EqualityTerm` one term, a label such as `TenantId<u64>` one label, and a type that implements `StoredLabels` every label
    = note: a field that stores no component of the output takes a default, such as `#[stash(default = Self::VERSION)]` on a version field
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
-help: the trait `Stores<Option<std::string::String>>` is not implemented for `OreBlockTerm<std::string::String>`
-      but trait `Stores<std::string::String>` is implemented for it
+help: the trait `EncryptedFrom<Option<std::string::String>>` is not implemented for `OreBlockTerm<std::string::String>`
+      but trait `EncryptedFrom<std::string::String>` is implemented for it
   --> src/output/stored/components.rs
    |
-   | /         impl<T> Stores<T> for $term<T>
+   | /         impl<T> EncryptedFrom<T> for $term<T>
    | |         where
    | |             T: Orderable + 'static,
    | |___________________________________^

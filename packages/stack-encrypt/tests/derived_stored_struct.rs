@@ -26,7 +26,7 @@ use stack_encrypt::encrypt::{
 };
 use stack_encrypt::index::{EqualityTerm, OpeTerm, OreBlockTerm};
 use stack_encrypt::output::stored::{
-    LabelValueError, StoredLabels, Stores, TranscodeError, VisitorError,
+    EncryptedFrom, LabelValueError, StoredLabels, TranscodeError, VisitorError,
 };
 use stack_encrypt::output::{
     list, DeserializeLabel, Encrypted, HCons, HList, HNil, IntoLeaf as _, IntoOutput as _, Label,
@@ -144,7 +144,7 @@ impl StoredLabels for Labels {
 }
 
 /// The labels are their own encrypted component, for every plaintext.
-impl<T> Stores<T> for Labels {
+impl<T> EncryptedFrom<T> for Labels {
     type Component = Labels;
     type Error = core::convert::Infallible;
 
@@ -1201,7 +1201,7 @@ impl From<NotATerm> for TranscodeError {
 }
 
 /// A hex term stores the equality term of every plaintext.
-impl<T> Stores<T> for HexTerm {
+impl<T> EncryptedFrom<T> for HexTerm {
     type Component = EqualityTerm;
     type Error = NotATerm;
 

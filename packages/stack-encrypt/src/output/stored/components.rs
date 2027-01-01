@@ -2,9 +2,9 @@
 //!
 //! `#[derive(EncryptTarget)]` reads no type by its name. It reads the
 //! encrypted component of each field from the type of the field, through
-//! [`Stores::Component`]. The items of this module do the rest. A developer
-//! implements none of them. Each one is sealed, but [`StoredStruct`]: the
-//! derive implements it in the crate of the struct.
+//! [`EncryptedFrom::Component`]. The items of this module do the rest. A
+//! developer implements none of them. Each one is sealed, but
+//! [`StoredStruct`]: the derive implements it in the crate of the struct.
 //!
 //! The example at the end is the code that the derive writes for one small
 //! struct. The sections before it say what each item does, and where the
@@ -103,7 +103,7 @@
 //!
 //! | Item | What it does | Where in the example |
 //! |---|---|---|
-//! | [`Stores`], [`ComponentOf`] | The encrypted component that a field type stores. | Each slot, `into_stored`, and `try_into_components`. |
+//! | [`EncryptedFrom`], [`ComponentOf`] | The encrypted component that a field type stores. | Each slot, `into_stored`, and `try_into_components`. |
 //! | [`EncryptedComponent`], [`KindOf`] | The kind of a component. | Each offer, and each `with_component`. |
 //! | [`TakesComponent`] | Offers a component to a slot, and takes the component out at the end. | The four methods of `OutputVisitor`, and `into_stored`. |
 //! | [`Offer`] | The answer to an offer: taken, or declined. | Each `match` in the four methods. |
@@ -142,9 +142,9 @@
 //! use stack_encrypt::index::EqualityTerm;
 //! use stack_encrypt::output::stored::{
 //!     check_declared, AddComponent, ComponentOf, ComponentsSoFar, Declared, DeclaredComponents,
-//!     IndexedOf, KindOf, LabelsFromStored, LabelsOf, Listed, NoComponents, Offer,
-//!     OutputComponents, SameLabels, SegmentOf, StoredStruct, Stores, TakesComponent, TermsOf,
-//!     TranscodeError, VisitorError,
+//!     EncryptedFrom, IndexedOf, KindOf, LabelsFromStored, LabelsOf, Listed, NoComponents, Offer,
+//!     OutputComponents, SameLabels, SegmentOf, StoredStruct, TakesComponent, TermsOf, TranscodeError,
+//!     VisitorError,
 //! };
 //! use stack_encrypt::output::{
 //!     AsValueKind, Ciphertext, Encrypted, HList, IntoOutput, Label, OutputVisitor, OutputsReader,
@@ -174,10 +174,10 @@
 //! //    component. `version` stores none, so it has no slot.
 //! pub struct EmailVisitor<T>
 //! where
-//!     Path: Stores<T>,
-//!     SealedValue: Stores<T>,
-//!     EqualityTerm: Stores<T>,
-//!     TenantId<u64>: Stores<T>,
+//!     Path: EncryptedFrom<T>,
+//!     SealedValue: EncryptedFrom<T>,
+//!     EqualityTerm: EncryptedFrom<T>,
+//!     TenantId<u64>: EncryptedFrom<T>,
 //! {
 //!     path: Option<ComponentOf<Path, T>>,
 //!     sealed: Option<ComponentOf<SealedValue, T>>,
@@ -190,12 +190,12 @@
 //! // a component of `T`. The error builds each refusal, and converts the error
 //! // of each field type and of each kind.
 //! //
-//! //     Path: Stores<T>,
-//! //     SealedValue: Stores<T>,
-//! //     EqualityTerm: Stores<T>,
-//! //     TenantId<u64>: Stores<T>,
+//! //     Path: EncryptedFrom<T>,
+//! //     SealedValue: EncryptedFrom<T>,
+//! //     EqualityTerm: EncryptedFrom<T>,
+//! //     TenantId<u64>: EncryptedFrom<T>,
 //! //     TranscodeError: VisitorError
-//! //         + From<<Path as Stores<T>>::Error>
+//! //         + From<<Path as EncryptedFrom<T>>::Error>
 //! //         + From<<KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::Error>
 //! //         + ... the same two for `SealedValue`, `EqualityTerm` and `TenantId<u64>`
 //!
@@ -203,18 +203,18 @@
 //! //    component has been offered.
 //! impl<T> EmailVisitor<T>
 //! where
-//!     Path: Stores<T>,
-//!     SealedValue: Stores<T>,
-//!     EqualityTerm: Stores<T>,
-//!     TenantId<u64>: Stores<T>,
+//!     Path: EncryptedFrom<T>,
+//!     SealedValue: EncryptedFrom<T>,
+//!     EqualityTerm: EncryptedFrom<T>,
+//!     TenantId<u64>: EncryptedFrom<T>,
 //!     TranscodeError: VisitorError
-//!         + From<<Path as Stores<T>>::Error>
+//!         + From<<Path as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::Error>
-//!         + From<<SealedValue as Stores<T>>::Error>
+//!         + From<<SealedValue as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<SealedValue, T> as TakesComponent<ComponentOf<SealedValue, T>>>::Error>
-//!         + From<<EqualityTerm as Stores<T>>::Error>
+//!         + From<<EqualityTerm as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<EqualityTerm, T> as TakesComponent<ComponentOf<EqualityTerm, T>>>::Error>
-//!         + From<<TenantId<u64> as Stores<T>>::Error>
+//!         + From<<TenantId<u64> as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<TenantId<u64>, T> as TakesComponent<ComponentOf<TenantId<u64>, T>>>::Error>,
 //! {
 //!     /// A visitor that has read no component of an output.
@@ -226,16 +226,16 @@
 //!     fn into_stored(self) -> Result<Email, TranscodeError> {
 //!         Ok(Email {
 //!             version: Email::VERSION,
-//!             path: <Path as Stores<T>>::from_component(
+//!             path: <Path as EncryptedFrom<T>>::from_component(
 //!                 <KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::into_component::<TranscodeError>(self.path, "path")?,
 //!             )?,
-//!             sealed: <SealedValue as Stores<T>>::from_component(
+//!             sealed: <SealedValue as EncryptedFrom<T>>::from_component(
 //!                 <KindOf<SealedValue, T> as TakesComponent<ComponentOf<SealedValue, T>>>::into_component::<TranscodeError>(self.sealed, "sealed")?,
 //!             )?,
-//!             hm: <EqualityTerm as Stores<T>>::from_component(
+//!             hm: <EqualityTerm as EncryptedFrom<T>>::from_component(
 //!                 <KindOf<EqualityTerm, T> as TakesComponent<ComponentOf<EqualityTerm, T>>>::into_component::<TranscodeError>(self.hm, "hm")?,
 //!             )?,
-//!             tenant: <TenantId<u64> as Stores<T>>::from_component(
+//!             tenant: <TenantId<u64> as EncryptedFrom<T>>::from_component(
 //!                 <KindOf<TenantId<u64>, T> as TakesComponent<ComponentOf<TenantId<u64>, T>>>::into_component::<TranscodeError>(self.tenant, "tenant")?,
 //!             )?,
 //!         })
@@ -244,18 +244,18 @@
 //!
 //! impl<T> Default for EmailVisitor<T>
 //! where
-//!     Path: Stores<T>,
-//!     SealedValue: Stores<T>,
-//!     EqualityTerm: Stores<T>,
-//!     TenantId<u64>: Stores<T>,
+//!     Path: EncryptedFrom<T>,
+//!     SealedValue: EncryptedFrom<T>,
+//!     EqualityTerm: EncryptedFrom<T>,
+//!     TenantId<u64>: EncryptedFrom<T>,
 //!     TranscodeError: VisitorError
-//!         + From<<Path as Stores<T>>::Error>
+//!         + From<<Path as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::Error>
-//!         + From<<SealedValue as Stores<T>>::Error>
+//!         + From<<SealedValue as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<SealedValue, T> as TakesComponent<ComponentOf<SealedValue, T>>>::Error>
-//!         + From<<EqualityTerm as Stores<T>>::Error>
+//!         + From<<EqualityTerm as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<EqualityTerm, T> as TakesComponent<ComponentOf<EqualityTerm, T>>>::Error>
-//!         + From<<TenantId<u64> as Stores<T>>::Error>
+//!         + From<<TenantId<u64> as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<TenantId<u64>, T> as TakesComponent<ComponentOf<TenantId<u64>, T>>>::Error>,
 //! {
 //!     fn default() -> Self {
@@ -268,18 +268,18 @@
 //! //    ends the method. When no slot takes it, the method refuses it.
 //! impl<T> OutputVisitor<SealedValue> for EmailVisitor<T>
 //! where
-//!     Path: Stores<T>,
-//!     SealedValue: Stores<T>,
-//!     EqualityTerm: Stores<T>,
-//!     TenantId<u64>: Stores<T>,
+//!     Path: EncryptedFrom<T>,
+//!     SealedValue: EncryptedFrom<T>,
+//!     EqualityTerm: EncryptedFrom<T>,
+//!     TenantId<u64>: EncryptedFrom<T>,
 //!     TranscodeError: VisitorError
-//!         + From<<Path as Stores<T>>::Error>
+//!         + From<<Path as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::Error>
-//!         + From<<SealedValue as Stores<T>>::Error>
+//!         + From<<SealedValue as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<SealedValue, T> as TakesComponent<ComponentOf<SealedValue, T>>>::Error>
-//!         + From<<EqualityTerm as Stores<T>>::Error>
+//!         + From<<EqualityTerm as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<EqualityTerm, T> as TakesComponent<ComponentOf<EqualityTerm, T>>>::Error>
-//!         + From<<TenantId<u64> as Stores<T>>::Error>
+//!         + From<<TenantId<u64> as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<TenantId<u64>, T> as TakesComponent<ComponentOf<TenantId<u64>, T>>>::Error>,
 //! {
 //!     type Error = TranscodeError;
@@ -390,18 +390,18 @@
 //! //    default methods of `Visitor`.
 //! impl<T> Visitor<SealedValue> for EmailVisitor<T>
 //! where
-//!     Path: Stores<T>,
-//!     SealedValue: Stores<T>,
-//!     EqualityTerm: Stores<T>,
-//!     TenantId<u64>: Stores<T>,
+//!     Path: EncryptedFrom<T>,
+//!     SealedValue: EncryptedFrom<T>,
+//!     EqualityTerm: EncryptedFrom<T>,
+//!     TenantId<u64>: EncryptedFrom<T>,
 //!     TranscodeError: VisitorError
-//!         + From<<Path as Stores<T>>::Error>
+//!         + From<<Path as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::Error>
-//!         + From<<SealedValue as Stores<T>>::Error>
+//!         + From<<SealedValue as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<SealedValue, T> as TakesComponent<ComponentOf<SealedValue, T>>>::Error>
-//!         + From<<EqualityTerm as Stores<T>>::Error>
+//!         + From<<EqualityTerm as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<EqualityTerm, T> as TakesComponent<ComponentOf<EqualityTerm, T>>>::Error>
-//!         + From<<TenantId<u64> as Stores<T>>::Error>
+//!         + From<<TenantId<u64> as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<TenantId<u64>, T> as TakesComponent<ComponentOf<TenantId<u64>, T>>>::Error>,
 //! {
 //!     type Value = Email;
@@ -441,16 +441,16 @@
 //!     fn try_into_components(self) -> Result<Self::Components, TranscodeError> {
 //!         let components = <NoComponents>::none();
 //!         let components = components.with_component::<KindOf<Path, String>, ComponentOf<Path, String>>(
-//!             <Path as Stores<String>>::try_into_component(self.path)?,
+//!             <Path as EncryptedFrom<String>>::try_into_component(self.path)?,
 //!         );
 //!         let components = components.with_component::<KindOf<SealedValue, String>, ComponentOf<SealedValue, String>>(
-//!             <SealedValue as Stores<String>>::try_into_component(self.sealed)?,
+//!             <SealedValue as EncryptedFrom<String>>::try_into_component(self.sealed)?,
 //!         );
 //!         let components = components.with_component::<KindOf<EqualityTerm, String>, ComponentOf<EqualityTerm, String>>(
-//!             <EqualityTerm as Stores<String>>::try_into_component(self.hm)?,
+//!             <EqualityTerm as EncryptedFrom<String>>::try_into_component(self.hm)?,
 //!         );
 //!         let components = components.with_component::<KindOf<TenantId<u64>, String>, ComponentOf<TenantId<u64>, String>>(
-//!             <TenantId<u64> as Stores<String>>::try_into_component(self.tenant)?,
+//!             <TenantId<u64> as EncryptedFrom<String>>::try_into_component(self.tenant)?,
 //!         );
 //!         Ok(components)
 //!     }
@@ -462,18 +462,18 @@
 //! where
 //!     Email: StoredStruct<T>,
 //!     LABELS: SameLabels<LabelsOf<Email, T>>,
-//!     Path: Stores<T>,
-//!     SealedValue: Stores<T>,
-//!     EqualityTerm: Stores<T>,
-//!     TenantId<u64>: Stores<T>,
+//!     Path: EncryptedFrom<T>,
+//!     SealedValue: EncryptedFrom<T>,
+//!     EqualityTerm: EncryptedFrom<T>,
+//!     TenantId<u64>: EncryptedFrom<T>,
 //!     TranscodeError: VisitorError
-//!         + From<<Path as Stores<T>>::Error>
+//!         + From<<Path as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<Path, T> as TakesComponent<ComponentOf<Path, T>>>::Error>
-//!         + From<<SealedValue as Stores<T>>::Error>
+//!         + From<<SealedValue as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<SealedValue, T> as TakesComponent<ComponentOf<SealedValue, T>>>::Error>
-//!         + From<<EqualityTerm as Stores<T>>::Error>
+//!         + From<<EqualityTerm as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<EqualityTerm, T> as TakesComponent<ComponentOf<EqualityTerm, T>>>::Error>
-//!         + From<<TenantId<u64> as Stores<T>>::Error>
+//!         + From<<TenantId<u64> as EncryptedFrom<T>>::Error>
 //!         + From<<KindOf<TenantId<u64>, T> as TakesComponent<ComponentOf<TenantId<u64>, T>>>::Error>,
 //! {
 //!     type Visitor = EmailVisitor<T>;
@@ -586,7 +586,7 @@
 
 use core::convert::Infallible;
 
-use super::{Declared, DeclaredOutputOf, StoredLabels, Stores, VisitorError};
+use super::{Declared, DeclaredOutputOf, EncryptedFrom, StoredLabels, VisitorError};
 use crate::__private::PrivateTrait;
 use crate::context::{label, Labelled, PathSegment, TenantId, UniqueId};
 use crate::decrypt::Decrypts;
@@ -625,8 +625,9 @@ pub struct Nothing;
 /// The engine type of an encrypted component, and the kind that takes it
 /// from the visitor.
 ///
-/// [`Stores::Component`] names one. The kind is a type, not a value, so the
-/// derive reads the component of a field from the type of the field alone.
+/// [`EncryptedFrom::Component`] names one. The kind is a type, not a value,
+/// so the derive reads the component of a field from the type of the field
+/// alone.
 /// This crate implements it for each engine type of a component.
 pub trait EncryptedComponent: PrivateTrait<FromStored> + Sized {
     /// The kind of this component, such as [`TermKind`].
@@ -964,7 +965,7 @@ where
 macro_rules! stores_itself {
     ($($component:ty),*) => {$(
         /// The encrypted component is stored as it is, for every plaintext.
-        impl<PLAINTEXT> Stores<PLAINTEXT> for $component {
+        impl<PLAINTEXT> EncryptedFrom<PLAINTEXT> for $component {
             type Component = $component;
             type Error = Infallible;
 
@@ -985,7 +986,7 @@ macro_rules! order_terms_store_themselves {
     ($($term:ident),*) => {$(
         /// An order term is stored as it is, for its own plaintext only. An
         /// `Option` of a plaintext is never `Orderable`.
-        impl<T> Stores<T> for $term<T>
+        impl<T> EncryptedFrom<T> for $term<T>
         where
             T: Orderable + 'static,
         {
@@ -1007,7 +1008,7 @@ order_terms_store_themselves!(OreTerm, OpeTerm, OreBlockTerm);
 
 /// Match terms are stored as they are, for a plaintext of `String` only.
 /// The match index derives no terms for a null.
-impl<C> Stores<String> for MatchTerms<C>
+impl<C> EncryptedFrom<String> for MatchTerms<C>
 where
     C: MatchConfig,
 {
@@ -1026,7 +1027,7 @@ where
 macro_rules! labels_store_themselves {
     ($($label:ident),*) => {$(
         /// A label is stored as it is, for every plaintext.
-        impl<PLAINTEXT, VALUE> Stores<PLAINTEXT> for $label<VALUE>
+        impl<PLAINTEXT, VALUE> EncryptedFrom<PLAINTEXT> for $label<VALUE>
         where
             $label<VALUE>: DeserializeLabel,
         {
@@ -1048,7 +1049,7 @@ labels_store_themselves!(TenantId, UniqueId);
 
 /// The encrypted component that `FIELD` stores for the plaintext
 /// `PLAINTEXT`.
-pub type ComponentOf<FIELD, PLAINTEXT> = <FIELD as Stores<PLAINTEXT>>::Component;
+pub type ComponentOf<FIELD, PLAINTEXT> = <FIELD as EncryptedFrom<PLAINTEXT>>::Component;
 
 /// The kind of the encrypted component that `FIELD` stores for the
 /// plaintext `PLAINTEXT`.

@@ -8,7 +8,7 @@
 //! `double`, `numeric`, `date`, and `timestamp`. The derive writes the
 //! visitor of the type, such as `TextEqVisitor<T>`, its `Transcode` impl,
 //! and its `IntoOutput` impl. The type of each field says which encrypted
-//! component it stores, through [`Stores`]:
+//! component it stores, through [`EncryptedFrom`]:
 //!
 //! | Key | Type | Its component | In the EQL value |
 //! |---|---|---|---|
@@ -20,7 +20,7 @@
 //! | `bf` | [`BloomFilter`] | the match terms under [`EqlMatch`] | each position of the filter as a `smallint`, for text only |
 //! | `l` | [`Labels`] | every label | the JSON of each label under its key, such as `"tenant_id":42` |
 //!
-//! The engine implements [`Stores`] for the order terms. This module
+//! The engine implements [`EncryptedFrom`] for the order terms. This module
 //! implements it for the rest. The encodings of `c` and `hm` are the ones
 //! that the older target writes, and so is the encoding of `bf`.
 //! [`OutputError`] is the error of each visitor.
@@ -34,7 +34,7 @@ use std::convert::Infallible;
 
 use stack_encrypt::index::{EqualityTerm, MatchTerms};
 use stack_encrypt::output::stored::{
-    LabelValueError, Nothing, StoredLabels, Stores, TranscodeError, VisitorError,
+    EncryptedFrom, LabelValueError, Nothing, StoredLabels, TranscodeError, VisitorError,
 };
 use stack_encrypt::output::{
     DeserializeLabel, Label, Path, PathError, PathSegment, Term, UnsupportedShape,
@@ -236,7 +236,7 @@ impl From<OutputError> for TranscodeError {
 
 /// `v`: the version of the stored form. It stores no encrypted component.
 /// The typed half builds it with its default, and the way back drops it.
-impl<T, const VERSION: u16> Stores<T> for SchemaVersion<VERSION> {
+impl<T, const VERSION: u16> EncryptedFrom<T> for SchemaVersion<VERSION> {
     type Component = Nothing;
     type Error = Infallible;
 
@@ -252,7 +252,7 @@ impl<T, const VERSION: u16> Stores<T> for SchemaVersion<VERSION> {
 /// `c`: the prefix `stack-encrypt:1:`, then the sealed value in base64,
 /// for every plaintext. The way back reads a `c` that starts with `rc:1:`
 /// too.
-impl<T> Stores<T> for Ciphertext {
+impl<T> EncryptedFrom<T> for Ciphertext {
     type Component = SealedValue;
     type Error = OutputError;
 
@@ -271,7 +271,7 @@ impl<T> Stores<T> for Ciphertext {
 
 /// `i`: a labelled path of two segments, the table, then the column, for
 /// every plaintext.
-impl<T> Stores<T> for Identifier {
+impl<T> EncryptedFrom<T> for Identifier {
     type Component = Path;
     type Error = OutputError;
 
@@ -303,7 +303,7 @@ impl<T> Stores<T> for Identifier {
 
 /// `hm`: the equality term in hex, for every plaintext. A null has an
 /// equality term too.
-impl<T> Stores<T> for Hmac256 {
+impl<T> EncryptedFrom<T> for Hmac256 {
     type Component = EqualityTerm;
     type Error = OutputError;
 
@@ -328,7 +328,7 @@ impl<T> Stores<T> for Hmac256 {
 /// `smallint`, for a plaintext of `String` only. A null has no match
 /// terms. So a stored type with a `bf` is built from text, and never from
 /// an `Option` of text.
-impl Stores<String> for BloomFilter {
+impl EncryptedFrom<String> for BloomFilter {
     type Component = MatchTerms<EqlMatch>;
     type Error = OutputError;
 
@@ -382,7 +382,7 @@ impl StoredLabels for Labels {
 }
 
 /// `l` is its own encrypted component, for every plaintext.
-impl<T> Stores<T> for Labels {
+impl<T> EncryptedFrom<T> for Labels {
     type Component = Labels;
     type Error = Infallible;
 
@@ -495,7 +495,8 @@ mod tests {
         #[test]
         fn is_refused_as_a_term_of_the_kind_eq() {
             for (hm, why) in [("zz", "not hex"), ("abcd", "too short")] {
-                let refused = <Hmac256 as Stores<String>>::try_into_component(Hmac256(hm.into()));
+                let refused =
+                    <Hmac256 as EncryptedFrom<String>>::try_into_component(Hmac256(hm.into()));
 
                 assert_eq!(
                     refused.err().and_then(|error| match error {
@@ -539,7 +540,7 @@ mod tests {
                     .iter()
                     .all(|position| (0..FILTER_SIZE).contains(position));
 
-                let read = <BloomFilter as Stores<String>>::try_into_component(BloomFilter(
+                let read = <BloomFilter as EncryptedFrom<String>>::try_into_component(BloomFilter(
                     positions.clone(),
                 ));
 
@@ -581,7 +582,7 @@ mod tests {
         fn gives_back_the_path_that_it_was_built_from() {
             let path = Path::from_texts(["users", "email"]).expect("two segments");
 
-            let identifier = <Identifier as Stores<String>>::from_component(path.clone())
+            let identifier = <Identifier as EncryptedFrom<String>>::from_component(path.clone())
                 .expect("a table and a column");
 
             assert_eq!(
@@ -590,7 +591,7 @@ mod tests {
                 "`i` should be the table, then the column"
             );
             assert_eq!(
-                <Identifier as Stores<String>>::try_into_component(identifier)
+                <Identifier as EncryptedFrom<String>>::try_into_component(identifier)
                     .expect("two path segments"),
                 path,
                 "`i` should give back the path"
@@ -599,7 +600,7 @@ mod tests {
 
         #[test]
         fn refuses_a_path_of_one_segment() {
-            let refused = <Identifier as Stores<String>>::from_component(
+            let refused = <Identifier as EncryptedFrom<String>>::from_component(
                 Path::from_texts(["users"]).expect("a segment"),
             );
 

@@ -26,8 +26,8 @@
 //! and [`decrypt_source_refusal`] refuses it.
 //!
 //! The type of each field says which encrypted component the field stores,
-//! through `<F as Stores<T>>::Component`. So the derive never reads a type
-//! by its name, and a field needs no attribute for its component. The code
+//! through `<F as EncryptedFrom<T>>::Component`. So the derive never reads a
+//! type by its name, and a field needs no attribute for its component. The code
 //! that the derive writes is generic over the plaintext `T`, but for the
 //! impls written for each plaintext: `StoredStruct<T>`, and `Declared<T>`
 //! on a struct with a `path`. `StoredStruct<T>` names the components of the
@@ -316,7 +316,7 @@ pub(crate) fn decrypt_source_refusal(input: &DeriveInput) -> syn::Error {
 /// What one field of a stored struct is built from.
 enum Component {
     /// No attribute: the encrypted component that the type of the field
-    /// stores, through `<F as Stores<T>>::Component`.
+    /// stores, through `<F as EncryptedFrom<T>>::Component`.
     Stored,
     /// `#[stash(default)]`, or `#[stash(default = expr)]`: no component. The
     /// field is built with `Default::default()`, or with `expr`.
@@ -538,7 +538,7 @@ impl Stored {
         quote_spanned!(error.span()=> <#error as #private::VisitorError>::#refusal(#arguments))
     }
 
-    /// `<F as Stores<plaintext>>::Component`, for the field type `ty`.
+    /// `<F as EncryptedFrom<plaintext>>::Component`, for the field type `ty`.
     fn component_of(&self, ty: &Type, plaintext: &impl ToTokens) -> TokenStream {
         let private = self.private();
         quote_spanned!(ty.span()=> #private::ComponentOf<#ty, #plaintext>)
@@ -559,12 +559,12 @@ impl Stored {
         let private = self.private();
         let error = &self.error;
         let stores = self.stored_fields().map(
-            |StoredField { ty, .. }| quote_spanned!(ty.span()=> #ty: #private::Stores<#plaintext>,),
+            |StoredField { ty, .. }| quote_spanned!(ty.span()=> #ty: #private::EncryptedFrom<#plaintext>,),
         );
         let converts = self.stored_fields().map(|StoredField { ty, .. }| {
             let kind = self.kind_of(ty, plaintext);
             quote_spanned!(ty.span()=>
-                + ::core::convert::From<<#ty as #private::Stores<#plaintext>>::Error>
+                + ::core::convert::From<<#ty as #private::EncryptedFrom<#plaintext>>::Error>
                 + ::core::convert::From<#kind::Error>
             )
         });
@@ -608,7 +608,7 @@ impl Stored {
             quote!(#ident: ::core::option::Option<#component>)
         });
         let stores_bounds = stored.iter().map(
-            |StoredField { ty, .. }| quote_spanned!(ty.span()=> #ty: #private::Stores<#plaintext>,),
+            |StoredField { ty, .. }| quote_spanned!(ty.span()=> #ty: #private::EncryptedFrom<#plaintext>,),
         );
 
         // Each field of the struct, in its order, from the visitor.
@@ -623,7 +623,7 @@ impl Stored {
                         let kind = self.kind_of(ty, &plaintext);
                         let field = ident.unraw().to_string();
                         quote! {
-                            <#ty as #private::Stores<#plaintext>>::from_component(
+                            <#ty as #private::EncryptedFrom<#plaintext>>::from_component(
                                 #kind::into_component::<#error>(self.#ident, #field)?
                             )?
                         }
@@ -852,7 +852,7 @@ impl Stored {
                 let component = self.component_of(ty, each);
                 quote_spanned! {ty.span()=>
                     let #components = #components.with_component::<#private::KindOf<#ty, #each>, #component>(
-                        <#ty as #private::Stores<#each>>::try_into_component(self.#ident)?,
+                        <#ty as #private::EncryptedFrom<#each>>::try_into_component(self.#ident)?,
                     );
                 }
             });
@@ -1060,7 +1060,7 @@ fn parse_component(ident: &Ident, attrs: &[syn::Attribute], halves: Halves) -> R
             {
                 return Err(meta.error(format!(
                     "the type of the field `{ident}` says which component of the output it stores: \
-                     remove `#[stash({key})]`. A field type implements `Stores`, as \
+                     remove `#[stash({key})]`. A field type implements `EncryptedFrom`, as \
                      `SealedValue` does for the sealed value and `Path` for the path"
                 )));
             }
@@ -2047,7 +2047,7 @@ mod tests {
             assert!(
                 has(
                     &text,
-                    "l : < Labels as :: stack_encrypt :: __private :: Stores < T > > :: from_component"
+                    "l : < Labels as :: stack_encrypt :: __private :: EncryptedFrom < T > > :: from_component"
                 ),
                 "the visitor should build `l` from its component: {text}"
             );

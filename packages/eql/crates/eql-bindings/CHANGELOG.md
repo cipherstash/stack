@@ -145,7 +145,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     attributes of the older target. No field has an attribute of the
     typed half.
   - The type of each field says which encrypted component it stores,
-    through `stack_encrypt::output::stored::Stores`:
+    through `stack_encrypt::output::stored::EncryptedFrom`:
     - `Ciphertext` stores the sealed value in `c`;
     - `Identifier` stores the path in `i`;
     - `Hmac256` stores the equality term in `hm`;

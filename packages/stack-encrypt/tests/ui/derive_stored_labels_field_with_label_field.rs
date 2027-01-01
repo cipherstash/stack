@@ -3,7 +3,7 @@
 //! does not compile.
 use stack_encrypt::context::TenantId;
 use stack_encrypt::output::{DeserializeLabel, Label};
-use stack_encrypt::output::stored::{StoredLabels, Stores};
+use stack_encrypt::output::stored::{EncryptedFrom, StoredLabels};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::SealedValue;
 
@@ -33,7 +33,7 @@ impl StoredLabels for Labels {
     }
 }
 
-impl<T> Stores<T> for Labels {
+impl<T> EncryptedFrom<T> for Labels {
     type Component = Labels;
     type Error = StoredError;
 

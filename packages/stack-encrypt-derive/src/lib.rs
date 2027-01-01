@@ -327,7 +327,7 @@
 //! path, `EqualityTerm` an equality term, `MatchTerms<C>` the match terms
 //! under the options of `C`, and `TenantId<V>` the tenant.
 //!
-//! A field type implements `stack_encrypt::output::stored::Stores` for
+//! A field type implements `stack_encrypt::output::stored::EncryptedFrom` for
 //! each plaintext. A crate that stores a component in a form of its own
 //! implements it for its own type. A field that stores no component takes a
 //! default. A version field is one: `#[stash(default = Self::VERSION)]`.

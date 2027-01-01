@@ -24,7 +24,9 @@ use stack_encrypt::context::label;
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{ciphertext, equality, Declaration as _, EncryptionDeclaration as _};
 use stack_encrypt::index::EqualityTerm;
-use stack_encrypt::output::stored::{LabelValueError, Nothing, StoredLabels, Stores, VisitorError};
+use stack_encrypt::output::stored::{
+    EncryptedFrom, LabelValueError, Nothing, StoredLabels, VisitorError,
+};
 use stack_encrypt::output::{
     DeserializeLabel, Encrypted, HList, HNil, IntoOutput as _, Label, Path, Reader as _,
     UnsupportedShape,
@@ -68,7 +70,7 @@ impl MaybeEmpty for Column {
 }
 
 /// A path of two segments is stored as a table and a column name.
-impl<T> Stores<T> for Column {
+impl<T> EncryptedFrom<T> for Column {
     type Component = Path;
     type Error = StoredError;
 
@@ -190,7 +192,7 @@ impl StoredLabels for Labels {
 }
 
 /// The labels are their own encrypted component, for every plaintext.
-impl<T> Stores<T> for Labels {
+impl<T> EncryptedFrom<T> for Labels {
     type Component = Labels;
     type Error = core::convert::Infallible;
 
@@ -209,7 +211,7 @@ impl<T> Stores<T> for Labels {
 #[derive(Debug, Default, PartialEq)]
 struct Version(u8);
 
-impl<T> Stores<T> for Version {
+impl<T> EncryptedFrom<T> for Version {
     type Component = Nothing;
     type Error = core::convert::Infallible;
 
