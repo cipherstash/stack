@@ -7,25 +7,25 @@
 # scripts/impact-gate.py imports directly. uv still annotates pygments "via
 # lizard". To regenerate after changing them, from the repository root:
 #
-#   printf 'impact-gate==0.4.2\nlizard==1.24.3\npygments==2.21.0\n' \
+#   printf 'impact-gate==0.4.2\nlizard==1.26.2\npygments==2.21.1\n' \
 #     | uv pip compile - --generate-hashes --universal --python-version 3.12 \
 #         --no-header -o .github/impact-gate/requirements.txt
 #
 # then restore this header. Any change here changes the baseline cache key.
 impact-gate==0.4.2 \
-    --hash=sha256:9d9c8fb4c6f2fa56559d0530ff82569bc6d42b28ff5a77103e504e2470f198c6 \
-    --hash=sha256:e6dab6abec925151bd4dbffff92d4a40f742d561a6f8527b3fbe15dd68b25518
+    --hash=sha256:4579af7356ec5d044a2f4c0d29643bb83a58174f33a7d738a8172911bb63b5cf \
+    --hash=sha256:c05528825d5f8d4be7bf50c912b9e0953b100b32caa189112c5504d2aa0164b9
 lizard==1.26.2 \
-    --hash=sha256:7d2570ca711288388de1cf0f25512e97fbbc5e189f551c87b4e20d11d028b297 \
-    --hash=sha256:f7fccd909719170e323a240cc6927bfea65984d77a8f9c0e6405be582e9861db
+    --hash=sha256:0c479896a9042a016dbc6696532ccb14a4c9331be2378eb8bea5f1d2f0cef182 \
+    --hash=sha256:1ad9ea298b72957748e9bd866acabbe96a39341f16b60f3bcba71d8269777cc7
     # via impact-gate
 pathspec==1.1.1 \
     --hash=sha256:17db5ecd524104a120e173814c90367a96a98d07c45b2e10c2f3919fff91bf5a \
     --hash=sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
     # via lizard
 pygments==2.21.1 \
-    --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9 \
-    --hash=sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c
+    --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6 \
+    --hash=sha256:53c6f74de0141a082ac434e208b3f467b4698804b75b40e5e1570f331b04243d
     # via lizard
 pyyaml==6.0.5 \
     --hash=sha256:00c1e74dbc5ce2b78be70ec547d311b31b7598f8eb5b0375a5925431f7e6e71b \
