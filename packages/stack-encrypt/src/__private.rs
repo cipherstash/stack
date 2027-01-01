@@ -1,9 +1,10 @@
 //! What is not part of the API. This module has two things:
 //!
 //! - The names that the code of `#[derive(EncryptTarget)]`,
-//!   `#[derive(DecryptSource)]` and `predicate!` uses. The derive names
-//!   each item here, and nowhere else in this crate. So when an item moves
-//!   to another module, only its line here changes.
+//!   `#[derive(DecryptSource)]`, `#[derive(QueryTarget)]`, and `predicate!`
+//!   uses. The derive names each item here, and nowhere else in this
+//!   crate. So when an item moves to another module, only its line here
+//!   changes.
 //! - `PrivateTrait`, the trait that only this crate implements. Code
 //!   outside the crate cannot name it.
 
@@ -91,6 +92,19 @@ pub mod record {
     /// for the plaintext `PLAINTEXT`.
     pub type RecordLabelsOf<STORED, PLAINTEXT> =
         <<STORED as Declared<PLAINTEXT>>::Declaration as RecordOutput>::Labels;
+}
+
+/// The names that the code of a query struct uses: a struct that derives
+/// `QueryTarget`. The derive writes its `Satisfies` impls, its
+/// `DeclaredQuery` impls, its visitor, and its `Transcode` impl. It also
+/// uses the names of a stored struct above, such as `EncryptedFrom`.
+pub mod query {
+    pub use crate::encrypt::{Declaration, DeclaredOutput, Encrypts, Queries};
+    pub use crate::index::RangeQuery;
+    pub use crate::output::stored::{
+        check_query_field, DeclaredQuery, QueryTermList, Satisfies, TermKind, TranscodeError,
+    };
+    pub use crate::output::{EncryptedQuery, HCons, HNil, NoCiphertext};
 }
 
 pub(crate) use only_this_crate::PrivateTrait;

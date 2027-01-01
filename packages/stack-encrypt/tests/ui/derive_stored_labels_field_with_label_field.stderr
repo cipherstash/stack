@@ -4,7 +4,7 @@ error[E0277]: a field stores `TenantId<u64>`, and the fields before it leave no 
 54 |     tenant: TenantId<u64>,
    |             ^^^^^^^^ this field does not fit beside the fields before it
    |
-   = note: a stored struct has one field for the sealed value, at most one field for the path, and either one field for every label or one field for each label
+   = note: a struct has at most one field for the path. A stored struct has one field for the sealed value, and either one field for every label or one field for each label. A query struct has no field for the sealed value and no field for a label
 help: the trait `AddComponent<TenantId<u64>, ComponentsSoFar<SealedValue, Missing, HNil, Collected<Labels>>>` is not implemented for `stack_encrypt::output::stored::LabelKind`
       but trait `AddComponent<TenantId<u64>, ComponentsSoFar<SealedValue, Missing, HNil, Listed<_>>>` is implemented for it
   --> src/output/stored/components.rs
@@ -22,7 +22,7 @@ error[E0277]: a field stores `TenantId<u64>`, and the fields before it leave no 
 49 | #[derive(EncryptTarget)]
    |          ^^^^^^^^^^^^^ this field does not fit beside the fields before it
    |
-   = note: a stored struct has one field for the sealed value, at most one field for the path, and either one field for every label or one field for each label
+   = note: a struct has at most one field for the path. A stored struct has one field for the sealed value, and either one field for every label or one field for each label. A query struct has no field for the sealed value and no field for a label
 help: the trait `AddComponent<TenantId<u64>, ComponentsSoFar<SealedValue, Missing, HNil, Collected<Labels>>>` is not implemented for `stack_encrypt::output::stored::LabelKind`
       but trait `AddComponent<TenantId<u64>, ComponentsSoFar<SealedValue, Missing, HNil, Listed<_>>>` is implemented for it
   --> src/output/stored/components.rs

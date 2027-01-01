@@ -10,13 +10,13 @@ error[E0277]: `std::string::String` does not store a component of an encrypted `
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
    = help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`:
              `EqualityTerm` implements `EncryptedFrom<PLAINTEXT>`
+             `MatchTerms<C>` implements `EncryptedFrom<QueryPlaintext>`
              `MatchTerms<C>` implements `EncryptedFrom<std::string::String>`
              `Nothing` implements `EncryptedFrom<PLAINTEXT>`
+             `OpeTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
              `OpeTerm<T>` implements `EncryptedFrom<T>`
+             `OreBlockTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
              `OreBlockTerm<T>` implements `EncryptedFrom<T>`
-             `OreTerm<T>` implements `EncryptedFrom<T>`
-             `SealedValue` implements `EncryptedFrom<PLAINTEXT>`
-             `TenantId<VALUE>` implements `EncryptedFrom<PLAINTEXT>`
            and $N others
 
 error[E0277]: `std::string::String` does not store a component of an encrypted `std::string::String`
@@ -31,12 +31,12 @@ error[E0277]: `std::string::String` does not store a component of an encrypted `
    = note: an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only
    = help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`:
              `EqualityTerm` implements `EncryptedFrom<PLAINTEXT>`
+             `MatchTerms<C>` implements `EncryptedFrom<QueryPlaintext>`
              `MatchTerms<C>` implements `EncryptedFrom<std::string::String>`
              `Nothing` implements `EncryptedFrom<PLAINTEXT>`
+             `OpeTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
              `OpeTerm<T>` implements `EncryptedFrom<T>`
+             `OreBlockTerm<T>` implements `EncryptedFrom<QueryPlaintext>`
              `OreBlockTerm<T>` implements `EncryptedFrom<T>`
-             `OreTerm<T>` implements `EncryptedFrom<T>`
-             `SealedValue` implements `EncryptedFrom<PLAINTEXT>`
-             `TenantId<VALUE>` implements `EncryptedFrom<PLAINTEXT>`
            and $N others
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)

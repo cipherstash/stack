@@ -172,6 +172,7 @@
 mod components;
 mod error;
 mod field_reference;
+mod query;
 #[doc(hidden)]
 pub mod record;
 
@@ -179,6 +180,8 @@ use core::convert::Infallible;
 
 pub use error::TranscodeError;
 pub use field_reference::{FieldQuery, FieldReference, IntoDeclaration};
+#[doc(hidden)]
+pub use query::{check_query_field, QueryKind, QueryTermList};
 
 #[doc(hidden)]
 pub use components::{
