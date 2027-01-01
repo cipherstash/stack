@@ -116,7 +116,7 @@ async function main() {
     process.exit(1)
   }
 
-  const runtime = await db.connect({ url })
+  await db.connect({ url })
   try {
     await clearUsers()
     await insertUsers()
@@ -129,7 +129,7 @@ async function main() {
     await jsonContainmentOnPreferences()
     await sortByEmailAsc()
   } finally {
-    await runtime.close()
+    await db.close()
   }
 }
 

@@ -22,6 +22,7 @@ import {
   TableSource,
 } from '@prisma/orm-family-sql/relational-core/ast'
 import type { SqlExecutionPlan } from '@prisma/orm-family-sql/relational-core/plan'
+import type { RuntimeMiddleware } from '@prisma/orm-framework/components/runtime'
 import { describe, expect, it } from 'vitest'
 import type { EncryptedEnvelopeBase } from '../../src/execution/envelope-base'
 import { setHandleRoutingKey } from '../../src/execution/envelope-base'
@@ -576,7 +577,10 @@ describe('bulkEncryptMiddlewareV3', () => {
   describe('no-op cases', () => {
     it('skips when params is undefined', async () => {
       const sdk = makeV3Sdk()
-      const middleware = bulkEncryptMiddlewareV3(sdk)
+      // Prisma's SQL middleware type requires `params` from 8.0.1. Earlier
+      // supported releases and the general type leave it optional.
+      const middleware: RuntimeMiddleware<SqlExecutionPlan> =
+        bulkEncryptMiddlewareV3(sdk)
       const plan = {
         sql: 'SELECT 1',
         params: [],

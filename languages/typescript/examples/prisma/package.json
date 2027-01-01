@@ -28,7 +28,7 @@
     "@types/node": "^22.20.8",
     "@types/pg": "^8.20.0",
     "pathe": "^2.0.3",
-    "prisma": "8.0.0-rc.45",
+    "prisma": "8.0.1",
     "tsx": "catalog:repo",
     "typescript": "catalog:repo",
     "vitest": "catalog:repo"

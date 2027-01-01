@@ -96,7 +96,7 @@
 	},
 	"devDependencies": {
 		"@cipherstash/test-kit": "workspace:*",
-		"@prisma/cli-engine": "0.12.2",
+		"@prisma/cli-engine": "0.12.5",
 		"@prisma/orm-family-sql": "8.0.1",
 		"@prisma/orm-framework": "8.0.1",
 		"@prisma/orm-postgres": "8.0.1",
@@ -106,7 +106,7 @@
 		"fast-check": "^4.11.0",
 		"pathe": "^2.0.3",
 		"postgres": "^3.4.10",
-		"prisma": "8.0.0-rc.45",
+		"prisma": "8.0.1",
 		"tsup": "catalog:repo",
 		"typescript": "catalog:repo",
 		"vitest": "catalog:repo"

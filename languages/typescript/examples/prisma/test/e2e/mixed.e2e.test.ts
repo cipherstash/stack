@@ -139,7 +139,6 @@ describe('Mixed-domain e2e (live PG + EQL v3 + ZeroKMS)', () => {
     'postgres://cipherstash:cipherstash@localhost:54329/cipherstash_e2e'
   let counting: ReturnType<typeof wrapWithCounting>
   let db: ReturnType<typeof postgres<Contract>>
-  let runtime: { close(): Promise<void> } | undefined
 
   beforeAll(async () => {
     // Reuse the encryption client from `cipherstashFromStack` so the
@@ -156,16 +155,14 @@ describe('Mixed-domain e2e (live PG + EQL v3 + ZeroKMS)', () => {
       extensions: [createCipherstashV3RuntimeDescriptor({ sdk: counting.sdk })],
       middleware: [bulkEncryptMiddlewareV3(counting.sdk)],
     })
-    runtime = (await db.connect({ url })) as { close(): Promise<void> }
+    await db.connect({ url })
     await truncateUsers()
     await Promise.all(SEED.map((s) => db.orm.public.User.create(seedRow(s))))
     counting.counts.reset()
   })
 
   afterAll(async () => {
-    if (runtime) {
-      await runtime.close()
-    }
+    await db?.close()
   })
 
   it('executes a three-column WHERE + order-term read end-to-end', async () => {
