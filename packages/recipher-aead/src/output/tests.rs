@@ -64,24 +64,12 @@ impl Label for UniqueId {
 #[derive(Debug, Clone, PartialEq)]
 struct EqualityTerm(Vec<u8>);
 
-impl Term for EqualityTerm {
-    const KEY: &'static str = "eq";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl Term for EqualityTerm {}
 
 #[derive(Debug, Clone, PartialEq)]
 struct MatchTerm(Vec<u8>);
 
-impl Term for MatchTerm {
-    const KEY: &'static str = "match";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl Term for MatchTerm {}
 
 /// A label whose kind is known only when the code runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -140,13 +128,7 @@ impl<PARAMETER> Tagged<PARAMETER> {
     }
 }
 
-impl<PARAMETER: 'static> Term for Tagged<PARAMETER> {
-    const KEY: &'static str = "tagged";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl<PARAMETER: 'static> Term for Tagged<PARAMETER> {}
 
 /// The parameter of the kind that `Kinds` stores.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,12 +255,28 @@ impl OutputVisitor<Sealed> for Parts {
     }
 
     fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
-        if self.refuse == Some(TERM::KEY) {
-            return Err(Refused::Term(TERM::KEY));
+        let (name, bytes) = named(term);
+        if self.refuse == Some(name) {
+            return Err(Refused::Term(name));
         }
-        self.calls
-            .push(format!("term {}={:?}", TERM::KEY, term.into_bytes()));
+        self.calls.push(format!("term {name}={bytes:?}"));
         Ok(self)
+    }
+}
+
+/// The short name and the bytes of a term of a kind of these tests. A term
+/// has no name and no bytes of its own, so each kind is found with a
+/// downcast.
+fn named<TERM: Term>(term: TERM) -> (&'static str, Vec<u8>) {
+    match term.downcast::<EqualityTerm>() {
+        Ok(equality) => ("eq", equality.0),
+        Err(term) => match term.downcast::<MatchTerm>() {
+            Ok(matching) => ("match", matching.0),
+            Err(term) => match term.downcast::<Tagged<Eql>>() {
+                Ok(tagged) => ("tagged", tagged.0),
+                Err(_) => panic!("a term of a kind that these tests do not have"),
+            },
+        },
     }
 }
 
@@ -1347,7 +1345,7 @@ mod given_two_lists {
 }
 
 /// Names each term by its real type: an equality term, a `Tagged<Eql>`,
-/// or another kind by its key.
+/// or another kind by its Rust type name.
 struct Kinds;
 
 impl Visitor<Sealed> for Kinds {
@@ -1384,7 +1382,7 @@ impl OutputVisitor<Sealed> for KindParts {
             Ok(equality) => format!("equality {:?}", equality.0),
             Err(term) => match term.downcast::<Tagged<Eql>>() {
                 Ok(tagged) => format!("tagged eql {:?}", tagged.tag_bytes()),
-                Err(_) => format!("other {}", TERM::KEY),
+                Err(_) => format!("other {}", std::any::type_name::<TERM>()),
             },
         };
         self.0.push(call);
@@ -1446,7 +1444,11 @@ mod given_a_term_read_by_its_real_type {
     use super::*;
 
     fn expected() -> Vec<String> {
-        calls(&["equality [1]", "tagged eql [5]", "other match"])
+        vec![
+            "equality [1]".to_owned(),
+            "tagged eql [5]".to_owned(),
+            format!("other {}", std::any::type_name::<MatchTerm>()),
+        ]
     }
 
     #[test]
@@ -1493,7 +1495,10 @@ mod given_a_term_read_by_its_real_type {
         );
         assert_eq!(
             stored.read(Kinds),
-            Ok(calls(&["other tagged"])),
+            Ok(vec![format!(
+                "other {}",
+                std::any::type_name::<Tagged<Other>>()
+            )]),
             "Tagged<Other> should not downcast to Tagged<Eql>",
         );
     }

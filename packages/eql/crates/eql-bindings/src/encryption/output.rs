@@ -37,7 +37,7 @@ use stack_encrypt::output::stored::{
     EncryptedFrom, LabelValueError, Nothing, StoredLabels, TranscodeError, VisitorError,
 };
 use stack_encrypt::output::{
-    DeserializeLabel, Label, Path, PathError, PathSegment, Term, UnsupportedShape,
+    DeserializeLabel, Label, Path, PathError, PathSegment, UnsupportedShape,
 };
 use stack_encrypt::{SealedValue, SealedValueError};
 
@@ -91,10 +91,11 @@ pub enum OutputError {
     /// - a term of the right kind, but of another type. A `TextMatch`
     ///   stores only the match terms under [`EqlMatch`]. So it refuses the
     ///   match terms of `matching()`.
-    #[error("the output has a term of the kind `{key}` that the EQL type does not store")]
+    #[error("the output has a term of the type `{term}` that the EQL type does not store")]
     TermNotStored {
-        /// The key of the term in the output, such as `ore_block`.
-        key: &'static str,
+        /// The Rust type of the term, from [`std::any::type_name`], such as
+        /// the path of `OreBlockTerm<i32>`.
+        term: &'static str,
     },
     /// The EQL type stores a term that the output does not have.
     #[error("there is no term for the key `{key}` of the EQL type")]
@@ -107,17 +108,19 @@ pub enum OutputError {
     /// A `bf` stores each position of a filter as a `smallint`. Each
     /// position of a filter under [`EqlMatch`] is below 2048, so it fits a
     /// `smallint`. No type of this crate returns this error.
-    #[error("a term of the kind `{key}` cannot be written to the EQL type")]
+    #[error("a term of the type `{term}` cannot be written to the EQL type")]
     TermNotWritten {
-        /// The key of the kind of term, such as `match` for `bf`.
-        key: &'static str,
+        /// The Rust type of the term, from [`std::any::type_name`], such as
+        /// the path of `MatchTerms<EqlMatch>` for `bf`.
+        term: &'static str,
     },
     /// A term of the stored value cannot be read as its kind of term, such
     /// as an `hm` that is not hex.
-    #[error("a stored term of the kind `{key}` cannot be read")]
+    #[error("a stored term of the type `{term}` cannot be read")]
     TermNotRead {
-        /// The key of the kind of term, such as `eq` for `hm`.
-        key: &'static str,
+        /// The Rust type of the term, from [`std::any::type_name`], such as
+        /// the path of `EqualityTerm` for `hm`.
+        term: &'static str,
     },
     /// A label could not be written to `l`, or read from it.
     #[error(transparent)]
@@ -204,8 +207,8 @@ impl VisitorError for OutputError {
         Self::TermMissing { key: field }
     }
 
-    fn term_not_stored(key: &'static str) -> Self {
-        Self::TermNotStored { key }
+    fn term_not_stored(term: &'static str) -> Self {
+        Self::TermNotStored { term }
     }
 
     fn label_missing(key: &'static str) -> Self {
@@ -313,11 +316,11 @@ impl<T> EncryptedFrom<T> for Hmac256 {
 
     /// # Errors
     ///
-    /// [`OutputError::TermNotRead`] of the kind `eq` when `hm` is not hex,
+    /// [`OutputError::TermNotRead`] of an [`EqualityTerm`] when `hm` is not hex,
     /// or not the length of an equality term.
     fn try_into_component(self) -> Result<EqualityTerm, OutputError> {
         let not_read = || OutputError::TermNotRead {
-            key: <EqualityTerm as Term>::KEY,
+            term: std::any::type_name::<EqualityTerm>(),
         };
         let bytes = hex::decode(&self.0).map_err(|_| not_read())?;
         EqualityTerm::try_from(bytes.as_slice()).map_err(|_| not_read())
@@ -334,23 +337,23 @@ impl EncryptedFrom<String> for BloomFilter {
 
     /// # Errors
     ///
-    /// [`OutputError::TermNotWritten`] of the kind `match` for a position
+    /// [`OutputError::TermNotWritten`] of the match terms for a position
     /// that does not fit a `smallint`. No filter under [`EqlMatch`] has
     /// one.
     fn from_component(terms: MatchTerms<EqlMatch>) -> Result<Self, OutputError> {
         super::bloom_filter(terms.positions()).map_err(|_| OutputError::TermNotWritten {
-            key: <MatchTerms<EqlMatch> as Term>::KEY,
+            term: std::any::type_name::<MatchTerms<EqlMatch>>(),
         })
     }
 
     /// # Errors
     ///
-    /// [`OutputError::TermNotRead`] of the kind `match` for a negative
+    /// [`OutputError::TermNotRead`] of the match terms for a negative
     /// position. The same error refuses a position of 2048 or more, the
     /// size of the filter of [`EqlMatch`].
     fn try_into_component(self) -> Result<MatchTerms<EqlMatch>, OutputError> {
         let not_read = || OutputError::TermNotRead {
-            key: <MatchTerms<EqlMatch> as Term>::KEY,
+            term: std::any::type_name::<MatchTerms<EqlMatch>>(),
         };
         let positions = self
             .0
@@ -399,6 +402,7 @@ impl<T> EncryptedFrom<T> for Labels {
 mod tests {
     use stack_encrypt::index::{OpeTerm, OreBlockTerm};
     use stack_encrypt::output::{Encrypted, HCons, HNil, Transcode};
+    use stack_encrypt::Orderable;
 
     use super::*;
     use crate::v4::plaintext::{Date, Decimal, Timestamp};
@@ -406,6 +410,28 @@ mod tests {
     use crate::v4::{
         bigint, boolean, date, double, integer, numeric, real, smallint, text, timestamp,
     };
+
+    /// The JSON key of an EQL value that stores a kind of term. A term has
+    /// no key of its own, so the test names the key of each kind.
+    trait JsonKey {
+        const JSON_KEY: &'static str;
+    }
+
+    impl JsonKey for EqualityTerm {
+        const JSON_KEY: &'static str = "hm";
+    }
+
+    impl JsonKey for MatchTerms<EqlMatch> {
+        const JSON_KEY: &'static str = "bf";
+    }
+
+    impl<T: Orderable> JsonKey for OreBlockTerm<T> {
+        const JSON_KEY: &'static str = "ob";
+    }
+
+    impl<T: Orderable> JsonKey for OpeTerm<T> {
+        const JSON_KEY: &'static str = "op";
+    }
 
     /// The keys of a list of terms, as the JSON keys of an EQL value.
     trait JsonKeys {
@@ -420,18 +446,14 @@ mod tests {
 
     impl<TERM, REST> JsonKeys for HCons<TERM, REST>
     where
-        TERM: Term,
+        TERM: JsonKey,
         REST: JsonKeys,
     {
         fn json_keys() -> Vec<&'static str> {
-            let key = match TERM::KEY {
-                "eq" => "hm",
-                "ore_block" => "ob",
-                "ope" => "op",
-                "match" => "bf",
-                other => panic!("an EQL v4 scalar type stores no term of the kind `{other}`"),
-            };
-            [key].into_iter().chain(REST::json_keys()).collect()
+            [TERM::JSON_KEY]
+                .into_iter()
+                .chain(REST::json_keys())
+                .collect()
         }
     }
 
@@ -493,18 +515,18 @@ mod tests {
         use super::*;
 
         #[test]
-        fn is_refused_as_a_term_of_the_kind_eq() {
+        fn is_refused_as_an_equality_term() {
             for (hm, why) in [("zz", "not hex"), ("abcd", "too short")] {
                 let refused =
                     <Hmac256 as EncryptedFrom<String>>::try_into_component(Hmac256(hm.into()));
 
                 assert_eq!(
                     refused.err().and_then(|error| match error {
-                        OutputError::TermNotRead { key } => Some(key),
+                        OutputError::TermNotRead { term } => Some(term),
                         _ => None,
                     }),
-                    Some("eq"),
-                    "an `hm` that is {why} should be refused as a term of the kind `eq`"
+                    Some(std::any::type_name::<EqualityTerm>()),
+                    "an `hm` that is {why} should be refused as an equality term"
                 );
             }
         }
@@ -564,9 +586,13 @@ mod tests {
                     Err(error) => {
                         prop_assert!(!in_filter, "positions in the filter should be read");
                         prop_assert!(
-                            matches!(error, OutputError::TermNotRead { key: "match" }),
-                            "a position outside the filter should be refused as a term of the \
-                             kind `match`, got: {:?}",
+                            matches!(
+                                error,
+                                OutputError::TermNotRead { term }
+                                    if term == std::any::type_name::<MatchTerms<EqlMatch>>()
+                            ),
+                            "a position outside the filter should be refused as match terms, \
+                             got: {:?}",
                             error
                         );
                     }
@@ -609,17 +635,5 @@ mod tests {
                 "a path of one segment should be refused, got: {refused:?}"
             );
         }
-    }
-
-    #[test]
-    fn the_order_terms_have_the_keys_that_the_test_maps() {
-        assert_eq!(
-            (
-                <OreBlockTerm<i32> as Term>::KEY,
-                <OpeTerm<i32> as Term>::KEY
-            ),
-            ("ore_block", "ope"),
-            "the test maps these keys to `ob` and `op`"
-        );
     }
 }

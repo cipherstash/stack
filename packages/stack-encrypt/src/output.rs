@@ -28,13 +28,11 @@
 //!   output is a `Visitor<SealedValue>`. It is given the [`SealedValue`]
 //!   inside the [`Ciphertext`], without the type of the plaintext, so one
 //!   visitor reads the output of any declaration.
-//! - A visitor is given each term with a generic type. A visitor that
-//!   stores a kind it names gets the real type with [`Term::downcast`].
+//! - A visitor is given each term with a generic type. The visitor gets
+//!   the real type with [`Term::downcast`], to the kind that it stores.
 //!   The term of an order index has the type of its plaintext, such as
-//!   `OreTerm<u32>`, so the visitor names that type too. A visitor that
-//!   names no kind writes the [`Term::KEY`] and the bytes of each term.
-//!   A visitor is given a term only when there is one: `None` gives it
-//!   nothing.
+//!   `OreTerm<u32>`, so the visitor names that type too. A visitor is
+//!   given a term only when there is one: `None` gives it nothing.
 //! - A passthrough that states its plaintext, such as
 //!   `passthrough().of::<u64>()`, gives a [`Passthrough<u64>`](Passthrough):
 //!   the value in the clear, as its own type. A visitor is given the

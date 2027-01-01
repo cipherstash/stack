@@ -31,8 +31,8 @@
 //! visitor reads every field of a record, whatever the type of each
 //! plaintext. [`IntoLeaf`] says how a ciphertext gives its leaf.
 //!
-//! A *term* is bytes that an index derives from a plaintext, so that a query
-//! can find the row. A *label* is a part of the encryption context that is
+//! A *term* is a value that an index derives from a plaintext, so that a
+//! query can find the row. A *label* is a part of the encryption context that is
 //! stored in the clear, such as a tenant. The *path* is the labelled
 //! segments that the declaration states, such as `users` and `email`. Each
 //! kind of term and each kind of label is its own type: a [`Term`] or a
@@ -77,10 +77,10 @@
 //! `Vec` of a [`MaybeTerm`] or [`AnyLabel`] type. A visitor reads both with
 //! the same calls.
 //!
-//! A visitor is given each term with a generic type. A visitor that stores a
-//! kind it names gets the real type with [`Term::downcast`]. A visitor that
-//! names no kind writes each term as its key and its bytes, as the example
-//! below does.
+//! A visitor is given each term with a generic type. The visitor gets the
+//! real type with [`Term::downcast`], to the kind that it stores, as the
+//! example below does. A term has no bytes method. So a visitor stores only
+//! the kinds that it names.
 //!
 //! A stored type that implements [`Transcode`] names its visitor, and the
 //! type of the output it is built from: `output.transcode::<T>()`. A
@@ -115,13 +115,7 @@
 //! /// A kind of term: the bytes that an equality index derives.
 //! struct EqualityTerm(Vec<u8>);
 //!
-//! impl Term for EqualityTerm {
-//!     const KEY: &'static str = "eq";
-//!
-//!     fn into_bytes(self) -> Vec<u8> {
-//!         self.0
-//!     }
-//! }
+//! impl Term for EqualityTerm {}
 //!
 //! /// The leaf: the sealed bytes of one value, as a cipher writes them.
 //! struct Sealed(&'static str);
@@ -178,7 +172,9 @@
 //!         Ok(self)
 //!     }
 //!     fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, UnsupportedShape> {
-//!         self.0.push_str(&format!(" {}={:?}", TERM::KEY, term.into_bytes()));
+//!         // The column stores an equality term, and no other kind.
+//!         let equality = term.downcast::<EqualityTerm>().map_err(|_| UnsupportedShape)?;
+//!         self.0.push_str(&format!(" eq={:?}", equality.0));
 //!         Ok(self)
 //!     }
 //! }

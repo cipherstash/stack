@@ -683,7 +683,7 @@ impl LabelValueError {
 ///     fn path_not_stored() -> Self { Self::NotStored("path") }
 ///     fn ciphertext_missing() -> Self { Self::Missing("ciphertext") }
 ///     fn term_missing(field: &'static str) -> Self { Self::Missing(field) }
-///     fn term_not_stored(key: &'static str) -> Self { Self::NotStored(key) }
+///     fn term_not_stored(term: &'static str) -> Self { Self::NotStored(term) }
 ///     fn label_missing(key: &'static str) -> Self { Self::Missing(key) }
 ///     fn label_not_stored(key: &'static str) -> Self { Self::NotStored(key) }
 /// }
@@ -718,9 +718,10 @@ pub trait VisitorError:
     /// The output has no term for the field named `field`.
     fn term_missing(field: &'static str) -> Self;
 
-    /// No field takes the term of the output whose key is `key`. Either no
-    /// field stores its kind, or each field of its kind already has a term.
-    fn term_not_stored(key: &'static str) -> Self;
+    /// No field takes a term of the output. `term` is the Rust type of the
+    /// term, from [`std::any::type_name`]. Either no field stores its kind,
+    /// or each field of its kind already has a term.
+    fn term_not_stored(term: &'static str) -> Self;
 
     /// The output has no label whose key is `key` for a field of the
     /// struct.

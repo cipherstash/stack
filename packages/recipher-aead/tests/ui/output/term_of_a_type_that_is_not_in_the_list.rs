@@ -2,43 +2,25 @@
 
 use recipher_aead::output::{list, Encrypted, HList, Path, Term};
 
-struct EqualityTerm(Vec<u8>);
+struct EqualityTerm;
 
-impl Term for EqualityTerm {
-    const KEY: &'static str = "eq";
+impl Term for EqualityTerm {}
 
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+struct MatchTerm;
 
-struct MatchTerm(Vec<u8>);
+impl Term for MatchTerm {}
 
-impl Term for MatchTerm {
-    const KEY: &'static str = "match";
+struct OreTerm;
 
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
-
-struct OreTerm(Vec<u8>);
-
-impl Term for OreTerm {
-    const KEY: &'static str = "ore";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl Term for OreTerm {}
 
 fn main() {
     let stored: Encrypted<&str, HList![EqualityTerm, MatchTerm], HList![]> = Encrypted::from_parts(
         "ciphertext",
         Path::empty(),
-        list![EqualityTerm(vec![1]), MatchTerm(vec![2])],
+        list![EqualityTerm, MatchTerm],
         list![],
     );
     let _term: &OreTerm = stored.term();
-    let _ = OreTerm(Vec::new()).into_bytes();
+    let _ = OreTerm;
 }

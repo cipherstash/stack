@@ -5,25 +5,13 @@ use recipher_aead::output::{
     list, Encrypted, HList, IntoLeaf, Path, Reader, Term, Transcode, UnsupportedShape, Visitor,
 };
 
-struct EqualityTerm(Vec<u8>);
+struct EqualityTerm;
 
-impl Term for EqualityTerm {
-    const KEY: &'static str = "eq";
+impl Term for EqualityTerm {}
 
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+struct OrderTerm;
 
-struct OrderTerm(Vec<u8>);
-
-impl Term for OrderTerm {
-    const KEY: &'static str = "ore";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl Term for OrderTerm {}
 
 struct Sealed(&'static str);
 
@@ -57,7 +45,7 @@ fn main() {
     let stored: Encrypted<Sealed, HList![OrderTerm, EqualityTerm]> = Encrypted::from_parts(
         Sealed("sealed"),
         Path::empty(),
-        list![OrderTerm(vec![2]), EqualityTerm(vec![1])],
+        list![OrderTerm, EqualityTerm],
         list![],
     );
     let _ = stored.transcode::<Row>();

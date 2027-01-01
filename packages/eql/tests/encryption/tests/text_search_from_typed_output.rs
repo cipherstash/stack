@@ -33,8 +33,9 @@ use stack_encrypt::context::label;
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
     ciphertext, equality, matching, ope, ore_block, Declaration as _, EncryptionDeclaration as _,
+    MatchIndex,
 };
-use stack_encrypt::index::MatchTerms;
+use stack_encrypt::index::{EqualityTerm, MatchTerms};
 use stack_encrypt::output::{Encrypted, HList, Reader as _};
 use stack_encrypt::{segment, DecryptFrom as _, EncryptInto as _, NonEmpty, StackCipher};
 
@@ -410,7 +411,11 @@ mod given_an_output_that_the_type_does_not_name {
         let refused = output.read(TextMatchVisitor::<String>::new());
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotStored { key: "match" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotStored { term })
+                    if term == std::any::type_name::<MatchTerms<MatchIndex>>()
+            ),
             "match terms under options other than EQL's should be refused, got: {refused:?}"
         );
     }
@@ -432,7 +437,11 @@ mod given_an_output_that_the_type_does_not_name {
         let refused = output.read(TextMatchVisitor::<String>::new());
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotStored { key: "eq" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotStored { term })
+                    if term == std::any::type_name::<EqualityTerm>()
+            ),
             "an equality term, which `TextMatch` has no key for, should be refused, got: {refused:?}"
         );
     }
@@ -459,7 +468,11 @@ mod given_a_bf_that_is_not_a_filter_of_eql {
         let refused = output_of(stored);
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotRead { key: "match" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotRead { term })
+                    if term == std::any::type_name::<MatchTerms<EqlMatch>>()
+            ),
             "a negative position should be refused, got: {:?}",
             refused.err()
         );
@@ -476,7 +489,11 @@ mod given_a_bf_that_is_not_a_filter_of_eql {
         let refused = output_of(stored);
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotRead { key: "match" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotRead { term })
+                    if term == std::any::type_name::<MatchTerms<EqlMatch>>()
+            ),
             "a position of 2048, outside a filter of 2048 bits, should be refused, got: {:?}",
             refused.err()
         );

@@ -21,8 +21,8 @@ use crate::SealedValueError;
 /// refusals of a stored record.
 ///
 /// The messages of `TranscodeError` quote no value. A message names a
-/// field, the key of a term or of a label, or the encrypted component that
-/// is missing.
+/// field, the Rust type of a term, the key of a label, or the encrypted
+/// component that is missing.
 ///
 /// The [`Field`](TranscodeError::Field) variant keeps the error of a field
 /// type as its source. `Debug` and the source chain show that error. So the
@@ -115,10 +115,11 @@ pub enum TranscodeError {
     },
     /// No field of the struct takes a term of the output. Either no field
     /// stores its kind, or each field of its kind already has a term.
-    #[error("no field of the stored struct stores the term `{key}`")]
+    #[error("no field of the stored struct stores the term of the type `{term}`")]
     TermNotStored {
-        /// The key of the term, such as `ore_block`.
-        key: &'static str,
+        /// The Rust type of the term, from [`std::any::type_name`], such as
+        /// the path of `OreBlockTerm<u32>`.
+        term: &'static str,
     },
     /// The output has no label for a field of the struct. A second field
     /// of one kind of label has none when the output has one label of that
@@ -231,8 +232,8 @@ impl VisitorError for TranscodeError {
         Self::TermMissing { field }
     }
 
-    fn term_not_stored(key: &'static str) -> Self {
-        Self::TermNotStored { key }
+    fn term_not_stored(term: &'static str) -> Self {
+        Self::TermNotStored { term }
     }
 
     fn label_missing(key: &'static str) -> Self {
@@ -313,10 +314,11 @@ mod tests {
         }
 
         #[test]
-        fn term_not_stored_names_the_key() {
+        fn term_not_stored_names_the_type_of_the_term() {
+            let expected = std::any::type_name::<crate::index::OreBlockTerm<u32>>();
             assert!(matches!(
-                TranscodeError::term_not_stored("ore_block"),
-                TranscodeError::TermNotStored { key: "ore_block" }
+                TranscodeError::term_not_stored(expected),
+                TranscodeError::TermNotStored { term } if term == expected
             ));
         }
 
@@ -337,10 +339,13 @@ mod tests {
         }
 
         #[test]
-        fn each_message_names_the_field_or_the_key() {
+        fn each_message_names_the_field_the_term_or_the_key() {
             for (error, name) in [
                 (TranscodeError::term_missing("hm"), "`hm`"),
-                (TranscodeError::term_not_stored("ore_block"), "`ore_block`"),
+                (
+                    TranscodeError::term_not_stored("OreBlockTerm<u32>"),
+                    "`OreBlockTerm<u32>`",
+                ),
                 (TranscodeError::label_missing("tenant_id"), "`tenant_id`"),
                 (TranscodeError::label_not_stored("tenant_id"), "`tenant_id`"),
             ] {

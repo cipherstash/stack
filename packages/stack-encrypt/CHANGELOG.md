@@ -187,6 +187,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `VisitorError` builds each refusal of a stored struct, such as a term
     that no field stores. A label whose value is not a value of the type
     of its field is refused with `LabelValueError`.
+  - A refusal of a term names the Rust type of the term, from
+    `std::any::type_name`. `VisitorError::term_not_stored` takes it, and
+    `TranscodeError::TermNotStored` has the field `term` for it.
   - `TranscodeError` is a ready-made error for a stored struct, so the
     struct needs no error type of its own:
     `#[stash(error = TranscodeError)]`, with
@@ -1010,9 +1013,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     with `Option<String>`.
   - `index::EqualityTerm`, `index::MatchTerms<O>`, `index::OreTerm<T>`,
     `index::OpeTerm<T>`, and `index::OreBlockTerm<T>` implement
-    `output::Term`. The key of each is the key that `encrypt` writes it
-    under: `eq`, `match`, `ore`, `ope`, or `ore_block`. The bytes are the
-    bytes that `encrypt` writes.
+    `output::Term`. Each converts into a `Vec<u8>`: the bytes that
+    `encrypt` writes. `OreTerm<T>`, `OpeTerm<T>`, and `OreBlockTerm<T>`
+    have this conversion from this release.
   - A visitor gets the real type of a term with `Term::downcast`. The
     term of an order index has the type of its plaintext, so a visitor
     names it: `downcast::<OreTerm<u32>>()`. A visitor is given a term only
@@ -1257,9 +1260,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The term type of an index declaration.** These items are hidden from
   the docs.
-  - `IndexDeclaration::Term` now has the bound `output::Term`. Before, it
-    had `Into<Vec<u8>> + 'static`. Generic code that called `.into()` on
-    a term to get its bytes calls `output::Term::into_bytes` now.
+  - `IndexDeclaration::Term` now has the bound
+    `output::Term + Into<Vec<u8>>`. Before, it had
+    `Into<Vec<u8>> + 'static`. Generic code that calls `.into()` on a term
+    for its bytes is as before.
   - The term of `OrderIndex<S, T>` is now `OreTerm<T>`, `OpeTerm<T>`, or
     `OreBlockTerm<T>`. Before, it was `Vec<u8>`. A caller of
     `IndexDeclaration::derive_term` on an order index gets the term type,

@@ -181,6 +181,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `TenantId<NonEmpty<String>>`, not `TenantId<NonEmpty<&str>>`.
   - `OutputError` is the error of each visitor, and of `into_output`. It
     converts into `stack_encrypt::Error`.
+  - A refusal of a term names the Rust type of the term, from
+    `std::any::type_name`. `TermNotStored`, `TermNotWritten`, and
+    `TermNotRead` have the field `term` for it. So the match terms of
+    `matching()` and the match terms under `EqlMatch` read differently.
   - A declaration may state only the labelled path of the column. Then,
     for one keyset, value, and column, its `TextEq` has the `v`, the `i`,
     and the `hm` of the older target. Each one opens the `c` of the other.
@@ -268,7 +272,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     declaration of a `String`, as the older target builds them.
   - `into_output` refuses a `bf` with a negative position, or with a
     position outside the filter of 2048 bits. The error is
-    `OutputError::TermNotRead` of the kind `match`.
+    `OutputError::TermNotRead` of the match terms.
   - The new variant `OutputError::TermNotWritten` names a term that does
     not fit its key. No type of this crate returns it: every position of
     a filter under `EqlMatch` fits a `smallint`.

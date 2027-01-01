@@ -52,7 +52,9 @@ use stack_encrypt::dynamic::{
 };
 use stack_encrypt::encrypt::{
     ciphertext, equality, matching, ope, ore_block, Declaration as _, EncryptionDeclaration as _,
+    MatchIndex,
 };
+use stack_encrypt::index::MatchTerms;
 use stack_encrypt::output::{CiphertextOfKind, HCons, HNil, Reader as _, Tree};
 use stack_encrypt::{segment, NonEmpty};
 
@@ -309,7 +311,11 @@ mod given_a_dynamic_declaration_with_the_match_index_of_eql {
     /// Whether `result` is the refusal of the match terms of a dynamic
     /// output.
     fn refuses_the_match_terms<T>(result: &Result<T, OutputError>) -> bool {
-        matches!(result, Err(OutputError::TermNotStored { key: "match" }))
+        matches!(
+            result,
+            Err(OutputError::TermNotStored { term })
+                if *term == std::any::type_name::<MatchTerms<MatchIndex>>()
+        )
     }
 
     #[tokio::test]

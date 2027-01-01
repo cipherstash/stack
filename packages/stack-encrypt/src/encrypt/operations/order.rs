@@ -34,7 +34,6 @@ use crate::op::{
     Answer, AnswersEachOperator, Between, Eq, Gt, Gte, Input, Lt, Lte, Matches, No, Operator,
     OperatorAnswer, QueryTerm, QueryToken, Supports, Yes,
 };
-use crate::output::Term as _;
 use crate::target::{Encryption, Index, IndexSpec, Ope, Ore, OreBlock, WipeSource};
 #[cfg(feature = "rust_decimal")]
 use crate::value::Decimal;
@@ -215,7 +214,7 @@ pub trait OrderScheme: AnswersEachOperator + Copy + Send + Sync + 'static {
     /// [`OreTerm<T>`](crate::index::OreTerm),
     /// [`OpeTerm<T>`](crate::index::OpeTerm), or
     /// [`OreBlockTerm<T>`](crate::index::OreBlockTerm).
-    type Term<T: OrderValue>: crate::output::Term + MaybeSend;
+    type Term<T: OrderValue>: crate::output::Term + Into<Vec<u8>> + MaybeSend;
 
     /// The term of `encoding` under the key `prf` and `context`.
     ///
@@ -761,7 +760,7 @@ where
         self.derive_term_or_none(staged, cipher, &outer)
             .map(move |term| {
                 term.map_or_else(outputs::nothing, |term| {
-                    outputs::term(output_key, term.into_bytes())
+                    outputs::term(output_key, term.into())
                 })
             })
     }
@@ -1160,7 +1159,7 @@ mod tests {
         index
             .derive_term(staged, &cipher.default_keyset(), &outer)
             .await
-            .map(crate::output::Term::into_bytes)
+            .map(Into::into)
     }
 
     /// The item of `value` in the terms of a typed output, through `index`,
@@ -1407,7 +1406,7 @@ mod tests {
             assert_eq!(
                 ore_term
                     .expect("a value should have an ORE term")
-                    .into_bytes(),
+                    .to_bytes(),
                 derive(&cipher, ore::<u32>(), 36u32, users())
                     .await
                     .expect("a query term"),
@@ -1416,7 +1415,7 @@ mod tests {
             assert_eq!(
                 ope_term
                     .expect("a value should have an OPE term")
-                    .map(crate::output::Term::into_bytes),
+                    .map(Vec::from),
                 Some(
                     derive(&cipher, ope::<u32>(), 36u32, users())
                         .await

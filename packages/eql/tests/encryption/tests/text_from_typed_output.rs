@@ -24,7 +24,7 @@ use stack_encrypt::context::{label, TenantId, UniqueId};
 use stack_encrypt::encrypt::{
     ciphertext, equality, ope, ore_block, Declaration as _, EncryptionDeclaration as _,
 };
-use stack_encrypt::index::EqualityTerm;
+use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
 use stack_encrypt::output::{list, Encrypted, HCons, HList, HNil, LabelList, Reader as _};
 use stack_encrypt::{segment, DecryptFrom as _, EncryptInto as _, NonEmpty, StackCipher};
 
@@ -408,7 +408,8 @@ mod given_an_output_that_the_type_does_not_name {
         assert!(
             matches!(
                 refused,
-                Err(OutputError::TermNotStored { key: "ore_block" })
+                Err(OutputError::TermNotStored { term })
+                    if term == std::any::type_name::<OreBlockTerm<String>>()
             ),
             "a term that `TextEq` has no key for should be refused, got: {refused:?}"
         );
@@ -451,7 +452,11 @@ mod given_an_output_that_the_type_does_not_name {
         let refused = output.read(TextEqVisitor::<String>::new());
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotStored { key: "eq" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotStored { term })
+                    if term == std::any::type_name::<EqualityTerm>()
+            ),
             "a second equality term should be refused, got: {refused:?}"
         );
     }

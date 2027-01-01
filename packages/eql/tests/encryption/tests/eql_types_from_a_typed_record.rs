@@ -414,7 +414,6 @@ mod given_a_field_of_an_i64_read_by_the_visitor_of_an_integer_eq {
 }
 
 mod given_a_field_with_an_ope_term_over_an_i64_read_by_the_visitor_of_an_integer_ord {
-    use stack_encrypt::output::Term;
 
     use super::*;
 
@@ -443,7 +442,8 @@ mod given_a_field_with_an_ope_term_over_an_i64_read_by_the_visitor_of_an_integer
         assert!(
             matches!(
                 refused,
-                Err(OutputError::TermNotStored { key }) if key == <OpeTerm<i64> as Term>::KEY
+                Err(OutputError::TermNotStored { term })
+                    if term == std::any::type_name::<OpeTerm<i64>>()
             ),
             "an OPE term over an i64 should not be stored in an IntegerOrd, got: {:?}",
             refused.err()

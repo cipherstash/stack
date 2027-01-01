@@ -621,19 +621,12 @@ impl fmt::Debug for EqualityTerm {
 }
 
 /// The term of [`equality()`](crate::encrypt::equality()) in a typed
-/// output. The key is `eq`, the key that a stored tree writes it under.
-/// The bytes are the 32 PRF bytes.
+/// output. A stored tree writes it under the key `eq`.
 ///
-/// A caller of an `EqualityTerm` value gets the inherent
-/// [`into_bytes`](EqualityTerm::into_bytes), an array of 32 bytes, and
-/// not this method.
-impl crate::output::Term for EqualityTerm {
-    const KEY: &'static str = "eq";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.into()
-    }
-}
+/// A visitor gets this type with
+/// [`downcast`](crate::output::Term::downcast). The bytes are then the
+/// inherent [`into_bytes`](EqualityTerm::into_bytes), an array of 32 bytes.
+impl crate::output::Term for EqualityTerm {}
 
 /// The frozen byte encoding — the 32 PRF bytes as-is (see the
 /// [module docs](self#byte-encodings)).
@@ -943,23 +936,23 @@ macro_rules! term_wrapper {
             }
         }
 
+        /// The frozen byte encoding, as the inherent `to_bytes` gives it.
+        impl<T: Orderable> From<$name<T>> for Vec<u8> {
+            fn from(term: $name<T>) -> Self {
+                term.to_bytes()
+            }
+        }
+
         term_serde!($name);
 
-        /// The term of an order index of `T` in a typed output. The bytes
-        /// are [`as_bytes`](Self::as_bytes).
+        /// The term of an order index of `T` in a typed output.
         ///
-        #[doc = concat!("The key is `", $key, "`, the key that a stored tree writes it under.")]
+        #[doc = concat!("A stored tree writes it under the key `", $key, "`.")]
         ///
         /// A visitor names `T` to get this type with
         /// [`downcast`](crate::output::Term::downcast). The term of each
         /// `T` is a kind of its own.
-        impl<T: Orderable + 'static> crate::output::Term for $name<T> {
-            const KEY: &'static str = $key;
-
-            fn into_bytes(self) -> Vec<u8> {
-                self.to_bytes()
-            }
-        }
+        impl<T: Orderable + 'static> crate::output::Term for $name<T> {}
 
         /// The length only: a log of terms would show the order of their
         /// values.
@@ -1155,22 +1148,18 @@ impl<T: Orderable> TryFrom<&[u8]> for OreBlockTerm<T> {
 
 term_serde!(OreBlockTerm);
 
-/// The term of a block ORE index of `T` in a typed output. The key is
-/// `ore_block`, the key that a stored tree writes it under. The bytes are
-/// [`as_bytes`](OreBlockTerm::as_bytes).
+/// The term of a block ORE index of `T` in a typed output. A stored tree
+/// writes it under the key `ore_block`.
 ///
 /// A visitor names `T` to get this type with
 /// [`downcast`](crate::output::Term::downcast). The term of each `T` is a
 /// kind of its own.
-///
-/// A caller of an `OreBlockTerm` value gets the inherent
-/// [`into_bytes`](OreBlockTerm::into_bytes), with the same bytes, and not
-/// this method.
-impl<T: Orderable + 'static> crate::output::Term for OreBlockTerm<T> {
-    const KEY: &'static str = "ore_block";
+impl<T: Orderable + 'static> crate::output::Term for OreBlockTerm<T> {}
 
-    fn into_bytes(self) -> Vec<u8> {
-        OreBlockTerm::into_bytes(self)
+/// The frozen byte encoding, as the inherent `into_bytes` gives it.
+impl<T: Orderable> From<OreBlockTerm<T>> for Vec<u8> {
+    fn from(term: OreBlockTerm<T>) -> Self {
+        term.into_bytes()
     }
 }
 

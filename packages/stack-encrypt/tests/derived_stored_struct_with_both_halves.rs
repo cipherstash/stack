@@ -124,8 +124,8 @@ impl VisitorError for StoredError {
     fn term_missing(field: &'static str) -> Self {
         Self(format!("the output has no term for `{field}`"))
     }
-    fn term_not_stored(key: &'static str) -> Self {
-        Self(format!("the column stores no term `{key}`"))
+    fn term_not_stored(term: &'static str) -> Self {
+        Self(format!("the column stores no term of the type `{term}`"))
     }
     fn label_missing(key: &'static str) -> Self {
         Self(format!("the column has no label `{key}`"))

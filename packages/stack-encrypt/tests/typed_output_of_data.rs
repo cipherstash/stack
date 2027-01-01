@@ -203,7 +203,7 @@ fn described<TERM: Term>(term: TERM) -> String {
     name_order_terms!(term, OreTerm);
     name_order_terms!(term, OpeTerm);
     name_order_terms!(term, OreBlockTerm);
-    format!("unnamed {}={}", TERM::KEY, hex(&term.into_bytes()))
+    format!("unnamed {}", std::any::type_name_of_val(&term))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -739,9 +739,9 @@ mod given_terms_that_a_host_puts_in_a_dynamic_output {
             .expect("the value should seal with a block ORE index")
             .into_parts();
         let bytes = OrderBytes {
-            ore: Term::into_bytes(ore_term),
-            ope: Term::into_bytes(ope_term),
-            ore_block: Term::into_bytes(block_term),
+            ore: Vec::from(ore_term),
+            ope: Vec::from(ope_term),
+            ore_block: Vec::from(block_term),
         };
         (equality, matching, bytes)
     }
