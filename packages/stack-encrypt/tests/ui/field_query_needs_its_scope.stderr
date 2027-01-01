@@ -1,11 +1,11 @@
-error[E0599]: no method named `encrypt` found for struct `FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String, Needs<stack_encrypt::context::Scope<u64>>>` in the current scope
+error[E0599]: no method named `encrypt` found for struct `stack_encrypt::FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String, Needs<stack_encrypt::context::Scope<u64>>>` in the current scope
   --> tests/ui/field_query_needs_its_scope.rs:25:56
    |
 25 |     let _ = EncryptedUser::EMAIL.eq("ada@example.com").encrypt(&keyset).await;
-   |                                                        ^^^^^^^ method not found in `FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String, Needs<stack_encrypt::context::Scope<u64>>>`
+   |                                                        ^^^^^^^ method not found in `stack_encrypt::FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String, Needs<stack_encrypt::context::Scope<u64>>>`
    |
    = note: the method was found for
-           - `FieldQuery<T, Op, In>`
+           - `stack_encrypt::FieldQuery<T, Op, In>`
 
 error[E0308]: mismatched types
   --> tests/ui/field_query_needs_its_scope.rs:29:27
@@ -21,7 +21,7 @@ note: associated function defined here
    |     pub fn new(value: T) -> Self {
    |            ^^^
 
-error[E0599]: no method named `scope` found for struct `FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String>` in the current scope
+error[E0599]: no method named `scope` found for struct `stack_encrypt::FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String>` in the current scope
   --> tests/ui/field_query_needs_its_scope.rs:36:10
    |
 33 |       let _ = EncryptedUser::EMAIL
@@ -29,9 +29,9 @@ error[E0599]: no method named `scope` found for struct `FieldQuery<Encrypted<Equ
 34 | |         .eq("ada@example.com")
 35 | |         .scope(Scope::new(42u64))
 36 | |         .scope(Scope::new(1u64))
-   | |         -^^^^^ method not found in `FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String>`
+   | |         -^^^^^ method not found in `stack_encrypt::FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String>`
    | |_________|
    |
    |
    = note: the method was found for
-           - `FieldQuery<T, Op, In, Needs<C>>`
+           - `stack_encrypt::FieldQuery<T, Op, In, Needs<C>>`

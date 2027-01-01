@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `FieldQueryNew<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>: IntoDeclaration<_>` is not satisfied
+error[E0277]: the trait bound `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>: IntoDeclaration<_>` is not satisfied
   --> tests/ui/query_struct_with_no_satisfies.rs:21:23
    |
 21 |         .encrypt_with(EncryptedPerson::AGE.query::<op::Eq>(), 36u32)
@@ -6,11 +6,11 @@ error[E0277]: the trait bound `FieldQueryNew<OnlyField<Partition<stack_encrypt::
    |          |
    |          required by a bound introduced by this call
    |
-   = help: the trait `IntoDeclaration<_>` is not implemented for `FieldQueryNew<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>`
-help: the trait `IntoDeclaration<OUT>` is implemented for `FieldQueryNew<DECLARATION, STORED, OP>`
+   = help: the trait `IntoDeclaration<_>` is not implemented for `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>`
+help: the trait `IntoDeclaration<OUT>` is implemented for `stack_encrypt::output::stored::FieldQuery<DECLARATION, STORED, OP>`
   --> src/output/stored/field_reference.rs
    |
-   | / impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQueryNew<DECLARATION, STORED, OP>
+   | / impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQuery<DECLARATION, STORED, OP>
    | | where
    | |     OP: Operator,
    | |     DECLARATION: Queries<OP>,

@@ -74,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     value only.
   - `FieldReference` has a second type parameter, the stored type of the
     field. `FieldReference::query` returns an
-    `output::stored::FieldQueryNew`. Its `encrypt(value, &keyset)` is the
+    `output::stored::FieldQuery`. Its `encrypt(value, &keyset)` is the
     tree route of the query, as before.
   - `IndexQuery` has a typed output. `.typed()` on its call gives an
     `output::EncryptedQuery`: the path of the query, with its one term. The

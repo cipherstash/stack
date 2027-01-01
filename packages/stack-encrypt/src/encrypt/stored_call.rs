@@ -227,7 +227,7 @@ impl<K> KeysetCipher<'_, K> {
     ///   one field of the record alone, with the context that the field has
     ///   in the whole record;
     /// - the query of a field reference,
-    ///   [`FieldQueryNew`](crate::output::stored::FieldQueryNew), such as
+    ///   [`FieldQuery`](crate::output::stored::FieldQuery), such as
     ///   `EncryptedUser::EMAIL.query::<op::Eq>()`.
     ///
     /// The declaration is one that can encrypt, as for

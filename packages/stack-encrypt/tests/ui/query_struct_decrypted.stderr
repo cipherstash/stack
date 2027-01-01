@@ -1,4 +1,4 @@
-error[E0271]: type mismatch resolving `<FieldQueryNew<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<Indexed<Ciphertext<String>, Equality>, Labelled<PathSegment>>>, Email, Eq> as IntoDeclaration<EmailQuery>>::Leaf == SealedValue`
+error[E0271]: type mismatch resolving `<FieldQuery<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<Indexed<Ciphertext<String>, Equality>, Labelled<PathSegment>>>, Email, Eq> as IntoDeclaration<EmailQuery>>::Leaf == SealedValue`
   --> tests/ui/query_struct_decrypted.rs:18:23
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
