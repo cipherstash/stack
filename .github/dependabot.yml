@@ -331,8 +331,10 @@ updates:
   # ── pip (.github/impact-gate — the advisory ImpactGate toolchain) ──
   # impact.yml installs this hashed requirements.txt with `--require-hashes
   # --no-deps`, so every transitive package is a pin here and nothing resolves
-  # in CI. Dependabot regenerates the hashes when it bumps one. Any change here
-  # also changes the baseline cache key, so a bump costs one cold rebuild.
+  # in CI. Dependabot can change a version and leave its old hashes, and then
+  # the install fails. Regenerate the file with the command in its header. Any
+  # change here also changes the baseline cache key, so a bump costs one cold
+  # rebuild.
   - package-ecosystem: pip
     directory: /.github/impact-gate
     # Monthly, matching the other non-npm toolchains: the tools only feed an
