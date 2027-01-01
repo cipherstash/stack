@@ -52,6 +52,11 @@ use crate::{Identifier, SchemaVersion};
 /// It is the error of the visitor that the derive writes for each stored
 /// scalar type, such as `TextEqVisitor`, and of its `into_output`.
 ///
+/// The visitor of a query type, such as `TextEqQueryVisitor`, returns a
+/// [`TranscodeError`](stack_encrypt::output::stored::TranscodeError). When
+/// a field of the query type refuses its component, the `TranscodeError`
+/// has this error as its source.
+///
 /// No message quotes the value of a label, a term, or a name.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
