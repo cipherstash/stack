@@ -1,5 +1,8 @@
-//! The sink of one child of a container: [`ChildSink`] puts the step to
-//! the child in front of the location of each refusal from it.
+//! The sink of one child of a container: [`ChildSink`] puts each refusal
+//! from the child under the step to that child.
+//!
+//! A container is a record or a sequence. A child is a field of the record
+//! or an element of the sequence.
 //!
 //! A record makes a sink for each field, and a sequence a sink for each
 //! element. Neither sink knows where it is in the value. So each
@@ -13,8 +16,8 @@
 //! sequence binds no position in what it seals.
 //!
 //! The step is added only when a refusal comes back. A field's name stays
-//! a `&'static str` until then. So a value that is taken costs nothing
-//! more.
+//! a `&'static str` until then. So a step allocates nothing for a value that
+//! is taken.
 //!
 //! In this batch of records, each record has the field `tags`, a sequence
 //! of ciphertexts. A list in a tag is not a scalar, so it is refused. The
@@ -65,6 +68,27 @@
 //!
 //! [`Error::location`](crate::error::refusal::Error::location) has an example of
 //! one record, and the message that names the location.
+//!
+//! # The location of a child
+//!
+//! A [`ChildStep`] is one step from a container to a field or an element.
+//! The location of a child is its steps from the root. When a refusal comes
+//! back from a child, its `ChildSink` puts the refusal under each step that
+//! it has. The location of a child has one of two forms:
+//!
+//! | The location of the child | What it has | Who uses it |
+//! |---|---|---|
+//! | `ChildStep` | The step to the child. The sinks outside it add the other steps | A static declaration |
+//! | `Steps` | The step to the child, and a borrow of the location of its container | A declaration that is read from data |
+//!
+//! Each container of a static declaration adds one `ChildSink` to the type
+//! of the sink. The type of the declaration has a last level, so the type of
+//! the sink has one too. A declaration that is read from data can have
+//! itself inside it, so its type has no last level. Its sinks keep the steps
+//! as data. So a child at any depth has one type.
+//!
+//! Only a child with a `ChildStep` can be put inside a container. A child
+//! with `Steps` has no method for it, so no step that it has is replaced.
 
 use recipher_aead::plaintext::{
     AnySink, FixedType, Logical, MapSink, Physical, SeqSink, Sink, Step, TakesMap, TakesNull,
@@ -76,7 +100,7 @@ use crate::encrypt::WalkError;
 /// The step from a container to one child: a field, by its declared name,
 /// or an element, by its position counted from 0.
 #[derive(Clone, Copy)]
-enum ChildStep {
+pub enum ChildStep {
     /// The field of a record with this name.
     Field(&'static str),
     /// The element of a sequence at this position.
@@ -92,20 +116,73 @@ impl From<ChildStep> for Step {
     }
 }
 
-/// The sink of one child of a container, and the step to that child.
+/// Where a child is, as steps. A [`ChildSink`] puts each refusal under each
+/// of these steps.
+pub trait ChildLocation: Copy {
+    /// The steps to this child, innermost first. The first is the step to
+    /// the child. Each step after it is the step to the next container
+    /// outside.
+    fn steps(&self) -> impl Iterator<Item = ChildStep>;
+}
+
+/// One step. The sinks outside the child add the steps before it.
+impl ChildLocation for ChildStep {
+    fn steps(&self) -> impl Iterator<Item = ChildStep> {
+        std::iter::once(*self)
+    }
+}
+
+/// The step to a child, and the location of the container that the child is
+/// in.
 ///
-/// Each refusal from this sink, or from a sink below it, comes back with
-/// the step in front of its location. A sequence or a map that this sink
-/// opens is a `ChildSink` too, with the same step. So a refusal of an
-/// element or an entry of the child gets the step on its way out.
+/// The container is itself a child, and no sink outside it adds its steps. A
+/// child borrows the location of its container, so a step allocates nothing.
+#[cfg(feature = "dynamic")]
+#[allow(
+    dead_code,
+    reason = "only the sinks of a declaration that is read from data make one"
+)]
+#[derive(Clone, Copy)]
+pub(crate) struct Steps<'o> {
+    step: ChildStep,
+    /// `None` when the container is not a child, or when a sink outside the
+    /// child adds the steps before `step`.
+    outer: Option<&'o Steps<'o>>,
+}
+
+#[cfg(feature = "dynamic")]
+impl From<ChildStep> for Steps<'_> {
+    fn from(step: ChildStep) -> Self {
+        Self { step, outer: None }
+    }
+}
+
+/// The step to the child, then the step to each container outside it.
+#[cfg(feature = "dynamic")]
+impl ChildLocation for Steps<'_> {
+    fn steps(&self) -> impl Iterator<Item = ChildStep> {
+        std::iter::successors(Some(self), |steps| steps.outer).map(|steps| steps.step)
+    }
+}
+
+/// The sink of one child of a container, and the location of that child: the
+/// step to it, unless `LOCATION` says more.
+///
+/// This sink puts each refusal under each step of the location of the child.
+/// The refusal is from this sink or from a sink below it.
+///
+/// A sequence or a map that this sink opens is a `ChildSink` too, with the
+/// same location. So a refusal of an element or an entry of the child gets
+/// the location of the child on its way out.
 ///
 /// A refusal of a sink is a refusal for a reason, or the error of an index
 /// in a [`SourceError`](recipher_aead::plaintext::SourceError). Each gets
-/// the step ([`EncryptError::under`](recipher_aead::EncryptError::under)).
+/// the location of the child
+/// ([`EncryptError::under`](recipher_aead::EncryptError::under)).
 /// A value's own error does not pass this sink, so it names no location. The
 /// sink stores no part of the value.
-pub struct ChildSink<S> {
-    step: ChildStep,
+pub struct ChildSink<S, LOCATION = ChildStep> {
+    location: LOCATION,
     sink: S,
 }
 
@@ -113,7 +190,7 @@ impl<S> ChildSink<S> {
     /// The sink `sink` of the field called `name`.
     pub(crate) fn of_field(name: &'static str, sink: S) -> Self {
         Self {
-            step: ChildStep::Field(name),
+            location: ChildStep::Field(name),
             sink,
         }
     }
@@ -121,21 +198,53 @@ impl<S> ChildSink<S> {
     /// The sink `sink` of the element at `position`, counted from 0.
     pub(crate) fn of_element(position: usize, sink: S) -> Self {
         Self {
-            step: ChildStep::Element(position),
+            location: ChildStep::Element(position),
             sink,
         }
     }
 
-    /// `result`, with `step` in front of the location of its refusal.
-    fn placed<T>(step: ChildStep, result: Result<T, WalkError>) -> Result<T, WalkError> {
-        result.map_err(|error| error.under(step.into()))
+    /// This child, inside the container at `outer`.
+    ///
+    /// Only a child with one step has this method. So the location that it
+    /// returns has every step of `outer`, and the step to the child.
+    #[cfg(feature = "dynamic")]
+    #[allow(
+        dead_code,
+        reason = "only the sinks of a declaration that is read from data call it"
+    )]
+    pub(crate) fn inside<'o>(self, outer: &'o Steps<'o>) -> ChildSink<S, Steps<'o>> {
+        ChildSink {
+            location: Steps {
+                step: self.location,
+                outer: Some(outer),
+            },
+            sink: self.sink,
+        }
+    }
+}
+
+impl<S, LOCATION> ChildSink<S, LOCATION>
+where
+    LOCATION: ChildLocation,
+{
+    /// `result`, with its error under each step of `location`.
+    ///
+    /// The error happened under each step. The innermost step is added
+    /// first, so the location of the error names each step from the root.
+    fn placed<T>(location: LOCATION, result: Result<T, WalkError>) -> Result<T, WalkError> {
+        result.map_err(|error| {
+            location
+                .steps()
+                .fold(error, |error, step| error.under(step.into()))
+        })
     }
 }
 
 /// `ChildSink` accepts a value of every shape, as the sink that it wraps
 /// does. So `checked()` returns `ChildSink` itself.
-impl<S> Sink for ChildSink<S>
+impl<S, LOCATION> Sink for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: AnySink<Error = WalkError>,
 {
     type Ok = S::Ok;
@@ -147,114 +256,123 @@ where
     }
 }
 
-impl<S> TakesScalar for ChildSink<S>
+impl<S, LOCATION> TakesScalar for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: AnySink<Error = WalkError>,
 {
     fn scalar(self, ty: Option<Logical>, value: Physical<'_>) -> Result<S::Ok, WalkError> {
-        Self::placed(self.step, self.sink.scalar(ty, value))
+        Self::placed(self.location, self.sink.scalar(ty, value))
     }
 
     /// The JSON text goes to the sink inside, so that a sink of a JSON
     /// document reads the document.
     fn json_text(self, text: &str) -> Result<S::Ok, WalkError> {
-        Self::placed(self.step, self.sink.json_text(text))
+        Self::placed(self.location, self.sink.json_text(text))
     }
 }
 
-impl<S> TakesNull for ChildSink<S>
+impl<S, LOCATION> TakesNull for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: AnySink<Error = WalkError>,
 {
     fn null(self) -> Result<S::Ok, WalkError> {
-        Self::placed(self.step, self.sink.null())
+        Self::placed(self.location, self.sink.null())
     }
 
     fn typed_null(self, ty: FixedType) -> Result<S::Ok, WalkError> {
-        Self::placed(self.step, self.sink.typed_null(ty))
+        Self::placed(self.location, self.sink.typed_null(ty))
     }
 }
 
-impl<S> TakesSeq for ChildSink<S>
+impl<S, LOCATION> TakesSeq for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: AnySink<Error = WalkError>,
 {
-    type Seq = ChildSink<S::Seq>;
+    type Seq = ChildSink<S::Seq, LOCATION>;
 
-    fn seq(self, len: Option<usize>) -> Result<ChildSink<S::Seq>, WalkError> {
-        let step = self.step;
-        Self::placed(step, self.sink.seq(len)).map(|sink| ChildSink { step, sink })
+    fn seq(self, len: Option<usize>) -> Result<Self::Seq, WalkError> {
+        let location = self.location;
+        Self::placed(location, self.sink.seq(len)).map(|sink| ChildSink { location, sink })
     }
 }
 
-impl<S> TakesMap for ChildSink<S>
+impl<S, LOCATION> TakesMap for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: AnySink<Error = WalkError>,
 {
-    type Map = ChildSink<S::Map>;
+    type Map = ChildSink<S::Map, LOCATION>;
 
-    fn map(self, len: Option<usize>) -> Result<ChildSink<S::Map>, WalkError> {
-        let step = self.step;
-        Self::placed(step, self.sink.map(len)).map(|sink| ChildSink { step, sink })
+    fn map(self, len: Option<usize>) -> Result<Self::Map, WalkError> {
+        let location = self.location;
+        Self::placed(location, self.sink.map(len)).map(|sink| ChildSink { location, sink })
     }
 }
 
-impl<S> TakesPassthrough for ChildSink<S>
+impl<S, LOCATION> TakesPassthrough for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: AnySink<Error = WalkError>,
 {
-    type Passthrough = ChildSink<S::Passthrough>;
+    type Passthrough = ChildSink<S::Passthrough, LOCATION>;
 
-    fn passthrough(self) -> Result<ChildSink<S::Passthrough>, WalkError> {
-        let step = self.step;
-        Self::placed(step, self.sink.passthrough()).map(|sink| ChildSink { step, sink })
+    fn passthrough(self) -> Result<Self::Passthrough, WalkError> {
+        let location = self.location;
+        Self::placed(location, self.sink.passthrough()).map(|sink| ChildSink { location, sink })
     }
 }
 
 /// The elements of a sequence that the child opened. A refusal of an
-/// element, or of the sequence's end, comes back under the step of the
+/// element, or of the sequence's end, comes back under the location of the
 /// child.
-impl<S> SeqSink for ChildSink<S>
+impl<S, LOCATION> SeqSink for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: SeqSink<Error = WalkError>,
 {
     type Ok = S::Ok;
     type Error = WalkError;
     type Element<'e>
-        = ChildSink<S::Element<'e>>
+        = ChildSink<S::Element<'e>, LOCATION>
     where
         Self: 'e;
 
-    fn element(&mut self) -> Result<ChildSink<S::Element<'_>>, WalkError> {
-        let step = self.step;
-        ChildSink::<S>::placed(step, self.sink.element()).map(|sink| ChildSink { step, sink })
+    fn element(&mut self) -> Result<Self::Element<'_>, WalkError> {
+        let location = self.location;
+        ChildSink::<S, LOCATION>::placed(location, self.sink.element())
+            .map(|sink| ChildSink { location, sink })
     }
 
     fn end(self) -> Result<S::Ok, WalkError> {
-        ChildSink::<S>::placed(self.step, self.sink.end())
+        ChildSink::<S, LOCATION>::placed(self.location, self.sink.end())
     }
 }
 
 /// The entries of a map that the child opened. A refusal of an entry, or
-/// of the map's end, comes back under the step of the child.
-impl<S> MapSink for ChildSink<S>
+/// of the map's end, comes back under the location of the child.
+impl<S, LOCATION> MapSink for ChildSink<S, LOCATION>
 where
+    LOCATION: ChildLocation,
     S: MapSink<Error = WalkError>,
 {
     type Ok = S::Ok;
     type Error = WalkError;
     type Entry<'e>
-        = ChildSink<S::Entry<'e>>
+        = ChildSink<S::Entry<'e>, LOCATION>
     where
         Self: 'e;
 
-    fn entry(&mut self, key: &str) -> Result<ChildSink<S::Entry<'_>>, WalkError> {
-        let step = self.step;
-        ChildSink::<S>::placed(step, self.sink.entry(key)).map(|sink| ChildSink { step, sink })
+    fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, WalkError> {
+        let location = self.location;
+        ChildSink::<S, LOCATION>::placed(location, self.sink.entry(key))
+            .map(|sink| ChildSink { location, sink })
     }
 
     fn end(self) -> Result<S::Ok, WalkError> {
-        ChildSink::<S>::placed(self.step, self.sink.end())
+        ChildSink::<S, LOCATION>::placed(self.location, self.sink.end())
     }
 }
 
@@ -285,7 +403,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn puts_the_step_of_a_field_in_front() {
+        fn puts_the_refusal_under_the_step_of_a_field() {
             let sink = ChildSink::of_field("email", EncryptFold::sink(&ciphertext()).checked());
 
             assert_eq!(
@@ -299,7 +417,7 @@ mod tests {
         }
 
         #[test]
-        fn puts_the_step_of_an_element_in_front() {
+        fn puts_the_refusal_under_the_step_of_an_element() {
             let sink = ChildSink::of_element(3, EncryptFold::sink(&ciphertext()).checked());
 
             assert_eq!(
@@ -400,7 +518,85 @@ mod tests {
                     Unencryptable::MissingKey,
                     vec![Step::Key(String::from("profile")), tags()]
                 )),
-                "the step should go in front of the location that the refusal has"
+                "the step should be before the steps that the refusal has"
+            );
+        }
+    }
+
+    /// The location of a child, with its steps as data.
+    #[cfg(feature = "dynamic")]
+    mod given_the_steps_as_data {
+        use super::*;
+        use crate::encrypt::Ciphertext;
+
+        /// The sink of a ciphertext at the element `position`.
+        fn element(
+            position: usize,
+        ) -> ChildSink<<<Ciphertext as EncryptFold>::Sink<'static> as Sink>::Checked> {
+            ChildSink::of_element(position, EncryptFold::sink(&ciphertext()).checked())
+        }
+
+        /// The steps of the refusal of a list by `sink`.
+        fn steps_of_a_refusal<SINK>(sink: SINK) -> Option<Vec<Step>>
+        where
+            SINK: AnySink<Error = WalkError>,
+        {
+            refusal_in(vec!["a list"].visit(sink)).map(|(_, steps)| steps)
+        }
+
+        #[test]
+        fn names_one_step_at_depth_1() {
+            let location = Steps::from(ChildStep::Field("tags"));
+            let refused: WalkError =
+                Refusal::new(Unencryptable::NotAScalar, Location::new(Vec::new())).into();
+
+            assert_eq!(
+                refusal_in(ChildSink::<(), _>::placed::<()>(location, Err(refused))),
+                Some((Unencryptable::NotAScalar, vec![tags()])),
+                "the location of a child with no container should be its one step"
+            );
+        }
+
+        #[test]
+        fn names_the_container_before_the_child_at_depth_2() {
+            let container = Steps::from(ChildStep::Field("tags"));
+
+            assert_eq!(
+                steps_of_a_refusal(element(3).inside(&container)),
+                Some(vec![tags(), Step::Index(3)]),
+                "the step to the container should be first"
+            );
+        }
+
+        #[test]
+        fn names_each_step_from_the_root_at_depth_3() {
+            let root = Steps::from(ChildStep::Field("tags"));
+            let container = element(1).inside(&root);
+
+            assert_eq!(
+                steps_of_a_refusal(element(2).inside(&container.location)),
+                Some(vec![tags(), Step::Index(1), Step::Index(2)]),
+                "the steps should be in order from the root"
+            );
+        }
+
+        #[test]
+        fn puts_a_refusal_that_has_a_location_under_each_step() {
+            let container = Steps::from(ChildStep::Element(1));
+            let child = element(2).inside(&container);
+            let refused: WalkError =
+                Refusal::new(Unencryptable::MissingKey, Location::new(vec![tags()])).into();
+
+            assert_eq!(
+                refusal_in(ChildSink::<(), _>::placed::<()>(
+                    child.location,
+                    Err(refused)
+                )),
+                Some((
+                    Unencryptable::MissingKey,
+                    vec![Step::Index(1), Step::Index(2), tags()]
+                )),
+                "the steps to the child should be before the steps of the refusal"
             );
         }
     }
