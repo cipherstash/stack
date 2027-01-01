@@ -1,5 +1,12 @@
 # @cipherstash/test-kit
 
+## 0.0.7
+
+### Patch Changes
+
+- Updated dependencies [61ff5a5]
+  - @cipherstash/stack@1.4.0
+
 ## 0.0.6
 
 ### Patch Changes
