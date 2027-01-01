@@ -10,13 +10,13 @@ import tempfile
 import unittest
 
 DRIVER = Path(__file__).resolve().parents[1] / 'impact-gate.py'
-# lizard 1.24.3 misses this function's closing brace (the `{` in the regex
-# literal) and runs its span on to the next `function`, over any top-level code
-# between them. 1.24.3 fixed the trigger these tests used before (a ternary
-# returning an object literal); when lizard fixes this one too, the tests
-# that use PICK fail and need a new trigger.
+# lizard 1.26.2 misses this function's closing brace (the `{` in a regex literal
+# that follows an angle-bracket type assertion) and runs its span on through the
+# next `function`, and any top-level code before it. 1.26.2 fixed the trigger
+# these tests used before (the same regex directly after `return`); when lizard
+# fixes this one too, the tests that use PICK fail and need a new trigger.
 PICK = ('export function pick(s: string) {\n'
-        '  return /\\{/.test(s)\n'
+        '  return <RegExp>/\\{/\n'
         '}\n')
 
 
@@ -120,7 +120,7 @@ class ImpactWorkflowTest(unittest.TestCase):
         self.assertNotIn('sha=', result.stdout)
 
     def test_marks_cost_drivers_whose_function_span_lizard_misread(self):
-        # lizard runs `pick` on to `after` (see PICK), so the top-level code
+        # lizard runs `pick` on through `after` (see PICK), so the top-level code
         # between them is charged to `pick`, which the PR never touched.
         def branches(name, arg, result):
             return (f'export function {name}({arg}: number): number {{\n'
@@ -182,15 +182,23 @@ class ImpactWorkflowTest(unittest.TestCase):
         self.assertEqual(self.load_driver().misread_functions([head], 'src/flat.ts'), set())
 
     def test_a_span_ending_on_a_one_line_declaration_swallows_it(self):
-        # lizard ends `pick` (see PICK) on the next declaration's first line.
-        # That is harmless when only a signature is there, but a one-line
-        # declaration is there whole, so edits to it are charged to `pick`.
+        # lizard can end a span on the next declaration's first line. That is
+        # harmless when only a signature is there, but a one-line declaration
+        # is there whole, so edits to it are charged to the function above.
         self.commit('src/path.ts', PICK + '\nexport const LIMIT = 10\n')
-        self.commit('src/boundary.ts', PICK + '\nexport function next(x: number): number {\n'
-                    '  return x\n}\n')
+        # PICK's span runs past a signature, so this needs another trigger: a
+        # function type returning a generic, below another type alias.
+        boundary = ("export type Kind = 'a' | 'b'\n\n"
+                    'type Load = (s: string) => Promise<string>\n'
+                    '\nexport function next(x: number): number {\n  return x\n}\n')
+        self.commit('src/boundary.ts', boundary)
         head = self.git('rev-parse', 'HEAD')
         driver = self.load_driver()
         self.assertEqual(driver.misread_functions([head], 'src/path.ts'), {('', 'pick')})
+        # Without this, a lizard that reads `Load` correctly passes vacuously.
+        spans = {f.name: (f.start_line, f.end_line) for f in
+                 driver.lizard.analyze_file.analyze_source_code('a.ts', boundary).function_list}
+        self.assertEqual(spans['Load'], (3, 5))
         self.assertEqual(driver.misread_functions([head], 'src/boundary.ts'), set())
 
     def test_a_declaration_continued_on_the_next_line_is_not_whole(self):

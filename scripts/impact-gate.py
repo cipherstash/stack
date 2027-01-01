@@ -158,10 +158,10 @@ def report(args: argparse.Namespace, policy: str) -> None:
 
 
 # lizard's TypeScript reader sometimes misses a function's closing brace (in
-# lizard 1.24.3, a `{` in a regex literal is one trigger) and runs the span on
-# into the next top-level declaration. Edits to
-# that neighbour are then charged to a function the PR never touched. In
-# formatted code nothing inside a function body starts at column 0, so a
+# lizard 1.26.2, a `{` in a regex literal after an angle-bracket type assertion
+# is one trigger) and runs the span on into the next top-level declaration.
+# Edits to that neighbour are then charged to a function the PR never touched.
+# In formatted code nothing inside a function body starts at column 0, so a
 # top-level declaration strictly inside a span is the tell. Pygments decides
 # what is code: a column-0 `const` inside a template literal is string text.
 # Limit: when the misread makes lizard drop functions instead, the edits land

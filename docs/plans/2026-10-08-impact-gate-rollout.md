@@ -2,6 +2,10 @@
 
 Calibration date: 2026-10-08. This implements [Stack issue #1137](https://github.com/cipherstash/stack/issues/1137). No branch-protection or existing FTA/CRAP policy changes are intended.
 
+**Update, 2027-01-01.** The versions and parser results below are the evidence from the calibration date. CI now pins `impact-gate==0.4.2`, `lizard==1.26.2`, PyYAML 6.0.5, and pygments 2.21.1. Lizard 1.26.2 reads both synthetic reproductions correctly, and both functions in `selector-path.ts`.
+
+Lizard 1.26.2 still misreads other TypeScript, such as a `{` in a regex literal after an angle-bracket type assertion. The report therefore stays advisory, and the labelling rules below still apply.
+
 ## Tool and source provenance
 
 - Stack base: `14bcc638769504ebc4dbb062d0c48fa7e935fe43`.
