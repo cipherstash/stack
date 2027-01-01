@@ -1300,3 +1300,346 @@ mod given_a_call_that_both_sides_refuse {
         );
     }
 }
+
+mod given_data_with_a_null_or_a_list_in_place_of_a_value {
+    use serde_json::Value as Json;
+    use vitaminc_protected::Controlled as _;
+
+    use super::*;
+
+    /// Each documented form: every key, alone and as a label, and the least
+    /// data that is a declaration.
+    fn documented() -> [Json; 11] {
+        [
+            json!("passthrough"),
+            json!({ "ciphertext": { "path": ["users"] } }),
+            json!({ "ciphertext": {
+                "path": ["users", "email"],
+                "partition": { "tenant_id": 42 },
+                "bind": { "unique_id": 9 },
+                "plaintext": { "kind": "uint32", "nullable": true },
+            } }),
+            json!({ "ciphertext": {
+                "path": { "label": ["users", "email"] },
+                "partition": { "label": { "tenant_id": 42 } },
+                "bind": { "label": { "unique_id": "record-7" } },
+                "plaintext": { "kind": "string" },
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "partition": { "given": "tenant_id" },
+                "bind": { "given": "unique_id" },
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "partition": { "label": { "given": "tenant_id" } },
+                "bind": { "label": { "given": "unique_id" } },
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "partition": { "tenant_id": ["eu", 7] },
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "bind": { "unique_id": -7 },
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "index": ["equality", "matching"],
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "plaintext": { "kind": "string" },
+                "index": ["equality", { "ore": "string" }, { "matching": {
+                    "tokenizer": { "ngram": 4 },
+                    "filters": ["downcase", "short_words"],
+                    "bloom_filter": { "k": 6, "m": 2048 },
+                    "expected_tokens": 20,
+                } }],
+            } }),
+            json!({ "ciphertext": {
+                "path": ["users"],
+                "plaintext": { "kind": "uint32", "nullable": true },
+                "index": [{ "ope": "uint32" }],
+            } }),
+        ]
+    }
+
+    /// [`read`], from the frame of `data`.
+    fn read_frame(data: &Json) -> Result<DynamicDeclaration, String> {
+        let frame = recipher_frame::serde::to_vec(data).expect("the data has a frame");
+        recipher_frame::serde::from_slice(frame.risky_ref()).map_err(|refused| refused.to_string())
+    }
+
+    /// The JSON pointer of each position in `data`, the root included.
+    fn positions(data: &Json) -> Vec<String> {
+        let below = |step: String, value: &Json| {
+            positions(value)
+                .into_iter()
+                .map(move |rest| format!("/{step}{rest}"))
+                .collect::<Vec<_>>()
+        };
+        let inside: Vec<String> = match data {
+            Json::Object(entries) => entries
+                .iter()
+                .flat_map(|(key, value)| below(key.clone(), value))
+                .collect(),
+            Json::Array(values) => values
+                .iter()
+                .enumerate()
+                .flat_map(|(index, value)| below(index.to_string(), value))
+                .collect(),
+            _ => Vec::new(),
+        };
+        std::iter::once(String::new()).chain(inside).collect()
+    }
+
+    /// `data` with `change` applied to the value at `position`.
+    fn changed(data: &Json, position: &str, change: impl FnOnce(&Json) -> Json) -> Json {
+        let mut data = data.clone();
+        let value = data
+            .pointer_mut(position)
+            .expect("the position is in the data");
+        *value = change(value);
+        data
+    }
+
+    /// Whether the value at `position` is the value of a tenant ID or of a
+    /// unique ID, or is in one. A list is such a value.
+    fn is_a_context_value(position: &str) -> bool {
+        position.contains("/tenant_id") || position.contains("/unique_id")
+    }
+
+    /// Checks that `data` is refused, from JSON text, from a JSON value, and
+    /// from a frame.
+    fn assert_refused(data: &Json) {
+        let from_text = serde_json::from_str::<DynamicDeclaration>(&data.to_string())
+            .map_err(|e| e.to_string());
+        for (route, result) in [
+            ("JSON text", from_text),
+            ("a JSON value", read(data.clone())),
+            ("a frame", read_frame(data)),
+        ] {
+            assert!(
+                result.is_err(),
+                "{data} should be refused from {route}, got: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_each_documented_form_and_writes_it_unchanged() {
+        for data in documented() {
+            let from_json = read(data.clone()).expect("a documented form should be read");
+
+            assert_eq!(
+                read_frame(&data).as_ref(),
+                Ok(&from_json),
+                "a frame should give the declaration that JSON gives: {data}"
+            );
+            assert_eq!(
+                serde_json::to_value(&from_json).ok(),
+                Some(data.clone()),
+                "a documented form should be written as it was read: {data}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_null_at_each_position() {
+        for data in documented() {
+            for position in positions(&data) {
+                assert_refused(&changed(&data, &position, |_| Json::Null));
+            }
+        }
+    }
+
+    #[test]
+    fn refuses_a_standard_tokenizer_that_is_a_map_to_a_null() {
+        assert_refused(&json!({ "ciphertext": {
+            "path": ["users"],
+            "index": [{ "matching": { "tokenizer": { "standard": null } } }],
+        } }));
+    }
+
+    #[test]
+    fn refuses_a_list_of_the_values_in_place_of_each_map() {
+        for data in documented() {
+            for position in positions(&data) {
+                if let Some(Json::Object(entries)) = data.pointer(&position) {
+                    let values: Vec<Json> = entries.values().cloned().collect();
+                    assert_refused(&changed(&data, &position, |_| Json::Array(values)));
+                    assert_refused(&changed(&data, &position, |_| json!([])));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn refuses_a_list_around_each_value_that_is_not_the_value_of_an_id() {
+        for data in documented() {
+            for position in positions(&data) {
+                if !is_a_context_value(&position) {
+                    assert_refused(&changed(&data, &position, |value| json!([value])));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn refuses_a_ciphertext_whose_values_are_in_the_order_of_the_keys() {
+        for ciphertext in [
+            json!([["users"]]),
+            json!([["users"], null, null, { "kind": "string" }]),
+            json!([["users"], { "tenant_id": 42 }, { "unique_id": 9 }, { "kind": "string" }]),
+        ] {
+            assert_refused(&json!({ "ciphertext": ciphertext }));
+        }
+    }
+
+    #[test]
+    fn says_which_form_it_expected() {
+        for (data, expected) in [
+            (
+                json!({ "ciphertext": [["users"]] }),
+                "invalid type: sequence, expected a map with the key `path`",
+            ),
+            (
+                json!({ "ciphertext": null }),
+                "invalid type: null, expected a map with the key `path`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "partition": null } }),
+                "invalid type: null, expected a value of a context, or a map with the one key",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "bind": null } }),
+                "invalid type: null, expected a value of a context, or a map with the one key",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "partition": { "given": null } } }),
+                "invalid type: null, expected a string",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "bind": ["unique_id"] } }),
+                "invalid type: sequence, expected a map with the one key `unique_id` or `given`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "plaintext": null } }),
+                "invalid type: null, expected a map with the key `kind`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "index": null } }),
+                "invalid type: null, expected a sequence",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "index": [{ "matching": [] }] } }),
+                "invalid type: sequence, expected a map with the optional keys `tokenizer`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "index": [
+                    { "matching": { "tokenizer": { "standard": null } } },
+                ] } }),
+                "unknown field `standard`, expected `ngram`",
+            ),
+            (
+                json!({ "passthrough": null }),
+                "invalid type: map, expected the text `\"passthrough\"` alone",
+            ),
+            (
+                json!(null),
+                "invalid type: null, expected `\"passthrough\"`, or a map with the one key",
+            ),
+        ] {
+            let refused = read(data.clone()).err();
+
+            assert!(
+                refused
+                    .as_deref()
+                    .is_some_and(|message| message.contains(expected)),
+                "{data} should be refused with `{expected}`, got: {refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_a_map_with_two_operations() {
+        assert_refused(&json!({
+            "ciphertext": { "path": ["users"] },
+            "passthrough": null,
+        }));
+    }
+
+    #[test]
+    fn refuses_a_ciphertext_with_no_data() {
+        assert_refused(&json!("ciphertext"));
+    }
+
+    /// The cases of `says_which_form_it_expected`. A frame starts the message
+    /// with the path of the value. In that path, `{0}` is the value of the
+    /// first key of a map whose reader takes a text or a map.
+    #[test]
+    fn says_which_form_it_expected_in_a_frame() {
+        for (data, expected) in [
+            (
+                json!({ "ciphertext": [["users"]] }),
+                "{0}: expected a map with the key `path`",
+            ),
+            (
+                json!({ "ciphertext": null }),
+                "{0}: expected a map with the key `path`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "partition": null } }),
+                "{0}.partition: expected a value of a context, or a map with the one key",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "bind": null } }),
+                "{0}.bind: expected a value of a context, or a map with the one key",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "partition": { "given": null } } }),
+                "{0}.partition{0}: expected a string",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "bind": ["unique_id"] } }),
+                "{0}.bind: expected a map with the one key `unique_id` or `given`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "plaintext": null } }),
+                "{0}.plaintext: expected a map with the key `kind`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "index": null } }),
+                "{0}.index: expected a sequence",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "index": [{ "matching": [] }] } }),
+                "{0}.index[0]{0}: expected a map with the optional keys `tokenizer`",
+            ),
+            (
+                json!({ "ciphertext": { "path": ["users"], "index": [
+                    { "matching": { "tokenizer": { "standard": null } } },
+                ] } }),
+                "{0}.index[0]{0}.tokenizer: an unknown key, expected one of ngram",
+            ),
+            (
+                json!({ "passthrough": null }),
+                "expected the text `\"passthrough\"` alone",
+            ),
+            (
+                json!(null),
+                "expected `\"passthrough\"`, or a map with the one key",
+            ),
+        ] {
+            let refused = read_frame(&data).err();
+
+            assert!(
+                refused
+                    .as_deref()
+                    .is_some_and(|message| message.starts_with(expected)),
+                "{data} should be refused with `{expected}`, got: {refused:?}"
+            );
+        }
+    }
+}

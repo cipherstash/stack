@@ -20,9 +20,13 @@ mod serialize;
 mod typed;
 mod value;
 
+use std::fmt;
+
 use recipher_aead::decrypt::Either;
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
-use serde::{Deserialize, Serialize};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Error as _, IgnoredAny, IntoDeserializer as _, MapAccess, Unexpected, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
@@ -127,9 +131,20 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// The data has no order to get wrong. A value in the clear has no place
 /// for a context.
 ///
+/// The reader refuses these forms:
+///
+/// - A list of the values, with no keys, in place of a map. A ciphertext,
+///   its plaintext, and the options of a match index are maps.
+/// - A null under a key, such as `"partition": null`. Leave the key out
+///   instead.
+/// - The map `{ "passthrough": null }`. A passthrough is the text
+///   `"passthrough"`.
+/// - The tokenizer `{ "standard": null }` of a match index. The standard
+///   tokenizer is the text `"standard"`.
+///
 /// The path, the partition, and the bind can each be a
-/// [label](crate::context::label()). A label is the same data under the key
-/// `label`:
+/// [label](crate::context::label()). A label is the same data under the
+/// key `label`:
 ///
 /// ```json
 /// { "ciphertext": {
@@ -210,7 +225,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// );
 /// # Ok::<(), serde_json::Error>(())
 /// ```
-#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DynamicDeclaration {
     /// The value is encrypted, under the context in the data.
@@ -273,6 +288,66 @@ impl DynamicDeclaration {
     /// [`NotDynamic::Kind`] when the data has no such kind of bind.
     pub(crate) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
         self.map_ciphertext(|data| data.with_given_bind(name, labelled))
+    }
+}
+
+/// The operations of a [`DynamicDeclaration`], as serde reads them.
+///
+/// serde reads an operation with no data from its name, and from a map of
+/// its name to a null. [`OperationVisitor`] refuses the map.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OperationData {
+    Ciphertext(DynamicCiphertext),
+    Passthrough,
+}
+
+/// Reads a declaration from the name of an operation, or from a map of the
+/// name to the data of the operation.
+struct OperationVisitor;
+
+impl<'de> Visitor<'de> for OperationVisitor {
+    type Value = DynamicDeclaration;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("`\"passthrough\"`, or a map with the one key `ciphertext`")
+    }
+
+    fn visit_str<E>(self, name: &str) -> Result<DynamicDeclaration, E>
+    where
+        E: serde::de::Error,
+    {
+        match OperationData::deserialize(name.into_deserializer())? {
+            OperationData::Ciphertext(data) => Ok(DynamicDeclaration::Ciphertext(data)),
+            OperationData::Passthrough => Ok(DynamicDeclaration::Passthrough),
+        }
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<DynamicDeclaration, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let OperationData::Ciphertext(data) =
+            OperationData::deserialize(MapAccessDeserializer::new(&mut map))?
+        else {
+            return Err(A::Error::invalid_type(
+                Unexpected::Map,
+                &"the text `\"passthrough\"` alone",
+            ));
+        };
+        match map.next_key::<IgnoredAny>()? {
+            None => Ok(DynamicDeclaration::Ciphertext(data)),
+            Some(_) => Err(A::Error::invalid_length(2, &self)),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for DynamicDeclaration {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        deserializer.deserialize_any(OperationVisitor)
     }
 }
 

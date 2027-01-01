@@ -12,6 +12,7 @@ use serde::Deserialize;
 use super::planned::compose;
 use super::{Absent, FieldShape};
 use crate::context::{CallerContext, DeclaredContext};
+use crate::dynamic::serde::not_null;
 use crate::dynamic::term::{match_option_reason, IndexWire, JsonWire, MatchWire};
 use crate::dynamic::{not_admitted, Error, Found, NoTargets, Reason, TargetError, TargetResolver};
 use crate::dynamic::{TargetOptions, ValueKind};
@@ -1294,13 +1295,13 @@ enum What {
 #[serde(deny_unknown_fields)]
 struct FieldSpecWire {
     context: crate::dynamic::context::Context,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "not_null")]
     outputs: Option<Vec<OutputWire>>,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "not_null")]
     target: Option<TargetWire>,
-    #[serde(default, deserialize_with = "present", rename = "type")]
+    #[serde(default, deserialize_with = "not_null", rename = "type")]
     field_type: Option<KindName>,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "not_null")]
     null: Option<NullName>,
 }
 
@@ -1354,14 +1355,8 @@ enum TargetWire {
 #[serde(deny_unknown_fields)]
 struct ConfiguredTarget {
     name: String,
-    #[serde(default, deserialize_with = "present")]
+    #[serde(default, deserialize_with = "not_null")]
     options: Option<crate::dynamic::term::JsonWire>,
-}
-
-/// Absent is `None`. Present, a value must be of its kind: a null is
-/// refused, as any other value of the wrong kind is.
-fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
-    T::deserialize(d).map(Some)
 }
 
 /// One entry of a field's `"outputs"`: `"c"`, `"passthrough"`, or an index

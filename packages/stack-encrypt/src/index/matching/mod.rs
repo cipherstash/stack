@@ -36,8 +36,6 @@ mod tokenize;
 mod verifier;
 
 #[cfg(feature = "dynamic")]
-pub(crate) use data::{present, read_map};
-#[cfg(feature = "dynamic")]
 pub(crate) use encrypt::MatchStaged;
 #[doc(hidden)]
 pub use encrypt::MatchText;

@@ -7,85 +7,89 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{Error as _, MapAccess, Visitor};
+use serde::de::{Error as _, MapAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{matching, FixedMatchIndex, MatchIndex, Options, TokenFilter};
+use crate::dynamic::serde::{not_null, StrictMap};
 use crate::dynamic::TokenizerWire;
 
 /// The options as they are written. A key is missing, or it has a value: a
 /// null is refused.
 #[derive(Default, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, default)]
+#[serde(
+    deny_unknown_fields,
+    default,
+    expecting = "a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`"
+)]
 struct MatchingData {
-    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        deserialize_with = "text_or_ngram",
+        skip_serializing_if = "Option::is_none"
+    )]
     tokenizer: Option<TokenizerWire>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     filters: Vec<String>,
-    #[serde(
-        deserialize_with = "present_map",
-        skip_serializing_if = "Option::is_none"
-    )]
-    bloom_filter: Option<BloomFilterData>,
-    #[serde(deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "not_null", skip_serializing_if = "Option::is_none")]
+    bloom_filter: Option<StrictMap<BloomFilterData>>,
+    #[serde(deserialize_with = "not_null", skip_serializing_if = "Option::is_none")]
     expected_tokens: Option<u32>,
+}
+
+/// Reads the tokenizer when its key is in the data: the text `standard`, or
+/// a map with the key `ngram`.
+///
+/// The `Deserialize` of [`TokenizerWire`] also takes `{ "standard": null }`.
+/// A record plan has that form. A dynamic declaration does not.
+fn text_or_ngram<'de, D>(deserializer: D) -> Result<Option<TokenizerWire>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    deserializer.deserialize_any(TextOrNgram).map(Some)
+}
+
+/// The visitor of [`text_or_ngram`].
+struct TextOrNgram;
+
+impl<'de> Visitor<'de> for TextOrNgram {
+    type Value = TokenizerWire;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("`\"standard\"`, or a map with the one key `ngram`")
+    }
+
+    fn visit_str<E>(self, name: &str) -> Result<TokenizerWire, E>
+    where
+        E: serde::de::Error,
+    {
+        match name {
+            "standard" => Ok(TokenizerWire::Standard),
+            _ => Err(E::invalid_value(Unexpected::Str(name), &self)),
+        }
+    }
+
+    fn visit_map<A>(self, map: A) -> Result<TokenizerWire, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        NgramData::deserialize(MapAccessDeserializer::new(map))
+            .map(|NgramData { ngram }| TokenizerWire::Ngram(ngram))
+    }
+}
+
+/// The length of the n-grams of a tokenizer.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NgramData {
+    ngram: u64,
 }
 
 /// The two arguments of `with_bloom_filter`.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, expecting = "a map with the keys `k` and `m`")]
 struct BloomFilterData {
     k: usize,
     m: u32,
-}
-
-/// Reads the value of a key that is in the data. A null is not a `VALUE`, so
-/// it is refused.
-pub(crate) fn present<'de, D, VALUE>(deserializer: D) -> Result<Option<VALUE>, D::Error>
-where
-    D: Deserializer<'de>,
-    VALUE: Deserialize<'de>,
-{
-    VALUE::deserialize(deserializer).map(Some)
-}
-
-/// [`present`], for a value that is a map.
-fn present_map<'de, D, DATA>(deserializer: D) -> Result<Option<DATA>, D::Error>
-where
-    D: Deserializer<'de>,
-    DATA: Deserialize<'de>,
-{
-    read_map(deserializer).map(Some)
-}
-
-/// Reads `DATA` from a map alone. The `Deserialize` that serde derives for a
-/// struct takes a list of the values too.
-pub(crate) fn read_map<'de, D, DATA>(deserializer: D) -> Result<DATA, D::Error>
-where
-    D: Deserializer<'de>,
-    DATA: Deserialize<'de>,
-{
-    struct MapOnly<DATA>(PhantomData<DATA>);
-
-    impl<'de, DATA> Visitor<'de> for MapOnly<DATA>
-    where
-        DATA: Deserialize<'de>,
-    {
-        type Value = DATA;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a map")
-        }
-
-        fn visit_map<A>(self, map: A) -> Result<DATA, A::Error>
-        where
-            A: MapAccess<'de>,
-        {
-            DATA::deserialize(MapAccessDeserializer::new(map))
-        }
-    }
-
-    deserializer.deserialize_map(MapOnly(PhantomData))
 }
 
 /// Reads the options from a map, and sets the option of each key.
@@ -94,9 +98,8 @@ impl<'de> Deserialize<'de> for FixedMatchIndex {
     where
         D: Deserializer<'de>,
     {
-        let options = read_map::<D, MatchingData>(deserializer)?
-            .try_into()
-            .map_err(D::Error::custom)?;
+        let StrictMap(data) = StrictMap::<MatchingData>::deserialize(deserializer)?;
+        let options = data.try_into().map_err(D::Error::custom)?;
         Ok(MatchIndex {
             options,
             state: PhantomData,
@@ -139,7 +142,7 @@ impl TryFrom<MatchingData> for Options {
             None => default.tokenizer,
         };
         let (k, m) = match data.bloom_filter {
-            Some(BloomFilterData { k, m }) => (k, m),
+            Some(StrictMap(BloomFilterData { k, m })) => (k, m),
             None => (default.k, default.m),
         };
         let options = Self {
@@ -168,12 +171,12 @@ impl From<Options> for MatchingData {
                 .iter()
                 .map(|filter| filter.name().to_owned())
                 .collect(),
-            bloom_filter: ((options.k, options.m) != (default.k, default.m)).then_some(
+            bloom_filter: ((options.k, options.m) != (default.k, default.m)).then_some(StrictMap(
                 BloomFilterData {
                     k: options.k,
                     m: options.m,
                 },
-            ),
+            )),
             expected_tokens: options.expected_tokens,
         }
     }
@@ -189,6 +192,12 @@ mod tests {
 
     fn read(data: serde_json::Value) -> Result<FixedMatchIndex, String> {
         serde_json::from_value(data).map_err(|refused| refused.to_string())
+    }
+
+    /// [`read`], for the frame of `data`.
+    fn read_frame(data: &serde_json::Value) -> Result<FixedMatchIndex, String> {
+        let frame = recipher_frame::serde::to_vec(data).expect("the data has a frame");
+        recipher_frame::serde::from_slice(frame.risky_ref()).map_err(|refused| refused.to_string())
     }
 
     mod given_options {
@@ -228,6 +237,22 @@ mod tests {
                 Ok(matching().with_tokenizer(Tokenizer::Standard).into_fixed()),
                 "`standard` should be the standard tokenizer"
             );
+        }
+
+        #[test]
+        fn read_each_tokenizer_from_a_frame() {
+            for (tokenizer, expected) in [
+                (json!("standard"), Tokenizer::Standard),
+                (json!({ "ngram": 4u64 }), Tokenizer::Ngram { length: 4 }),
+            ] {
+                let data = json!({ "tokenizer": tokenizer });
+
+                assert_eq!(
+                    read_frame(&data),
+                    Ok(matching().with_tokenizer(expected).into_fixed()),
+                    "a frame should give the tokenizer that JSON gives: {data}"
+                );
+            }
         }
 
         #[test]
@@ -284,7 +309,7 @@ mod tests {
                 (json!({ "filters": null }), "invalid type: null"),
                 (
                     json!({ "bloom_filter": null }),
-                    "invalid type: null, expected a map",
+                    "invalid type: null, expected a map with the keys `k` and `m`",
                 ),
                 (
                     json!({ "bloom_filter": { "k": null, "m": 256 } }),
@@ -309,17 +334,66 @@ mod tests {
         }
 
         #[test]
+        fn refuses_a_tokenizer_that_is_not_the_text_or_the_map_of_an_ngram() {
+            for (tokenizer, in_json, in_a_frame) in [
+                (
+                    json!({ "standard": null }),
+                    "unknown field `standard`, expected `ngram`",
+                    "tokenizer: an unknown key, expected one of ngram",
+                ),
+                (
+                    json!({}),
+                    "missing field `ngram`",
+                    "tokenizer: missing field `ngram`",
+                ),
+                (
+                    json!({ "ngram": null }),
+                    "invalid type: null, expected u64",
+                    "tokenizer{0}: expected u64, found null",
+                ),
+                (
+                    json!({ "ngram": 4, "standard": null }),
+                    "unknown field `standard`, expected `ngram`",
+                    "tokenizer: an unknown key, expected one of ngram",
+                ),
+                (
+                    json!("ngram"),
+                    "expected `\"standard\"`, or a map with the one key `ngram`",
+                    "tokenizer: a string that is not `\"standard\"`, or a map with the one key `ngram`",
+                ),
+                (
+                    json!(["standard"]),
+                    "expected `\"standard\"`, or a map with the one key `ngram`",
+                    "tokenizer: expected `\"standard\"`, or a map with the one key `ngram`, found an array",
+                ),
+            ] {
+                let data = json!({ "tokenizer": tokenizer });
+                let from_json = read(data.clone());
+
+                assert!(
+                    matches!(&from_json, Err(refused) if refused.contains(in_json)),
+                    "{data} should be refused with `{in_json}`, got: {from_json:?}"
+                );
+                assert_eq!(
+                    read_frame(&data),
+                    Err(in_a_frame.to_owned()),
+                    "{data} should be refused from a frame"
+                );
+            }
+        }
+
+        #[test]
         fn refuses_options_that_are_not_a_map() {
             for (data, message) in [
-                (json!([]), "invalid type: sequence, expected a map"),
+                (json!([]), "invalid type: sequence, expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`"),
                 (
                     json!(["standard", ["downcase"]]),
-                    "invalid type: sequence, expected a map",
+                    "invalid type: sequence, expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`",
                 ),
-                (json!(null), "invalid type: null, expected a map"),
+                (json!(null), "invalid type: null, expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`"),
                 (
                     json!({ "bloom_filter": [3, 256] }),
-                    "invalid type: sequence, expected a map",
+                    "invalid type: sequence, expected a map with the keys `k` and `m`",
                 ),
             ] {
                 assert_eq!(
@@ -332,17 +406,39 @@ mod tests {
 
         #[test]
         fn refuses_a_null_and_a_list_in_a_frame() {
-            for data in [
-                json!([]),
-                json!({ "bloom_filter": [3, 256] }),
-                json!({ "bloom_filter": null }),
-                json!({ "tokenizer": null }),
-                json!({ "expected_tokens": null }),
+            for (data, message) in [
+                (json!([]), "expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`, found an array"),
+                (
+                    json!(["standard", ["downcase"]]),
+                    "expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`, found an array",
+                ),
+                (json!(null), "expected a map with the optional keys `tokenizer`, `filters`, `bloom_filter`, and `expected_tokens`, found null"),
+                (
+                    json!({ "bloom_filter": [3, 256] }),
+                    "bloom_filter: expected a map with the keys `k` and `m`, found an array",
+                ),
+                (
+                    json!({ "bloom_filter": null }),
+                    "bloom_filter: expected a map with the keys `k` and `m`, found null",
+                ),
+                (
+                    json!({ "tokenizer": null }),
+                    "tokenizer: expected `\"standard\"`, or a map with the one key `ngram`, found null",
+                ),
+                (
+                    json!({ "filters": null }),
+                    "filters: expected a sequence, found null",
+                ),
+                (
+                    json!({ "expected_tokens": null }),
+                    "expected_tokens: expected u32, found null",
+                ),
             ] {
-                let frame = recipher_frame::serde::to_vec(&data).expect("the data has a frame");
-                let read = recipher_frame::serde::from_slice::<FixedMatchIndex>(frame.risky_ref());
-
-                assert!(read.is_err(), "{data} should be refused, got: {read:?}");
+                assert_eq!(
+                    read_frame(&data),
+                    Err(message.to_owned()),
+                    "{data} should be refused from a frame"
+                );
             }
         }
 

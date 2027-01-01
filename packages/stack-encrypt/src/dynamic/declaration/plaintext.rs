@@ -5,6 +5,7 @@ use recipher_aead::output::{CiphertextOfKind, SealedLeaf};
 use recipher_aead::plaintext::ValueKind;
 use serde::{Deserialize, Serialize};
 
+use crate::dynamic::serde::StrictMap;
 use crate::encrypt::StatedPlaintext;
 
 /// The plaintext that the ciphertext of a dynamic declaration states: the
@@ -17,12 +18,15 @@ use crate::encrypt::StatedPlaintext;
 /// | Key | Needed | What it is |
 /// |---|---|---|
 /// | `kind` | Yes | The name of a kind, such as `uint32` or `string`. A kind that no Rust type has is refused: `uint8`, `array`, `object`, and `json` |
-/// | `nullable` | No | `true` when the plaintext can be null, as an `Option` can be. It is `false` when it is missing |
+/// | `nullable` | No | `true` when the plaintext can be null, as an `Option` can be. It is `false` when it is absent |
+///
+/// The data is a map. A list of the two values is refused. A key is
+/// absent, or it has a value. A null is refused.
 ///
 /// The data of `ciphertext().of::<Option<u32>>()` is the example above.
 /// The data of `of::<u32>()` is `{ "kind": "uint32" }`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(try_from = "PlaintextData", into = "PlaintextData")]
+#[serde(try_from = "StrictMap<PlaintextData>", into = "PlaintextData")]
 pub(super) struct DynamicPlaintext {
     kind: ValueKind,
     nullable: bool,
@@ -73,7 +77,10 @@ impl DynamicPlaintext {
 
 /// The data as it is written: the kind by its name.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a map with the key `kind`, and the optional key `nullable`"
+)]
 pub(super) struct PlaintextData {
     kind: String,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -100,10 +107,10 @@ pub(super) enum PlaintextError {
     NoType(ValueKind),
 }
 
-impl TryFrom<PlaintextData> for DynamicPlaintext {
+impl TryFrom<StrictMap<PlaintextData>> for DynamicPlaintext {
     type Error = PlaintextError;
 
-    fn try_from(data: PlaintextData) -> Result<Self, PlaintextError> {
+    fn try_from(StrictMap(data): StrictMap<PlaintextData>) -> Result<Self, PlaintextError> {
         let kind: ValueKind = data
             .kind
             .parse()
@@ -204,6 +211,36 @@ mod tests {
                         .as_deref()
                         .is_some_and(|message| message.contains("no Rust type has the kind")),
                     "`{name}` should be refused: {refused:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_a_list_of_the_values() {
+            for data in [json!(["string", true]), json!(["string"]), json!([])] {
+                let refused = read(data.clone()).err();
+
+                assert!(
+                    refused.as_deref().is_some_and(|message| message
+                        .contains("invalid type: sequence, expected a map with the key `kind`")),
+                    "{data} should be refused as not a map: {refused:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_a_null_under_each_key() {
+            for data in [
+                json!({ "kind": null }),
+                json!({ "kind": "string", "nullable": null }),
+            ] {
+                let refused = read(data.clone()).err();
+
+                assert!(
+                    refused
+                        .as_deref()
+                        .is_some_and(|message| message.contains("invalid type: null")),
+                    "{data} should be refused for its null: {refused:?}"
                 );
             }
         }

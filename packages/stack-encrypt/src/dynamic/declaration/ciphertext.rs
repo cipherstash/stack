@@ -19,6 +19,7 @@ use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
+use crate::dynamic::serde::{not_null, StrictMap};
 use crate::encrypt::operations::CiphertextSink;
 use crate::encrypt::traits::{stage_any_shape, StageError};
 use crate::encrypt::{
@@ -47,6 +48,12 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// | `bind` | No | A [`UniqueId`], under its name `unique_id` |
 /// | `plaintext` | No | The kind of the plaintext, and whether it can be null, as [`of`](crate::encrypt::Ciphertext::of) states it. A typed output needs it |
 /// | `index` | No | A list of indexes, in the order of the [`index`](crate::encrypt::Declaration::index) calls of a static declaration |
+///
+/// The data is a map. A list of the values, with no keys, is refused.
+///
+/// A key that is not needed is absent, or it has a value. A null is
+/// refused. So a caller that sends `"partition": null` by mistake gets an
+/// error. The value is not encrypted with no partition.
 ///
 /// # The plaintext
 ///
@@ -183,7 +190,7 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// [`DynamicDeclaration::Ciphertext`]. See
 /// [`DynamicGivenValues`](super::DynamicGivenValues).
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
-#[serde(try_from = "CiphertextData")]
+#[serde(try_from = "StrictMap<CiphertextData>")]
 pub struct DynamicCiphertext {
     #[non_sensitive]
     path: MaybeLabelled<Paths>,
@@ -205,24 +212,27 @@ pub struct DynamicCiphertext {
 /// alone. The indexes are not checked against each other or against the
 /// plaintext.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a map with the key `path`, and the optional keys `partition`, `bind`, `plaintext`, and `index`"
+)]
 struct CiphertextData {
     path: MaybeLabelled<Paths>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "not_null")]
     partition: Option<MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "not_null")]
     bind: Option<MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "not_null")]
     plaintext: Option<DynamicPlaintext>,
     #[serde(default)]
     index: Vec<DynamicIndex>,
 }
 
 /// Checks the rules of the indexes that a static declaration has.
-impl TryFrom<CiphertextData> for DynamicCiphertext {
+impl TryFrom<StrictMap<CiphertextData>> for DynamicCiphertext {
     type Error = IndexError;
 
-    fn try_from(data: CiphertextData) -> Result<Self, IndexError> {
+    fn try_from(StrictMap(data): StrictMap<CiphertextData>) -> Result<Self, IndexError> {
         let CiphertextData {
             path,
             partition,
