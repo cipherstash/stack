@@ -26,9 +26,10 @@ use super::visitor::{EntryVisitor, OutputVisitor, Transcode, Visitor};
 /// [`Map`](crate::output::Map) of shapes, and an
 /// [`UnderContext`](crate::output::UnderContext) around a shape. So is a
 /// [`Passthrough`](crate::output::Passthrough) value, the typed output of
-/// a passthrough declaration. So is each
-/// element of a sequence, and each field of a record, that a visitor is
-/// given. The program that stores an output calls [`read`](Reader::read)
+/// a passthrough declaration. So is an
+/// [`EncryptedQuery`](crate::output::EncryptedQuery), the output of a
+/// query. So is each element of a sequence, and each field of a record,
+/// that a visitor is given. The program that stores an output calls [`read`](Reader::read)
 /// with the visitor of its stored type.
 ///
 /// ```

@@ -18,6 +18,10 @@
 //! - [`Passthrough`] is a value in the clear, as its own type, such as the
 //!   `id` of a record. It is not encrypted.
 //!
+//! A query has an output of its own: [`EncryptedQuery`], a path and a list
+//! of terms. It has no ciphertext and no label. Its leaf is
+//! [`NoCiphertext`].
+//!
 //! A [`Tree`] states the same shapes as variants, for an output whose shape
 //! is read when the code runs. It states a value in the clear as its frame.
 //!
@@ -217,6 +221,8 @@
 //! - `path`: `Path`, `PathSegment`, `SegmentError`, and `PathError`;
 //! - `term`: `Term`, `TermList`, and `MaybeTerm`;
 //! - `label`: `Label`, `LabelList`, `AnyLabel`, and `DeserializeLabel`;
+//! - `query`: `EncryptedQuery` and `NoCiphertext`, with the reader of a
+//!   `EncryptedQuery`;
 //! - `tree`: `Tree`;
 //! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, `Transcode`,
 //!   `IntoOutput`, and `UnsupportedShape`;
@@ -230,6 +236,7 @@ mod ciphertext;
 mod hlist;
 mod label;
 mod path;
+mod query;
 mod read;
 mod shape;
 mod term;
@@ -243,6 +250,7 @@ pub use ciphertext::{Ciphertext, CiphertextOfKind, SealedLeaf};
 pub use hlist::{Concat, Get, HCons, HNil, Push};
 pub use label::{AnyLabel, DeserializeLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
+pub use query::{EncryptedQuery, NoCiphertext};
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
 pub use shape::{Encrypted, Entry, IntoLeaf, Map, Passthrough, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};
