@@ -448,6 +448,7 @@ mod names;
 mod owned_decrypt;
 mod owned_encrypt;
 mod predicate;
+mod query;
 #[cfg(test)]
 #[path = "../../recipher-derive/src/names.rs"]
 mod recipher_names;
@@ -494,11 +495,121 @@ pub fn derive_decrypt_source(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Derive the code of a query struct: the operand of a query, such as the
+/// value that SQL compares a column with.
+///
+/// A query struct stores the terms of the query, and may store its path. It
+/// has no sealed value and no label, because a query is never decrypted. The
+/// derive writes its visitor and its `Transcode` impl. It writes no way
+/// back.
+///
+/// `#[stash(plaintext = String)]` states a plaintext of the query: the type
+/// of the value that the call takes. A struct states one or more. A range
+/// takes a pair, such as `plaintext = (u32, u32)`.
+/// `#[stash(satisfies(op::Eq = Email))]` names the operator and the stored
+/// type that the struct is the query struct of. See
+/// [Query structs](crate#query-structs) for the attributes.
+///
+/// Here a program finds the users of the tenant 42 with an email.
+/// `EmailQuery` is the operand that it compares the column of the email
+/// with. The stored type of the field, `Email`, names `EmailQuery` for
+/// `op::Eq`. So the `let` of the query names no type.
+///
+/// ```
+/// use stack_encrypt::context::TenantId;
+/// use stack_encrypt::index::EqualityTerm;
+/// use stack_encrypt::output::stored::TranscodeError;
+/// use stack_encrypt::output::Path;
+/// use stack_encrypt::target::{EncryptTarget, QueryTarget};
+/// use stack_encrypt::{op, Decrypt, Encrypt, SealedValue, StackCipher};
+///
+/// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+/// struct User {
+///     id: u64,
+///     email: String,
+/// }
+///
+/// /// An email as a field of a record stores it.
+/// #[derive(EncryptTarget)]
+/// #[stash(plaintext = String, error = TranscodeError)]
+/// struct Email {
+///     path: Path,
+///     sealed: SealedValue,
+///     tenant: TenantId<u64>,
+///     hash: EqualityTerm,
+/// }
+///
+/// /// A user as a stored record of `users`. The caller gives the tenant.
+/// #[derive(EncryptTarget)]
+/// #[stash(record = User, path = "users", partition(label, TenantId<u64>))]
+/// struct EncryptedUser {
+///     #[stash(passthrough)]
+///     id: u64,
+///     email: Email,
+/// }
+///
+/// /// The operand of `=` on an email: its version, its path, and its
+/// /// equality term.
+/// #[derive(QueryTarget)]
+/// #[stash(plaintext = String, satisfies(op::Eq = Email))]
+/// struct EmailQuery {
+///     #[stash(default = Self::VERSION)]
+///     version: u8,
+///     path: Path,
+///     hash: EqualityTerm,
+/// }
+///
+/// impl EmailQuery {
+///     /// The version of each operand of an email.
+///     const VERSION: u8 = 1;
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// let keyset = cipher.default_keyset();
+/// let ada = User { id: 7, email: "ada@example.com".into() };
+/// let stored: EncryptedUser = keyset.encrypt_stored(ada).with_partition(TenantId(42u64)).await?;
+///
+/// let operand = keyset
+///     .encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), "ada@example.com")
+///     .with_partition(TenantId(42u64))
+///     .await?;
+/// assert_eq!(operand.hash, stored.email.hash, "the operand should find the stored email");
+/// assert_eq!(operand.path, stored.email.path, "the operand should have the path of the field");
+/// assert_eq!(operand.version, EmailQuery::VERSION, "the operand should have its version");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// A program that needs the terms alone, with no query struct, writes
+/// `EncryptedUser::EMAIL.query::<op::Eq>().encrypt(value, &keyset).typed()`.
+/// That call returns an `EncryptedQuery`.
+///
+/// A struct can derive both the older `EncryptTarget` and `QueryTarget`, as
+/// the query types of EQL do. Both read `plaintext = T`, so one `plaintext`
+/// serves both. The derive ignores `context_field` on a field, a key of
+/// the older `EncryptTarget`. A derive cannot see the other derives of the
+/// struct. So it cannot refuse `context_field` on a struct that derives
+/// `QueryTarget` alone. There it does nothing.
+#[doc = include_str!("../docs/attributes.md")]
+#[proc_macro_derive(QueryTarget, attributes(stash))]
+pub fn derive_query_target(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    query::query_target(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 /// The code of `#[derive(EncryptTarget)]`: the encrypt code of the older
 /// half, and both ways of the typed half, for each half that `input` gets.
 fn encrypt_target(input: DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     match Halves::of(&input)? {
-        Halves::Older => owned_encrypt::derive(input),
+        Halves::Older => owned_encrypt::derive(query::without_satisfies(&input)),
         Halves::Typed => stored::encrypt_target(&input),
         Halves::Record => record::encrypt_target(&input),
         Halves::Both => {

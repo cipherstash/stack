@@ -789,7 +789,7 @@ pub use stack_kms::{diagnostic, ErrorPayload};
 pub use target::{
     DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption, EncryptInto, EncryptTarget,
     Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json, Match, Ope, Ore, OreBlock,
-    TermSet,
+    QueryTarget, TermSet,
 };
 
 // Re-export the vitaminc AEAD surface callers need to drive the cipher, so they

@@ -72,7 +72,7 @@ const DECLARATION_KEYS: [&str; 2] = ["path", "partition"];
 
 /// The key on a field that only the older half reads. A stored struct with
 /// it gets both halves.
-const OLDER_FIELD_KEY: &str = "context_field";
+pub(crate) const OLDER_FIELD_KEY: &str = "context_field";
 
 /// The halves of the derives that a struct gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,7 +241,7 @@ fn item_end<'a>(input: ParseStream<'a>) -> Cursor<'a> {
 /// `attrs` without each item of a `#[stash(..)]` attribute whose key is
 /// one of `keys`. An attribute left with no item is dropped. Every other
 /// attribute is kept as it is.
-fn without_keys(attrs: &[Attribute], keys: &[&str]) -> Vec<Attribute> {
+pub(crate) fn without_keys(attrs: &[Attribute], keys: &[&str]) -> Vec<Attribute> {
     attrs
         .iter()
         .filter_map(|attr| {
