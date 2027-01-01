@@ -168,8 +168,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   component is one of the things a typed output has: the sealed value, the
   path, one term, or one label. The type of each field says which encrypted
   component it stores, as a field type tells serde how to read it.
-  - `Stores<T>` is the trait of a field type, for the plaintext `T`. Its
-    associated type `Component` is the engine type of the encrypted
+  - `EncryptedFrom<T>` is the trait of a field type, for the plaintext
+    `T`. Its associated type `Component` is the engine type of the encrypted
     component that the field stores. `from_component` builds the field from
     that component, and `try_into_component` gives the component back.
   - The engine types store themselves, for every plaintext. `SealedValue`
@@ -180,7 +180,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     index has no term for a null, so an order term field with an `Option`
     plaintext does not compile.
   - A crate that stores an encrypted component in a form of its own
-    implements `Stores` for its own type. Its `Component` is the engine type. An EQL type
+    implements `EncryptedFrom` for its own type. Its `Component` is the engine type. An EQL type
     that stores a term as hex is one.
   - `StoredLabels` stores every label under its key. Its type names itself
     as its component.
@@ -209,8 +209,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     stored struct with the typed half only, it does not compile. The error
     says to remove `DecryptSource` and derive `EncryptTarget` alone.
   - A field needs no attribute for its encrypted component. Its type
-    implements `Stores`. A field that stores no component takes a default,
-    such as `#[stash(default = Self::VERSION)]` on a version field.
+    implements `EncryptedFrom`. A field that stores no component takes a
+    default, such as `#[stash(default = Self::VERSION)]` on a version field.
     `#[stash(default)]` builds it with `Default`. The terms of the output
     are in the order of the fields that store them.
   - `E` is `TranscodeError`, or a type of your own that implements

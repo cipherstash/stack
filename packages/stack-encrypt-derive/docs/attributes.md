@@ -681,7 +681,7 @@ On a field:
 | no attribute | The field stores the component that its type names. |
 | `default` or `default = expr` | No component. The field is built with `Default::default()` or `expr`, and the way back drops it. |
 
-The type of a field implements `Stores<T>` from
+The type of a field implements `EncryptedFrom<T>` from
 `stack_encrypt::output::stored`, for each plaintext `T`. Its associated
 type `Component` names the component:
 
@@ -695,12 +695,12 @@ type `Component` names the component:
 
 The engine types store themselves. A struct of them needs no type of its
 own. A field that stores a component in another form has a type that
-implements `Stores`, and names the engine type as its component. This one
-stores the sealed value as hex text:
+implements `EncryptedFrom`, and names the engine type as its component.
+This one stores the sealed value as hex text:
 
 ```rust
 use stack_encrypt::index::EqualityTerm;
-use stack_encrypt::output::stored::{Stores, TranscodeError};
+use stack_encrypt::output::stored::{EncryptedFrom, TranscodeError};
 use stack_encrypt::output::Path;
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::SealedValue;
@@ -728,7 +728,7 @@ impl From<NotSealed> for TranscodeError {
 }
 
 /// The sealed value of every plaintext.
-impl<T> Stores<T> for HexSealed {
+impl<T> EncryptedFrom<T> for HexSealed {
     type Component = SealedValue;
     type Error = NotSealed;
 
@@ -765,7 +765,7 @@ impl EmailRow {
 
 let text = HexSealed("not hex".to_owned());
 assert!(
-    <HexSealed as Stores<String>>::try_into_component(text).is_err(),
+    <HexSealed as EncryptedFrom<String>>::try_into_component(text).is_err(),
     "text that is not hex should be refused"
 );
 ```
@@ -793,8 +793,8 @@ that can be null.
 
 The compiler checks the fields too. These do not compile:
 
-- a field whose type does not implement `Stores` for a plaintext of the
-  struct;
+- a field whose type does not implement `EncryptedFrom` for a plaintext of
+  the struct;
 - a struct with no field of the sealed value;
 - a second field of the sealed value, or of the path;
 - a field of one label beside a field of every label.

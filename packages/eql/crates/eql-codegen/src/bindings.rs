@@ -324,7 +324,7 @@ pub fn is_built_from_typed_output(eql: EqlVersion, family: &DomainFamily, domain
 /// it back.
 ///
 /// No field takes an attribute of the typed half. The type of each field
-/// says which encrypted component it stores, through `Stores`:
+/// says which encrypted component it stores, through `EncryptedFrom`:
 ///
 /// | Field | Type | Its component |
 /// |---|---|---|

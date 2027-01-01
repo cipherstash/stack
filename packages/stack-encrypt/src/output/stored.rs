@@ -13,9 +13,9 @@
 //!
 //! The type of each field says which encrypted component it stores, as a
 //! field type tells serde how to read it. A field needs no attribute for
-//! its component. Its type implements [`Stores<T>`](Stores) for each
-//! plaintext `T` of the struct, and names the component as
-//! [`Stores::Component`]:
+//! its component. Its type implements [`EncryptedFrom<T>`](EncryptedFrom)
+//! for each plaintext `T` of the struct, and names the component as
+//! [`EncryptedFrom::Component`]:
 //!
 //! | Encrypted component | The field takes | The engine type |
 //! |---|---|---|
@@ -27,8 +27,9 @@
 //!
 //! The engine types store themselves. So a struct of those types needs no
 //! type of its own. A crate that stores a component in another form
-//! implements [`Stores`] for its own field type, and names the engine type
-//! as its component. An EQL type that stores a term as hex is one.
+//! implements [`EncryptedFrom`] for its own field type, and names the
+//! engine type as its component. An EQL type that stores a term as hex is
+//! one.
 //!
 //! A field that stores no component of the output takes a default. A
 //! version field is one: `#[stash(default = Self::VERSION)]`.
@@ -44,7 +45,7 @@
 //! [`TranscodeError`], the error of this module, or a type of your own. The
 //! code that the derive writes builds each refusal through
 //! [`VisitorError`], so it never names a variant of `E`. `E` also converts
-//! the error of each field's [`Stores`] impl.
+//! the error of each field's [`EncryptedFrom`] impl.
 //!
 //! A struct with `#[stash(path = ..)]` also has a declaration: the
 //! declaration that encrypts each of its plaintexts into the struct. The
@@ -96,7 +97,7 @@
 //!
 //! ```
 //! use stack_encrypt::index::EqualityTerm;
-//! use stack_encrypt::output::stored::{Stores, TranscodeError};
+//! use stack_encrypt::output::stored::{EncryptedFrom, TranscodeError};
 //! use stack_encrypt::target::EncryptTarget;
 //! use stack_encrypt::SealedValue;
 //!
@@ -132,7 +133,7 @@
 //! }
 //!
 //! /// A hex term stores the equality term of every plaintext.
-//! impl<T> Stores<T> for HexTerm {
+//! impl<T> EncryptedFrom<T> for HexTerm {
 //!     type Component = EqualityTerm;
 //!     type Error = NotATerm;
 //!
@@ -151,17 +152,17 @@
 //! }
 //!
 //! let term = EqualityTerm::from_bytes([7; 32]);
-//! let stored = <HexTerm as Stores<String>>::from_component(term.clone())?;
+//! let stored = <HexTerm as EncryptedFrom<String>>::from_component(term.clone())?;
 //! assert_eq!(stored.0.len(), 64, "the term should be stored as 64 hex digits");
 //! assert_eq!(
-//!     <HexTerm as Stores<String>>::try_into_component(stored)?,
+//!     <HexTerm as EncryptedFrom<String>>::try_into_component(stored)?,
 //!     term,
 //!     "the hex should read back as the term"
 //! );
 //!
 //! let short = HexTerm("0707".to_owned());
 //! assert_eq!(
-//!     <HexTerm as Stores<String>>::try_into_component(short),
+//!     <HexTerm as EncryptedFrom<String>>::try_into_component(short),
 //!     Err(NotATerm),
 //!     "two bytes should not read back as an equality term"
 //! );
@@ -198,15 +199,26 @@ use crate::output::{
 };
 use crate::{SealedValue, SealedValueError};
 
-/// A field type of a stored struct, and the encrypted component of an
-/// output of the plaintext `PLAINTEXT` that it stores.
+/// A field type of a stored struct that is encrypted from a plaintext of
+/// the type `PLAINTEXT`, as one encrypted component of its output.
+///
+/// A path and a label also implement this trait. Neither is encrypted. Each
+/// is a component of the output of an encrypted `PLAINTEXT`.
+///
+/// A field type whose `Component` is `Nothing` is no component of the
+/// output. The visitor builds the field with `from_component(Nothing)`. The
+/// way back takes `Nothing` from `try_into_component` and drops it. The
+/// schema version of an EQL type is one: its `from_component` returns its
+/// default. A field with `#[stash(default = ..)]` needs no impl of this
+/// trait.
 ///
 /// The derive `EncryptTarget` reads the component of each field from this
-/// trait, so a field needs no attribute for it. [`Stores::Component`] is
-/// the engine type of the component, such as [`SealedValue`] for the sealed
-/// value or [`EqualityTerm`](crate::index::EqualityTerm) for an equality
-/// term. The visitor gives the field its component with `from_component`.
-/// The way back takes the component out again with `try_into_component`.
+/// trait, so a field needs no attribute for it.
+/// [`EncryptedFrom::Component`] is the engine type of the component, such
+/// as [`SealedValue`] for the sealed value or
+/// [`EqualityTerm`](crate::index::EqualityTerm) for an equality term. The
+/// visitor gives the field its component with `from_component`. The way
+/// back takes the component out again with `try_into_component`.
 ///
 /// `PLAINTEXT` is a plaintext of the struct, such as `String`. Most field
 /// types store their component for every plaintext. An order term stores
@@ -225,7 +237,7 @@ use crate::{SealedValue, SealedValueError};
     note = "a field that stores no component of the output takes a default, such as `#[stash(default = Self::VERSION)]` on a version field",
     note = "an order term, such as `OreBlockTerm<T>`, has no term for a null: it stores a component of the plaintext `T` only"
 )]
-pub trait Stores<PLAINTEXT>: Sized {
+pub trait EncryptedFrom<PLAINTEXT>: Sized {
     /// The engine type of the encrypted component that the field stores,
     /// such as [`SealedValue`].
     type Component: EncryptedComponent;
@@ -510,13 +522,14 @@ where
 /// stored as `"l": {"tenant_id": 42}`.
 ///
 /// The type names itself as its encrypted component:
-/// `impl<T> Stores<T> for JsonLabels` with `type Component = JsonLabels`.
+/// `impl<T> EncryptedFrom<T> for JsonLabels` with
+/// `type Component = JsonLabels`.
 ///
 /// ```
 /// use std::collections::BTreeMap;
 ///
 /// use stack_encrypt::context::{TenantId, UniqueId};
-/// use stack_encrypt::output::stored::{StoredLabels, Stores};
+/// use stack_encrypt::output::stored::{EncryptedFrom, StoredLabels};
 /// use stack_encrypt::output::{DeserializeLabel, Label};
 ///
 /// /// Each label as the JSON of its value, under its key.
@@ -548,7 +561,7 @@ where
 /// }
 ///
 /// /// The labels are their own component, for every plaintext.
-/// impl<T> Stores<T> for JsonLabels {
+/// impl<T> EncryptedFrom<T> for JsonLabels {
 ///     type Component = JsonLabels;
 ///     type Error = String;
 ///

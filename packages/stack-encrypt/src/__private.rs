@@ -43,8 +43,8 @@ pub use crate::output::stored::check_stored_plaintext;
 /// `#[stash(error = E)]`. `#[derive(EncryptTarget)]` writes its visitor,
 /// its `Transcode` impl, and its way back, the `IntoOutput` impl.
 pub use crate::output::stored::{
-    AddComponent, ComponentOf, KindOf, LabelsFromStored, LabelsOf, NoComponents, Offer,
-    OutputComponents, SameLabels, StoredStruct, Stores, TakesComponent, TermsOf, VisitorError,
+    AddComponent, ComponentOf, EncryptedFrom, KindOf, LabelsFromStored, LabelsOf, NoComponents,
+    Offer, OutputComponents, SameLabels, StoredStruct, TakesComponent, TermsOf, VisitorError,
 };
 pub use crate::output::{
     AsValueKind, Ciphertext, Encrypted, IntoOutput, Label, OutputVisitor, OutputsReader, Path,

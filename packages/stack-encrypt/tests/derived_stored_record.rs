@@ -33,7 +33,7 @@ use stack_encrypt::encrypt::{
     EncryptionDeclaration as _, RecordDeclaration as _,
 };
 use stack_encrypt::index::{EqualityTerm, OreBlockTerm};
-use stack_encrypt::output::stored::{StoredLabels, Stores, TranscodeError};
+use stack_encrypt::output::stored::{EncryptedFrom, StoredLabels, TranscodeError};
 use stack_encrypt::output::{self, DeserializeLabel, Entry, HCons, Label, Path, Reader as _};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{segment, Decrypt, Encrypt, Error, SealedValue, StackCipher};
@@ -69,7 +69,7 @@ impl StoredLabels for Labels {
 }
 
 /// The labels are their own encrypted component, for every plaintext.
-impl<T> Stores<T> for Labels {
+impl<T> EncryptedFrom<T> for Labels {
     type Component = Labels;
     type Error = core::convert::Infallible;
 

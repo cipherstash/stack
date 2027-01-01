@@ -36,7 +36,7 @@ use stack_encrypt::index::{
     EqualityTerm, MatchConfig, MatchOptions, MatchTerms, OreBlockTerm, Tokenizer,
 };
 use stack_encrypt::output::stored::{
-    Declared, LabelValueError, StoredLabels, Stores, TranscodeError, VisitorError,
+    Declared, EncryptedFrom, LabelValueError, StoredLabels, TranscodeError, VisitorError,
 };
 use stack_encrypt::output::{
     DeserializeLabel, Encrypted, HList, IntoOutput as _, Label, Path, Reader as _, UnsupportedShape,
@@ -144,7 +144,7 @@ impl StoredLabels for Labels {
 }
 
 /// The labels are their own encrypted component, for every plaintext.
-impl<T> Stores<T> for Labels {
+impl<T> EncryptedFrom<T> for Labels {
     type Component = Labels;
     type Error = core::convert::Infallible;
 
@@ -1099,7 +1099,7 @@ mod given_a_public_struct_with_a_term_field_type_in_a_private_module {
         use core::convert::Infallible;
 
         use stack_encrypt::index::EqualityTerm;
-        use stack_encrypt::output::stored::Stores;
+        use stack_encrypt::output::stored::EncryptedFrom;
 
         /// An equality term in a field type of the program.
         #[derive(Debug, PartialEq)]
@@ -1107,7 +1107,7 @@ mod given_a_public_struct_with_a_term_field_type_in_a_private_module {
 
         /// The encrypted component of a receipt term is an equality term,
         /// so the field adds the equality index to the declaration.
-        impl<T> Stores<T> for ReceiptTerm {
+        impl<T> EncryptedFrom<T> for ReceiptTerm {
             type Component = EqualityTerm;
             type Error = Infallible;
 
