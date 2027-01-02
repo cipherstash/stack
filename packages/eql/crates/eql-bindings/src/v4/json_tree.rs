@@ -21,6 +21,15 @@
 //! no record is queried through a data plan that names the type
 //! (`JsonSearch`) under the same column, and its operand converts into the
 //! operand types here (see [`crate::encryption`]).
+//!
+//! A declaration of Stack Encrypt builds a [`JsonTreeDocument`] too. The
+//! typed output of `json_tree().of::<T>()` has one term, the stored tree.
+//! `output.transcode::<JsonTreeDocument>()` writes its labelled path in
+//! `i`, and each other label in `l`. `into_output` gives the output back,
+//! for the declaration to decrypt.
+//!
+//! A visitor written by hand does this. The derive writes one key for each
+//! term. The tree has three keys: `h`, `sv`, and `q`.
 
 use schemars::{schema_for, JsonSchema, Schema};
 use serde::{Deserialize, Serialize};
@@ -41,6 +50,8 @@ use zeroize::Zeroize;
 use crate::encoding::{Base64Text, Base85Text};
 use crate::v4::{DomainType, Labels, SchemaVersion};
 use crate::Identifier;
+
+mod typed_output;
 
 /// A path selector `s` (and the value selector `vs` of a projection pair):
 /// sixteen bytes in [`Base64Text`]. Column-wide: the same path has the
@@ -95,6 +106,36 @@ pub struct JsonTreeKeyHeader(pub Base64Text);
 /// labelled partition. A document with no label leaves `l` out, so its
 /// JSON does not change. The SQL check accepts `l` and reads nothing in
 /// it.
+///
+/// A declaration builds the document from its typed output, with
+/// `output.transcode::<JsonTreeDocument>()` or
+/// `keyset.encrypt_with(declaration, value)`. The output of
+/// `json_tree().of::<T>()` is
+/// `EncryptedTerms<HList![JsonDocument], LABELS>`. `into_output` gives
+/// it back, for the declaration to decrypt.
+///
+/// The visitor refuses an output with [`OutputError`](crate::encryption::OutputError):
+///
+/// - `NoPath`: the declaration labels no segment of its path;
+/// - `PathLength`: the labelled path is not two segments: the table, then
+///   the column;
+/// - `Column`: [`Identifier::for_column`] refuses the table or the column;
+/// - `TermMissing` of `sv`: the output has no document;
+/// - `TermNotStored`: the output has a second term, or a term that is not
+///   a document;
+/// - `NotOneValue`: the output is a sequence or a record, or has a sealed
+///   value.
+///
+/// `into_output` requests no key. It refuses:
+///
+/// - `StoredPath`: the table or the column of `i` is not a path segment;
+/// - `Label`: `l` lacks a label of the declaration, or has one of another
+///   type;
+/// - `TermNotRead`: `h`, `sv`, and `q` are not a stored tree.
+///
+/// The declaration then compares the path of `i` with its labelled path.
+/// It refuses another column with `Error::ContextMismatch`, before any key
+/// request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JsonTreeDocument {
