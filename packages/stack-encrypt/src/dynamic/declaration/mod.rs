@@ -12,6 +12,7 @@
 //! | `adapters` | The path, the partition and the bind of a ciphertext or a record |
 //! | `adapters/path` | The paths, as a list of segments |
 //! | `adapters/index` | The indexes of a ciphertext |
+//! | `context/from_field` | A partition or a bind that a record reads from one of its fields |
 //! | `context/given` | A `given` partition or bind, and the values of one call |
 //! | `context/label` | A path, a partition or a bind, with or without a label |
 //! | `context/value` | The value of a partition or a bind, as data |
@@ -123,6 +124,8 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// | A `given` value has the type that the declaration states | The value is a [`DynamicValue`]. The data does not state its type. An integer of another type gives another context: see [`DynamicGivenValues`] | The data has no Rust type |
 /// | [`expect`](crate::decrypt::DecryptCall::expect) on a component that is not a label does not compile. A typed decrypt call with no `expect` for a `given` label does not compile | The two are refused with a [`GivenError`] when the call runs, before any key request | The data says which components are labels |
 /// | The compiler checks each field of a record: a record is not a field, and a field takes the partition and the bind of its record | serde refuses data with a field that breaks one of these rules. It also refuses two fields of one name, or of one context. A static record with two such fields is refused when it runs | The data does not exist before the program runs |
+/// | [`from_field`](crate::context::from_field()) states the type of the value that a record reads from a field. A field that is missing, is not a passthrough, or has another type is refused when the record runs | The data has the name of the field, and the plaintext of the field gives the type. serde refuses a field that is missing, is not a passthrough, states no plaintext, or has a plaintext that is not an integer | The data has no Rust type |
+/// | A typed decrypt call with no `expect` for a partition that is read from a field does not compile | The call is refused with a [`GivenError`] when it runs, before any key request | The data does not exist before the program runs |
 /// | The typed output of a record has one entry for each field, by its type | The typed output has a list of entries. A list that lacks a field, has an unknown one, or has a name twice is refused with [`Error::OpenedType`], before any key request | The list has no fixed length |
 /// | A record with a `passthrough()` field that states no plaintext has no typed output, so the call does not compile | A typed call of it is refused with the reason `no_plaintext`, before any key request | The data does not exist before the program runs |
 /// | A record has an untyped call and a typed call | A record has the typed calls only: `encrypt(..).typed()` and `decrypt_typed`. The untyped calls are refused with the reason `refused`, before any key request. So is such a call for a sequence of records | A record as data has no form in a [`StackCipherText`] |
@@ -228,6 +231,10 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// Then the data has the name of the kind, such as
 /// `{ "given": "tenant_id" }`, in the place of the value. `with_given` on
 /// the call takes the value: see [`DynamicGivenValues`].
+///
+/// A record can read the value of its partition or its bind from one of its
+/// passthrough fields. Then the data has the name of the field, such as
+/// `{ "field": "id" }`, in the place of the value: see [`DynamicRecord`].
 ///
 /// # Examples
 ///

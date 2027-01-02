@@ -119,7 +119,9 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
 /// - `no_plaintext` when the ciphertext states no plaintext, or when a field
 ///   of a record states none;
 /// - a [`GivenError`](super::GivenError) when the values of the call do not
-///   fit the data, or when the call does not expect a `given` label;
+///   fit the data;
+/// - a [`GivenError`](super::GivenError) when the call has no `expect` for a
+///   `given` label, or for a partition that is read from a field;
 /// - [`Error::OpenedType`] when the map of a record lacks a field of the
 ///   data, has an entry that no field names, or has a name twice;
 /// - `field_type` when the value is of another kind than the stated
@@ -138,8 +140,8 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
 /// value is of another kind.
 impl DecryptOutputFold<HNil, HNil> for DynamicDeclaration {
     /// The type of the data does not say which labels are `given`. So this
-    /// list is empty, and the fold checks that the call expects each `given`
-    /// label.
+    /// list is empty, and the fold checks that the call has an `expect` for
+    /// each `given` label.
     type Expected = HNil;
 
     fn fold_decrypt_output<'a, K>(
@@ -255,8 +257,8 @@ impl DynamicCiphertext {
         })
     }
 
-    /// The plaintext of a typed output of this data, when the call expects
-    /// each `given` label.
+    /// The plaintext of a typed output of this data, when the call has an
+    /// `expect` for each `given` label.
     ///
     /// # Errors
     ///
@@ -268,7 +270,7 @@ impl DynamicCiphertext {
         outer: &OuterContext,
     ) -> Result<DynamicPlaintext, Error> {
         let plaintext = self.typed_plaintext()?;
-        self.components().expects_each_given_label(outer)?;
+        self.components().expects_each_needed_value(outer)?;
         Ok(plaintext)
     }
 

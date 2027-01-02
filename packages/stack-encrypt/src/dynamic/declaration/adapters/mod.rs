@@ -8,21 +8,24 @@ use recipher_aead::output::HNil;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
-use crate::context::{FieldValues, Labelled, OuterContext};
+use crate::context::{FieldValues, Label, Labelled, OuterContext, TenantId};
 use crate::dynamic::declaration::context::given::{
     with_bind, with_components, with_partition, Bind, GivenError, Partition,
 };
 use crate::dynamic::declaration::context::label::MaybeLabelled;
 use crate::dynamic::declaration::record::field_declaration::{self, FieldError};
 use crate::dynamic::declaration::typed::labels_to_store;
-use crate::dynamic::DynamicLabel;
+use crate::dynamic::{DynamicLabel, DynamicValue};
 use crate::encrypt::record::{FieldContext, RecordBase};
 use crate::encrypt::{
-    ciphertext, record, Ciphertext, Declaration, EnclosingContext, EnclosingOrRefusal, ForAField,
-    Path,
+    self as adapters, ciphertext, record, Ciphertext, Declaration, EnclosingContext,
+    EnclosingOrRefusal, ForAField, Path,
 };
 use crate::{ContextPiece, Error};
 use path::Paths;
+
+/// The key of a tenant in what a call expects.
+const TENANT: &str = <Labelled<TenantId<DynamicValue>> as Label>::KEY;
 
 /// The components of a context, as data: a path, and a partition and a bind
 /// when the data has them.
@@ -49,14 +52,40 @@ impl Components {
         }
     }
 
-    /// Checks that a typed decrypt call expects each `given` label. `outer`
-    /// has what the call expects.
+    /// Checks that a typed decrypt call has each `expect` that it needs.
+    /// `outer` has the values that the call gives to `expect`.
+    ///
+    /// At decryption, the value of some components comes from the typed
+    /// output, and not from the caller. For two of them, the caller must say
+    /// the value that it expects, with `expect`:
+    ///
+    /// - **A `given` label.** At encryption, the caller gives the value. A
+    ///   label is also written in the clear, beside the encrypted value. At
+    ///   decryption, the value is read from that label. The label is compared
+    ///   with the value in `expect`.
+    /// - **A partition that a record reads from one of its fields.** At
+    ///   decryption, the field of the typed output has the value. The field is
+    ///   compared with the value in `expect`. The partition can be a label or
+    ///   not.
+    ///
+    /// With no `expect`, there is nothing to compare. The call would then
+    /// decrypt under whatever value the typed output states, such as the ID of
+    /// another tenant.
+    ///
+    /// A bind that a record reads from a field needs no `expect`. Each record
+    /// has its own value, so there is no one value to expect.
+    ///
+    /// The check reads no value of a record. So it refuses a call for a
+    /// sequence that has no record too.
     ///
     /// # Errors
     ///
-    /// [`GivenError::NoValue`] for a `given` label with no `expect`.
-    pub(super) fn expects_each_given_label(&self, outer: &OuterContext) -> Result<(), GivenError> {
-        let partition = self.partition.as_ref().and_then(MaybeLabelled::given_label);
+    /// [`GivenError::NoValue`] for a value with no `expect`.
+    pub(super) fn expects_each_needed_value(&self, outer: &OuterContext) -> Result<(), GivenError> {
+        let partition = self.partition.as_ref().and_then(|partition| {
+            let from_a_field = partition.reads_a_field().then_some(TENANT);
+            from_a_field.or_else(|| partition.given_label())
+        });
         let bind = self.bind.as_ref().and_then(MaybeLabelled::given_label);
         partition
             .into_iter()
@@ -68,11 +97,23 @@ impl Components {
     /// Checks the values of a call, in `outer`, with no value to encrypt or
     /// decrypt.
     ///
+    /// A component that is read from a field takes no value from the caller.
+    /// So this check leaves it out. At decryption, the caller says the tenant
+    /// that it expects, with `expect`. The fold compares the tenant of the
+    /// record with it: see
+    /// [`with_field_values`](RecordBase::with_field_values).
+    ///
     /// # Errors
     ///
     /// A [`GivenError`] when the values do not fit these components.
     pub(super) fn check_values(&self, outer: &OuterContext) -> Result<(), GivenError> {
-        with_components(outer.clone(), self.partition.clone(), self.bind.clone()).map(drop)
+        let outer = outer.clone();
+        let (outer, partition) = match &self.partition {
+            Some(partition) if partition.reads_a_field() => (outer.without_expected(TENANT), None),
+            partition => (outer, partition.clone()),
+        };
+        let bind = self.bind.clone().filter(|bind| !bind.reads_a_field());
+        with_components(outer, partition, bind).map(drop)
     }
 
     /// A ciphertext with these components: the ciphertext inside them, and
@@ -97,18 +138,21 @@ impl Components {
     /// What a record with these components stores around its fields, and the
     /// enclosing context of each field: the parts that the adapters of a
     /// static record give. The labels are read from the context, so a label
-    /// has the value that the caller gave, or the value in the data.
+    /// has the value that the caller gave, the value in the data, or the value
+    /// of a field from `fields`.
     ///
     /// # Errors
     ///
-    /// An internal error when a segment or a label has no form in an output.
-    /// The reader refuses such data.
+    /// - The refusal of a value read from a field;
+    /// - an internal error when a segment or a label has no form in an output.
+    ///   The reader refuses such data.
     pub(super) fn enclosing_of_a_field(
         self,
         enclosing: ForAField<((), ())>,
+        fields: &FieldValues<'_>,
     ) -> EnclosingOrRefusal<crate::output::Path, Vec<DynamicLabel>, ((), ())> {
         let path = self.output_path()?;
-        let call = enclosing.context;
+        let call = self.with_field_values(enclosing.context, fields)?;
         let context = self.for_a_field(call.clone());
         let labels = labels_to_store(&context, &call)?;
         let field = EnclosingContext {
@@ -176,13 +220,34 @@ impl RecordBase for Components {
         Path(record(), self.path).for_a_field(outer)
     }
 
-    /// The data has no value that is read from a field.
+    /// Each adapter of a static record adds the value of its component.
+    ///
+    /// A field in the data refuses a value that the call expects and that no
+    /// label takes. So a partition that is not a label is taken out of the
+    /// expected values, after its adapter has compared it with them. A label
+    /// is compared again in each field, as in a static record.
     fn with_field_values(
         &self,
         outer: OuterContext,
-        _: &FieldValues<'_>,
+        fields: &FieldValues<'_>,
     ) -> Result<OuterContext, Error> {
-        Ok(outer)
+        let paths = || Path(record(), self.path.clone());
+        let partition = self.partition.as_ref().filter(|part| part.reads_a_field());
+        let outer = match partition {
+            Some(partition) => {
+                let of_rust = adapters::Partition(paths(), partition.clone());
+                let outer = of_rust.with_field_values(outer, fields)?;
+                match partition.is_a_label() {
+                    true => outer,
+                    false => outer.without_expected(TENANT),
+                }
+            }
+            None => outer,
+        };
+        match self.bind.as_ref().filter(|part| part.reads_a_field()) {
+            Some(bind) => adapters::Bind(paths(), bind.clone()).with_field_values(outer, fields),
+            None => Ok(outer),
+        }
     }
 }
 
@@ -305,7 +370,7 @@ mod tests {
             let call = EnclosingContext::of_the_call(of_a_call(), (), ());
 
             let (path, labels, field) = of_the_data()
-                .enclosing_of_a_field(call)
+                .enclosing_of_a_field(call, &FieldValues::none())
                 .expect("the values fit the components");
 
             let segments: Vec<_> = path.segments().iter().map(|s| s.as_str()).collect();
@@ -330,6 +395,192 @@ mod tests {
                 path.is_ok_and(|path| path.is_empty()),
                 "only a labelled path is stored"
             );
+        }
+    }
+
+    mod given_a_partition_and_a_bind_that_are_read_from_fields {
+        use super::*;
+        use crate::context::{from_field, FieldValue};
+        use crate::dynamic::declaration::context::from_field::DynamicFromField;
+        use crate::dynamic::declaration::context::given::MaybeGiven;
+        use crate::encrypt::StatedPlaintext;
+        use crate::tests::pair;
+
+        /// A component that is read from the field `name`, a `u64`.
+        fn read<P>(name: &str, labelled: bool) -> Option<MaybeLabelled<MaybeGiven<P>>> {
+            DynamicFromField::of(name.to_owned(), StatedPlaintext::of::<u64>())
+                .map(|field| MaybeLabelled::new(MaybeGiven::FromField(field), labelled))
+        }
+
+        /// A record that reads its tenant from `tenant` and its bind from
+        /// `id`. Each is a label when `labelled`.
+        fn of_the_data(labelled: bool) -> Components {
+            Components {
+                partition: read("tenant", labelled),
+                bind: read("id", labelled),
+                ..components(json!({ "path": ["users"] }))
+            }
+        }
+
+        /// The values of the fields: the tenant 42 and the row 9.
+        fn fields() -> FieldValues<'static> {
+            FieldValues::none()
+                .with_field("tenant", FieldValue::staged(true, &42u64))
+                .with_field("id", FieldValue::staged(true, &9u64))
+        }
+
+        fn tenant(id: u64) -> ContextPiece<'static> {
+            pair(text("tenant_id"), ContextPiece::U64(id))
+        }
+
+        /// The outer context of a decrypt call that expects the tenant `id`.
+        fn expecting(id: u64) -> OuterContext {
+            OuterContext::empty().at_decryption().expecting(tenant(id))
+        }
+
+        #[test]
+        fn gives_a_field_the_context_of_the_static_record() {
+            let in_rust = || {
+                Bind(
+                    Partition(
+                        Path(record(), segment!("users")),
+                        label(from_field::<TenantId<u64>>("tenant")),
+                    ),
+                    label(from_field::<UniqueId<u64>>("id")),
+                )
+            };
+            let of_rust = in_rust()
+                .with_field_values(OuterContext::empty(), &fields())
+                .map(|outer| in_rust().for_a_field(outer));
+            let of_data = of_the_data(true)
+                .with_field_values(OuterContext::empty(), &fields())
+                .map(|outer| of_the_data(true).for_a_field(outer));
+
+            let parts = |outer: OuterContext| (outer.ciphertext(), outer.labels());
+            assert_eq!(
+                of_data.map(parts).ok(),
+                of_rust.map(parts).ok(),
+                "the context and the labels should agree"
+            );
+        }
+
+        #[test]
+        fn stores_a_label_with_the_value_of_the_field() {
+            let call = EnclosingContext::of_the_call(OuterContext::empty(), (), ());
+
+            let labels = of_the_data(true)
+                .enclosing_of_a_field(call, &fields())
+                .map(|(_, labels, _)| labels);
+
+            let keys = labels.map(|labels| labels.iter().map(DynamicLabel::key).collect());
+            assert_eq!(
+                keys.ok(),
+                Some(vec!["tenant_id", "unique_id"]),
+                "the record should store both labels"
+            );
+        }
+
+        #[test]
+        fn takes_no_value_from_the_caller() {
+            for labelled in [false, true] {
+                let data = of_the_data(labelled);
+
+                assert_eq!(
+                    data.check_values(&OuterContext::empty()),
+                    Ok(()),
+                    "the fields have the values"
+                );
+                assert_eq!(
+                    data.check_values(&of_a_call()),
+                    Err(GivenError::ExtraValue("unique_id")),
+                    "a value of the call has no place"
+                );
+            }
+        }
+
+        #[test]
+        fn takes_an_expected_tenant_and_no_expected_row() {
+            let row = pair(text("unique_id"), ContextPiece::U64(9));
+
+            for labelled in [false, true] {
+                let data = of_the_data(labelled);
+
+                assert_eq!(
+                    data.check_values(&expecting(42)),
+                    Ok(()),
+                    "the fold compares the tenant"
+                );
+                assert_eq!(
+                    data.check_values(&expecting(42).expecting(row.clone())),
+                    Err(GivenError::ExtraValue("unique_id")),
+                    "each record has its own row"
+                );
+            }
+        }
+
+        #[test]
+        fn needs_an_expected_tenant_with_no_record_to_read() {
+            for labelled in [false, true] {
+                let data = of_the_data(labelled);
+
+                assert_eq!(
+                    data.expects_each_needed_value(&OuterContext::empty().at_decryption()),
+                    Err(GivenError::NoValue("tenant_id")),
+                    "the call expects no tenant"
+                );
+                assert_eq!(
+                    data.expects_each_needed_value(&expecting(42)),
+                    Ok(()),
+                    "the call expects a tenant, and the bind needs no `expect`"
+                );
+            }
+        }
+
+        #[test]
+        fn needs_no_expected_value_for_a_bind() {
+            for labelled in [false, true] {
+                let data = Components {
+                    partition: None,
+                    ..of_the_data(labelled)
+                };
+
+                assert_eq!(
+                    data.expects_each_needed_value(&OuterContext::empty().at_decryption()),
+                    Ok(()),
+                    "each record has its own row"
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_another_tenant_and_no_tenant_at_decryption() {
+            for labelled in [false, true] {
+                let refused = |outer: OuterContext| {
+                    let outer = of_the_data(labelled).with_field_values(outer, &fields());
+                    outer.and_then(|outer| outer.check_refusal())
+                };
+
+                assert!(refused(expecting(42)).is_ok(), "the tenant of the record");
+                for outer in [expecting(43), OuterContext::empty().at_decryption()] {
+                    assert!(
+                        matches!(refused(outer), Err(Error::ContextMismatch { .. })),
+                        "the call should expect the tenant of the record"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn leaves_the_expected_tenant_for_a_label_only() {
+            for labelled in [false, true] {
+                let outer = of_the_data(labelled).with_field_values(expecting(42), &fields());
+
+                assert_eq!(
+                    outer.ok().map(|outer| outer.expects("tenant_id")),
+                    Some(labelled),
+                    "a partition that is not a label has been compared"
+                );
+            }
         }
     }
 
@@ -393,12 +644,12 @@ mod tests {
                 "the tenant has no value"
             );
             assert_eq!(
-                data.expects_each_given_label(&OuterContext::empty()),
+                data.expects_each_needed_value(&OuterContext::empty()),
                 missing,
                 "the call expects no tenant"
             );
             assert_eq!(
-                data.expects_each_given_label(&expecting),
+                data.expects_each_needed_value(&expecting),
                 Ok(()),
                 "the call expects the tenant"
             );

@@ -45,7 +45,8 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///
 /// `with_given` on the call gives the partition and the bind once, for every
 /// element: see [`DynamicGivenValues`](crate::dynamic::DynamicGivenValues). The values
-/// must fit the data when the sequence is empty too.
+/// must fit the data when the sequence is empty too. A typed decrypt call that
+/// needs an `expect` needs it for an empty sequence too.
 ///
 /// # Examples
 ///

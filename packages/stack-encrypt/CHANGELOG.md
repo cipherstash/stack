@@ -1159,6 +1159,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
 
+- **A dynamic record reads a partition or a bind from a field (#2265).**
+  With the `dynamic` feature, a `dynamic::DynamicRecord` can have the name of
+  a passthrough field in the place of a value:
+
+  ```json
+  { "record": {
+      "path": ["users"],
+      "partition": { "label": { "field": "tenant" } },
+      "bind": { "field": "id" },
+      "fields": [
+        { "name": "tenant", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+        { "name": "id", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+        { "name": "email", "declaration": { "ciphertext": { "path": ["email"], "plaintext": { "kind": "string" } } } }
+      ]
+  } }
+  ```
+
+  - It is the data of `from_field::<UniqueId<u64>>("id")`, and runs the code
+    of it. Each record of a sequence reads its own field.
+  - The plaintext of the field gives the type of the ID. A field of a
+    `uint32` gives the context of a `UniqueId<u32>`.
+  - serde refuses data when the field:
+    - is missing;
+    - is not a passthrough;
+    - states no plaintext;
+    - has a plaintext that is not an integer, or that can be null.
+  - `with_given` takes no value for a component that is read from a field.
+  - A bind that is read from a field takes no `expect(..)`. A partition that is
+    read from a field needs one at decryption, with a label or without one.
+    Two calls are refused before any key request:
+    - A call with no `expect(..)` is refused with `GivenError::NoValue`,
+      returned as `Error::Other`. An empty sequence of such records is refused
+      so too.
+    - A call that expects another tenant than the record has is refused with
+      `Error::ContextMismatch`.
+  - **Breaking:** the message of `GivenError::NoValue` is "the call has no
+    value for `tenant_id`: give one with `with_given`. To decrypt with a label,
+    or with a partition that is read from a field, give the expected value with
+    `expect`". The old message did not name the two methods.
+  - With the `test-support` feature, `DynamicDeclaration::from_declaration`
+    and serde write a static record with `from_field`. Before, it returned
+    `NotDynamic::Kind`. It returns that error for a record that does not
+    have the field that it reads.
+
 - **A record as data (#2247).** With the `dynamic` feature,
   `dynamic::DynamicDeclaration` reads a record:
 
@@ -1199,10 +1243,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     map that lacks a field, has an unknown entry, or has a name twice. The
     error is `Error::OpenedType`, before any key request.
   - With the `test-support` feature, `DynamicDeclaration::from_declaration`
-    and serde write a static record. A record with a `from_field` partition
-    or bind has no form as data. Neither has a record with a `json_tree()`
-    field. serde does not write a record with two fields of one name or of
-    one context.
+    and serde write a static record. A record with a `json_tree()` field has
+    no form as data. serde does not write a record with two fields of one
+    name or of one context.
   - **Breaking:** `DynamicDeclaration` has a new variant, `Record`, with a
     `dynamic::DynamicRecord` in it. A `match` with an arm for each variant
     needs an arm for it.

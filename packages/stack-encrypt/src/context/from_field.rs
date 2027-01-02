@@ -2,6 +2,8 @@
 //! plaintext: [`from_field`].
 
 use core::any::Any;
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
+use core::any::TypeId;
 use core::marker::PhantomData;
 
 use recipher_aead::{Decrypt, OwnedFrame};
@@ -210,6 +212,11 @@ where
         self.read(fields, TenantId)
             .map(|tenant| Some(tenant.into_context()))
     }
+
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
+    fn field_to_read(&self) -> Option<(&'static str, TypeId)> {
+        Some((self.field, TypeId::of::<V>()))
+    }
 }
 
 /// A unique ID read from a field. The caller gives none.
@@ -228,6 +235,11 @@ where
     fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
         self.read(fields, UniqueId)
             .map(|id| Some(id.into_context()))
+    }
+
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
+    fn field_to_read(&self) -> Option<(&'static str, TypeId)> {
+        Some((self.field, TypeId::of::<V>()))
     }
 }
 
@@ -420,6 +432,10 @@ pub(crate) enum FieldValue<'r> {
     /// The stored outputs of a passthrough field, at decryption on the tree
     /// route. `None` when the stored record lacks the field.
     Stored(Option<&'r StackCipherText>),
+    /// The frame of a passthrough field, at decryption of the typed output of
+    /// a record in the data. `None` when that output has another shape there.
+    #[cfg(feature = "dynamic")]
+    Frame(Option<&'r PassthroughFrame>),
 }
 
 impl<'r> FieldValue<'r> {
@@ -469,8 +485,8 @@ impl<'r> FieldValues<'r> {
     ///   record lacks the field;
     /// - the reason of [`passthrough_in`], as a refusal of the stored
     ///   record, when the stored outputs have no one passthrough frame;
-    /// - `not_passthrough`, as a refusal of the stored record, when that
-    ///   frame is not the frame of one value;
+    /// - `not_passthrough`, as a refusal of the stored record, when the
+    ///   stored frame is not the frame of one value;
     /// - `field_type`, as a refusal of the stored record, when the stored
     ///   value is not a `V`.
     pub(crate) fn value_of<V>(&self, name: &str) -> Result<V, Error>
@@ -499,6 +515,12 @@ impl<'r> FieldValues<'r> {
             FieldValue::Stored(Some(stored)) => passthrough_in(stored)
                 .map_err(|reason| in_the_record(reason).into())
                 .and_then(|frame| read_frame(frame, name, || in_the_record(Reason::FieldType))),
+            #[cfg(feature = "dynamic")]
+            FieldValue::Frame(None) => Err(in_the_record(Reason::NotPassthrough).into()),
+            #[cfg(feature = "dynamic")]
+            FieldValue::Frame(Some(frame)) => {
+                read_frame(frame, name, || in_the_record(Reason::FieldType))
+            }
         }
     }
 }
@@ -567,6 +589,58 @@ mod tests {
                 Some((Some(Reason::NotPassthrough), Some("email".to_owned()))),
                 "an encrypted field has no value to read"
             );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_the_frame_of_a_field {
+        use super::*;
+
+        /// What a record reads from the field `id`, whose frame is `frame`.
+        fn read(frame: Option<&PassthroughFrame>) -> Result<u64, Error> {
+            FieldValues::none()
+                .with_field("id", Some(FieldValue::Frame(frame)))
+                .value_of::<u64>("id")
+        }
+
+        /// The frame of `value`.
+        fn frame_of(value: impl crate::Encrypt) -> PassthroughFrame {
+            let frame = OwnedFrame::of(value).expect("the value has a frame");
+            PassthroughFrame(frame.frame().as_bytes().to_vec())
+        }
+
+        #[test]
+        fn reads_the_value() {
+            assert_eq!(
+                read(Some(&frame_of(7u64))).ok(),
+                Some(7),
+                "the value of the frame"
+            );
+        }
+
+        #[test]
+        fn refuses_another_value_as_a_fault_of_the_record() {
+            for (frame, why) in [
+                (Some(frame_of("7")), Reason::FieldType),
+                (Some(frame_of(None::<u64>)), Reason::FieldType),
+                (
+                    Some(PassthroughFrame(vec![0xff; 3])),
+                    Reason::NotPassthrough,
+                ),
+                (None, Reason::NotPassthrough),
+            ] {
+                let refused = read(frame.as_ref());
+
+                assert!(
+                    matches!(
+                        &refused,
+                        Err(Error::Input(inside))
+                            if matches!(**inside, refusal::Error::Record { .. })
+                    ),
+                    "the stored record has the fault, got: {refused:?}"
+                );
+                assert_eq!(reason(refused), Some(why), "the reason of {frame:?}");
+            }
         }
     }
 

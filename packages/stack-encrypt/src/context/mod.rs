@@ -47,6 +47,8 @@ mod path;
 pub mod testing;
 
 pub use bind::{IntoBind, UniqueId};
+#[cfg(feature = "dynamic")]
+pub(crate) use from_field::passthrough_field;
 pub use from_field::{from_field, FromField};
 pub(crate) use from_field::{FieldValue, FieldValues};
 #[doc(hidden)]

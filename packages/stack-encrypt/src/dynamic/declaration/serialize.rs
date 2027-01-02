@@ -9,12 +9,15 @@
 //! reads the context back. Text is a path. A pair is a partition or a
 //! bind.
 
+use std::any::TypeId;
+
 use serde::ser::Error as _;
 use serde::{Serialize, Serializer};
 
 use super::adapters::index::DynamicIndex;
 use super::adapters::path::Paths;
 use super::adapters::Components;
+use super::context::from_field::DynamicFromField;
 use super::context::given::MaybeGiven;
 use super::context::label::MaybeLabelled;
 use super::operations::ciphertext::DynamicCiphertext;
@@ -93,7 +96,7 @@ impl DynamicDeclaration {
     {
         declaration
             .to_dynamic(OuterContext::empty())?
-            .with_a_field_in_each_record()
+            .with_whole_records()
     }
 }
 
@@ -129,24 +132,81 @@ impl DynamicDeclaration {
         }
     }
 
-    /// This data, when each record in it has a field. A static record with no
-    /// field encrypts nothing, so it has no data.
+    /// This data, when each record in it is whole. A static record with no
+    /// field encrypts nothing, so it has no data. A static record can read a
+    /// value from a field that is not there, or as a type that the field does
+    /// not state. Such a record is refused when it runs. Its data would not
+    /// read back as the same record.
     ///
     /// # Errors
     ///
-    /// [`NotDynamic::Kind`] when a record has no field.
-    fn with_a_field_in_each_record(self) -> Result<Self, NotDynamic> {
-        match self.has_a_field_in_each_record() {
+    /// [`NotDynamic::Kind`] when a record has no field, or does not have the
+    /// field that it reads a value from.
+    fn with_whole_records(self) -> Result<Self, NotDynamic> {
+        match self.has_whole_records() {
             true => Ok(self),
             false => Err(NotDynamic::Kind),
         }
     }
 
-    fn has_a_field_in_each_record(&self) -> bool {
+    fn has_whole_records(&self) -> bool {
         match self {
             Self::Ciphertext(_) | Self::Passthrough(_) => true,
-            Self::Sequence(data) => data.each().has_a_field_in_each_record(),
-            Self::Record(data) => data.has_a_field(),
+            Self::Sequence(data) => data.each().has_whole_records(),
+            Self::Record(data) => data.has_a_field() && data.has_each_field_that_it_reads(),
+        }
+    }
+
+    /// This record with a partition that it reads from `field`: the name of
+    /// the field, and the Rust type of the value. It is a label when
+    /// `labelled`. A static record with a `from_field` partition is written
+    /// so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when this data is not a record, or when the data
+    /// has no form for the type.
+    pub(crate) fn with_partition_from_a_field(
+        self,
+        field: (&str, TypeId),
+        labelled: bool,
+    ) -> Result<Self, NotDynamic> {
+        let partition = from_a_field(field, labelled)?;
+        self.map_record(|components| Components {
+            partition: Some(partition),
+            ..components
+        })
+    }
+
+    /// This record with a bind that it reads from `field`. See
+    /// [`with_partition_from_a_field`](Self::with_partition_from_a_field).
+    ///
+    /// # Errors
+    ///
+    /// The errors of that function.
+    pub(crate) fn with_bind_from_a_field(
+        self,
+        field: (&str, TypeId),
+        labelled: bool,
+    ) -> Result<Self, NotDynamic> {
+        let bind = from_a_field(field, labelled)?;
+        self.map_record(|components| Components {
+            bind: Some(bind),
+            ..components
+        })
+    }
+
+    /// This record, with `change` made to the components of its context.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when this data is not a record.
+    fn map_record(self, change: impl FnOnce(Components) -> Components) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Record(data) => data
+                .with_components(|components| Ok(change(components)))
+                .map(Self::Record),
+            Self::Ciphertext(_) | Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
         }
     }
 
@@ -261,6 +321,21 @@ impl Components {
         let bind = Some(MaybeLabelled::new(given, labelled));
         Ok(Self { bind, ..self })
     }
+}
+
+/// A component that a record reads from a field: the name of the field, and
+/// the Rust type of the value.
+///
+/// # Errors
+///
+/// [`NotDynamic::Kind`] when the data has no form for the type.
+fn from_a_field<P>(
+    (name, value): (&str, TypeId),
+    labelled: bool,
+) -> Result<MaybeLabelled<MaybeGiven<P>>, NotDynamic> {
+    DynamicFromField::of_type(name, value)
+        .map(|field| MaybeLabelled::new(MaybeGiven::FromField(field), labelled))
+        .ok_or(NotDynamic::Kind)
 }
 
 /// The value of a partition or a bind, as data.
@@ -583,6 +658,36 @@ mod tests {
         }
 
         #[test]
+        fn is_written_with_the_name_of_each_field_that_it_reads() {
+            let users = record()
+                .path(segment!("users"))
+                .partition(label(from_field::<TenantId<u32>>("tenant")))
+                .bind(from_field::<UniqueId<u64>>("id"))
+                .field("id", passthrough().of::<u64>())
+                .field("tenant", passthrough().of::<u32>());
+
+            assert_eq!(
+                serde_json::to_value(users).ok(),
+                Some(json!({ "record": {
+                    "path": ["users"],
+                    "partition": { "label": { "field": "tenant" } },
+                    "bind": { "field": "id" },
+                    "fields": [
+                        { "name": "id", "declaration": {
+                            "passthrough": { "plaintext": { "kind": "uint64" } },
+                        } },
+                        { "name": "tenant", "declaration": {
+                            "passthrough": { "plaintext": { "kind": "uint32" } },
+                        } },
+                    ],
+                } })),
+                "the data should have the name of each field, and no type"
+            );
+            assert_written_and_read_back(users);
+            assert_written_and_read_back(sequence().each(users));
+        }
+
+        #[test]
         fn is_written_with_the_components_that_a_field_states() {
             let users = record()
                 .path(label(segment!("users")))
@@ -778,21 +883,41 @@ mod tests {
                     ),
                 ),
                 (
-                    "a bind that is read from a field",
+                    "a bind from a field that is missing",
                     NotDynamic::Kind,
                     DynamicDeclaration::from_declaration(
                         users()
-                            .bind(from_field::<UniqueId<u64>>("id"))
+                            .bind(from_field::<UniqueId<u64>>("row"))
                             .field("id", passthrough().of::<u64>()),
                     ),
                 ),
                 (
-                    "a labelled partition that is read from a field",
+                    "a bind from a field that states no plaintext",
                     NotDynamic::Kind,
                     DynamicDeclaration::from_declaration(
                         users()
-                            .partition(label(from_field::<TenantId<u64>>("id")))
+                            .bind(from_field::<UniqueId<u64>>("id"))
+                            .passthrough("id"),
+                    ),
+                ),
+                (
+                    "a labelled partition from a field of another type",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(
+                        users()
+                            .partition(label(from_field::<TenantId<u32>>("id")))
                             .field("id", passthrough().of::<u64>()),
+                    ),
+                ),
+                (
+                    "a batch of records with a bind from a field that is encrypted",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(
+                        sequence().each(
+                            users()
+                                .bind(from_field::<UniqueId<u64>>("id"))
+                                .field("id", ciphertext().of::<u64>().path(segment!("id"))),
+                        ),
                     ),
                 ),
             ];

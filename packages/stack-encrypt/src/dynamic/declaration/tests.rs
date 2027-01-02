@@ -1310,8 +1310,28 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
 
     /// Each documented form: every key, alone and as a label, and the least
     /// data that is a declaration.
-    fn documented() -> [Json; 20] {
+    fn documented() -> [Json; 22] {
         [
+            json!({ "record": {
+                "path": ["users"],
+                "bind": { "field": "id" },
+                "fields": [{ "name": "id", "declaration": { "passthrough": {
+                    "plaintext": { "kind": "uint32" },
+                } } }],
+            } }),
+            json!({ "record": {
+                "path": ["users"],
+                "partition": { "label": { "field": "tenant" } },
+                "bind": { "label": { "field": "id" } },
+                "fields": [
+                    { "name": "tenant", "declaration": { "passthrough": {
+                        "plaintext": { "kind": "uint64" },
+                    } } },
+                    { "name": "id", "declaration": { "passthrough": {
+                        "plaintext": { "kind": "int128" },
+                    } } },
+                ],
+            } }),
             json!("passthrough"),
             json!({ "passthrough": { "plaintext": { "kind": "uint64" } } }),
             json!({ "passthrough": { "plaintext": { "kind": "string", "nullable": true } } }),
@@ -1664,10 +1684,20 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
                 "unknown field `index`, expected one of `path`, `partition`, `bind`, `fields`",
             ),
             (
+                json!({ "ciphertext": { "path": ["users"], "bind": { "field": "id" } } }),
+                "unknown key `field`, expected `unique_id`",
+            ),
+            (
+                json!({ "record": {
+                    "path": ["users"], "bind": { "field": null }, "fields": [],
+                } }),
+                "invalid type: null, expected a string",
+            ),
+            (
                 json!({ "record": {
                     "path": ["users"], "bind": { "field": "id" }, "fields": [],
                 } }),
-                "unknown key `field`, expected `unique_id`",
+                "a record needs at least one field",
             ),
             (
                 json!(null),
