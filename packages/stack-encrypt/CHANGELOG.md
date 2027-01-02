@@ -983,8 +983,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Decryption checks the opened value against the stated plaintext,
       after the leaf is authenticated. It refuses with `Error::OpenedType`
       a value of another kind, such as an `i32` for the data of a `uint32`.
-      It refuses a null for a plaintext that is never null too. A static
-      declaration refuses them when it compiles, by the type it opens into.
+      It refuses a null for a plaintext that is never null too.
+    - A static declaration leaves that check to the type that the value
+      opens into. For one value alone, the compiler checks that type against
+      the stated plaintext. For a field of a record or an element of a
+      sequence, the compiler does not check it. The type reads the value when
+      the code runs, and refuses a value that it cannot be built from.
     - With the `test-support` feature, a static declaration can be written
       as a dynamic declaration. The declaration that is read back takes and
       refuses the same values. The data of the data states the same
@@ -1159,6 +1163,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
 
+- **A `NonEmpty<String>` or a `NonEmpty<Vec<u8>>` is a stated plaintext.**
+  `passthrough().of::<NonEmpty<String>>()` and
+  `ciphertext().of::<NonEmpty<String>>()` compile. So a record can read a text
+  ID or a byte ID from a field, for a bind and for a partition:
+
+  ```rust
+  record()
+      .path(segment!("users"))
+      .bind(from_field::<UniqueId<NonEmpty<String>>>("id"))
+      .field("id", passthrough().of::<NonEmpty<String>>())
+      .field("email", ciphertext().of::<String>().path(segment!("email")))
+  ```
+
+  - An empty value is refused before any key request, with the reason
+    `field_type`. The check covers a field of a record and an element of a
+    sequence. An `Option` of each type has the same check.
+  - The value is stored as the same bytes as the `String` or the `Vec<u8>`
+    inside. No stored byte changes.
+  - A typed decryption refuses an empty value too, with
+    `Error::OpenedType`. So a row that was sealed empty under
+    `of::<String>()` does not open under `of::<NonEmpty<String>>()`. The type
+    of the struct field can be a `String`.
+  - Two calls do not check that a value is not empty:
+    - A `decrypt` call that is not typed. An empty value opens into a
+      `String` field as `""`. A `NonEmpty<String>` field refuses it.
+    - A call of a derived stored record. It takes the plaintext of each
+      field from the plaintext struct. So a field that is a `String` has no
+      check, at encryption or at decryption. An encrypted field of such a
+      record cannot be a `NonEmpty`, because its plaintext must have
+      `Zeroize`. A passthrough field can be one.
+  - An equality index takes such a plaintext. Its term is the term of the
+    value inside. An order index and a match index do not take it.
+  - `.query::<op::Eq>()` of such a declaration takes a `NonEmpty<String>` or
+    a `NonEmpty<Vec<u8>>`, owned or borrowed. The query takes no `String` and
+    no `&str`. The term is the term of the value inside. So the query finds a
+    row that was encrypted under `of::<String>()`, and the other way round.
+    `QueryInput` is implemented for the two types.
+  - A `NonEmpty` has no `Zeroize`. So a call that decrypts one such value
+    alone does not compile. Decrypt it as a field of a struct.
+  - A `NonEmpty` field in a struct that derives `Zeroize` needs
+    `#[zeroize(skip)]`. Then `zeroize()` leaves the value in memory. So use
+    such a field for an ID in the clear only. For a secret, keep the field a
+    `String`, and state `NonEmpty<String>` in the declaration.
+  - In a dynamic record, a partition or a bind can read a field of the kind
+    `string` or `bytes`. An empty ID in a row is refused. The data has no word
+    for a value that is never empty, so no other field has that check.
+
 - **A dynamic record reads a partition or a bind from a field (#2265).**
   With the `dynamic` feature, a `dynamic::DynamicRecord` can have the name of
   a passthrough field in the place of a value:
@@ -1184,7 +1235,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - is missing;
     - is not a passthrough;
     - states no plaintext;
-    - has a plaintext that is not an integer, or that can be null.
+    - has a plaintext that is not an integer, text, or bytes, or that can be
+      null.
   - `with_given` takes no value for a component that is read from a field.
   - A bind that is read from a field takes no `expect(..)`. A partition that is
     read from a field needs one at decryption, with a label or without one.

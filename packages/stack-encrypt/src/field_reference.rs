@@ -619,6 +619,9 @@ fn wipe_pair<S: Zeroize>((mut lo, mut hi): (S, S)) {
 /// wipes it when it is derived, refused or dropped. The scalars are the
 /// ones the indexes accept: the booleans, the integers, the floats, text,
 /// bytes, the [`value`](crate::value) types, and an `Option` of each.
+///
+/// A [`NonEmpty`] of text or of bytes is taken too, owned or borrowed. The
+/// query stores the value inside. So the term is the term of that value.
 pub trait QueryInput {
     /// The owned value the query holds.
     type Value: Zeroize + 'static;
@@ -682,6 +685,18 @@ impl QueryInput for &String {
         self.clone()
     }
 }
+impl QueryInput for NonEmpty<String> {
+    type Value = String;
+    fn into_value(self) -> String {
+        self.into_inner()
+    }
+}
+impl QueryInput for &NonEmpty<String> {
+    type Value = String;
+    fn into_value(self) -> String {
+        self.get().clone()
+    }
+}
 impl QueryInput for &[u8] {
     type Value = Vec<u8>;
     fn into_value(self) -> Vec<u8> {
@@ -692,6 +707,18 @@ impl QueryInput for &Vec<u8> {
     type Value = Vec<u8>;
     fn into_value(self) -> Vec<u8> {
         self.clone()
+    }
+}
+impl QueryInput for NonEmpty<Vec<u8>> {
+    type Value = Vec<u8>;
+    fn into_value(self) -> Vec<u8> {
+        self.into_inner()
+    }
+}
+impl QueryInput for &NonEmpty<Vec<u8>> {
+    type Value = Vec<u8>;
+    fn into_value(self) -> Vec<u8> {
+        self.get().clone()
     }
 }
 

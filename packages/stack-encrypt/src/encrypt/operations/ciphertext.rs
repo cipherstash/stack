@@ -71,7 +71,41 @@ impl Ciphertext {
     ///
     /// The data of the declaration states the plaintext too, with the
     /// `dynamic` feature. The data of `of::<Option<u32>>()` has
-    /// `"plaintext": { "kind": "uint32", "nullable": true }`.
+    /// `"plaintext": { "kind": "uint32", "nullable": true }`. The data of
+    /// `of::<NonEmpty<String>>()` has the kind `string`. That data does not
+    /// say that an empty value is refused.
+    ///
+    /// # A plaintext that is never empty
+    ///
+    /// The value of a [`NonEmpty<String>`](crate::NonEmpty) or a
+    /// `NonEmpty<Vec<u8>>` is never empty. The sealed form is the same as for
+    /// the `String` or the `Vec<u8>` inside. So the sealed form does not say
+    /// whether the value can be empty.
+    ///
+    /// | The call | An empty field or element |
+    /// |---|---|
+    /// | `encrypt`, typed or not | Refused with the reason `field_type`, before any key request |
+    /// | `decrypt_typed` | Refused with [`Error::OpenedType`], after the value is opened. The type of the struct field can be a `String` |
+    /// | `decrypt` | Not refused by the declaration. A `String` field is `""`. A `NonEmpty<String>` field refuses it |
+    ///
+    /// A derived stored record takes the plaintext of a field from the
+    /// plaintext struct. So a field that is a `String` has no check, at
+    /// encryption or at decryption. An encrypted field of a derived stored
+    /// record cannot be a `NonEmpty`, because its plaintext must have
+    /// [`Zeroize`]. Check such a value before the call, or write the
+    /// declaration by hand. A passthrough field can be a `NonEmpty`.
+    ///
+    /// `NonEmpty` has no [`Zeroize`], with these results:
+    ///
+    /// - One value alone does not decrypt into a `NonEmpty<String>`. A call
+    ///   that does so does not compile. Decrypt it as a field of a struct.
+    /// - A struct that derives `Zeroize` needs `#[zeroize(skip)]` on a
+    ///   `NonEmpty` field. Then `zeroize()` leaves the decrypted value in
+    ///   memory.
+    ///
+    /// So for a secret, keep the field of the struct a `String`, and state
+    /// `NonEmpty<String>` in the declaration. For an ID that is in the
+    /// clear, a `NonEmpty<String>` field is fine.
     pub fn of<T: AsValueKind>(self) -> Ciphertext<T> {
         Ciphertext(PhantomData)
     }
@@ -352,8 +386,10 @@ where
     type Opened = WalkOpened;
 }
 
-/// A ciphertext of a stated type `T` decrypts into a `T`, or into an
-/// `Option` of its scalar type, and into nothing else ([`OpensInto`]).
+/// A ciphertext of a stated type `T` decrypts into a type that is stored
+/// as `T`, or into an `Option` of one ([`OpensInto`]). The type must have
+/// [`Zeroize`]. So one value alone does not decrypt into a
+/// [`NonEmpty`](crate::NonEmpty).
 impl<T, X> Decrypts<X> for Ciphertext<T>
 where
     T: AsValueKind,
@@ -436,6 +472,9 @@ where
 
 /// A ciphertext reads its labels from the types of the output, with the
 /// checks that the tree route makes on the stored copies.
+///
+/// An empty value is refused when `T` is a [`NonEmpty`](crate::NonEmpty),
+/// whatever type the value opens into. The tree route has no such check.
 #[diagnostic::do_not_recommend]
 impl<T: AsValueKind, PATH, LABELS> DecryptOutputFold<PATH, LABELS> for Ciphertext<T>
 where
@@ -458,6 +497,7 @@ where
             cipher,
             outer.with_typed_labels_read(path, labels.into_contexts()),
         )
+        .try_map(|opened| StatedPlaintext::of::<T>().opened_not_empty(opened))
     }
 }
 

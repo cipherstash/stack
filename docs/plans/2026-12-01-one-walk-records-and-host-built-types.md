@@ -1331,7 +1331,11 @@ The data has these rules of a record in Rust. The reader checks each one:
 - A field takes the partition and the bind of the record, as the table in
   "A record" above says. The rule for a labelled path is there too.
 - A value from a field names a passthrough field of the record. The field
-  states its kind. The kind is an integer that is never null.
+  states its kind. The kind is an integer, `string`, or `bytes`, and is never
+  null.
+- An ID is never empty. So an empty text, or empty bytes, in the field of an
+  ID is refused when the record runs. The data has no word for that rule. In
+  Rust, the field states a `NonEmpty<String>` or a `NonEmpty<Vec<u8>>`.
 
 The data form also has a limit that a record in Rust does not have. In Rust,
 a record can be a field of a record, with `under(..)`. That call has no form

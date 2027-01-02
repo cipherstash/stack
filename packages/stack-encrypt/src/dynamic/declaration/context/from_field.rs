@@ -26,7 +26,7 @@ use crate::context::{
     named, FieldValues, FromField, IntoBind, IntoPartition, Label, Labelled, TenantId, UniqueId,
 };
 use crate::encrypt::StatedPlaintext;
-use crate::{ContextPiece, Error, IntoContext};
+use crate::{ContextPiece, Error, IntoContext, NonEmpty};
 
 /// The key of a value that is read from a field, as data.
 const FIELD: &str = "field";
@@ -43,11 +43,12 @@ macro_rules! id_types {
         }
 
         impl IdType {
-            /// The type whose plaintext is `plaintext`. `None` when no such
-            /// ID has that plaintext. A plaintext that can be null is the
-            /// plaintext of an `Option`, and an ID is never null.
+            /// The type whose plaintext is `plaintext`, as data states it.
+            /// `None` when no such ID has that plaintext. An ID is never
+            /// null. So a plaintext that can be null, as of an `Option`, is
+            /// the plaintext of no ID.
             fn of(plaintext: StatedPlaintext) -> Option<Self> {
-                $(if plaintext == StatedPlaintext::of::<$value>() {
+                $(if plaintext.in_data() == StatedPlaintext::of::<$value>().in_data() {
                     return Some(Self::$variant);
                 })*
                 None
@@ -76,6 +77,8 @@ macro_rules! id_types {
     };
 }
 
+// The data of a text field says `string`. An ID is never empty, so the type
+// here is the one that refuses an empty value when it is read.
 id_types!(
     I8: i8,
     I16: i16,
@@ -86,6 +89,8 @@ id_types!(
     U32: u32,
     U64: u64,
     U128: u128,
+    Text: NonEmpty<String>,
+    Bytes: NonEmpty<Vec<u8>>,
 );
 
 /// The value of the field `name` from `fields`, as a `VALUE` in a context. The
@@ -406,8 +411,8 @@ mod tests {
                 u128,
                 f32,
                 f64,
-                String,
-                Vec<u8>,
+                NonEmpty<String>,
+                NonEmpty<Vec<u8>>,
                 crate::value::Date,
                 crate::value::Timestamp,
                 crate::value::Decimal,
@@ -433,16 +438,43 @@ mod tests {
         }
     }
 
+    mod given_text_or_bytes {
+        use super::*;
+
+        #[test]
+        fn has_the_type_that_is_never_empty() {
+            assert_eq!(
+                of_a::<String>().map(|field| field.value),
+                Some(IdType::Text),
+                "the data says `string` for a `String` too"
+            );
+            assert_eq!(
+                of_a::<Vec<u8>>().map(|field| field.value),
+                Some(IdType::Bytes),
+                "the data says `bytes` for a `Vec<u8>` too"
+            );
+        }
+    }
+
     mod given_the_rust_type_of_a_value {
         use super::*;
 
         #[test]
         fn is_the_type_of_a_field_that_states_it() {
-            assert_eq!(
-                DynamicFromField::of_type("id", TypeId::of::<u32>()),
-                of_a::<u32>(),
-                "the writer and the reader should pick one type"
-            );
+            for (written, read) in [
+                (TypeId::of::<u32>(), of_a::<u32>()),
+                (TypeId::of::<NonEmpty<String>>(), of_a::<NonEmpty<String>>()),
+                (
+                    TypeId::of::<NonEmpty<Vec<u8>>>(),
+                    of_a::<NonEmpty<Vec<u8>>>(),
+                ),
+            ] {
+                assert_eq!(
+                    DynamicFromField::of_type("id", written),
+                    read,
+                    "the writer and the reader should pick one type"
+                );
+            }
         }
 
         #[test]
@@ -450,7 +482,7 @@ mod tests {
             assert_eq!(
                 DynamicFromField::of_type("id", TypeId::of::<String>()),
                 None,
-                "text is not read from a field as an ID"
+                "text that can be empty is not read from a field as an ID"
             );
         }
     }
@@ -461,20 +493,38 @@ mod tests {
         use super::*;
         use crate::context::from_field;
 
+        /// The bind that the data reads from a field with the value `id`, and
+        /// the one that a static record reads. The field states a `VALUE`.
+        /// `None` when the value is refused.
+        fn binds<VALUE>(id: impl crate::Encrypt) -> [Option<ContextPiece<'static>>; 2]
+        where
+            VALUE: AsValueKind,
+            FromField<UniqueId<VALUE>>: IntoBind,
+        {
+            let id = OwnedFrame::of(id).expect("the value has a frame");
+            let fields = FieldValues::none().with_field("id", FieldValue::staged(true, &id));
+            let of_data: Option<MaybeGiven<UniqueId<DynamicValue>>> =
+                of_a::<VALUE>().map(MaybeGiven::FromField);
+
+            [
+                of_data
+                    .and_then(|bind| bind.read_from(&fields).ok())
+                    .flatten(),
+                from_field::<UniqueId<VALUE>>("id")
+                    .read_from(&fields)
+                    .ok()
+                    .flatten(),
+            ]
+        }
+
         /// Checks that the data and a static record read one bind from a field
         /// with the value `$number`, as each type in the list.
         macro_rules! assert_one_bind {
             ($number:expr; $($value:ty),* $(,)?) => {$(
-                let id = OwnedFrame::of($number as $value).expect("an integer has a frame");
-                let fields = FieldValues::none().with_field("id", FieldValue::staged(true, &id));
-                let of_data: Option<MaybeGiven<UniqueId<DynamicValue>>> =
-                    of_a::<$value>().map(MaybeGiven::FromField);
-
-                let of_data = of_data.and_then(|bind| bind.read_from(&fields).ok()).flatten();
-                let of_rust = from_field::<UniqueId<$value>>("id").read_from(&fields).ok();
+                let [of_data, of_rust] = binds::<$value>($number as $value);
 
                 prop_assert!(of_data.is_some(), "an ID can be a `{}`", stringify!($value));
-                prop_assert_eq!(of_data, of_rust.flatten(), "a `{}`", stringify!($value));
+                prop_assert_eq!(of_data, of_rust, "a `{}`", stringify!($value));
             )*};
         }
 
@@ -485,6 +535,27 @@ mod tests {
                     number; i8, i16, i32, i64, i128, u16, u32, u64, u128,
                 );
             }
+
+            #[test]
+            fn reads_text_and_bytes_that_are_not_empty(text in "\\PC{1,8}") {
+                let [of_data, of_rust] = binds::<NonEmpty<String>>(&text);
+                prop_assert!(of_data.is_some(), "an ID can be text");
+                prop_assert_eq!(of_data, of_rust, "text");
+
+                let [of_data, of_rust] = binds::<NonEmpty<Vec<u8>>>(text.into_bytes());
+                prop_assert!(of_data.is_some(), "an ID can be bytes");
+                prop_assert_eq!(of_data, of_rust, "bytes");
+            }
+        }
+
+        #[test]
+        fn refuses_an_empty_value() {
+            assert_eq!(binds::<NonEmpty<String>>(""), [None, None], "text");
+            assert_eq!(
+                binds::<NonEmpty<Vec<u8>>>(Vec::<u8>::new()),
+                [None, None],
+                "bytes"
+            );
         }
 
         #[test]

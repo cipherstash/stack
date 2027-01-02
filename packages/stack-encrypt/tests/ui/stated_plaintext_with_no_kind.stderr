@@ -7,7 +7,7 @@ error[E0277]: `&str` is not the Rust type of a kind
   |                          required by a bound introduced by this call
   |
   = help: the trait `AsValueKind` is not implemented for `&str`
-  = note: the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, and `Uuid`
+  = note: the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, `Uuid`, `NonEmpty<String>`, and `NonEmpty<Vec<u8>>`
   = note: name the type that the value is stored as: `String` for a `&str` or for a newtype over a `String`
 help: the trait `AsValueKind` is implemented for `std::string::String`
  --> $WORKSPACE/packages/recipher-aead/src/plaintext/stored.rs
@@ -20,7 +20,7 @@ help: the trait `AsValueKind` is implemented for `std::string::String`
   | |     i8 => Int8, i16 => Int16, i32 => Int32, i64 => Int64, i128 => Int128,
   | |     u16 => UInt16, u32 => UInt32, u64 => UInt64, u128 => UInt128,
 ... |
-  | |     Vec<u8> => Bytes,
+  | |     NonEmpty<Vec<u8>> => Bytes refuses_empty: true,
   | | }
   | |_- in this macro invocation
 note: required by a bound in `stack_encrypt::encrypt::Ciphertext::of`
@@ -39,7 +39,7 @@ error[E0277]: `u8` is not the Rust type of a kind
   |                          required by a bound introduced by this call
   |
   = help: the trait `AsValueKind` is not implemented for `u8`
-  = note: the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, and `Uuid`
+  = note: the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, `Uuid`, `NonEmpty<String>`, and `NonEmpty<Vec<u8>>`
   = note: name the type that the value is stored as: `String` for a `&str` or for a newtype over a `String`
   = help: the following other types implement trait `AsValueKind`:
             f32

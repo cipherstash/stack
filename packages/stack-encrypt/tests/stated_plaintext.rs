@@ -12,11 +12,14 @@ use std::sync::atomic::Ordering;
 use common::counting_cipher;
 use stack_encrypt::decrypt::DecryptionDeclaration as _;
 use stack_encrypt::encrypt::{
-    ciphertext, record, sequence, Declaration as _, EncryptionDeclaration as _,
-    RecordDeclaration as _,
+    ciphertext, equality, passthrough, record, sequence, Declaration as _,
+    EncryptionDeclaration as _, RecordDeclaration as _,
 };
 use stack_encrypt::error::refusal::{Reason, Step};
-use stack_encrypt::{segment, Decrypt, Encrypt, Error, Protected};
+use stack_encrypt::output::{
+    Ciphertext, Encrypted, Entry, HCons, IntoLeaf as _, Map, UnderContext,
+};
+use stack_encrypt::{segment, Decrypt, Encrypt, Error, NonEmpty, Protected};
 use zeroize::Zeroize;
 
 /// The reason and the location of a refusal of the input.
@@ -513,6 +516,321 @@ mod given_an_element_of_a_stated_plaintext {
             0,
             "a refused element should request no key"
         );
+    }
+}
+
+/// The value is never empty. The compiler checks that for a value given to
+/// `encrypt`. The sink checks it for a field and for an element.
+mod given_a_plaintext_that_is_never_empty {
+    use super::*;
+
+    /// Any row with a name. Its type does not say that the name is not empty.
+    #[derive(Debug, PartialEq, Encrypt, Decrypt, Zeroize)]
+    struct Person {
+        name: String,
+    }
+
+    fn person(name: &str) -> Person {
+        Person {
+            name: name.to_owned(),
+        }
+    }
+
+    /// A row whose type says that the name is not empty.
+    #[derive(Debug, PartialEq, Encrypt, Decrypt, Zeroize)]
+    struct Named {
+        // `NonEmpty` has no `Zeroize`. The name here is not a secret.
+        #[zeroize(skip)]
+        name: NonEmpty<String>,
+    }
+
+    fn named(name: &str) -> Named {
+        Named {
+            name: NonEmpty::new(name.to_owned()).expect("the name is not empty"),
+        }
+    }
+
+    /// The record of a [`Person`], whose name states the plaintext `$name`.
+    macro_rules! people {
+        ($name:ty) => {
+            record()
+                .path(segment!("people"))
+                .field("name", ciphertext().of::<$name>().path(segment!("name")))
+        };
+    }
+
+    #[tokio::test]
+    async fn encrypts_and_decrypts_on_the_typed_route() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let people = || people!(NonEmpty<String>);
+        let encrypted = || people().encrypt(named("ada"), &keyset).typed();
+
+        let output = encrypted().await.expect("the name is not empty");
+        let opened: Named = people()
+            .decrypt_typed(output, &cipher)
+            .await
+            .expect("the record should open");
+        let output = encrypted().await.expect("the name is not empty");
+        let as_text: Person = people()
+            .decrypt_typed(output, &cipher)
+            .await
+            .expect("the record should open");
+
+        assert_eq!(opened, named("ada"), "the name is not empty");
+        assert_eq!(as_text, person("ada"), "the same name, as a `String`");
+    }
+
+    #[tokio::test]
+    async fn has_the_equality_term_of_the_same_text() {
+        let (cipher, _, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let name = named("ada").name;
+
+        let not_empty = ciphertext()
+            .of::<NonEmpty<String>>()
+            .index(equality())
+            .path(segment!("name"))
+            .encrypt(&name, &keyset)
+            .typed()
+            .await
+            .expect("the name should be sealed");
+        let text = ciphertext()
+            .of::<String>()
+            .index(equality())
+            .path(segment!("name"))
+            .encrypt("ada", &keyset)
+            .typed()
+            .await
+            .expect("the name should be sealed");
+
+        let (_, _, HCons(not_empty, _), _) = not_empty.into_parts();
+        let (_, _, HCons(text, _), _) = text.into_parts();
+        assert_eq!(not_empty, text, "a search finds the one by the other");
+    }
+
+    #[tokio::test]
+    async fn refuses_an_empty_field_before_any_key_request() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let keyset = cipher.default_keyset();
+        let map = || std::collections::BTreeMap::from([("name", "")]);
+
+        let refusals = [
+            people!(NonEmpty<String>)
+                .encrypt(person(""), &keyset)
+                .typed()
+                .await
+                .err(),
+            people!(NonEmpty<String>)
+                .encrypt(map(), &keyset)
+                .typed()
+                .await
+                .err(),
+            people!(Option<NonEmpty<String>>)
+                .encrypt(map(), &keyset)
+                .typed()
+                .await
+                .err(),
+            people!(NonEmpty<Vec<u8>>)
+                .encrypt(
+                    std::collections::BTreeMap::from([("name", Vec::<u8>::new())]),
+                    &keyset,
+                )
+                .typed()
+                .await
+                .err(),
+            record()
+                .path(segment!("people"))
+                .field("name", passthrough().of::<NonEmpty<String>>())
+                .encrypt(person(""), &keyset)
+                .typed()
+                .await
+                .err(),
+            people!(NonEmpty<String>)
+                .encrypt(person(""), &keyset)
+                .await
+                .err(),
+        ];
+
+        for refused in refusals {
+            assert_eq!(
+                refusal(refused),
+                Some((Reason::FieldType, at_field("name"))),
+                "an empty name should be refused"
+            );
+        }
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused value should request no key"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_an_empty_element_before_any_key_request() {
+        let (cipher, generates, _) = counting_cipher().await;
+        let names = sequence().each(
+            ciphertext()
+                .of::<NonEmpty<String>>()
+                .path(segment!("names")),
+        );
+
+        let refused = names
+            .encrypt(vec!["ada", ""], &cipher.default_keyset())
+            .typed()
+            .await
+            .err();
+
+        assert_eq!(
+            refusal(refused).map(|(reason, _)| reason),
+            Some(Reason::FieldType),
+            "an empty name should be refused"
+        );
+        assert_eq!(
+            generates.load(Ordering::SeqCst),
+            0,
+            "a refused element should request no key"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_a_null_when_it_can_be_null() {
+        let (cipher, _, _) = counting_cipher().await;
+
+        people!(Option<NonEmpty<String>>)
+            .encrypt(
+                std::collections::BTreeMap::from([("name", None::<String>)]),
+                &cipher.default_keyset(),
+            )
+            .typed()
+            .await
+            .expect("a null is not an empty value");
+    }
+
+    /// `$output`, with the same sealed name as the output of a name that
+    /// states the plaintext `$name`.
+    macro_rules! restated {
+        ($output:expr, $name:ty) => {{
+            let (path, labels, map) = $output.into_parts();
+            let HCons(name, rest) = map.into_entries();
+            let (_, name) = name.into_parts();
+            let (sealed, name_path, terms, name_labels) = name.into_parts();
+            let sealed = Ciphertext::<$name, _>::try_from_leaf(sealed.into_leaf())
+                .expect("the leaf is of the kind");
+            let name = Encrypted::from_parts(sealed, name_path, terms, name_labels);
+            let entries = Map::new(HCons(Entry::new("name", name), rest));
+            UnderContext::new(path, labels, entries)
+        }};
+    }
+
+    /// Encrypt `$row` with a name of the plaintext `$encrypted_as`, and
+    /// decrypt it into an `$into` with a name of the plaintext `$opened_as`.
+    macro_rules! opened_as {
+        ($row:expr, $encrypted_as:ty => $opened_as:ty, $into:ty) => {{
+            let (cipher, _, _) = counting_cipher().await;
+            let output = people!($encrypted_as)
+                .encrypt($row, &cipher.default_keyset())
+                .typed()
+                .await
+                .expect("the declaration takes the name");
+            let opened: Result<$into, Error> = people!($opened_as)
+                .decrypt_typed(restated!(output, $opened_as), &cipher)
+                .await;
+            opened
+        }};
+    }
+
+    #[tokio::test]
+    async fn an_empty_encrypted_value_does_not_open_as_one() {
+        let opened = opened_as!(person(""), String => NonEmpty<String>, Named);
+
+        assert!(
+            matches!(opened, Err(Error::OpenedType { .. })),
+            "an empty name is not a `NonEmpty`, got: {opened:?}"
+        );
+    }
+
+    /// A row with a name that can be null.
+    #[derive(Debug, PartialEq, Encrypt, Decrypt, Zeroize)]
+    struct Visitor {
+        name: Option<String>,
+    }
+
+    fn visitor(name: Option<&str>) -> Visitor {
+        Visitor {
+            name: name.map(str::to_owned),
+        }
+    }
+
+    /// A row whose name is bytes.
+    #[derive(Debug, PartialEq, Encrypt, Decrypt, Zeroize)]
+    struct Coded {
+        name: Vec<u8>,
+    }
+
+    fn coded(name: &[u8]) -> Coded {
+        Coded {
+            name: name.to_vec(),
+        }
+    }
+
+    /// What the refusal of an opened value says that it expected.
+    fn expected<T>(opened: Result<T, Error>) -> Option<&'static str> {
+        match opened {
+            Err(Error::OpenedType { expected }) => Some(expected),
+            _ => None,
+        }
+    }
+
+    // The type of the field takes an empty value. So only the declaration
+    // can refuse it.
+    #[tokio::test]
+    async fn an_empty_encrypted_value_does_not_open_into_a_field_that_can_be_empty() {
+        assert_eq!(
+            expected(opened_as!(person(""), String => NonEmpty<String>, Person)),
+            Some("non-empty string"),
+            "text"
+        );
+        assert_eq!(
+            expected(opened_as!(coded(&[]), Vec<u8> => NonEmpty<Vec<u8>>, Coded)),
+            Some("non-empty bytes"),
+            "bytes"
+        );
+        assert_eq!(
+            expected(opened_as!(
+                visitor(Some("")),
+                Option<String> => Option<NonEmpty<String>>,
+                Visitor
+            )),
+            Some("non-empty string"),
+            "text that can be null"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_value_that_is_not_empty_opens_into_a_field_that_can_be_empty() {
+        assert_eq!(
+            opened_as!(person("ada"), String => NonEmpty<String>, Person).ok(),
+            Some(person("ada")),
+            "text"
+        );
+        assert_eq!(
+            opened_as!(coded(&[0]), Vec<u8> => NonEmpty<Vec<u8>>, Coded).ok(),
+            Some(coded(&[0])),
+            "bytes"
+        );
+        for name in [Some("ada"), None] {
+            assert_eq!(
+                opened_as!(
+                    visitor(name),
+                    Option<String> => Option<NonEmpty<String>>,
+                    Visitor
+                )
+                .ok(),
+                Some(visitor(name)),
+                "text that can be null"
+            );
+        }
     }
 }
 
