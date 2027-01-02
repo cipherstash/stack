@@ -2547,7 +2547,7 @@ suites and the PostgreSQL tests pass unchanged.
 | The tests that count key requests | 1.4 | They do not change |
 | A shared corpus of trees and refused inputs | 1.5 | Rust, Go, and TypeScript run it |
 | Refusal tests for one field of a record of several fields | 1.4 | They cover a leaf under another field's root, and a wrong descriptor or lock context |
-| A stored-type conformance suite against Rust | 1.6 | It covers the two refusals that are in the host type |
+| A stored-type conformance suite against Rust | 1.6 | It covers the refusal that is in the host type: a stored `i` that differs from the path |
 | A drift check for the generated TypeScript types | 1.6 | It is like `types:check` for Go |
 | The list of guests in a Go release | 1.7 | It has three guests. None of them has the EQL types |
 | The suites that read a query's operand | 2.3 | They read the tree form |
@@ -2581,11 +2581,11 @@ node and the label node.
   test compares the bytes". This plan uses that for every stored type. The
   stored-type conformance suite is the test.
 
-  Two refusals also move from Rust into generated host code: empty match
-  text (`EmptyTermText`,
-  `packages/eql/crates/eql-bindings/src/encryption.rs:420`) and the stored
-  `i`. Both refusals are rules of the EQL types. Each language then has a
-  copy, so the conformance suite has to cover both.
+  One refusal also moves from Rust into generated host code: a stored `i`
+  that differs from the path of the declaration. That refusal is a rule of
+  the EQL types. Each language then has a copy, so the conformance suite
+  has to cover it. Stack Encrypt refuses a match query whose text has no
+  token (`EmptyTermText`), so no host type needs a rule for that.
 - **Decision records.** This plan needs a record of its own. Its number is
   reserved: ADR 0015 of `stack-encrypt`. No other record takes that
   number. That record
