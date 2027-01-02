@@ -8,6 +8,8 @@
 //! The record has the typed route only. The tree route refuses it: see
 //! [`no_tree_route`].
 
+pub(super) mod field_declaration;
+
 use std::collections::{BTreeMap, HashMap};
 
 use recipher_aead::output::{HNil, Tree, UnderContext};
@@ -17,16 +19,15 @@ use serde::ser::Error as _;
 use serde::{Deserialize, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
-use super::components::Components;
-use super::field_rules::FieldError;
-use super::given::{Bind, Partition};
-use super::maybe_labelled::MaybeLabelled;
-use super::path::Paths;
-use super::sinks::{DynamicChild, Staged, StagedRecord};
-use super::{Call, DynamicDeclaration, NotDynamic};
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{FieldValues, OuterContext};
+use crate::dynamic::declaration::adapters::path::Paths;
+use crate::dynamic::declaration::adapters::Components;
+use crate::dynamic::declaration::child_sink::{DynamicChild, Staged, StagedRecord};
+use crate::dynamic::declaration::context::given::{Bind, Partition};
+use crate::dynamic::declaration::context::label::MaybeLabelled;
+use crate::dynamic::declaration::{Call, DynamicDeclaration, NotDynamic};
 use crate::dynamic::serde::{not_null, StrictMap};
 use crate::dynamic::{DynamicLabel, DynamicOutput};
 use crate::encrypt::child_sink::ChildStep;
@@ -43,6 +44,7 @@ use crate::encrypt::{
 use crate::error::refusal::{self, Reason};
 use crate::output::Path as StoredPath;
 use crate::{Error, KeysetCipher, Pending, StackCipherText};
+use field_declaration::FieldError;
 
 /// A value with named fields, as data. Each field has a declaration of its
 /// own.
@@ -77,10 +79,10 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// It is the data of [`record()`](crate::encrypt::record()), and runs the
 /// code of it. So it gives each field the same context, and the same
 /// outputs. The path, the partition, and the bind have the forms that a
-/// [`DynamicCiphertext`](super::DynamicCiphertext) has. Each can be a label.
+/// [`DynamicCiphertext`](crate::dynamic::DynamicCiphertext) has. Each can be a label.
 /// The partition and the bind can be `given`. The caller then gives the value
 /// once, for every field: see
-/// [`DynamicGivenValues`](super::DynamicGivenValues).
+/// [`DynamicGivenValues`](crate::dynamic::DynamicGivenValues).
 ///
 /// # The fields that a record takes
 ///
@@ -392,7 +394,7 @@ impl DynamicRecord {
     /// # Errors
     ///
     /// - the refusal of [`no_tree_route`] when the call is not typed;
-    /// - a [`GivenError`](super::GivenError) when the values do not fit this
+    /// - a [`GivenError`](crate::dynamic::GivenError) when the values do not fit this
     ///   data, or when a typed decrypt call does not expect a `given` label;
     /// - `no_plaintext` when the call is typed and a field states no
     ///   plaintext.

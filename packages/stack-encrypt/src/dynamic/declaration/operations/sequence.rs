@@ -8,11 +8,11 @@ use recipher_aead::{Node, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
-use super::sinks::{DynamicSequenceSink, StagedSequence};
-use super::{Call, DynamicDeclaration};
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold as _;
+use crate::dynamic::declaration::child_sink::{DynamicSequenceSink, StagedSequence};
+use crate::dynamic::declaration::{Call, DynamicDeclaration};
 use crate::dynamic::serde::StrictMap;
 use crate::dynamic::DynamicOutput;
 use crate::encrypt::{
@@ -44,7 +44,7 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// # The values of a call
 ///
 /// `with_given` on the call gives the partition and the bind once, for every
-/// element: see [`DynamicGivenValues`](super::DynamicGivenValues). The values
+/// element: see [`DynamicGivenValues`](crate::dynamic::DynamicGivenValues). The values
 /// must fit the data when the sequence is empty too.
 ///
 /// # Examples
@@ -107,7 +107,7 @@ impl DynamicSequence {
     }
 
     /// The sink of the static sequence.
-    pub(super) fn sink(&self) -> DynamicSequenceSink<'_> {
+    pub(in crate::dynamic::declaration) fn sink(&self) -> DynamicSequenceSink<'_> {
         DynamicSequenceSink::over(&self.each)
     }
 
@@ -129,17 +129,21 @@ impl DynamicSequence {
     /// # Errors
     ///
     /// The errors of [`DynamicDeclaration::check_call`].
-    pub(super) fn check_call(&self, outer: &OuterContext, call: Call) -> Result<(), Error> {
+    pub(in crate::dynamic::declaration) fn check_call(
+        &self,
+        outer: &OuterContext,
+        call: Call,
+    ) -> Result<(), Error> {
         self.each.check_call(outer, call)
     }
 
     /// The declaration of each element.
-    pub(super) fn each(&self) -> &DynamicDeclaration {
+    pub(in crate::dynamic::declaration) fn each(&self) -> &DynamicDeclaration {
         &self.each
     }
 
     /// Seals every element, as the static sequence does.
-    pub(super) fn fold_encrypt<'a, K>(
+    pub(in crate::dynamic::declaration) fn fold_encrypt<'a, K>(
         self,
         StagedSequence(staged): StagedSequence,
         cipher: &'a KeysetCipher<'_, K>,
@@ -155,7 +159,7 @@ impl DynamicSequence {
     }
 
     /// Opens every element, as the static sequence does.
-    pub(super) fn fold_decrypt<'a, K>(
+    pub(in crate::dynamic::declaration) fn fold_decrypt<'a, K>(
         self,
         encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,
@@ -171,7 +175,7 @@ impl DynamicSequence {
     }
 
     /// The typed output of every element, as the static sequence makes it.
-    pub(super) fn fold_encrypt_output<'a, K>(
+    pub(in crate::dynamic::declaration) fn fold_encrypt_output<'a, K>(
         self,
         StagedSequence(staged): StagedSequence,
         cipher: &'a KeysetCipher<'_, K>,
@@ -188,7 +192,7 @@ impl DynamicSequence {
     }
 
     /// Opens the typed output of every element, as the static sequence does.
-    pub(super) fn fold_decrypt_output<'a, K>(
+    pub(in crate::dynamic::declaration) fn fold_decrypt_output<'a, K>(
         self,
         stored: Vec<DynamicOutput>,
         cipher: CipherRef<'a, K>,

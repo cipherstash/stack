@@ -6,13 +6,15 @@ use serde::{Deserialize, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
-use super::components::Components;
-use super::given::{Bind, GivenError, Partition};
-use super::index::{DynamicIndex, DynamicIndexes, IndexError, IndexSinks, StagedIndexes};
-use super::maybe_labelled::MaybeLabelled;
-use super::path::Paths;
-use super::plaintext::DynamicPlaintext;
-use super::{Call, DynamicDeclaration, NotDynamic};
+use crate::dynamic::declaration::adapters::index::{
+    DynamicIndex, DynamicIndexes, IndexError, IndexSinks, StagedIndexes,
+};
+use crate::dynamic::declaration::adapters::path::Paths;
+use crate::dynamic::declaration::adapters::Components;
+use crate::dynamic::declaration::context::given::{Bind, GivenError, Partition};
+use crate::dynamic::declaration::context::label::MaybeLabelled;
+use crate::dynamic::declaration::stated_plaintext::DynamicPlaintext;
+use crate::dynamic::declaration::{Call, DynamicDeclaration, NotDynamic};
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -145,7 +147,7 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///
 /// The partition and the bind are the types that a static declaration
 /// takes. The value of each is a
-/// [`DynamicValue`](super::DynamicValue): text, bytes, an integer
+/// [`DynamicValue`](crate::dynamic::DynamicValue): text, bytes, an integer
 /// of 8, 16, 32, 64, or 128 bits, or a list of those. A frame keeps the
 /// width of an integer. JSON reads a number as a `u64`, or as an `i64` when
 /// it is negative.
@@ -188,7 +190,7 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// The caller gives the value on the call, with `with_given`. The calls of
 /// a [`DynamicDeclaration`] have that method, so run such data as
 /// [`DynamicDeclaration::Ciphertext`]. See
-/// [`DynamicGivenValues`](super::DynamicGivenValues).
+/// [`DynamicGivenValues`](crate::dynamic::DynamicGivenValues).
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Deserialize)]
 #[serde(try_from = "StrictMap<CiphertextData>")]
 pub struct DynamicCiphertext {
@@ -306,7 +308,10 @@ impl DynamicCiphertext {
     /// # Errors
     ///
     /// The refusal of the data with that index, as when it is read.
-    pub(super) fn with_index(self, index: DynamicIndex) -> Result<Self, IndexError> {
+    pub(in crate::dynamic::declaration) fn with_index(
+        self,
+        index: DynamicIndex,
+    ) -> Result<Self, IndexError> {
         let stated = self.stated_plaintext();
         Ok(Self {
             index: self.index.with(stated, index)?,
@@ -325,7 +330,7 @@ impl DynamicCiphertext {
     /// # Errors
     ///
     /// The refusal of `change`.
-    pub(super) fn with_components(
+    pub(in crate::dynamic::declaration) fn with_components(
         self,
         change: impl FnOnce(Components) -> Result<Components, NotDynamic>,
     ) -> Result<Self, NotDynamic> {
@@ -336,7 +341,7 @@ impl DynamicCiphertext {
     }
 
     /// The components of the context of this data.
-    pub(super) fn components(&self) -> &Components {
+    pub(in crate::dynamic::declaration) fn components(&self) -> &Components {
         &self.components
     }
 
@@ -346,7 +351,9 @@ impl DynamicCiphertext {
     ///
     /// `no_plaintext` when this data states no plaintext. Only a stated
     /// plaintext gives a typed output.
-    pub(super) fn typed_plaintext(&self) -> Result<DynamicPlaintext, refusal::Error> {
+    pub(in crate::dynamic::declaration) fn typed_plaintext(
+        &self,
+    ) -> Result<DynamicPlaintext, refusal::Error> {
         self.plaintext
             .ok_or_else(|| refusal::Error::bad_plan(Reason::NoPlaintext))
     }
@@ -360,7 +367,11 @@ impl DynamicCiphertext {
     ///   typed decrypt call does not expect a `given` label;
     /// - `no_plaintext` when the call is typed and this data states no
     ///   plaintext.
-    pub(super) fn check_call(&self, outer: &OuterContext, call: Call) -> Result<(), Error> {
+    pub(in crate::dynamic::declaration) fn check_call(
+        &self,
+        outer: &OuterContext,
+        call: Call,
+    ) -> Result<(), Error> {
         match call {
             Call::Tree => {}
             Call::TypedEncryption => self.typed_plaintext().map(drop)?,
@@ -379,7 +390,7 @@ impl DynamicCiphertext {
     /// # Errors
     ///
     /// A [`GivenError`] when the values of the call do not fit this data.
-    pub(super) fn inside(
+    pub(in crate::dynamic::declaration) fn inside(
         self,
         outer: OuterContext,
     ) -> Result<(Ciphertext, OuterContext), GivenError> {

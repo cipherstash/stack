@@ -13,8 +13,8 @@ use recipher_aead::decrypt::Either;
 use recipher_aead::output::{Encrypted, HNil, IntoLeaf as _, Tree};
 use recipher_aead::{Node, Plaintext};
 
-use super::index::StagedIndexes;
-use super::plaintext::DynamicPlaintext;
+use super::adapters::index::StagedIndexes;
+use super::stated_plaintext::DynamicPlaintext;
 use super::{DynamicCiphertext, DynamicDeclaration};
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;

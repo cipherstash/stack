@@ -20,7 +20,7 @@ use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::ser::SerializeMap as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-pub(super) use staged::{IndexSinks, StagedIndexes};
+pub(in crate::dynamic::declaration) use staged::{IndexSinks, StagedIndexes};
 
 use crate::encrypt::adapters::IndexStatedPlaintext as _;
 use crate::encrypt::{
@@ -264,7 +264,7 @@ struct StatedIndex {
 /// declaration. [`with`](Self::with) checks them for each index that it
 /// adds, and nothing else adds one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct DynamicIndexes(Vec<StatedIndex>);
+pub(in crate::dynamic::declaration) struct DynamicIndexes(Vec<StatedIndex>);
 
 impl DynamicIndexes {
     /// The list of `indexes`, for a ciphertext of `stated`.
@@ -273,7 +273,7 @@ impl DynamicIndexes {
     ///
     /// The refusal of the first index that breaks a rule. See
     /// [`with`](Self::with).
-    pub(super) fn new(
+    pub(in crate::dynamic::declaration) fn new(
         stated: StatedPlaintext,
         indexes: Vec<DynamicIndex>,
     ) -> Result<Self, IndexError> {
@@ -291,7 +291,7 @@ impl DynamicIndexes {
     ///   index or a match index before `index` states it.
     /// - [`IndexError::TwoForOneOperator`] when an index before `index`
     ///   answers an operator that `index` answers.
-    pub(super) fn with(
+    pub(in crate::dynamic::declaration) fn with(
         mut self,
         stated: StatedPlaintext,
         index: DynamicIndex,
@@ -324,12 +324,12 @@ impl DynamicIndexes {
     }
 
     /// Whether the list has no index.
-    pub(super) fn is_empty(&self) -> bool {
+    pub(in crate::dynamic::declaration) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// The sink of every index of the list.
-    pub(super) fn sinks(&self) -> IndexSinks<'_> {
+    pub(in crate::dynamic::declaration) fn sinks(&self) -> IndexSinks<'_> {
         IndexSinks::of(&self.0)
     }
 }

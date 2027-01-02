@@ -106,7 +106,7 @@ where
 
 /// Whether a field can have a partition of its own, when the value of the
 /// partition is `given` or not.
-pub(super) fn has_a_partition(given: bool) -> bool {
+pub(in crate::dynamic::declaration) fn has_a_partition(given: bool) -> bool {
     match given {
         true => IsAField::<Partition<OfAPath, Given<TenantId<u64>>>, NotALabel>::HOLDS,
         false => IsAField::<WithAPartition, NotALabel>::HOLDS,
@@ -115,7 +115,7 @@ pub(super) fn has_a_partition(given: bool) -> bool {
 
 /// Whether a field can have a bind of its own, when the value of the bind is
 /// `given` or not.
-pub(super) fn has_a_bind(given: bool) -> bool {
+pub(in crate::dynamic::declaration) fn has_a_bind(given: bool) -> bool {
     match given {
         true => IsAField::<Bind<OfAPath, Given<UniqueId<u64>>>, NotALabel>::HOLDS,
         false => IsAField::<WithABind, NotALabel>::HOLDS,
@@ -124,7 +124,10 @@ pub(super) fn has_a_bind(given: bool) -> bool {
 
 /// Whether a field can have a path of its own, when the path of the field is
 /// a label or not, and the path of the record is a label or not.
-pub(super) fn takes_a_path(field_is_a_label: bool, record_is_a_label: bool) -> bool {
+pub(in crate::dynamic::declaration) fn takes_a_path(
+    field_is_a_label: bool,
+    record_is_a_label: bool,
+) -> bool {
     match (field_is_a_label, record_is_a_label) {
         (false, false) => IsAField::<OfAPath, NotALabel>::HOLDS,
         (false, true) => IsAField::<OfAPath, IsALabel>::HOLDS,
@@ -135,16 +138,16 @@ pub(super) fn takes_a_path(field_is_a_label: bool, record_is_a_label: bool) -> b
 
 /// The components that a field states, beside its path.
 #[derive(Clone, Copy)]
-pub(super) struct States {
+pub(in crate::dynamic::declaration) struct States {
     /// Whether the field has a partition of its own.
-    pub(super) partition: bool,
+    pub(in crate::dynamic::declaration) partition: bool,
     /// Whether the field has a bind of its own.
-    pub(super) bind: bool,
+    pub(in crate::dynamic::declaration) bind: bool,
 }
 
 impl States {
     /// Whether such a field takes the partition of its record.
-    pub(super) fn takes_the_partition(self) -> bool {
+    pub(in crate::dynamic::declaration) fn takes_the_partition(self) -> bool {
         match (self.partition, self.bind) {
             (false, false) => TakesPartition::<OfAPath>::HOLDS,
             (true, false) => TakesPartition::<WithAPartition>::HOLDS,
@@ -154,7 +157,7 @@ impl States {
     }
 
     /// Whether such a field takes the bind of its record.
-    pub(super) fn takes_the_bind(self) -> bool {
+    pub(in crate::dynamic::declaration) fn takes_the_bind(self) -> bool {
         match (self.partition, self.bind) {
             (false, false) => TakesBind::<OfAPath>::HOLDS,
             (true, false) => TakesBind::<WithAPartition>::HOLDS,

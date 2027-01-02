@@ -1,5 +1,5 @@
 {
-  "_comment": "The rule of a path segment: text that is not empty, has no control character, and does not begin or end with whitespace. The one copy of the rule is SegmentError::for_text in recipher-aead (packages/recipher-aead/src/output/path.rs). The data form of a declaration reads its segments with it (src/dynamic/declaration/path.rs), and its test reads this file. segment! calls the same function when the program compiles.",
+  "_comment": "The rule of a path segment: text that is not empty, has no control character, and does not begin or end with whitespace. The one copy of the rule is SegmentError::for_text in recipher-aead (packages/recipher-aead/src/output/path.rs). The data form of a declaration reads its segments with it (src/dynamic/declaration/adapters/path.rs), and its test reads this file. segment! calls the same function when the program compiles.",
   "segments": [
     "users",
     "email",

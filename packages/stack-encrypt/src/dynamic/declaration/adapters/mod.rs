@@ -1,21 +1,23 @@
 //! The path, the partition and the bind of a ciphertext or a record, as
 //! data: [`Components`].
 
+pub(super) mod index;
+pub(super) mod path;
+
 use recipher_aead::output::HNil;
 use vitaminc_protected::OpaqueDebug;
 
-use super::field_rules::{self, FieldError};
-use super::given::{
-    with_bind, with_components, with_partition, Bind, GivenError, MaybeGiven, Partition,
-};
-use super::maybe_labelled::MaybeLabelled;
-use super::path::Paths;
-use super::typed::labels_to_store;
-use super::{DynamicValue, NotDynamic};
 use crate::__private::PrivateTrait;
 use crate::context::bind::unique_id_value;
 use crate::context::partition::tenant_id_value;
 use crate::context::{FieldValues, Label, Labelled, OuterContext, TenantId, UniqueId};
+use crate::dynamic::declaration::context::given::{
+    with_bind, with_components, with_partition, Bind, GivenError, MaybeGiven, Partition,
+};
+use crate::dynamic::declaration::context::label::MaybeLabelled;
+use crate::dynamic::declaration::record::field_declaration::{self, FieldError};
+use crate::dynamic::declaration::typed::labels_to_store;
+use crate::dynamic::declaration::{DynamicValue, NotDynamic};
 use crate::dynamic::DynamicLabel;
 use crate::encrypt::record::{FieldContext, RecordBase};
 use crate::encrypt::{
@@ -23,6 +25,7 @@ use crate::encrypt::{
     Path,
 };
 use crate::{ContextPiece, Error};
+use path::Paths;
 
 /// The components of a context, as data: a path, and a partition and a bind
 /// when the data has them.
@@ -195,15 +198,15 @@ impl Components {
     pub(super) fn check_in(&self, record: &Self) -> Result<(), FieldError> {
         let partition = self.partition.as_ref().map(MaybeLabelled::is_given);
         let bind = self.bind.as_ref().map(MaybeLabelled::is_given);
-        if !partition.is_none_or(field_rules::has_a_partition)
-            || !bind.is_none_or(field_rules::has_a_bind)
+        if !partition.is_none_or(field_declaration::has_a_partition)
+            || !bind.is_none_or(field_declaration::has_a_bind)
         {
             return Err(FieldError::Given);
         }
-        if !field_rules::takes_a_path(self.path.is_a_label(), record.path.is_a_label()) {
+        if !field_declaration::takes_a_path(self.path.is_a_label(), record.path.is_a_label()) {
             return Err(FieldError::Path);
         }
-        let states = field_rules::States {
+        let states = field_declaration::States {
             partition: partition.is_some(),
             bind: bind.is_some(),
         };

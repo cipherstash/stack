@@ -6,11 +6,11 @@ use recipher_aead::{Node, OwnedFrame, Plaintext};
 use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
-use super::given::with_no_component;
-use super::plaintext::DynamicPlaintext;
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold;
+use crate::dynamic::declaration::context::given::with_no_component;
+use crate::dynamic::declaration::stated_plaintext::DynamicPlaintext;
 use crate::dynamic::serde::StrictMap;
 use crate::encrypt::operations::{stated_plaintext_of, PassthroughSink};
 use crate::encrypt::{outputs, passthrough, EncryptFold, StatedPlaintext, WalkError};
@@ -26,7 +26,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 /// | `{ "passthrough": { "plaintext": { "kind": "uint64", "nullable": true } } }` | `passthrough().of::<Option<u64>>()` |
 ///
 /// The plaintext has the form that a
-/// [`DynamicCiphertext`](super::DynamicCiphertext) has: a kind by its name,
+/// [`DynamicCiphertext`](crate::dynamic::DynamicCiphertext) has: a kind by its name,
 /// with `"nullable": true` when it can be null.
 ///
 /// The value is **not encrypted and not authenticated**, with a plaintext
@@ -51,7 +51,7 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// # Make one
 ///
-/// Read a [`DynamicDeclaration`](super::DynamicDeclaration) from data, or
+/// Read a [`DynamicDeclaration`](crate::dynamic::DynamicDeclaration) from data, or
 /// make one from a static declaration:
 ///
 /// ```
@@ -80,7 +80,7 @@ pub struct DynamicPassthrough {
     deny_unknown_fields,
     expecting = "the text `\"passthrough\"` alone, or a map with the key `plaintext`"
 )]
-pub(super) struct PassthroughData {
+pub(in crate::dynamic::declaration) struct PassthroughData {
     plaintext: DynamicPlaintext,
 }
 
@@ -102,7 +102,7 @@ impl DynamicPassthrough {
 
     /// The map of this passthrough. `None` when it states no plaintext: it
     /// is then written as the text `"passthrough"`.
-    pub(super) fn data(&self) -> Option<PassthroughData> {
+    pub(in crate::dynamic::declaration) fn data(&self) -> Option<PassthroughData> {
         self.plaintext
             .map(|plaintext| PassthroughData { plaintext })
     }
@@ -113,7 +113,9 @@ impl DynamicPassthrough {
     /// # Errors
     ///
     /// `no_plaintext` when this data states no plaintext.
-    pub(super) fn has_a_typed_output_in_a_record(&self) -> Result<(), refusal::Error> {
+    pub(in crate::dynamic::declaration) fn has_a_typed_output_in_a_record(
+        &self,
+    ) -> Result<(), refusal::Error> {
         self.plaintext
             .map(drop)
             .ok_or_else(|| refusal::Error::bad_plan(Reason::NoPlaintext))
@@ -121,7 +123,9 @@ impl DynamicPassthrough {
 
     /// The sink of the static passthrough: of any value, or of the stated
     /// plaintext. Each returns the frame of the value.
-    pub(super) fn sink(&self) -> Either<OwnedFrameSink<WalkError>, PassthroughSink<OwnedFrame>> {
+    pub(in crate::dynamic::declaration) fn sink(
+        &self,
+    ) -> Either<OwnedFrameSink<WalkError>, PassthroughSink<OwnedFrame>> {
         match self.plaintext {
             None => Either::Left(EncryptFold::sink(&passthrough())),
             Some(plaintext) => Either::Right(PassthroughSink::new(plaintext.stated())),
@@ -129,7 +133,7 @@ impl DynamicPassthrough {
     }
 
     /// Keeps the frame that the sink returned, as a static passthrough does.
-    pub(super) fn fold_encrypt<'a, K>(
+    pub(in crate::dynamic::declaration) fn fold_encrypt<'a, K>(
         self,
         (Either::Left(staged) | Either::Right(staged)): Either<OwnedFrame, OwnedFrame>,
         cipher: &'a KeysetCipher<'_, K>,
@@ -148,7 +152,7 @@ impl DynamicPassthrough {
     /// states a plaintext, the value must be one that the sink of it takes.
     /// For a static declaration, the type that the caller decrypts into
     /// makes that check.
-    pub(super) fn fold_decrypt<'a, K>(
+    pub(in crate::dynamic::declaration) fn fold_decrypt<'a, K>(
         self,
         encrypted: StackCipherText,
         cipher: CipherRef<'a, K>,

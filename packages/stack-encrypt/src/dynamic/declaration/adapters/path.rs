@@ -20,7 +20,7 @@ use crate::error::refusal;
 /// value, and one call of `path` takes it.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
 #[serde(try_from = "Vec<String>", into = "Vec<String>")]
-pub(super) struct Paths(#[non_sensitive] Vec<String>);
+pub(in crate::dynamic::declaration) struct Paths(#[non_sensitive] Vec<String>);
 
 impl TryFrom<Vec<String>> for Paths {
     type Error = PathError;
@@ -49,7 +49,7 @@ impl TryFrom<Vec<String>> for Paths {
 /// - When the data is read, serde refuses a list that breaks them, and
 ///   gives this message.
 /// - When a static declaration is written as a dynamic declaration,
-///   [`NotDynamic::Path`](super::NotDynamic::Path) has this error.
+///   [`NotDynamic::Path`](crate::dynamic::NotDynamic::Path) has this error.
 ///
 /// The message names the rule and the place of the segment, never its
 /// text.
@@ -329,9 +329,10 @@ mod tests {
         }
 
         fn list(key: &str) -> Vec<String> {
-            let fixture: serde_json::Value =
-                serde_json::from_str(include_str!("../../../tests/fixtures/path_segments.json"))
-                    .expect("the fixture should be JSON");
+            let fixture: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../../tests/fixtures/path_segments.json"
+            ))
+            .expect("the fixture should be JSON");
             let list: Vec<String> = fixture[key]
                 .as_array()
                 .unwrap_or_else(|| panic!("the fixture should have the list {key:?}"))
