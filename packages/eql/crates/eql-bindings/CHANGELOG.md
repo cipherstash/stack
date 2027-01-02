@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     that is in `l` twice. Any other JSON value is read, and the type of
     the label checks it when the label is read.
   - The older target writes no `l`. The query types, the types of EQL v3,
-    and the JSON tree types have no `l`.
+    and the JSON tree types other than the stored document have no `l`.
   - No SQL domain reads `l`, so the SQL does not change.
 
 - **Breaking: `Identifier::for_column` refuses a name longer than 63
@@ -106,6 +106,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   null of another type was refused before.
 
 ### Added
+
+- **A declaration builds the stored document of a JSON column, and opens
+  it** (`stack-encrypt` feature). The typed output of
+  `json_tree().of::<T>()` is `EncryptedTerms<HList![JsonDocument], LABELS>`.
+  - `output.transcode::<JsonTreeDocument>()` builds the document. `i` is
+    the labelled path: the table, then the column. `h`, `sv`, and `q` are
+    the stored tree. Under a fixed seed, they are the keys that the older
+    target writes, apart from the ciphertext of each entry.
+  - `keyset.encrypt_with(declaration, value)` builds it in one call.
+  - `JsonTreeDocument` has the optional key `l`, last, of the type
+    `v4::Labels`. It has each label of the declaration other than its
+    path, such as the tenant of a labelled partition. A document with no
+    label leaves `l` out, so its JSON does not change. Code that builds a
+    `JsonTreeDocument` field by field needs `l: Labels::default()`.
+  - `stored.into_output()` gives the output back, for `decrypt_typed` or
+    `decrypt_with`. Before it asks for a key, the declaration compares
+    `i` with its labelled path. So a document of another column is
+    refused with `Error::ContextMismatch`, before any key request.
+  - The declaration opens a document that the older target stored, and
+    the older target opens a document that the declaration stored.
+  - The refusals are variants of `encryption::OutputError`, as for the
+    scalar types. A path is refused with `NoPath`, `PathLength`, or
+    `Column`. An output is refused with `TermMissing`, `TermNotStored`,
+    or `NotOneValue`. `into_output` refuses `StoredPath`, `Label`, and
+    `TermNotRead`.
+  - The SQL check of `public.eql_v4_json_search` accepts the key `l`. No
+    SQL function reads it. `->` and the walks graft `i`, `v`, and `h` onto
+    an entry, and not `l`.
 
 - **An EQL v4 query type of one term, or a range query type, is built
   from the typed output of a query** (#2196, `stack-encrypt` feature).

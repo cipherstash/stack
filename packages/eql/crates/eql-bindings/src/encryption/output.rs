@@ -20,6 +20,10 @@
 //! | `bf` | [`BloomFilter`] | the match terms under [`EqlMatch`] | each position of the filter as a `smallint`, for text only |
 //! | `l` | [`Labels`] | every label | the JSON of each label under its key, such as `"tenant_id":42` |
 //!
+//! The stored document of a `json_tree()`, `JsonTreeDocument`, is built from
+//! its typed output by a visitor written by hand. It uses the encodings of
+//! `v`, `i`, and `l` here, and [`OutputError`] for its refusals.
+//!
 //! The engine implements [`EncryptedFrom`] for the order terms. This module
 //! implements it for the rest. The encodings of `c` and `hm` are the ones
 //! that the older target writes, and so is the encoding of `bf`.
@@ -53,7 +57,7 @@ use crate::{Identifier, SchemaVersion};
 /// scalar type, such as `TextEqVisitor`, and of its `into_output`.
 ///
 /// The visitor of a query type, such as `TextEqQueryVisitor`, returns a
-/// [`TranscodeError`](stack_encrypt::output::stored::TranscodeError). When
+/// [`TranscodeError`]. When
 /// a field of the query type refuses its component, the `TranscodeError`
 /// has this error as its source.
 ///

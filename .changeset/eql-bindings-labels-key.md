@@ -9,6 +9,6 @@
 - Each of the 50 stored types of EQL v4 has the field `l`, last. Code that builds one of these types field by field needs `l: Labels::default()`.
 - A value with no label but its path leaves `l` out, so its JSON does not change. An empty object reads as no labels. JSON with a `null` label in `l` is refused. So is JSON with a key that is in `l` twice.
 - `l` is optional in the JSON Schema of each stored type, and in its ts-rs type: `l?: Labels`.
-- The older target writes no `l`. The query types, the types of EQL v3, and the JSON tree types have no `l`.
+- The older target writes no `l`. The query types, the types of EQL v3, and the JSON tree types other than the stored document have no `l`.
 
 The SQL bundle and the TypeScript types of this package do not change.

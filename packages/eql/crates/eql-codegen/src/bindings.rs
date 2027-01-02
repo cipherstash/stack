@@ -289,7 +289,10 @@ fn labels_field(eql: EqlVersion, attrs: &TokenStream) -> TokenStream {
 /// of a declaration, through the attributes of the typed half of the
 /// derives: text, boolean, and every number, date, and timestamp family.
 ///
-/// `json` is not in the list, because it is not a scalar family.
+/// `json` is not in the list, because it is not a scalar family. A visitor
+/// written by hand in `eql-bindings` builds `JsonTreeDocument`, the stored
+/// document of the JSON tree family. It reads the typed output of a
+/// `json_tree()`.
 pub const TYPED_OUTPUT_FAMILIES: &[&str] = &[
     "text",
     "boolean",

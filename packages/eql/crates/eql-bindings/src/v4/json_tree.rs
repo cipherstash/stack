@@ -21,6 +21,15 @@
 //! no record is queried through a data plan that names the type
 //! (`JsonSearch`) under the same column, and its operand converts into the
 //! operand types here (see [`crate::encryption`]).
+//!
+//! A declaration of Stack Encrypt builds a [`JsonTreeDocument`] too. The
+//! typed output of `json_tree().of::<T>()` has one term, the stored tree.
+//! `output.transcode::<JsonTreeDocument>()` writes its labelled path in
+//! `i`, and each other label in `l`. `into_output` gives the output back,
+//! for the declaration to decrypt.
+//!
+//! A visitor written by hand does this. The derive writes one key for each
+//! term. The tree has three keys: `h`, `sv`, and `q`.
 
 use schemars::{schema_for, JsonSchema, Schema};
 use serde::{Deserialize, Serialize};
@@ -39,8 +48,10 @@ use ts_rs::TS;
 use zeroize::Zeroize;
 
 use crate::encoding::{Base64Text, Base85Text};
-use crate::v4::{DomainType, SchemaVersion};
+use crate::v4::{DomainType, Labels, SchemaVersion};
 use crate::Identifier;
+
+mod typed_output;
 
 /// A path selector `s` (and the value selector `vs` of a projection pair):
 /// sixteen bytes in [`Base64Text`]. Column-wide: the same path has the
@@ -81,7 +92,7 @@ pub struct JsonTreeOrderingTerm(pub Base64Text);
 pub struct JsonTreeKeyHeader(pub Base64Text);
 
 /// `public.eql_v4_json_search`: a JSON tree document, `{v, i, h, sv:
-/// [entry], q: group}`. Strict. `h` is the document's key header, stored
+/// [entry], q: group, l?}`. Strict. `h` is the document's key header, stored
 /// once (every entry is sealed under the document's one data key); `sv`
 /// holds one entry per node, the root first and the rest in a random order
 /// drawn when the document was sealed; `q` is
@@ -90,6 +101,41 @@ pub struct JsonTreeKeyHeader(pub Base64Text);
 /// and which is the only place the value selectors live: the server's
 /// `eql_v4.json_tree_query` reads it, and the engine takes it as the
 /// projection when it reads a document back.
+///
+/// `l` is the [`Labels`] of the declaration, such as the tenant of a
+/// labelled partition. A document with no label leaves `l` out, so its
+/// JSON does not change. The SQL check accepts `l` and reads nothing in
+/// it.
+///
+/// A declaration builds the document from its typed output, with
+/// `output.transcode::<JsonTreeDocument>()` or
+/// `keyset.encrypt_with(declaration, value)`. The output of
+/// `json_tree().of::<T>()` is
+/// `EncryptedTerms<HList![JsonDocument], LABELS>`. `into_output` gives
+/// it back, for the declaration to decrypt.
+///
+/// The visitor refuses an output with [`OutputError`](crate::encryption::OutputError):
+///
+/// - `NoPath`: the declaration labels no segment of its path;
+/// - `PathLength`: the labelled path is not two segments: the table, then
+///   the column;
+/// - `Column`: [`Identifier::for_column`] refuses the table or the column;
+/// - `TermMissing` of `sv`: the output has no document;
+/// - `TermNotStored`: the output has a second term, or a term that is not
+///   a document;
+/// - `NotOneValue`: the output is a sequence or a record, or has a sealed
+///   value.
+///
+/// `into_output` requests no key. It refuses:
+///
+/// - `StoredPath`: the table or the column of `i` is not a path segment;
+/// - `Label`: `l` lacks a label of the declaration, or has one of another
+///   type;
+/// - `TermNotRead`: `h`, `sv`, and `q` are not a stored tree.
+///
+/// The declaration then compares the path of `i` with its labelled path.
+/// It refuses another column with `Error::ContextMismatch`, before any key
+/// request.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JsonTreeDocument {
@@ -98,6 +144,9 @@ pub struct JsonTreeDocument {
     pub h: JsonTreeKeyHeader,
     pub sv: Vec<JsonTreeEntry>,
     pub q: JsonTreeQueryGroup,
+    #[serde(default, skip_serializing_if = "Labels::is_empty")]
+    #[ts(as = "Option<_>", optional)]
+    pub l: Labels,
 }
 
 /// `public.eql_v4_json_entry`: one node. `s` is the path selector,
@@ -477,15 +526,36 @@ fn transcode<T: Serialize, U: serde::de::DeserializeOwned>(value: &T) -> Result<
 
 impl JsonTreeDocument {
     /// The envelope around an engine document: `v = 4`, the column, and
-    /// the document's header and entries.
+    /// the document's header and entries, with no label.
     fn envelope(i: Identifier, document: &JsonDocument) -> Result<Self, Error> {
-        let mut value = serde_json::to_value(document).map_err(codec)?;
-        let object = value
-            .as_object_mut()
-            .ok_or_else(|| Error::Other("a JSON document serializes to an object".into()))?;
-        let _ = object.insert("v".into(), serde_json::json!(4));
-        let _ = object.insert("i".into(), serde_json::to_value(i).map_err(codec)?);
-        serde_json::from_value(value).map_err(codec)
+        Self::from_document(i, document, Labels::default()).map_err(codec)
+    }
+
+    /// The stored document of the column `i`, with the labels `l`: the
+    /// header, the entries, and the projection of `document`, in their
+    /// one wire form.
+    fn from_document(
+        i: Identifier,
+        document: &JsonDocument,
+        l: Labels,
+    ) -> Result<Self, serde_json::Error> {
+        /// The wire form of an engine document.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Parts {
+            h: JsonTreeKeyHeader,
+            sv: Vec<JsonTreeEntry>,
+            q: JsonTreeQueryGroup,
+        }
+        let Parts { h, sv, q } = serde_json::from_value(serde_json::to_value(document)?)?;
+        Ok(Self {
+            v: SchemaVersion::default(),
+            i,
+            h,
+            sv,
+            q,
+            l,
+        })
     }
 
     /// The engine's document: the header, entries and projection without
