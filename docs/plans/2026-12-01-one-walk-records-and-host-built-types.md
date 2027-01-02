@@ -362,25 +362,15 @@ Decisions by Dan Draper:
   - So no public call is refused with `label_kind` after the walk. The
     other refusal after the walk is a context that is too long for a key
     descriptor.
-- **A record refuses a stored record whose copies of one label differ.**
-  Decided on 17 December 2026.
-  - When a partition or a bind that is a label is on the record, each
-    ciphertext field stores a copy of the label. A passthrough field has
-    no context, so it stores no copy. To decrypt, the record compares the
-    copies before any key is requested. Two values are refused with
-    `Error::ContextMismatch`. A labelled partition or bind that one field
-    declares is not compared, because only that field stores it.
-  - A record with one ciphertext field has one copy, so it has nothing to
-    compare. A field moved into it opens, unless the caller calls
-    `expect(..)` or the label has its value in the declaration. A field
-    that the stored record lacks has no copy. A record opens the fields
-    that are there.
-  - A changed label alone already fails with `Error::Aead`, because the
-    AAD differs. The check finds a whole field moved from the record of
-    another tenant, when the caller gives no value and calls no
-    `expect(..)`. The record must have another copy of the label for
-    that: in another ciphertext field, or in another element of a
-    sequence field.
+- **The output states a label once, and a visitor chooses how its stored
+  type keeps the label.** Decided on 25 and 26 December 2026, and 2 January
+  2027.
+  - The output has the label at the place where the declaration states it.
+  - Stack Encrypt has no rule for how a stored type keeps a label. "A label"
+    in the design says what a visitor is given, and what it can choose.
+  - The derive of a stored record does not compare the copies of a label.
+    The fields of one record can have different labels, and that can be
+    valid. Decided on 2 January 2027. "A label" says what decrypt does.
 - **`path`, `partition`, `bind`, `index`, and `query` are methods of
   `Declaration`. `field` and `passthrough(name)` are methods of
   `RecordDeclaration`.** `RecordDeclaration` is an intentional design: only
@@ -793,25 +783,34 @@ crate builds itself.
 - The visitor that builds a typed value decides if that value keeps the
   label.
 - A label is not a secret.
-- A record with a partition or a bind that is a label refuses a stored
-  record whose copies of the label differ. Each ciphertext field stores a
-  copy of a label of the record. A passthrough field stores none. To
-  decrypt, the record compares the copies before any key is requested,
-  and refuses two values with `Error::ContextMismatch`. A label of a
-  field's own is not compared. A record with one ciphertext field has
-  nothing to compare. A field moved into it opens, unless the caller
-  calls `expect(..)` or the label has its value in the declaration.
-- A changed label alone already fails with `Error::Aead`, because the
-  AAD differs. The check finds a whole field moved from the record of
-  another tenant, when the caller gives no value and calls no
-  `expect(..)`. The record must have another copy of the label for that:
-  in another ciphertext field, or in another element of a sequence field.
-- The check reads each copy that a ciphertext of the record reads: one
-  in each ciphertext field, and one in each element of a field that is a
-  `sequence()`. The copies are compared as values, not as bytes. A copy
-  whose bytes are not a value is left out, and the field that reads it
-  refuses it. A batch, `sequence().each(record()..)`, checks each row
-  alone.
+- The context of a ciphertext includes its labels. So a ciphertext does not
+  open under a label that was changed.
+
+The output of a declaration states a label once, at the place where the
+declaration states it. A visitor is given every label, and the full path of
+each value.
+
+A visitor chooses how its stored type keeps a label. The type can keep the
+label once, or keep a copy with each field. Stack Encrypt has no rule for
+this.
+
+The EQL types are expected to keep a copy of the label of a record in each
+field. That is a choice of EQL.
+
+The derive of a stored record does not compare the copies of a label. The
+fields of one record can have different labels, and that can be valid.
+
+At decryption, the labels of the record are the labels of its first encrypted
+field. A later field that was sealed under other labels does not open. The
+error is `Error::Aead`, after the key request. That error does not say which
+field it was.
+
+Two checks come first. Each one refuses with `Error::ContextMismatch`, before
+any key is requested:
+
+- The label that the caller gives in `.expect(..)` is compared with the
+  stored label.
+- The stored path is compared with the path of the declaration.
 
 An EQL identifier is a label of a path. The identifier is in the context of
 the query terms. It is also in the output. [The design](#the-design) says
@@ -921,9 +920,8 @@ let user = record()
 ```
 
 A partition or a bind on a record is a short form. It is the partition or
-the bind of every field. So each ciphertext field stores its own copy of
-a label of the record. A passthrough field has no context, so it stores
-no copy. See "A label" above for the check of those copies.
+the bind of every field. When it is a label, the output of the record states
+it once. See "A label" above.
 
 One more trait is beside `PathDeclaration`, `PartitionDeclaration`, and
 `BindDeclaration`:
