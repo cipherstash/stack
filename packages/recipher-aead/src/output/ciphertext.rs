@@ -5,6 +5,8 @@
 //! - [`CiphertextOfKind`] is a sealed leaf with the kind of its plaintext as
 //!   a value.
 //! - [`SealedLeaf`] is what the leaf says without its key.
+//! - [`NoCiphertext`] is the marker of an output with no ciphertext of its
+//!   own.
 
 use core::marker::PhantomData;
 
@@ -12,6 +14,95 @@ use vitaminc_protected::OpaqueDebug;
 
 use super::IntoLeaf;
 use crate::plaintext::{AsValueKind, ValueKind};
+
+/// The marker of an output that has no ciphertext of its own: an index
+/// that stores the value in its term, or a query.
+///
+/// A JSON document that an index stores as a tree is an example. Each node
+/// of the tree is sealed, inside the one term of the output. So the
+/// [`Encrypted`](super::Encrypted) value of that document has
+/// `NoCiphertext` as its ciphertext, and the tree as its term.
+///
+/// A visitor of any leaf type reads an `Encrypted` of `NoCiphertext`. The
+/// reader does not call [`OutputVisitor::ciphertext`](super::OutputVisitor::ciphertext)
+/// for it. So one visitor reads a record with a sealed email and a JSON
+/// document. `NoCiphertext` does not implement [`IntoLeaf`], so it is
+/// never read as the leaf of a value.
+///
+/// `NoCiphertext` is also the leaf type of the visitor of a query, an
+/// [`EncryptedQuery`](super::EncryptedQuery). No reader gives a visitor a
+/// value of it.
+///
+/// ```
+/// use recipher_aead::output::{
+///     list, Encrypted, HList, IntoLeaf, Label, NoCiphertext, OutputVisitor, OutputsReader, Path,
+///     PathSegment, Reader, Term, UnsupportedShape, Visitor,
+/// };
+///
+/// /// The sealed bytes of one value. It is its own leaf.
+/// struct Sealed(&'static str);
+///
+/// impl IntoLeaf for Sealed {
+///     type Leaf = Sealed;
+///
+///     fn into_leaf(self) -> Sealed {
+///         self
+///     }
+/// }
+///
+/// /// A term with sealed parts: each node of a document, sealed.
+/// struct DocumentTree(Vec<&'static str>);
+///
+/// impl Term for DocumentTree {}
+///
+/// /// Writes what the visitor is given as one line.
+/// struct Line;
+///
+/// impl Visitor<Sealed> for Line {
+///     type Value = String;
+///     type Error = UnsupportedShape;
+///
+///     fn encrypted<READER: OutputsReader<Sealed>>(self, reader: READER) -> Result<String, UnsupportedShape> {
+///         Ok(reader.read_outputs(Parts(String::new()))?.0)
+///     }
+/// }
+///
+/// struct Parts(String);
+///
+/// impl OutputVisitor<Sealed> for Parts {
+///     type Error = UnsupportedShape;
+///
+///     fn ciphertext(mut self, ciphertext: Sealed) -> Result<Self, UnsupportedShape> {
+///         self.0.push_str(&format!("c={} ", ciphertext.0));
+///         Ok(self)
+///     }
+///     fn path(mut self, path: Path) -> Result<Self, UnsupportedShape> {
+///         let segments: Vec<&str> = path.segments().iter().map(PathSegment::as_str).collect();
+///         self.0.push_str(&segments.join("."));
+///         Ok(self)
+///     }
+///     fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, UnsupportedShape> {
+///         Ok(self)
+///     }
+///     fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, UnsupportedShape> {
+///         let tree = term.downcast::<DocumentTree>().map_err(|_| UnsupportedShape)?;
+///         self.0.push_str(&format!(" nodes={}", tree.0.len()));
+///         Ok(self)
+///     }
+/// }
+///
+/// const PROFILE: PathSegment = PathSegment::from_static("profile");
+///
+/// let profile: Encrypted<NoCiphertext, HList![DocumentTree], HList![]> = Encrypted::from_parts(
+///     NoCiphertext,
+///     Path::from_segments(vec![PROFILE]),
+///     list![DocumentTree(vec!["root", "name"])],
+///     list![],
+/// );
+/// assert_eq!(profile.read(Line), Ok("profile nodes=2".to_owned()), "the visitor should not be given a ciphertext");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoCiphertext;
 
 /// The length of the plain null leaf: its tag, [`NULL`](crate::leaf::tags::NULL),
 /// alone.

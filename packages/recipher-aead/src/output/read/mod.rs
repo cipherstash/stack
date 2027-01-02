@@ -202,7 +202,9 @@ pub trait OutputsReader<LEAF> {
     ///
     /// The visitor is given, in this order:
     ///
-    /// 1. the leaf of the ciphertext ([`IntoLeaf`](crate::output::IntoLeaf));
+    /// 1. the leaf of the ciphertext ([`IntoLeaf`](crate::output::IntoLeaf)).
+    ///    A value with no ciphertext
+    ///    ([`NoCiphertext`](crate::output::NoCiphertext)) gives none;
     /// 2. the full labelled path, when it has a segment;
     /// 3. each label of each enclosing
     ///    [`UnderContext`](crate::output::UnderContext), outermost first,

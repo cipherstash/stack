@@ -18,6 +18,10 @@
 //! - [`Passthrough`] is a value in the clear, as its own type, such as the
 //!   `id` of a record. It is not encrypted.
 //!
+//! An encrypted value can have no ciphertext of its own. Its ciphertext is
+//! then [`NoCiphertext`]. An index that stores the whole value in its term
+//! gives such a value, as a JSON document stored as a tree does.
+//!
 //! A query has an output of its own: [`EncryptedQuery`], a path and a list
 //! of terms. It has no ciphertext and no label. Its leaf is
 //! [`NoCiphertext`].
@@ -35,8 +39,8 @@
 //! visitor reads every field of a record, whatever the type of each
 //! plaintext. [`IntoLeaf`] says how a ciphertext gives its leaf.
 //!
-//! A *term* is a value that an index derives from a plaintext, so that a
-//! query can find the row. A *label* is a part of the encryption context that is
+//! A *term* is what an index gives for a plaintext, so that a query can
+//! find the row. A term can have sealed parts. A *label* is a part of the encryption context that is
 //! stored in the clear, such as a tenant. The *path* is the labelled
 //! segments that the declaration states, such as `users` and `email`. Each
 //! kind of term and each kind of label is its own type: a [`Term`] or a
@@ -92,9 +96,10 @@
 //! decryption. A label that a visitor stored is read back with
 //! [`DeserializeLabel`].
 //!
-//! Only the ciphertext is authenticated. The terms, the labels, the path,
-//! and the keys of a record are stored in the clear, and nothing here
-//! authenticates them.
+//! The labels, the path, and the keys of a record are stored in the clear,
+//! and nothing here authenticates them. The ciphertext is authenticated. A
+//! term is not authenticated here. A term can have sealed parts of its
+//! own, and the engine that made the term authenticates those parts.
 //!
 //! # Example
 //!
@@ -217,12 +222,12 @@
 //! them are private:
 //!
 //! - `shape`: `Encrypted`, `IntoLeaf`, `UnderContext`, `Map`, and `Entry`;
-//! - `ciphertext`: `Ciphertext`, `CiphertextOfKind`, and `SealedLeaf`;
+//! - `ciphertext`: `Ciphertext`, `CiphertextOfKind`, `NoCiphertext`, and
+//!   `SealedLeaf`;
 //! - `path`: `Path`, `PathSegment`, `SegmentError`, and `PathError`;
 //! - `term`: `Term`, `TermList`, and `MaybeTerm`;
 //! - `label`: `Label`, `LabelList`, `AnyLabel`, and `DeserializeLabel`;
-//! - `query`: `EncryptedQuery` and `NoCiphertext`, with the reader of a
-//!   `EncryptedQuery`;
+//! - `query`: `EncryptedQuery`, with the reader of an `EncryptedQuery`;
 //! - `tree`: `Tree`;
 //! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, `Transcode`,
 //!   `IntoOutput`, and `UnsupportedShape`;
@@ -246,11 +251,11 @@ mod visitor;
 #[cfg(test)]
 mod tests;
 
-pub use ciphertext::{Ciphertext, CiphertextOfKind, SealedLeaf};
+pub use ciphertext::{Ciphertext, CiphertextOfKind, NoCiphertext, SealedLeaf};
 pub use hlist::{Concat, Get, HCons, HNil, Push};
 pub use label::{AnyLabel, DeserializeLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
-pub use query::{EncryptedQuery, NoCiphertext};
+pub use query::EncryptedQuery;
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
 pub use shape::{Encrypted, Entry, IntoLeaf, Map, Passthrough, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};

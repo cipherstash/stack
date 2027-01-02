@@ -485,6 +485,151 @@ mod given_a_label_or_a_term_by_its_type {
     }
 }
 
+mod given_a_value_with_no_ciphertext {
+    use super::*;
+
+    /// A document stored as the one term of its value, with a label of its
+    /// own. The value has no ciphertext.
+    type Profile = Encrypted<NoCiphertext, HList![EqualityTerm], HList![UniqueId]>;
+
+    fn profile() -> Profile {
+        Encrypted::from_parts(
+            NoCiphertext,
+            segments(&["profile"]),
+            list![EqualityTerm(vec![9])],
+            list![UniqueId(7)],
+        )
+    }
+
+    /// A row of the `users` table for one tenant: a sealed email, and a
+    /// profile with no ciphertext.
+    type Row = UnderContext<HList![TenantId], Map<HList![Entry<Email>, Entry<Profile>]>>;
+
+    /// The row of Ada, for the tenant 42.
+    fn row() -> Row {
+        UnderContext::new(
+            segments(&["users"]),
+            list![TenantId(42)],
+            Map::new(list![
+                Entry::new("email", email()),
+                Entry::new("profile", profile())
+            ]),
+        )
+    }
+
+    #[test]
+    fn the_visitor_is_given_the_path_each_label_and_each_term_and_no_ciphertext() {
+        assert_eq!(
+            profile().read(Log::default()),
+            Ok(calls(&["path profile", "label unique_id=7", "term eq=[9]"])),
+            "a value with no ciphertext should give its other parts, and no ciphertext",
+        );
+    }
+
+    #[test]
+    fn a_value_with_no_path_segment_gives_only_its_labels_and_terms() {
+        let stored: Encrypted<NoCiphertext, HList![EqualityTerm]> = Encrypted::from_parts(
+            NoCiphertext,
+            Path::empty(),
+            list![EqualityTerm(vec![9])],
+            HNil,
+        );
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&["term eq=[9]"])),
+            "a value with no segment and no ciphertext should give only its term",
+        );
+    }
+
+    #[test]
+    fn one_visitor_reads_a_record_with_a_sealed_value_and_a_value_with_no_ciphertext() {
+        assert_eq!(
+            row().read(Log::default()),
+            Ok(calls(&[
+                "map",
+                "entry email",
+                "ciphertext ada",
+                "path users.email.address",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "label region=\"eu\"",
+                "term eq=[1]",
+                "term match=[2, 3]",
+                "entry profile",
+                "path users.profile",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "term eq=[9]",
+                "end map",
+            ])),
+            "each field should have the full path and the labels of the record, and only the sealed field a ciphertext",
+        );
+    }
+
+    #[test]
+    fn each_element_of_a_sequence_has_the_context_of_the_sequence() {
+        let stored = UnderContext::new(segments(&["users"]), list![TenantId(42)], vec![profile()]);
+        assert_eq!(
+            stored.read(Log::default()),
+            Ok(calls(&[
+                "sequence",
+                "path users.profile",
+                "label tenant_id=42",
+                "label unique_id=7",
+                "term eq=[9]",
+                "end sequence",
+            ])),
+            "an element with no ciphertext should be given the context of the sequence",
+        );
+    }
+
+    #[test]
+    fn a_visitor_of_a_query_reads_it_too() {
+        struct Terms(Vec<String>);
+
+        impl Visitor<NoCiphertext> for Terms {
+            type Value = Vec<String>;
+            type Error = Refused;
+
+            fn encrypted<READER: OutputsReader<NoCiphertext>>(
+                self,
+                outputs: READER,
+            ) -> Result<Vec<String>, Refused> {
+                Ok(outputs.read_outputs(self)?.0)
+            }
+        }
+
+        impl OutputVisitor<NoCiphertext> for Terms {
+            type Error = Refused;
+
+            fn ciphertext(mut self, _: NoCiphertext) -> Result<Self, Refused> {
+                self.0.push("ciphertext".to_owned());
+                Ok(self)
+            }
+
+            fn path(self, _: Path) -> Result<Self, Refused> {
+                Ok(self)
+            }
+
+            fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, Refused> {
+                Ok(self)
+            }
+
+            fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
+                let (name, bytes) = named(term);
+                self.0.push(format!("term {name}={bytes:?}"));
+                Ok(self)
+            }
+        }
+
+        assert_eq!(
+            profile().read(Terms(Vec::new())),
+            Ok(calls(&["term eq=[9]"])),
+            "a visitor of the leaf `NoCiphertext` should read the value, and not be given a ciphertext",
+        );
+    }
+}
+
 mod given_two_levels_of_context {
     use super::*;
 
@@ -1968,8 +2113,9 @@ mod given_the_output_of_a_query {
     impl OutputVisitor<NoCiphertext> for QueryParts {
         type Error = Refused;
 
-        fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, Refused> {
-            match leaf {}
+        fn ciphertext(self, _: NoCiphertext) -> Result<Self, Refused> {
+            // A query has no ciphertext, so no reader calls this method.
+            Ok(self)
         }
 
         fn path(mut self, path: Path) -> Result<Self, Refused> {
@@ -2034,8 +2180,9 @@ mod given_the_output_of_a_query {
     impl OutputVisitor<NoCiphertext> for EmailQueryVisitor {
         type Error = Refused;
 
-        fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, Refused> {
-            match leaf {}
+        fn ciphertext(self, _: NoCiphertext) -> Result<Self, Refused> {
+            // A query has no ciphertext, so no reader calls this method.
+            Ok(self)
         }
 
         fn path(mut self, path: Path) -> Result<Self, Refused> {

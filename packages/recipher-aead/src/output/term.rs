@@ -1,9 +1,9 @@
 //! Terms: the kinds of term, and the lists of terms that one encrypted value
 //! has.
 //!
-//! A term is a value that an index derives from a plaintext, so that a
-//! query can find the row. An equality index derives an equality term from an
-//! email, for example. The engine gives each encrypted value its list of
+//! A term is what an index gives for a plaintext, so that a query can find
+//! the row. An equality index derives an equality term from an email, for
+//! example. The engine gives each encrypted value its list of
 //! terms, and an [`OutputVisitor`] is given each term in turn.
 
 use std::any::Any;
@@ -11,12 +11,21 @@ use std::any::Any;
 use super::hlist::{HCons, HNil};
 use super::visitor::OutputVisitor;
 
-/// A kind of term: a value that an index derives from a plaintext, so that
-/// a query can find the row.
+/// A kind of term: what an index gives for a plaintext, so that a query can
+/// find the row.
 ///
 /// An equality term of an email is an example. Each kind is its own type.
 /// A new kind is one impl of this trait. This crate names no kind: the
-/// engine names them. A term is not encrypted and not authenticated.
+/// engine names them.
+///
+/// Most terms are derived values, such as a keyed hash. They are not
+/// encrypted. A term can also have sealed parts. A JSON document that an
+/// index stores as a tree is one term, with a ciphertext in each entry.
+/// The value of that document has no ciphertext of its own:
+/// [`NoCiphertext`](crate::output::NoCiphertext).
+///
+/// Nothing in this crate authenticates a term. The engine that made a term
+/// with sealed parts authenticates those parts when it opens them.
 ///
 /// An [`OutputVisitor`] is given each term as its own type. The visitor
 /// calls [`downcast`](Term::downcast) to the kind that it stores. The
