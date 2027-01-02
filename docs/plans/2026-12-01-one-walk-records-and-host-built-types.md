@@ -2623,7 +2623,6 @@ node and the label node.
 
 ## Not in this plan
 
-- A plan for a nested record. One walk makes it possible.
 - The developer API of the TypeScript SDK. A sketch exists, and it belongs
   to the TypeScript SDK plan. In the sketch:
   - a record is an object of fields;
