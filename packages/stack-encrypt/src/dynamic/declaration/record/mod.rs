@@ -601,6 +601,8 @@ impl DynamicRecord {
     /// - a [`GivenError`](crate::dynamic::GivenError) when a typed decrypt call has
     ///   no `expect` for a `given` label, or for a partition that is read from
     ///   a field;
+    /// - a [`GivenError`](crate::dynamic::GivenError) when a typed decrypt call has
+    ///   an `expect` for a label whose value is in this data;
     /// - `no_plaintext` when the call is typed and a field states no
     ///   plaintext.
     ///
@@ -612,7 +614,7 @@ impl DynamicRecord {
             Call::TypedEncryption => self.has_a_typed_output()?,
             Call::TypedDecryption => {
                 self.has_a_typed_output()?;
-                self.components.expects_each_needed_value(outer)?;
+                self.components.check_expected_values(outer)?;
             }
         }
         Ok(self.components.check_values(outer)?)

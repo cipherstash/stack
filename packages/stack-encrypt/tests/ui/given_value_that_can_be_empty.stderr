@@ -92,13 +92,13 @@ error[E0277]: this declaration has no labelled partition of the type `TenantId<s
   --> tests/ui/given_value_that_can_be_empty.rs:46:17
    |
 46 |         .expect(TenantId(String::from("acme")));
-   |          ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `expect` has no label to compare this value with
+   |          ------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `expect` has no label of this type to check
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `ExpectsPartition<TenantId<std::string::String>>` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<NonEmpty<std::string::String>>>>>`
    = note: say the label in the declaration: `.partition(label(given::<TenantId<u64>>()))`
-   = note: the value in `expect` has the type of the label in the declaration
+   = note: the type in `expect` is the type of the label in the declaration
 help: the following other types implement trait `ExpectsPartition<V>`
   --> src/decrypt/expect.rs
    |

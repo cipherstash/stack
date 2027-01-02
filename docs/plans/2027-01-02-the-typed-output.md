@@ -161,6 +161,12 @@ Each decision here is the owner's.
 - A query struct has no optional term. An operand with several optional terms is
   a flaw of EQL. A query operand of EQL v4 has one term, the term that its
   operator reads.
+- A call can accept any value of a label, with `.expect(any::<K>())`. It works
+  for a partition and for a bind.
+- A label whose value is in the declaration takes no `.expect(..)`. An
+  `.expect(..)` for it is a compile error.
+- `EncryptedTerms<TERMS, LABELS>` is the name of an `Encrypted` with no
+  ciphertext.
 
 ## The design
 
@@ -175,6 +181,10 @@ Each decision here is the owner's.
 | `passthrough().of::<T>()` | `Passthrough<T>` | The type of the value in the clear |
 | `declaration.query::<OP>()` | `EncryptedQuery<TERMS>` | Each term of the query |
 | A declaration as data | `DynamicOutput`, a `Tree` | Only that it is a tree. Its variants state the shape |
+
+`stack-encrypt` has the alias `EncryptedTerms<TERMS, LABELS = HNil>` for an
+`Encrypted` with no ciphertext. So the output of `json_tree().of::<T>()` is also
+written `EncryptedTerms<HList![JsonDocument], LABELS>`.
 
 **One value.** An `Encrypted` has four parts: the ciphertext, the labelled
 path, the terms, and the labels. `TERMS` and `LABELS` are lists of types,
@@ -389,8 +399,9 @@ as in `.expect(TenantId(42u64))`:
 
 - A label that the caller gave at encryption needs one. Without it, the call
   does not compile.
-- A label whose value is in the declaration needs none. It is compared with
-  that value.
+- A label whose value is in the declaration takes none, with a value or with
+  `any`. The label is compared with the value in the declaration. An
+  `.expect(..)` for it is a compile error.
 - A bind that a record reads from one of its passthrough fields takes none,
   because each row has its own value. If the bind is a label, the label is
   compared with that field. If not, a changed field stops the leaf from opening.
@@ -402,6 +413,17 @@ as in `.expect(TenantId(42u64))`:
   the value at encryption. So a label there needs one, for a bind too.
 - For a tenant, the caller passes its own tenant. For a unique ID, the caller
   passes the key of the row, and not the label that is beside the value.
+
+A call can accept any value of a label, with `.expect(any::<TenantId<u64>>())`.
+That form is for a query across tenants, in a program that may read the values
+of every tenant. `any` is in `stack_encrypt::decrypt`, and returns an
+`AnyValue<K>`. It works where a call takes an expected value: for a partition,
+and for a bind.
+
+`any` turns off one check: the comparison with a value of the caller. A label
+that a record reads from a field is compared with that field. A value opens only
+under the context that it was sealed with. The query is then the only tenant
+check.
 
 A label of the output is compared with the value that the declaration has, or
 with the field that the record reads. A label is also compared with the value in
@@ -425,10 +447,12 @@ term of the output. In Rust, an output with a term that the declaration has no
 index for is of another type, so the call does not compile. A tree can have such
 a term. A declaration as data drops that term too, and opens the value.
 
-No compiler checks the call for a declaration as data. So three more cases are
+No compiler checks the call for a declaration as data. So four more cases are
 refused when the code runs, before any key request:
 
 - a label that the caller gave at encryption and does not expect;
+- an `.expect(..)` for a label whose value is in the data, with a value or with
+  `any`, for an empty sequence too;
 - a tree of another shape than the declaration;
 - a value of another kind than the stated plaintext.
 

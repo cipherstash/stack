@@ -393,7 +393,13 @@ impl<'a, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>
     /// Each label that the caller gives at encryption is checked here. So
     /// a call with such a label does not compile until it has `expect` for
     /// that label. For a tenant, pass the tenant of the caller. For a
-    /// unique ID, pass the ID from the key column of the row.
+    /// unique ID, pass the ID from the key column of the row. A label whose
+    /// value is in the declaration takes no `expect`, so an `expect` for it
+    /// does not compile.
+    ///
+    /// A program that may read the values of every tenant can accept any
+    /// tenant, with [`any`](crate::decrypt::any()). That turns off this
+    /// check. Read its docs before you use it.
     pub fn expect<EXPECTATION, PLACES>(
         self,
         expected: EXPECTATION,

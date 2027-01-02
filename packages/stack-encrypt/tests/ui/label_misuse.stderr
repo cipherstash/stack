@@ -47,13 +47,13 @@ error[E0277]: this declaration has no labelled bind of the type `UniqueId<u64>`
   --> tests/ui/label_misuse.rs:29:17
    |
 29 |         .expect(UniqueId(9u64));
-   |          ------ ^^^^^^^^^^^^^^ `expect` has no label to compare this value with
+   |          ------ ^^^^^^^^^^^^^^ `expect` has no label of this type to check
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `ExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, UniqueId<u64>>`
    = note: say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`
-   = note: the value in `expect` has the type of the label in the declaration
+   = note: the type in `expect` is the type of the label in the declaration
 help: the following other types implement trait `ExpectsBind<V>`
   --> src/decrypt/expect.rs
    |
@@ -80,13 +80,13 @@ error[E0277]: this declaration has no labelled partition of the type `TenantId<u
   --> tests/ui/label_misuse.rs:39:17
    |
 39 |         .expect(TenantId(42u64));
-   |          ------ ^^^^^^^^^^^^^^^ `expect` has no label to compare this value with
+   |          ------ ^^^^^^^^^^^^^^^ `expect` has no label of this type to check
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `ExpectsPartition<TenantId<u64>>` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, TenantId<u64>>`
    = note: say the label in the declaration: `.partition(label(given::<TenantId<u64>>()))`
-   = note: the value in `expect` has the type of the label in the declaration
+   = note: the type in `expect` is the type of the label in the declaration
 help: the following other types implement trait `ExpectsPartition<V>`
   --> src/decrypt/expect.rs
    |
@@ -114,13 +114,13 @@ error[E0277]: this declaration has no labelled bind of the type `UniqueId<u64>`
   --> tests/ui/label_misuse.rs:48:17
    |
 48 |         .expect(UniqueId(9u64));
-   |          ------ ^^^^^^^^^^^^^^ `expect` has no label to compare this value with
+   |          ------ ^^^^^^^^^^^^^^ `expect` has no label of this type to check
    |          |
    |          required by a bound introduced by this call
    |
    = help: the trait `ExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>, Labelled<Given<UniqueId<u128>>>>`
    = note: say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`
-   = note: the value in `expect` has the type of the label in the declaration
+   = note: the type in `expect` is the type of the label in the declaration
 help: the following other types implement trait `ExpectsBind<V>`
   --> src/decrypt/expect.rs
    |

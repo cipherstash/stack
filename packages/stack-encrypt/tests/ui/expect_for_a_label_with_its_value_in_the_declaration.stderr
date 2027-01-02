@@ -1,0 +1,83 @@
+error[E0277]: the call takes no `expect` for the label `TenantId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:24:10
+   |
+24 |         .expect(TenantId(42u64));
+   |          ^^^^^^ remove this `expect` for the label `TenantId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `TenantId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<TenantId<u64>, _>`
+   = note: required for `HNil` to implement `Without<HCons<TenantId<u64>, HNil>, HCons<_, HNil>>`
+
+error[E0277]: the call takes no `expect` for the label `TenantId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:33:10
+   |
+33 |         .expect(any::<TenantId<u64>>());
+   |          ^^^^^^ remove this `expect` for the label `TenantId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `TenantId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<TenantId<u64>, _>`
+   = note: required for `HNil` to implement `Without<HCons<TenantId<u64>, HNil>, HCons<_, HNil>>`
+
+error[E0277]: the call takes no `expect` for the label `TenantId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:47:10
+   |
+47 |         .expect(any::<TenantId<u64>>());
+   |          ^^^^^^ remove this `expect` for the label `TenantId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `TenantId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<TenantId<u64>, _>`
+   = note: required for `HCons<UniqueId<u64>, HNil>` to implement `Without<HCons<TenantId<u64>, HNil>, HCons<stack_encrypt::decrypt::expect::place::There<_>, HNil>>`
+
+error[E0277]: the call takes no `expect` for the label `UniqueId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:59:10
+   |
+59 |         .expect(any::<UniqueId<u64>>());
+   |          ^^^^^^ remove this `expect` for the label `UniqueId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `UniqueId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<UniqueId<u64>, _>`
+   = note: required for `HNil` to implement `Without<HCons<UniqueId<u64>, HNil>, HCons<_, HNil>>`
+
+error[E0277]: the call takes no `expect` for the label `UniqueId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:76:10
+   |
+76 |         .expect(any::<UniqueId<u64>>());
+   |          ^^^^^^ remove this `expect` for the label `UniqueId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `UniqueId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<UniqueId<u64>, _>`
+   = note: required for `HNil` to implement `Without<HCons<UniqueId<u64>, HNil>, HCons<_, HNil>>`
+
+error[E0277]: the call takes no `expect` for the label `TenantId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:91:10
+   |
+91 |         .expect(TenantId(42u64));
+   |          ^^^^^^ remove this `expect` for the label `TenantId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `TenantId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<TenantId<u64>, _>`
+   = note: required for `HNil` to implement `Without<HCons<TenantId<u64>, HNil>, HCons<_, HNil>>`
+
+error[E0277]: the call takes no `expect` for the label `TenantId<u64>`
+  --> tests/ui/expect_for_a_label_with_its_value_in_the_declaration.rs:97:10
+   |
+97 |         .expect(any::<TenantId<u64>>());
+   |          ^^^^^^ remove this `expect` for the label `TenantId<u64>`
+   |
+   = help: the trait `stack_encrypt::decrypt::expect::left::LeftToExpect` is not implemented for `TenantId<u64>`
+   = note: a label whose value is in the declaration takes no `expect`: the call compares the label with that value
+   = note: each other label takes one `expect`, and not a second one
+   = note: required for `HNil` to implement `WithoutLabel<TenantId<u64>, _>`
+   = note: required for `HNil` to implement `Without<HCons<TenantId<u64>, HNil>, HCons<_, HNil>>`

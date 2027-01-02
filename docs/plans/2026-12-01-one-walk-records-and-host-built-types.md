@@ -781,8 +781,16 @@ crate builds itself.
   refused. A value that differs from the label is refused before any key is
   requested.
 - The caller can say the value that it expects of a labelled partition or
-  bind, with `.expect(..)` on the call. `expect` is optional. A path has
-  none: the declaration gives the path.
+  bind, with `.expect(..)` on the call. `expect` is optional on the call that
+  opens a `StackCipherText`. A typed call and a stored call require it for
+  each label that the caller gave at encryption. A path has none: the
+  declaration gives the path.
+- On a typed call and a stored call, a label whose value is in the declaration
+  takes no `.expect(..)`. The call compares the label with that value. An
+  `.expect(..)` for it is a compile error.
+- `.expect(any::<TenantId<u64>>())` says that the caller accepts any tenant.
+  It is for a query across tenants. It turns off only the comparison with a
+  value of the caller. It works for a bind too, as `any::<UniqueId<u64>>()`.
 - The visitor that builds a typed value decides if that value keeps the
   label.
 - A label is not a secret.
@@ -812,7 +820,7 @@ Two checks come first. Each one refuses with `Error::ContextMismatch`, before
 any key is requested:
 
 - The label that the caller gives in `.expect(..)` is compared with the
-  stored label.
+  stored label. `any` turns off this comparison.
 - The stored path is compared with the path of the declaration.
 
 An EQL identifier is a label of a path. The identifier is in the context of
@@ -1373,6 +1381,12 @@ them, and every field of a record that has a context. The reader refuses a
 At decryption, a `given` label takes no value from `.with_given(..)`. The
 encrypted value has the label. The caller can say the value that it expects,
 with `.expect(..)`. A typed decrypt call must say it for each `given` label.
+From Rust, `.expect(any::<TenantId<DynamicValue>>())` accepts any tenant.
+
+A label whose value is in the data takes no `.expect(..)` in a typed decrypt
+call. The call compares the label with the value in the data. An `.expect(..)`
+for it is refused when the call runs, before any key is requested. That check
+runs once for each call, so a call for an empty sequence is refused too.
 
 A value from a field takes no value from the caller. Encryption reads it from
 the plaintext. Decryption reads it from the typed output.
@@ -1383,8 +1397,8 @@ check runs once for each call, before any key is requested. So a call for an
 empty sequence is refused too.
 
 A record of another tenant than the expected one is refused as a label that
-differs is. A bind from a field takes no `.expect(..)`, because each record has
-its own.
+differs is. `any` accepts a record of each tenant. A bind from a field takes no
+`.expect(..)`, and no `any`, because each record has its own.
 
 A static call with the wrong values does not compile. The data is checked
 when the call runs. Two mistakes are refused before any key is requested:

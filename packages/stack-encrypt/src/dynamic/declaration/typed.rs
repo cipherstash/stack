@@ -258,19 +258,19 @@ impl DynamicCiphertext {
     }
 
     /// The plaintext of a typed output of this data, when the call has an
-    /// `expect` for each `given` label.
+    /// `expect` for each `given` label, and for no label of the data.
     ///
     /// # Errors
     ///
     /// - `no_plaintext` when this data states no plaintext;
     /// - a [`GivenError`](super::GivenError) for a `given` label with no
-    ///   `expect`.
+    ///   `expect`, or for an `expect` of a label whose value is in the data.
     pub(super) fn typed_plaintext_to_open(
         &self,
         outer: &OuterContext,
     ) -> Result<DynamicPlaintext, Error> {
         let plaintext = self.typed_plaintext()?;
-        self.components().expects_each_needed_value(outer)?;
+        self.components().check_expected_values(outer)?;
         Ok(plaintext)
     }
 

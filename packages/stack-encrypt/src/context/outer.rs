@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::context::partition::tenant_id_value;
+use crate::context::partition::{tenant_id_value, TENANT_ID};
 use crate::context::path::PATH;
 use crate::context::{frame_of, named, value_in, GivenComponents};
 use crate::encrypt::outputs::StoredLabels;
@@ -61,6 +61,9 @@ pub struct OuterContext {
     /// A label under one of these keys refuses when `expected` has no
     /// value for its key.
     labels_to_expect: Vec<&'static str>,
+    /// At decryption, the key of each kind of partition or bind for which
+    /// the caller accepts any value.
+    accepts_any: Vec<&'static str>,
     /// Whether the fold is for decryption. A label with no value in the
     /// declaration is then read from the encrypted value.
     decrypting: bool,
@@ -113,6 +116,7 @@ impl OuterContext {
             given_binds: Vec::new(),
             expected: Vec::new(),
             labels_to_expect: Vec::new(),
+            accepts_any: Vec::new(),
             decrypting: false,
             refusal: None,
             stored_record_context: None,
@@ -280,7 +284,8 @@ impl OuterContext {
     ///
     /// At decryption, the caller must expect the tenant `value`. This outer
     /// context is refused when the caller expects no tenant, or another
-    /// one. So a record of another tenant does not open.
+    /// one. So a record of another tenant does not open. A caller that
+    /// accepts any tenant is not refused.
     pub(crate) fn with_partition_from_a_field(
         mut self,
         value: ContextPiece<'static>,
@@ -314,14 +319,17 @@ impl OuterContext {
         }
     }
 
-    /// Whether the caller expects `tenant`, and no other tenant.
+    /// Whether the caller expects `tenant`, and no other tenant. A caller
+    /// that accepts any tenant expects `tenant`, unless it states another
+    /// one too.
     fn expects_only(&self, tenant: &ContextPiece<'static>) -> bool {
         let mut tenants = self
             .expected
             .iter()
             .filter(|piece| tenant_id_value(piece).is_some())
             .peekable();
-        tenants.peek().is_some() && tenants.all(|piece| piece == tenant)
+        let is_expected = tenants.peek().is_some() || self.accepts_any.contains(&TENANT_ID);
+        is_expected && tenants.all(|piece| piece == tenant)
     }
 
     /// Whether the value of a component with `label` is read from the
@@ -347,9 +355,20 @@ impl OuterContext {
         self
     }
 
+    /// This outer context with `key`: the key of a partition or a bind for
+    /// which the caller accepts any value.
+    ///
+    /// The caller then needs to state no value for it. Each other check
+    /// stays: with a value that the caller states, with the value in the
+    /// declaration, and with the field that a record reads the value from.
+    pub(crate) fn accepting_any(mut self, key: &'static str) -> Self {
+        self.accepts_any.push(key);
+        self
+    }
+
     /// This outer context with `key`: the key of a label that the caller
     /// must expect. At decryption, the label under `key` refuses when the
-    /// caller expects no value for it.
+    /// caller expects no value for it, and does not accept any value.
     pub(crate) fn with_a_label_to_expect(mut self, key: &'static str) -> Self {
         self.labels_to_expect.push(key);
         self
@@ -406,13 +425,20 @@ impl OuterContext {
     /// - `labels` lacks a label that the declaration names;
     /// - a label differs from the value in the declaration;
     /// - a label differs from what the caller expects;
-    /// - the caller expects no value for a label that it must expect;
+    /// - the caller expects no value for a label that it must expect, unless
+    ///   it accepts any value;
     /// - the label of the path differs from the path of the declaration;
     /// - on the typed route, a path is stored where the declaration labels
     ///   no path segment.
     pub(crate) fn with_labels_read(self, labels: impl LabelSource) -> Self {
         let path_refusal = self.refusal_of_the_path_label(&labels);
-        let wanted = (&self.expected[..], &self.labels_to_expect[..]);
+        let to_expect: Vec<_> = self
+            .labels_to_expect
+            .iter()
+            .copied()
+            .filter(|key| !self.accepts_any.contains(key))
+            .collect();
+        let wanted = (&self.expected[..], &to_expect[..]);
         let (binds, bind_refusal) =
             Component::each_with_its_label_read(self.binds, &labels, wanted);
         let (partitions, partition_refusal) =
@@ -603,7 +629,8 @@ impl OuterContext {
         !self.given_binds.is_empty()
     }
 
-    /// This outer context with no value that the caller expects under `key`.
+    /// This outer context with no value that the caller expects under `key`,
+    /// and with no acceptance of any value there.
     ///
     /// A record compares a partition that it reads from a field with what the
     /// caller expects ([`with_partition_from_a_field`]). A partition that is
@@ -615,15 +642,19 @@ impl OuterContext {
     pub(crate) fn without_expected(mut self, key: &str) -> Self {
         self.expected
             .retain(|expected| named::value_of(key, expected).is_none());
+        self.accepts_any.retain(|accepted| *accepted != key);
         self
     }
 
-    /// Whether the caller expects the label under `key` to have a value.
+    /// Whether the caller expects the label under `key` to have a value, or
+    /// accepts any value there.
     #[cfg(feature = "dynamic")]
     pub(crate) fn expects(&self, key: &str) -> bool {
-        self.expected
-            .iter()
-            .any(|expected| named::value_of(key, expected).is_some())
+        self.accepts_any.contains(&key)
+            || self
+                .expected
+                .iter()
+                .any(|expected| named::value_of(key, expected).is_some())
     }
 
     /// Each path, partition, and bind of the ciphertext context, in the
@@ -1222,6 +1253,131 @@ mod tests {
             assert!(
                 !outer.expects("unique_id"),
                 "the unique ID should not be expected"
+            );
+        }
+    }
+
+    mod given_a_caller_that_accepts_any_value {
+        use super::*;
+
+        /// A decryption that accepts any tenant.
+        fn any_tenant() -> OuterContext {
+            OuterContext::empty()
+                .at_decryption()
+                .accepting_any("tenant_id")
+        }
+
+        #[test]
+        fn takes_each_tenant_that_a_record_reads_from_a_field() {
+            for label in [None, Some("tenant_id")] {
+                for id in ["acme", "other"] {
+                    let outer = any_tenant().with_partition_from_a_field(tenant(id), label);
+
+                    assert!(
+                        outer.check_refusal().is_ok(),
+                        "the tenant {id} should be accepted (label: {label:?})"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn compares_a_tenant_that_the_caller_states_too() {
+            let outer = any_tenant()
+                .expecting(tenant("acme"))
+                .with_partition_from_a_field(tenant("other"), None);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "the stated tenant should be compared with the field"
+            );
+        }
+
+        #[test]
+        fn refuses_a_tenant_when_it_accepts_any_unique_id_only() {
+            let outer = OuterContext::empty()
+                .at_decryption()
+                .accepting_any("unique_id")
+                .with_partition_from_a_field(tenant("acme"), None);
+
+            assert!(
+                differs_from_its_label(&outer),
+                "the acceptance of a unique ID should not accept a tenant"
+            );
+        }
+
+        #[test]
+        fn compares_a_label_with_the_field_of_its_record() {
+            let read = |stored: &'static str| {
+                any_tenant()
+                    .with_partition_from_a_field(tenant("acme"), Some("tenant_id"))
+                    .preceded_by_partition(None, Some("tenant_id"))
+                    .with_labels_read(stored_labels([("tenant_id", text(stored))]))
+            };
+
+            assert!(
+                read("acme").check().is_ok(),
+                "a label that is the field should be accepted"
+            );
+            assert!(
+                differs_from_its_label(&read("other")),
+                "a label that differs from the field should be refused"
+            );
+        }
+
+        #[test]
+        fn compares_a_label_with_the_value_in_the_declaration() {
+            let outer = any_tenant()
+                .preceded_by_partition(Some(tenant("acme")), Some("tenant_id"))
+                .with_labels_read(stored_labels([("tenant_id", text("other"))]));
+
+            assert!(
+                differs_from_its_label(&outer),
+                "the value in the declaration should be compared with the label"
+            );
+        }
+
+        #[test]
+        fn puts_the_label_that_was_read_in_the_context() {
+            let outer = any_tenant()
+                .with_a_label_to_expect("tenant_id")
+                .preceded_by_partition(None, Some("tenant_id"))
+                .with_labels_read(stored_labels([("tenant_id", text("other"))]));
+
+            assert!(
+                outer.check().is_ok(),
+                "a label that the caller must expect should be accepted"
+            );
+            assert_eq!(
+                outer.ciphertext(),
+                Some(tenant("other")),
+                "the context should have the stored tenant"
+            );
+        }
+
+        #[test]
+        fn refuses_another_label_that_the_caller_must_expect() {
+            let outer = any_tenant()
+                .with_a_label_to_expect("unique_id")
+                .preceded_by_bind(None, Some("unique_id"))
+                .with_labels_read(stored_labels([("unique_id", text("7"))]));
+
+            assert!(
+                differs_from_its_label(&outer),
+                "the acceptance of a tenant should not accept a unique ID"
+            );
+        }
+
+        #[cfg(feature = "dynamic")]
+        #[test]
+        fn expects_the_key_until_it_is_taken_out() {
+            let outer = any_tenant();
+
+            assert!(outer.expects("tenant_id"), "any tenant is expected");
+            assert!(!outer.expects("unique_id"), "no unique ID is expected");
+            assert!(
+                !outer.without_expected("tenant_id").expects("tenant_id"),
+                "no tenant should be left"
             );
         }
     }

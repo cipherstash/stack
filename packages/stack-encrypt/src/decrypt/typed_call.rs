@@ -154,7 +154,8 @@ where
     /// decryption. A `TenantId` or a `UniqueId` is checked against the value
     /// in `expect`. So a call with such a label does not compile until it
     /// has `expect` for that label. A label whose value is in the
-    /// declaration needs no `expect`: the call compares it with that value.
+    /// declaration takes no `expect`: the call compares it with that value.
+    /// An `expect` for such a label does not compile.
     ///
     /// For a tenant, pass the tenant of the caller:
     /// `.expect(TenantId(42u64))`. For a unique ID, pass the ID from the key
@@ -162,6 +163,10 @@ where
     /// that column and not from the label, because the label is stored with
     /// the sealed value. A tuple expects two labels at once:
     /// `.expect((TenantId(42u64), UniqueId(row.id)))`.
+    ///
+    /// A program that may read the values of every tenant can accept any
+    /// tenant, with [`any`](crate::decrypt::any()). That turns off this
+    /// check. Read its docs before you use it.
     ///
     /// ```
     /// use stack_encrypt::context::{given, label, TenantId, UniqueId};

@@ -20,8 +20,8 @@
 
 mod tenant_id;
 
-pub(crate) use tenant_id::tenant_id_value;
 pub use tenant_id::TenantId;
+pub(crate) use tenant_id::{tenant_id_value, TENANT_ID};
 
 use crate::__private::PrivateTrait;
 use crate::context::FieldValues;

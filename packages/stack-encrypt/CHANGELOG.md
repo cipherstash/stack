@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A decryption can expect any value of a label.** The new function
+  `decrypt::any` goes in place of the value in `expect`:
+  `.expect(any::<TenantId<u64>>())`. So one call can decrypt the rows of
+  several tenants. It works for a partition and for a bind, on
+  `decrypt_typed`, `decrypt_stored`, `decrypt_with`, and `decrypt`. Its type
+  is `decrypt::AnyValue<K>`.
+  - `any` turns off one check: the comparison with a value of the caller.
+    The query is then the only tenant check. Use it only in a program that
+    may read the values of every tenant.
+  - Each value opens only under the context that it was sealed with. A label
+    that a record reads from a field is compared with that field.
+  - `expect` stays required on a typed call and on a stored call.
+  - **Breaking:** on a typed call or a stored call, a label whose value is in
+    the declaration takes no `expect`. An example is
+    `.partition(label(TenantId(42u64)))` with `.expect(TenantId(42u64))`. It
+    does not compile, and the message says to remove the `expect`. The call
+    compares the label with the value in the declaration.
+  - **Breaking:** a `decrypt_typed` call of a `DynamicDeclaration` follows the
+    same rule. An `expect` for a label whose value is in the data is refused
+    when the call runs, before any key request. The error is
+    `GivenError::ExtraValue`. A call for an empty sequence is refused too.
+  - **Breaking:** the message of `GivenError::ExtraValue` is "the
+    declaration takes no `tenant_id` from this call: remove it from
+    `with_given`, or remove its `expect`".
 - **One field of a stored record is encrypted, decrypted, or queried
   alone.** The derive of a stored record writes a field reference for
   each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant
@@ -1049,8 +1073,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       the tenant of the caller.
     - A label of another value is refused with `Error::ContextMismatch`
       before any key request.
-    - A label whose value is in the declaration needs no `expect`.
-    - No method skips the check. `decrypt` does not need `expect`.
+    - A label whose value is in the declaration takes no `expect`.
+    - Only `decrypt::any` turns off the check. `decrypt` does not need
+      `expect` for a label.
   - The typed route seals under the same key descriptor and the same AAD
     as `encrypt`. A scalar sealed by one route opens by the other.
   - The typed route takes only a ciphertext that states its plaintext,

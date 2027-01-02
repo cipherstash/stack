@@ -718,9 +718,15 @@ where
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "the record has no partition of the type `{V}` that `expect` takes",
+    label = "the record takes no `expect` for a `{V}`",
+    note = "`expect` takes the tenant of a labelled partition, or of a partition that the record reads from a field",
+    note = "the type in `expect` is the type in the declaration"
+)]
 pub trait RecordExpectsPartition<V> {
-    /// The labels that a typed decrypt call must expect for this
-    /// partition, as [`ExpectsPartition::Expected`] says.
+    /// The label that an `expect` for this partition takes out of the list
+    /// of a typed decrypt call, as [`ExpectsPartition::Expected`] says.
     type Expected;
 }
 
@@ -728,7 +734,7 @@ impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantI
 where
     A: RecordBase,
 {
-    type Expected = <Labelled<TenantId<T>> as OutputLabels>::Expected;
+    type Expected = <Labelled<TenantId<T>> as OutputLabels>::Labels;
 }
 
 impl<A, T> RecordExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>>
@@ -782,9 +788,15 @@ where
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "the record has no bind of the type `{V}` that `expect` takes",
+    label = "the record takes no `expect` for a `{V}`",
+    note = "a bind that the record reads from a field takes no `expect`: each record has its own value",
+    note = "`expect` takes the unique ID of a labelled bind, in the type of the declaration"
+)]
 pub trait RecordExpectsBind<V> {
-    /// The labels that a typed decrypt call must expect for this bind, as
-    /// [`ExpectsBind::Expected`] says.
+    /// The label that an `expect` for this bind takes out of the list of a
+    /// typed decrypt call, as [`ExpectsBind::Expected`] says.
     type Expected;
 }
 
@@ -792,7 +804,7 @@ impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
 where
     A: RecordBase,
 {
-    type Expected = <Labelled<UniqueId<T>> as OutputLabels>::Expected;
+    type Expected = <Labelled<UniqueId<T>> as OutputLabels>::Labels;
 }
 
 impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>>

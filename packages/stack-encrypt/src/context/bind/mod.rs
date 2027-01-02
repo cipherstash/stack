@@ -22,6 +22,7 @@ mod unique_id;
 #[cfg(all(feature = "dynamic", feature = "test-support"))]
 pub(crate) use unique_id::unique_id_value;
 pub use unique_id::UniqueId;
+pub(crate) use unique_id::UNIQUE_ID;
 
 use crate::__private::PrivateTrait;
 use crate::context::FieldValues;
