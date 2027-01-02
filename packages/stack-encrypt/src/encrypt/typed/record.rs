@@ -29,11 +29,11 @@ use crate::cipher::CipherRef;
 use crate::context::{FieldValue, FieldValues, IntoBind, IntoPartition, OuterContext};
 use crate::decrypt::DecryptFold;
 use crate::encrypt::record::{
-    FieldContext, FoldedFields, Record, RecordBase, RecordDecryptFold, RecordEncryptFold,
-    RecordFields, RecordPaths,
+    FieldContext, FoldedFields, Record, RecordBase, RecordEncryptFold, RecordFields, RecordPaths,
 };
 use crate::encrypt::{Bind, EncryptFold, Partition, Path, WithField};
 use crate::kms::MaybeSend;
+use crate::output::Path as StoredPath;
 use crate::{Error, KeysetCipher, Pending};
 
 /// The enclosing context of each field of a record: the context of the
@@ -369,17 +369,40 @@ impl<'a, PATH, LABELS, ENTRIES, SOURCE> FoldedEntries<'a, PATH, LABELS, ENTRIES,
 where
     ENTRIES: 'a,
 {
-    /// These entries and the entry `key`, after them. The key requests of
-    /// the new entry merge with the requests of the others.
-    fn with_entry<VALUE>(
-        self,
-        key: &'static str,
-        value: Pending<'a, VALUE, SOURCE>,
-    ) -> FoldedEntries<'a, PATH, LABELS, WithEntry<ENTRIES, VALUE>, SOURCE>
+    /// The entries `entries` and no folded field, under what the record
+    /// states.
+    fn starting_with(
+        (path, labels, enclosing): (PATH, LABELS, ForAField<((), ())>),
+        entries: ENTRIES,
+        cipher: &'a KeysetCipher<'_, SOURCE>,
+    ) -> Self
     where
-        VALUE: 'a,
-        ENTRIES: Push<Entry<VALUE>>,
-        WithEntry<ENTRIES, VALUE>: 'a,
+        ENTRIES: MaybeSend,
+    {
+        Self {
+            path,
+            labels,
+            enclosing,
+            pending: Pending::ready(cipher, Ok(entries)),
+        }
+    }
+
+    /// These entries and the output of one more field, which `push` adds
+    /// after them. The field is encrypted as `field` says, under the
+    /// enclosing context of each field. Its key requests merge with the
+    /// requests of the others.
+    fn encrypt_field<FIELD, WITH>(
+        self,
+        field: FIELD,
+        staged: FIELD::StagedPlaintext,
+        cipher: &'a KeysetCipher<'_, SOURCE>,
+        push: impl FnOnce(ENTRIES, FIELD::Output) -> WITH + MaybeSend + 'a,
+    ) -> FoldedEntries<'a, PATH, LABELS, WITH, SOURCE>
+    where
+        FIELD: EncryptOutputFold<HNil, HNil, ((), ())>,
+        FIELD::Output: MaybeSend + 'a,
+        WITH: 'a,
+        SOURCE: 'static,
     {
         let Self {
             path,
@@ -387,9 +410,10 @@ where
             enclosing,
             pending,
         } = self;
+        let value = field.fold_encrypt_output(staged, cipher, enclosing.clone());
         let pending = pending
             .zip(value)
-            .map(move |(entries, value)| entries.push(Entry::new(key, value)));
+            .map(move |(entries, value)| push(entries, value));
         FoldedEntries {
             path,
             labels,
@@ -398,13 +422,16 @@ where
         }
     }
 
-    /// The output of the record: the map of the entries, under what the
-    /// record states.
-    fn into_output(self) -> Pending<'a, UnderContext<LABELS, Map<ENTRIES>>, SOURCE>
+    /// The output of the record: the map that `map_of` makes of the
+    /// entries, under what the record states.
+    fn into_output<MAP>(
+        self,
+        map_of: impl FnOnce(ENTRIES) -> MAP + MaybeSend + 'a,
+    ) -> Pending<'a, UnderContext<LABELS, MAP>, SOURCE>
     where
         PATH: IntoStoredPath,
         LABELS: MaybeSend + 'a,
-        UnderContext<LABELS, Map<ENTRIES>>: 'a,
+        MAP: 'a,
     {
         let Self {
             path,
@@ -413,7 +440,80 @@ where
             ..
         } = self;
         let path = path.into_stored_path();
-        pending.map(move |entries| UnderContext::new(path, labels, Map::new(entries)))
+        pending.map(move |entries| UnderContext::new(path, labels, map_of(entries)))
+    }
+}
+
+/// The output of `record`: the map that `map_of` makes of its entries,
+/// under what the record states. The fields are checked first. It fails as
+/// the `fold_encrypt_output` of [`WithField`] does.
+fn fold_encrypt_record_output<'a, RECORD, GIVEN, MAP, SOURCE>(
+    record: RECORD,
+    staged: RECORD::Staged,
+    cipher: &'a KeysetCipher<'_, SOURCE>,
+    enclosing: EnclosingContext<HNil, HNil, GIVEN>,
+    map_of: impl FnOnce(RECORD::Entries) -> MAP + MaybeSend + 'a,
+) -> Pending<'a, UnderContext<RECORD::Labels, MAP>, SOURCE>
+where
+    RECORD: RecordEncryptOutputFold<GIVEN> + RecordFields,
+    RECORD::Path: IntoStoredPath,
+    RECORD::Labels: MaybeSend + 'a,
+    RECORD::Entries: 'a,
+    MAP: 'a,
+    SOURCE: 'static,
+{
+    let checked = record.declared().check_fields();
+    checked
+        .map_err(Error::from)
+        .and_then(|()| record.fold_encrypt_entries(staged, cipher, enclosing, FieldValues::none()))
+        .map(|folded| folded.into_output(map_of))
+        .unwrap_or_else(|error| Pending::failed(cipher, error))
+}
+
+/// An empty list of folded fields, under the context of `record` and what
+/// is stored around it. The checks run here, once, before any field is
+/// folded.
+///
+/// # Errors
+///
+/// - The refusal of a value read from a field;
+/// - the refusal of a stored label or a stored path, as
+///   [`RecordDecryptOutputFold::fold_decrypt_entries`] lists them.
+fn no_field_under<'a, RECORD, SOURCE>(
+    record: RECORD,
+    outer: OuterContext,
+    fields: &FieldValues<'_>,
+) -> Result<FoldedFields<'a, Node<Plaintext>, SOURCE>, Error>
+where
+    RECORD: RecordBase,
+{
+    let outer = record.with_field_values(outer, fields)?;
+    let outer = record.for_a_field(outer).with_stored_labels_read();
+    outer.check().map(|()| FoldedFields::empty(outer))
+}
+
+/// The opened record of `record`, from its entries. `path` and `labels` are
+/// stored around the record. The fields are checked first. It fails as the
+/// `fold_decrypt_output` of [`WithField`] does.
+fn fold_decrypt_record_output<'a, RECORD, LABELS, SOURCE>(
+    record: RECORD,
+    (path, labels, entries): (StoredPath, LABELS, RECORD::Entries),
+    cipher: CipherRef<'a, SOURCE>,
+    outer: OuterContext,
+) -> Pending<'a, Node<Plaintext>, SOURCE>
+where
+    RECORD: RecordDecryptOutputFold + RecordFields,
+    LABELS: LabelContexts,
+    SOURCE: 'a,
+{
+    let checked = record.declared().check_fields();
+    let folded = checked.map_err(Error::from).and_then(|()| {
+        let outer = outer.inside_stored(path, labels.into_contexts());
+        record.fold_decrypt_entries(entries, cipher.clone(), outer, FieldValues::none())
+    });
+    match folded {
+        Ok(folded) => folded.into_opened(cipher),
+        Err(refused) => Pending::failed(cipher, refused),
     }
 }
 
@@ -456,13 +556,8 @@ where
     where
         SOURCE: 'static,
     {
-        let (path, labels, enclosing) = self.enclosing_of_a_field(enclosing, &fields)?;
-        Ok(FoldedEntries {
-            path,
-            labels,
-            enclosing,
-            pending: Pending::ready(cipher, Ok(HNil)),
-        })
+        let stated = self.enclosing_of_a_field(enclosing, &fields)?;
+        Ok(FoldedEntries::starting_with(stated, HNil, cipher))
     }
 }
 
@@ -488,8 +583,8 @@ where
         let (before, staged) = staged;
         let fields = fields.with_field(name, FieldValue::staged(FIELD::PASSTHROUGH, &staged));
         let folded = record.fold_encrypt_entries(before, cipher, enclosing, fields)?;
-        let value = field.fold_encrypt_output(staged, cipher, folded.enclosing.clone());
-        Ok(folded.with_entry(name, value))
+        let push = move |entries: RECORD::Entries, value| entries.push(Entry::new(name, value));
+        Ok(folded.encrypt_field(field, staged, cipher, push))
     }
 }
 
@@ -523,20 +618,13 @@ where
         K: 'static,
         Self::Output: MaybeSend + 'a,
     {
-        self.declared()
-            .check_fields()
-            .map_err(Error::from)
-            .and_then(|()| {
-                self.fold_encrypt_entries(staged, cipher, enclosing, FieldValues::none())
-            })
-            .map(FoldedEntries::into_output)
-            .unwrap_or_else(|error| Pending::failed(cipher, error))
+        fold_encrypt_record_output(self, staged, cipher, enclosing, Map::new)
     }
 }
 
 /// The typed fold of decryption for the fields of a record. Only this crate
 /// implements this trait, and only this crate calls its method.
-pub trait RecordDecryptOutputFold: RecordDecryptFold + RecordOutput {
+pub trait RecordDecryptOutputFold: RecordOutput {
     /// The labels that a typed decrypt call of the record must expect.
     /// The labels of the record come first, then those of each field, in
     /// the order of the declaration.
@@ -587,9 +675,7 @@ where
     where
         SOURCE: 'a,
     {
-        let outer = self.with_field_values(outer, &fields)?;
-        let outer = self.for_a_field(outer).with_stored_labels_read();
-        outer.check().map(|()| FoldedFields::empty(outer))
+        no_field_under(self, outer, &fields)
     }
 }
 
@@ -654,19 +740,128 @@ where
     where
         K: 'a,
     {
-        if let Err(refused) = self.declared().check_fields() {
-            return Pending::failed(cipher, refused.into());
-        }
         let (path, labels, map) = stored.into_parts();
-        let outer = outer.inside_stored(path, labels.into_contexts());
-        match self.fold_decrypt_entries(
-            map.into_entries(),
-            cipher.clone(),
-            outer,
-            FieldValues::none(),
-        ) {
-            Ok(folded) => folded.into_opened(cipher),
-            Err(refused) => Pending::failed(cipher, refused),
+        let stored = (path, labels, map.into_entries());
+        fold_decrypt_record_output(self, stored, cipher, outer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cipher::walk_opened;
+    use crate::context::TenantId;
+    use crate::encrypt::{ciphertext, record, Declaration as _};
+    use crate::output::Encrypted;
+    use crate::tests::cipher;
+    use crate::{segment, Encrypt as _};
+    use recipher_aead::plaintext::Sink as _;
+    use recipher_aead::CipherText;
+
+    /// A record before its fields, with a tenant that is not a label.
+    fn users() -> impl RecordBase + Copy {
+        record().path(segment!("users")).partition(TenantId(42u64))
+    }
+
+    /// The enclosing context that [`users`] gives each field.
+    fn of_a_field() -> ForAField<((), ())> {
+        EnclosingContext {
+            context: users().for_a_field(OuterContext::empty()),
+            path: HNil,
+            labels: HNil,
+            given: ((), ()),
         }
+    }
+
+    /// The entries of two fields that are in a list, under no label.
+    async fn sealed(
+        cipher: &crate::StackCipher<crate::kms::FakeDataKeySource>,
+    ) -> UnderContext<HNil, Vec<(String, Encrypted<String>)>> {
+        let keyset = cipher.default_keyset();
+        let start = FoldedEntries::starting_with((HNil, HNil, of_a_field()), Vec::new(), &keyset);
+        ["email", "name"]
+            .map(str::to_owned)
+            .into_iter()
+            .fold(start, |folded, name| {
+                let field = ciphertext().of::<String>().path(segment!("email"));
+                let staged = format!("the {name}")
+                    .visit(EncryptFold::sink(&field).checked())
+                    .expect("text should be taken");
+                folded.encrypt_field(field, staged, &keyset, |mut entries: Vec<_>, output| {
+                    entries.push((name, output));
+                    entries
+                })
+            })
+            .into_output(|entries| entries)
+            .await
+            .expect("the fields should encrypt")
+    }
+
+    /// The opened value of each field of `sealed`, under the context of
+    /// `record`.
+    async fn opened<RECORD>(
+        cipher: &crate::StackCipher<crate::kms::FakeDataKeySource>,
+        record: RECORD,
+        sealed: UnderContext<HNil, Vec<(String, Encrypted<String>)>>,
+    ) -> Result<Vec<(String, String)>, Error>
+    where
+        RECORD: RecordBase,
+    {
+        let (path, labels, entries) = sealed.into_parts();
+        let outer = OuterContext::empty()
+            .at_decryption()
+            .inside_stored(path, labels.into_contexts());
+        let start = no_field_under(record, outer, &FieldValues::none())?;
+        let opened = entries
+            .into_iter()
+            .fold(start, |folded, (name, output)| {
+                let field = ciphertext().of::<String>().path(segment!("email"));
+                let outer = folded.outer.clone();
+                let opened = DecryptOutputFold::<HNil, HNil>::fold_decrypt_output(
+                    field,
+                    output,
+                    cipher.into(),
+                    outer,
+                );
+                folded.with_field(&name, opened)
+            })
+            .into_opened(cipher)
+            .await?;
+        match opened {
+            CipherText::Map(entries) => entries
+                .into_iter()
+                .map(|(name, node)| walk_opened(node).map(|value| (name, value)))
+                .collect(),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    #[tokio::test]
+    async fn opens_each_field_of_a_list_in_the_order_of_the_list() {
+        let cipher = cipher().await;
+        let sealed = sealed(&cipher).await;
+
+        let opened = opened(&cipher, users(), sealed).await;
+
+        assert_eq!(
+            opened.expect("the fields should open"),
+            [("email", "the email"), ("name", "the name")]
+                .map(|(name, value)| (name.to_owned(), value.to_owned())),
+            "each field should open under its name, in order"
+        );
+    }
+
+    #[tokio::test]
+    async fn seals_each_field_of_a_list_under_the_context_of_the_record() {
+        let cipher = cipher().await;
+        let sealed = sealed(&cipher).await;
+        let of_another_tenant = record().path(segment!("users")).partition(TenantId(7u64));
+
+        let opened = opened(&cipher, of_another_tenant, sealed).await;
+
+        assert!(
+            matches!(opened, Err(Error::Aead)),
+            "a field should not open as the field of another tenant"
+        );
     }
 }

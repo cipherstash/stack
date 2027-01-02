@@ -80,7 +80,7 @@ impl SeqSink for DynamicElements<'_> {
     type Error = WalkError;
     /// An element has its one step. So it can be put inside a container.
     type Element<'e>
-        = DynamicChild<'e, ChildStep>
+        = DynamicChild<'e, ChildStep<'static>>
     where
         Self: 'e;
 

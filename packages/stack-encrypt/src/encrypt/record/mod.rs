@@ -28,7 +28,7 @@ pub use only_field::OnlyField;
 pub(crate) use declared::DeclaredRecord;
 pub(crate) use field_declaration::{FieldContext, UnderAFieldPath};
 pub use field_declaration::{FieldDeclaration, TakesTheBind, TakesThePartition};
-pub(crate) use with_field::{FoldedFields, RecordDecryptFold, RecordEncryptFold, RecordFields};
+pub(crate) use with_field::{FoldedFields, RecordEncryptFold, RecordFields};
 pub use with_field::{WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;

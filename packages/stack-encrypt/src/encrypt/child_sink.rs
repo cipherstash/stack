@@ -15,9 +15,9 @@
 //! no part of the value. The location of an element is in the error only: a
 //! sequence binds no position in what it seals.
 //!
-//! The step is added only when a refusal comes back. A field's name stays
-//! a `&'static str` until then. So a step allocates nothing for a value that
-//! is taken.
+//! The step is added only when a refusal comes back. A field's name is
+//! borrowed from the declaration until then. So a step allocates nothing for
+//! a value that is taken.
 //!
 //! In this batch of records, each record has the field `tags`, a sequence
 //! of ciphertexts. A list in a tag is not a scalar, so it is refused. The
@@ -100,15 +100,15 @@ use crate::encrypt::WalkError;
 /// The step from a container to one child: a field, by its declared name,
 /// or an element, by its position counted from 0.
 #[derive(Clone, Copy)]
-pub enum ChildStep {
+pub enum ChildStep<'n> {
     /// The field of a record with this name.
-    Field(&'static str),
+    Field(&'n str),
     /// The element of a sequence at this position.
     Element(usize),
 }
 
-impl From<ChildStep> for Step {
-    fn from(step: ChildStep) -> Self {
+impl From<ChildStep<'_>> for Step {
+    fn from(step: ChildStep<'_>) -> Self {
         match step {
             ChildStep::Field(name) => Step::Key(name.to_owned()),
             ChildStep::Element(position) => Step::Index(position),
@@ -122,12 +122,12 @@ pub trait ChildLocation: Copy {
     /// The steps to this child, innermost first. The first is the step to
     /// the child. Each step after it is the step to the next container
     /// outside.
-    fn steps(&self) -> impl Iterator<Item = ChildStep>;
+    fn steps(&self) -> impl Iterator<Item = ChildStep<'_>>;
 }
 
 /// One step. The sinks outside the child add the steps before it.
-impl ChildLocation for ChildStep {
-    fn steps(&self) -> impl Iterator<Item = ChildStep> {
+impl ChildLocation for ChildStep<'_> {
+    fn steps(&self) -> impl Iterator<Item = ChildStep<'_>> {
         std::iter::once(*self)
     }
 }
@@ -140,15 +140,18 @@ impl ChildLocation for ChildStep {
 #[cfg(feature = "dynamic")]
 #[derive(Clone, Copy)]
 pub struct Steps<'o> {
-    step: ChildStep,
+    step: ChildStep<'o>,
     /// `None` when the container is not a child, or when a sink outside the
     /// child adds the steps before `step`.
     outer: Option<&'o Steps<'o>>,
 }
 
 #[cfg(feature = "dynamic")]
-impl From<ChildStep> for Steps<'_> {
-    fn from(step: ChildStep) -> Self {
+impl<'n, 'o> From<ChildStep<'n>> for Steps<'o>
+where
+    'n: 'o,
+{
+    fn from(step: ChildStep<'n>) -> Self {
         Self { step, outer: None }
     }
 }
@@ -156,7 +159,7 @@ impl From<ChildStep> for Steps<'_> {
 /// The step to the child, then the step to each container outside it.
 #[cfg(feature = "dynamic")]
 impl ChildLocation for Steps<'_> {
-    fn steps(&self) -> impl Iterator<Item = ChildStep> {
+    fn steps(&self) -> impl Iterator<Item = ChildStep<'_>> {
         std::iter::successors(Some(self), |steps| steps.outer).map(|steps| steps.step)
     }
 }
@@ -177,14 +180,14 @@ impl ChildLocation for Steps<'_> {
 /// ([`EncryptError::under`](recipher_aead::EncryptError::under)).
 /// A value's own error does not pass this sink, so it names no location. The
 /// sink stores no part of the value.
-pub struct ChildSink<S, LOCATION = ChildStep> {
+pub struct ChildSink<S, LOCATION = ChildStep<'static>> {
     location: LOCATION,
     sink: S,
 }
 
-impl<S> ChildSink<S> {
+impl<'n, S> ChildSink<S, ChildStep<'n>> {
     /// The sink `sink` of the field called `name`.
-    pub(crate) fn of_field(name: &'static str, sink: S) -> Self {
+    pub(crate) fn of_field(name: &'n str, sink: S) -> Self {
         Self {
             location: ChildStep::Field(name),
             sink,
@@ -204,7 +207,10 @@ impl<S> ChildSink<S> {
     /// Only a child with one step has this method. So the location that it
     /// returns has every step of `outer`, and the step to the child.
     #[cfg(feature = "dynamic")]
-    pub(crate) fn inside<'o>(self, outer: &'o Steps<'o>) -> ChildSink<S, Steps<'o>> {
+    pub(crate) fn inside<'o>(self, outer: &'o Steps<'o>) -> ChildSink<S, Steps<'o>>
+    where
+        'n: 'o,
+    {
         ChildSink {
             location: Steps {
                 step: self.location,
@@ -455,6 +461,22 @@ mod tests {
                 refusal_in(vec!["admin"].visit(sink)),
                 Some((Unencryptable::NotAScalar, vec![Step::Index(3)])),
                 "the refusal should name the element"
+            );
+        }
+    }
+
+    mod given_a_name_that_the_program_made {
+        use super::*;
+
+        #[test]
+        fn names_the_field() {
+            let name = ["e", "mail"].concat();
+            let sink = ChildSink::of_field(&name, EncryptFold::sink(&ciphertext()).checked());
+
+            assert_eq!(
+                refusal_in(vec!["ada@example.com"].visit(sink)),
+                Some((Unencryptable::NotAScalar, vec![Step::Key(name.clone())])),
+                "the refusal should name the field"
             );
         }
     }

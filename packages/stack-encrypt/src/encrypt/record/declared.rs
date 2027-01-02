@@ -2,10 +2,22 @@
 //! walked or a stored record is opened: [`DeclaredRecord`]. Its checks
 //! refuse a record before any key is requested.
 
+use std::collections::{HashMap, HashSet};
+
 use crate::context::{named, value_in};
 use crate::encrypt::outputs::FieldNodes;
 use crate::error::refusal::{self, Reason};
-use crate::{CipherText, ContextPiece, Error, PassthroughFrame, StackCipherText};
+use crate::{CipherText, Context, ContextPiece, Error, PassthroughFrame, StackCipherText};
+
+/// The most fields that a record can have for
+/// [`DeclaredRecord::check_fields`] to compare each pair of them.
+///
+/// The check runs for each row of a sequence, and most records have few
+/// fields. Comparing pairs is faster for them, and a hash of each field is
+/// faster for a record with many. Both were timed in a release build. With 80
+/// fields, pairs took no longer than hashes. With 100 fields, they took
+/// longer.
+const MOST_FIELDS_BY_PAIRS: usize = 80;
 
 /// What a record declares: each field, and the keys of the labels of the
 /// record. [`RecordFields::declared`](super::with_field::RecordFields::declared)
@@ -70,7 +82,7 @@ pub struct DeclaredRecord {
 /// One field of a record: its name, and the context of its ciphertext.
 struct DeclaredField {
     /// The name of the field.
-    name: &'static str,
+    name: String,
     /// `None` for a field in the clear. Such a field has no ciphertext, and
     /// stores no copy of a label.
     context: Option<ContextPiece<'static>>,
@@ -94,18 +106,17 @@ impl DeclaredRecord {
 
     /// This record with one more field, after the others. `context` is
     /// `None` for a field in the clear.
-    pub(crate) fn with_field(
-        mut self,
-        name: &'static str,
-        context: Option<ContextPiece<'static>>,
-    ) -> Self {
-        self.fields.push(DeclaredField { name, context });
+    pub(crate) fn with_field(mut self, name: &str, context: Option<ContextPiece<'static>>) -> Self {
+        self.fields.push(DeclaredField {
+            name: name.to_owned(),
+            context,
+        });
         self
     }
 
     /// The name of each field, in the order of the declaration.
-    pub(crate) fn field_names(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.fields.iter().map(|field| field.name)
+    pub(crate) fn field_names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.fields.iter().map(|field| field.name.as_str())
     }
 
     /// Refuse a record whose fields repeat a name, or that has two
@@ -123,6 +134,26 @@ impl DeclaredRecord {
     /// - `shared_identity` when two ciphertext fields have one context. It
     ///   names the second field.
     pub(crate) fn check_fields(&self) -> Result<(), refusal::Error> {
+        let repeat = match self.is_small() {
+            true => self.repeat_by_pairs(),
+            false => self.repeat_by_hash(),
+        };
+        match repeat {
+            Some((reason, name)) => Err(refusal::Error::bad_plan(reason).in_field(name)),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether this record has so few fields that comparing each pair costs
+    /// less than a hash of each field.
+    fn is_small(&self) -> bool {
+        self.fields.len() <= MOST_FIELDS_BY_PAIRS
+    }
+
+    /// The refusal that [`check_fields`](Self::check_fields) gives, and the
+    /// name of the field. Each field is compared with each earlier one, with
+    /// no allocation.
+    fn repeat_by_pairs(&self) -> Option<(Reason, &str)> {
         let earlier = |place: usize| self.fields[..place].iter();
         let named_twice = self
             .fields
@@ -130,17 +161,39 @@ impl DeclaredRecord {
             .enumerate()
             .find(|(place, field)| earlier(*place).any(|other| other.name == field.name));
         if let Some((_, field)) = named_twice {
-            return Err(refusal::Error::bad_plan(Reason::DuplicateField).in_field(field.name));
+            return Some((Reason::DuplicateField, &field.name));
         }
-        let one_context = self.fields.iter().enumerate().find(|(place, field)| {
-            field.context.is_some() && earlier(*place).any(|other| other.context == field.context)
-        });
-        match one_context {
-            Some((_, field)) => {
-                Err(refusal::Error::bad_plan(Reason::SharedIdentity).in_field(field.name))
-            }
-            None => Ok(()),
+        self.fields
+            .iter()
+            .enumerate()
+            .find(|(place, field)| {
+                field.context.is_some()
+                    && earlier(*place).any(|other| other.context == field.context)
+            })
+            .map(|(_, field)| (Reason::SharedIdentity, field.name.as_str()))
+    }
+
+    /// The same answer as [`repeat_by_pairs`](Self::repeat_by_pairs). Each
+    /// name and each context is looked up by its hash.
+    fn repeat_by_hash(&self) -> Option<(Reason, &str)> {
+        let mut names = HashSet::new();
+        let named_twice = self
+            .fields
+            .iter()
+            .find(|field| !names.insert(field.name.as_str()));
+        if let Some(field) = named_twice {
+            return Some((Reason::DuplicateField, &field.name));
         }
+        let mut contexts = EarlierContexts::default();
+        self.fields
+            .iter()
+            .find(|field| {
+                field
+                    .context
+                    .as_ref()
+                    .is_some_and(|context| contexts.has_or_takes(context))
+            })
+            .map(|field| (Reason::SharedIdentity, field.name.as_str()))
     }
 
     /// Refuse the stored record `stored` when two copies of one label of
@@ -180,11 +233,32 @@ impl DeclaredRecord {
     }
 
     /// The name of each ciphertext field, in the order of the declaration.
-    fn ciphertext_fields(&self) -> impl Iterator<Item = &'static str> + '_ {
+    fn ciphertext_fields(&self) -> impl Iterator<Item = &str> + '_ {
         self.fields
             .iter()
             .filter(|field| field.context.is_some())
-            .map(|field| field.name)
+            .map(|field| field.name.as_str())
+    }
+}
+
+/// The contexts of the fields that were read, each under its encoded bytes.
+///
+/// A [`ContextPiece`] has no hash, so its encoded bytes are the key. Two
+/// equal contexts have the same bytes. So a context is compared only with
+/// the contexts under its own bytes, not with each earlier one.
+#[derive(Default)]
+struct EarlierContexts<'f>(HashMap<Context<'static>, Vec<&'f ContextPiece<'static>>>);
+
+impl<'f> EarlierContexts<'f> {
+    /// Whether an earlier field has `context`. If none has, `context` is
+    /// added.
+    fn has_or_takes(&mut self, context: &'f ContextPiece<'static>) -> bool {
+        let same_bytes = self.0.entry(context.clone().encode()).or_default();
+        let found = same_bytes.contains(&context);
+        if !found {
+            same_bytes.push(context);
+        }
+        found
     }
 }
 
@@ -209,7 +283,7 @@ impl<'e> LabelCopies<'e> {
     /// fields are read in the order of `names`.
     fn read(
         stored: &'e StackCipherText,
-        names: impl Iterator<Item = &'static str>,
+        names: impl Iterator<Item = &'e str>,
         keys: &[&'static str],
     ) -> Self {
         let copies = names
@@ -250,6 +324,8 @@ impl<'e> LabelCopies<'e> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
     use crate::context::frame_of;
     use crate::{Descriptor, IntoContext};
@@ -289,6 +365,150 @@ mod tests {
         match result {
             Err(Error::ContextMismatch { stored }) => Some(stored),
             _ => None,
+        }
+    }
+
+    #[test]
+    fn refuses_two_fields_of_one_name_that_the_program_made() {
+        let names = ["email", "id", "email"].map(str::to_owned);
+        let declared = names
+            .iter()
+            .fold(DeclaredRecord::empty(), |declared, name| {
+                declared.with_field(name, None)
+            });
+
+        let refused = declared
+            .check_fields()
+            .err()
+            .map(|refused| (refused.reason(), refused.field().map(str::to_owned)));
+
+        assert_eq!(
+            refused,
+            Some((Some(Reason::DuplicateField), Some(String::from("email")))),
+            "the second field of the name should be refused"
+        );
+    }
+
+    #[test]
+    fn names_the_first_field_that_has_the_context_of_an_earlier_one() {
+        let declared = [
+            ("email", Some(1_u64)),
+            ("notes", None),
+            ("name", Some(2)),
+            ("id", None),
+            ("phone", Some(2)),
+            ("backup", Some(1)),
+        ]
+        .into_iter()
+        .fold(DeclaredRecord::empty(), |declared, (name, context)| {
+            declared.with_field(name, context.map(IntoContext::into_context))
+        });
+
+        let refused = declared
+            .check_fields()
+            .err()
+            .map(|refused| (refused.reason(), refused.field().map(str::to_owned)));
+
+        assert_eq!(
+            refused,
+            Some((Some(Reason::SharedIdentity), Some(String::from("phone")))),
+            "the first repeat in the order of the declaration should be named"
+        );
+    }
+
+    /// `count` ciphertext fields, each with a name and a context of its own.
+    fn fields(count: usize) -> DeclaredRecord {
+        (0..count).fold(DeclaredRecord::empty(), |declared, place| {
+            let context = (place as u64).into_context();
+            declared.with_field(&format!("field_{place}"), Some(context))
+        })
+    }
+
+    /// Checks that a record with `count` fields is taken, and that a repeat
+    /// in its last field is refused.
+    fn assert_finds_a_repeat_in_the_last_of(count: usize) {
+        let refused = |declared: DeclaredRecord| {
+            declared
+                .check_fields()
+                .err()
+                .map(|refused| (refused.reason(), refused.field().map(str::to_owned)))
+        };
+        let before = || fields(count - 1);
+
+        assert_eq!(
+            refused(fields(count)),
+            None,
+            "{count} fields with no repeat should be taken"
+        );
+        assert_eq!(
+            refused(before().with_field("field_1", None)),
+            Some((Some(Reason::DuplicateField), Some("field_1".to_owned()))),
+            "the repeated name among {count} fields should be refused"
+        );
+        assert_eq!(
+            refused(before().with_field("backup", Some(1_u64.into_context()))),
+            Some((Some(Reason::SharedIdentity), Some("backup".to_owned()))),
+            "the repeated context among {count} fields should be refused"
+        );
+    }
+
+    #[test]
+    fn compares_pairs_up_to_the_most_fields() {
+        assert!(
+            fields(MOST_FIELDS_BY_PAIRS).is_small(),
+            "the most fields should be compared by pairs"
+        );
+        assert_finds_a_repeat_in_the_last_of(MOST_FIELDS_BY_PAIRS);
+    }
+
+    #[test]
+    fn looks_up_hashes_above_the_most_fields() {
+        assert!(
+            !fields(MOST_FIELDS_BY_PAIRS + 1).is_small(),
+            "one more field should be looked up by its hash"
+        );
+        assert_finds_a_repeat_in_the_last_of(MOST_FIELDS_BY_PAIRS + 1);
+    }
+
+    /// The context of a field, from a few that often repeat. `None` is a
+    /// field in the clear. The `Encoded` one has the same bytes as the first
+    /// one. The two are not equal.
+    fn context() -> impl Strategy<Value = Option<ContextPiece<'static>>> {
+        let encoded =
+            ContextPiece::Encoded(1_u64.into_context().encode().as_bytes().to_vec().into());
+        proptest::sample::select(vec![
+            Some(1_u64.into_context()),
+            Some(2_u64.into_context()),
+            Some(1_u32.into_context()),
+            Some("email".into_context()),
+            Some(("email", 1_u64).into_context()),
+            Some(encoded),
+            None,
+        ])
+    }
+
+    proptest! {
+        /// Take any fields, with names and contexts that can repeat. The
+        /// comparison of pairs and the lookup by hash give the same reason
+        /// and the same field.
+        #[test]
+        fn pairs_and_hashes_give_the_same_answer(
+            fields in proptest::collection::vec((0..12_u8, context()), 0..10),
+        ) {
+            let declared = fields
+                .into_iter()
+                .enumerate()
+                .fold(DeclaredRecord::empty(), |declared, (place, (name, context))| {
+                    // Half of the names are the field's own. So some lists
+                    // repeat a context and no name.
+                    let name = match name {
+                        0..6 => format!("shared_{name}"),
+                        _ => format!("own_{place}"),
+                    };
+                    declared.with_field(&name, context)
+                });
+
+            prop_assert_eq!(declared.repeat_by_pairs(), declared.repeat_by_hash());
         }
     }
 
