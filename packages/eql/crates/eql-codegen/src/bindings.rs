@@ -2162,6 +2162,30 @@ mod tests {
                 "TextRangeOpeQuery",
                 Some("satisfies(Between=TextOrd,Between=TextOrdOpe,Between=TextSearch)"),
             ),
+            ("TextSearchEqualityQuery", Some("satisfies(Eq=TextSearch)")),
+            (
+                "TextSearchOrderQuery",
+                Some("satisfies(Lt=TextSearch,Lte=TextSearch,Gt=TextSearch,Gte=TextSearch)"),
+            ),
+            (
+                "TextSearchMatchQuery",
+                Some("satisfies(Matches=TextSearch)"),
+            ),
+            (
+                "TextSearchOreEqualityQuery",
+                Some("satisfies(Eq=TextSearchOre)"),
+            ),
+            (
+                "TextSearchOreOrderQuery",
+                Some(
+                    "satisfies(Lt=TextSearchOre,Lte=TextSearchOre,Gt=TextSearchOre,\
+                     Gte=TextSearchOre)",
+                ),
+            ),
+            (
+                "TextSearchOreMatchQuery",
+                Some("satisfies(Matches=TextSearchOre)"),
+            ),
             ("TextOrdQuery", None),
             ("TextOrdOpeQuery", None),
             ("TextOrdOreQuery", None),
@@ -2172,7 +2196,22 @@ mod tests {
             assert_eq!(
                 satisfies_of(&text, ident).as_deref(),
                 pairs,
-                "{ident}: a query type of two terms, or of optional terms, is no query struct"
+                "{ident}: a query type of two terms, or of optional terms, is no query struct. \
+                 A query type of one term is the query struct of its operators"
+            );
+        }
+        for projection in [
+            "TextSearchEqualityQuery",
+            "TextSearchOrderQuery",
+            "TextSearchMatchQuery",
+            "TextSearchOreEqualityQuery",
+            "TextSearchOreOrderQuery",
+            "TextSearchOreMatchQuery",
+        ] {
+            assert_eq!(
+                plaintexts_of(&text, projection),
+                ["plaintext=String"],
+                "{projection} should state the plaintext of its query once"
             );
         }
         for range in ["TextRangeOreQuery", "TextRangeOpeQuery"] {
@@ -2198,6 +2237,51 @@ mod tests {
             assert!(
                 !v3.contains("QueryTarget"),
                 "a v3 query type of {name} should not derive `QueryTarget`"
+            );
+        }
+    }
+
+    #[test]
+    fn each_operator_of_a_v4_text_type_has_one_query_struct() {
+        let text = render_family_bindings(EqlVersion::V4, family("text"));
+        let file = syn::parse_file(&text).expect("generated source parses");
+        let mut structs_of_each_pair: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for item in &file.items {
+            let syn::Item::Struct(each) = item else {
+                continue;
+            };
+            let ident = each.ident.to_string();
+            let Some(satisfies) = satisfies_of(&text, &ident) else {
+                continue;
+            };
+            let pairs = satisfies
+                .trim_start_matches("satisfies(")
+                .trim_end_matches(')')
+                .split(',')
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            for pair in pairs {
+                structs_of_each_pair
+                    .entry(pair)
+                    .or_default()
+                    .push(ident.clone());
+            }
+        }
+        for stored in ["TextSearch", "TextSearchOre"] {
+            for operator in ["Eq", "Lt", "Lte", "Gt", "Gte", "Matches", "Between"] {
+                let pair = format!("{operator}={stored}");
+                assert!(
+                    structs_of_each_pair.contains_key(&pair),
+                    "`{pair}` should have a query struct"
+                );
+            }
+        }
+        for (pair, structs) in &structs_of_each_pair {
+            assert_eq!(
+                structs.len(),
+                1,
+                "`{pair}` should have one query struct, not {structs:?}"
             );
         }
     }

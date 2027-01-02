@@ -547,6 +547,147 @@ mod text {
         }
     }
 
+    /// The query of each of `$operator` on the field `$name` of a row is
+    /// a `$projection`, with no type on the `let`. The conversion into
+    /// `$query` is the conversion of the projection that the older target
+    /// builds, as `$compare` compares them.
+    macro_rules! each_operator_converts {
+        ($keyset:expr, $field:ident, $name:literal, $value:expr, $projection:ty => $query:ty, $compare:expr, [$($operator:ty),+]) => {$(
+            let projection = $keyset
+                .encrypt_with(EncryptedRow::$field.query::<$operator>(), $value)
+                .await
+                .unwrap();
+            let _: &$projection = &projection;
+            let query: $query = projection.into();
+            let expected: $query = older!($keyset, $projection, $value, "texts", $name).into();
+            $compare.assert_same(
+                &query,
+                &expected,
+                &format!(
+                    "the query of {} on `{}`, as a `{}`, should be the query type of the older \
+                     target",
+                    stringify!($operator),
+                    $name,
+                    stringify!($query),
+                ),
+            );
+        )+};
+    }
+
+    mod given_a_text_search_field {
+        use super::*;
+        use eql_bindings::v4::text::{
+            TextSearchEqualityQuery, TextSearchMatchQuery, TextSearchOrderQuery, TextSearchQuery,
+        };
+
+        #[tokio::test]
+        async fn the_equality_query_is_a_text_search_equality_query() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+
+            each_operator_converts!(
+                &keyset,
+                SEARCH,
+                "search",
+                "Ada Lovelace".to_owned(),
+                TextSearchEqualityQuery => TextSearchQuery,
+                Compare::Bytes,
+                [op::Eq]
+            );
+        }
+
+        #[tokio::test]
+        async fn each_ordering_is_a_text_search_order_query() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+
+            each_operator_converts!(
+                &keyset,
+                SEARCH,
+                "search",
+                "Ada Lovelace".to_owned(),
+                TextSearchOrderQuery => TextSearchQuery,
+                Compare::Bytes,
+                [op::Lt, op::Lte, op::Gt, op::Gte]
+            );
+        }
+
+        #[tokio::test]
+        async fn the_match_query_is_a_text_search_match_query() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+
+            each_operator_converts!(
+                &keyset,
+                SEARCH,
+                "search",
+                "Lovelace".to_owned(),
+                TextSearchMatchQuery => TextSearchQuery,
+                Compare::Bytes,
+                [op::Matches]
+            );
+        }
+    }
+
+    mod given_a_text_search_ore_field {
+        use super::*;
+        use eql_bindings::v4::text::{
+            TextSearchOreEqualityQuery, TextSearchOreMatchQuery, TextSearchOreOrderQuery,
+            TextSearchOreQuery,
+        };
+
+        #[tokio::test]
+        async fn the_equality_query_is_a_text_search_ore_equality_query() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+
+            each_operator_converts!(
+                &keyset,
+                SEARCH_ORE,
+                "search_ore",
+                "Ada Lovelace".to_owned(),
+                TextSearchOreEqualityQuery => TextSearchOreQuery,
+                Compare::Bytes,
+                [op::Eq]
+            );
+        }
+
+        #[tokio::test]
+        async fn each_ordering_is_a_text_search_ore_order_query() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+
+            each_operator_converts!(
+                &keyset,
+                SEARCH_ORE,
+                "search_ore",
+                "Ada Lovelace".to_owned(),
+                TextSearchOreOrderQuery => TextSearchOreQuery,
+                Compare::OreTerms {
+                    name: "TextSearchOre",
+                    keys: &["ob"],
+                },
+                [op::Lt, op::Lte, op::Gt, op::Gte]
+            );
+        }
+
+        #[tokio::test]
+        async fn the_match_query_is_a_text_search_ore_match_query() {
+            let (cipher, _) = common::cipher().await;
+            let keyset = cipher.default_keyset();
+
+            each_operator_converts!(
+                &keyset,
+                SEARCH_ORE,
+                "search_ore",
+                "Lovelace".to_owned(),
+                TextSearchOreMatchQuery => TextSearchOreQuery,
+                Compare::Bytes,
+                [op::Matches]
+            );
+        }
+    }
+
     mod given_a_nickname_that_can_be_null {
         use super::*;
 
