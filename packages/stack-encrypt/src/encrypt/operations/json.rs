@@ -112,6 +112,18 @@ use crate::{
 /// context of the entries only. A query under the paths and the partitions
 /// finds a document that is bound to its row.
 ///
+/// # The typed output
+///
+/// A declaration that states its document with [`of`](JsonTree::of) has a
+/// typed output, an [`EncryptedTerms`]. The output has no ciphertext of its
+/// own. Its one term is the stored tree, a [`JsonDocument`]. The output
+/// keeps the labelled path and the labels, as the output of a ciphertext
+/// does. A declaration with no `of` has no typed output.
+///
+/// A declaration of an `Option` has the term `Option<JsonDocument>`. An
+/// absent value gives the term `None`, beside the labelled path and the
+/// labels.
+///
 /// # The value
 ///
 /// | The value | How it is read |
@@ -211,6 +223,11 @@ use crate::{
 /// stores no document at the top of a call, at the root of a field, or at
 /// the root of an element. The output has no `json` entry. No key is
 /// requested.
+///
+/// A declaration that states a document that is not an `Option`, with
+/// [`of`](JsonTree::of), takes no absent value. At the top of a call, a
+/// `None` does not compile. In a field or an element, an absent value is
+/// refused with [`Reason::FieldType`], before any key request.
 ///
 /// The older code stores nothing for an absent value too. EQL stores a
 /// database NULL. So an absent value is not sealed, unlike the null of a

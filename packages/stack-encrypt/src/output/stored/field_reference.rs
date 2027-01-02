@@ -39,8 +39,10 @@ use crate::SealedValue;
 ///
 /// A field reference has these limits:
 ///
-/// - The stored type of a field alone has a typed output. So a field with
-///   no typed output, such as a JSON tree, has no field reference.
+/// - A field reference names the stored type of its field. A
+///   [`JsonDocument`](crate::index::json::JsonDocument) is not a component
+///   of a stored struct that the derive writes. So a JSON tree is not a
+///   field of a derived stored record. Such a tree has no field reference.
 /// - A field alone has no form for the dynamic interface.
 /// - A record reads a value from a field, such as the ID in
 ///   `bind(UniqueId<u64> = field(id))`. A field alone takes that value

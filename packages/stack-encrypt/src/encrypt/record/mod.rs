@@ -289,9 +289,9 @@ pub struct Record;
 ///   any key is requested. It does not open: the AAD of the field has the
 ///   tenant, so it fails with [`Error::Aead`], after
 ///   the key is requested.
-/// - A [`passthrough()`](crate::encrypt::passthrough()) field with no
-///   `of`, and a [`json_tree()`](crate::encrypt::json_tree()) field, have
-///   no typed output. So a record with such a field has none.
+/// - A [`passthrough()`](crate::encrypt::passthrough()) field or a
+///   [`json_tree()`](crate::encrypt::json_tree()) field with no `of` has no
+///   typed output. So a record with such a field has none.
 pub fn record() -> Record {
     Record
 }

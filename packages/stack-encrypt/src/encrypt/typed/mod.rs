@@ -203,9 +203,14 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
 /// declaration has the output
 /// `Encrypted<String, HNil, HList![TenantId<u64>, UniqueId<u64>]>`.
 ///
+/// A [`json_tree()`](crate::encrypt::json_tree()) that states its document
+/// with `of` gives an [`EncryptedTerms`](crate::output::EncryptedTerms): a
+/// value with no ciphertext of its own. Its one term is the stored tree.
+///
 /// The query of an index gives an
 /// [`EncryptedQuery`](crate::output::EncryptedQuery) in place of an
-/// `Encrypted`: the labelled path, and the term.
+/// `Encrypted`: the labelled path, and the term. So does the query of a
+/// JSON tree.
 ///
 /// The trait gives the output type before the call is made. So
 /// `decrypt_typed` can name the type that it opens. A declaration with no

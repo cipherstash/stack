@@ -1270,7 +1270,9 @@ mod given_the_tree_route {
     }
 }
 
-/// A JSON tree has no typed output, so it has no field reference, and
+/// A JSON tree has no field reference: a `JsonDocument` is not a
+/// component of a stored struct that the derive writes. A JSON tree with
+/// no `of` has no typed output. So
 /// `encrypt_with` and `decrypt_with` refuse it. Written by hand, it has a
 /// field alone. The tree route seals and opens it. It has a query too.
 mod given_a_json_tree {

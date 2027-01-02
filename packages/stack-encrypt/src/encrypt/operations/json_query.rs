@@ -123,6 +123,18 @@ use crate::{ContextPiece, Error, KeysetCipher, NonEmpty, Pending, StackCipherTex
 /// `score` is `null`. Check a computed float before you put it in a
 /// document.
 ///
+/// # The typed output
+///
+/// `.typed()` on the call gives an [`EncryptedQuery`]: the labelled path,
+/// and the term that the tree route writes under `json`. The output has no
+/// label.
+///
+/// | Operator | The output |
+/// |---|---|
+/// | [`op::Contains`], [`op::ContainedBy`], `op::AtPath<op::Eq>` | `EncryptedQuery<HList![JsonQuery]>` |
+/// | `op::AtPath<op::Lt>`, `Lte`, `Gt`, `Gte` | `EncryptedQuery<HList![JsonLeafQuery]>` |
+/// | `op::AtPath<op::Between>` | `EncryptedQuery<HList![RangeQuery<JsonLeafQuery>]>` |
+///
 /// # What the query writes
 ///
 /// The output is a map. The last node of the map is the term, under the
