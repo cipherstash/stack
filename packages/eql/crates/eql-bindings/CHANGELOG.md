@@ -126,6 +126,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `QueryTarget` reads the same `plaintext` attributes. `TextEqQuery`
     takes a `String`, or an `Option<String>`: the query of a `None` finds
     the stored nulls.
+  - The six query types of one text search term are the query structs
+    of `TextSearch` and `TextSearchOre`. `TextSearchEqualityQuery` is
+    the query of `op::Eq` on a `TextSearch`. `TextSearchOrderQuery` is
+    the query of the four orderings, and `TextSearchMatchQuery` the
+    query of `op::Matches`. The three `TextSearchOre` types of the same
+    names are the queries of a `TextSearchOre`. Each converts into
+    `TextSearchQuery` or `TextSearchOreQuery` with its `From` impl.
   - Each range query type is the query of `op::Between`, for each stored
     type that `between(column, range)` takes. `lo` stores the low bound,
     and `hi` the high bound. `IntegerRangeOpeQuery` is the query of
@@ -145,12 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The query types of two terms do not get the derive: `TextOrdQuery`,
     `TextOrdOpeQuery`, and `TextOrdOreQuery`. The query types of optional
     terms do not get it either: `TextSearchQuery` and `TextSearchOreQuery`.
-    Their SQL takes a query with at least one of its three terms.
-  - The six projection types of those two do not get it:
-    `TextSearchEqualityQuery`, `TextSearchOrderQuery`,
-    `TextSearchMatchQuery`, and the three `TextSearchOre` types of the
-    same names. Each derives `EncryptTarget` only. A `From` impl turns
-    each into its query type, on the older route.
+    Their SQL takes a query with at least one of its three terms. A
+    program converts a query type of one text search term into one of
+    them.
   - The JSON tree query types and the types of EQL v3 do not change.
 
 - **An EQL type is the type of a field of a stored record**

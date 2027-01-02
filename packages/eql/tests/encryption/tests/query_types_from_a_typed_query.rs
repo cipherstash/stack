@@ -18,12 +18,16 @@
 //! target builds for the same keyset, value, and column. A range equals
 //! the range of the two single-bound queries of the older target.
 //!
+//! The query of a `TextSearch` or `TextSearchOre` field is the query type
+//! of its one term, such as `TextSearchOrderQuery` for `op::Lt`. It
+//! converts into `TextSearchQuery` or `TextSearchOreQuery`. That
+//! conversion equals the conversion of the older target's query.
+//!
 //! Some query types do not derive `QueryTarget`. The query types of two
 //! terms are `TextOrdQuery`, `TextOrdOpeQuery`, and `TextOrdOreQuery`. The
 //! query types of optional terms are `TextSearchQuery` and
-//! `TextSearchOreQuery`. The six projection types of those two, such as
-//! `TextSearchEqualityQuery`, derive `EncryptTarget` only. They are the
-//! older route to their query type.
+//! `TextSearchOreQuery`. A program converts a query type of one text
+//! search term into one of them.
 
 mod common;
 
