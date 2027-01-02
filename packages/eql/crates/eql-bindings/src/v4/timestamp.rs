@@ -316,6 +316,10 @@ impl DomainType for TimestampOrdOpe {
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
 #[stash(plaintext = Option<crate::v4::plaintext::Timestamp>)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TimestampEq`] for `op::Eq`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Eq = TimestampEq))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampEqQuery {
@@ -366,6 +370,18 @@ impl DomainType for TimestampEqQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TimestampOrdOre`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = TimestampOrdOre,
+        stack_encrypt::op::Lt = TimestampOrdOre,
+        stack_encrypt::op::Lte = TimestampOrdOre,
+        stack_encrypt::op::Gt = TimestampOrdOre,
+        stack_encrypt::op::Gte = TimestampOrdOre
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampOrdOreQuery {
@@ -418,6 +434,18 @@ impl DomainType for TimestampOrdOreQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TimestampOrd`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = TimestampOrd,
+        stack_encrypt::op::Lt = TimestampOrd,
+        stack_encrypt::op::Lte = TimestampOrd,
+        stack_encrypt::op::Gt = TimestampOrd,
+        stack_encrypt::op::Gte = TimestampOrd
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampOrdQuery {
@@ -470,6 +498,18 @@ impl DomainType for TimestampOrdQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Timestamp)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TimestampOrdOpe`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = TimestampOrdOpe,
+        stack_encrypt::op::Lt = TimestampOrdOpe,
+        stack_encrypt::op::Lte = TimestampOrdOpe,
+        stack_encrypt::op::Gt = TimestampOrdOpe,
+        stack_encrypt::op::Gte = TimestampOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampOrdOpeQuery {
@@ -515,14 +555,21 @@ impl DomainType for TimestampOrdOpeQuery {
     doc,
     doc = " See the [EQL timestamp reference](https://cipherstash.com/docs/reference/eql/dates-and-times) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`TimestampOrdOre`] for `op::Between`. Its query takes a pair of two bounds, `(Timestamp, Timestamp)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (crate::v4::plaintext::Timestamp, crate::v4::plaintext::Timestamp))]
+#[stash(satisfies(stack_encrypt::op::Between = TimestampOrdOre))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampRangeOreQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub lo: OreBlockTerm<crate::v4::plaintext::Timestamp>,
+    #[stash(high)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub hi: OreBlockTerm<crate::v4::plaintext::Timestamp>,
@@ -561,14 +608,26 @@ impl DomainType for TimestampRangeOreQuery {
     doc,
     doc = " See the [EQL timestamp reference](https://cipherstash.com/docs/reference/eql/dates-and-times) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`TimestampOrd`] and [`TimestampOrdOpe`] for `op::Between`. Its query takes a pair of two bounds, `(Timestamp, Timestamp)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (crate::v4::plaintext::Timestamp, crate::v4::plaintext::Timestamp))]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Between = TimestampOrd,
+        stack_encrypt::op::Between = TimestampOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TimestampRangeOpeQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub lo: OpeTerm<crate::v4::plaintext::Timestamp>,
+    #[stash(high)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub hi: OpeTerm<crate::v4::plaintext::Timestamp>,

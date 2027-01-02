@@ -51,11 +51,12 @@ pub const ENVELOPE_KEYS: &[&str] = &["v", "i", "c"];
 /// single-bound query domain's `ob` (ORE) or `op` (OPE) value, in a
 /// `{v, i, lo, hi}` envelope. Inclusive at both ends.
 ///
-/// Stack Encrypt does not write this envelope yet. Its `RangeQuery` has no
-/// serialized form, the data path's `Operand::Range { lo, hi }` carries raw
-/// term bytes, and `query_term` refuses a range on an EQL target. When the
-/// ordered EQL types become producible, the engine will need to build this
-/// envelope from the two bounds' terms.
+/// The typed route of Stack Encrypt writes this envelope. Each range query
+/// type of `eql-bindings` derives `QueryTarget`. It is built from the
+/// `RangeQuery` of the two bounds.
+///
+/// The dynamic route does not write it. Its `Operand::Range { lo, hi }`
+/// carries raw term bytes. It answers no `between` on an EQL target.
 ///
 /// Cross-schema contract data like [`ENVELOPE_KEYS`]: `eql-codegen` builds
 /// the range domain CHECKs and accessors from it, and the bindings name

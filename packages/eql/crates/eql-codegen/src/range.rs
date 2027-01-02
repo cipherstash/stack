@@ -10,10 +10,10 @@
 //! ```
 //!
 //! Each bound is the single-bound domain's `ob` (ORE) or `op` (OPE) value, in
-//! a `{v, i, lo, hi}` envelope ([`RANGE_BOUND_KEYS`]): a bound of an ORE range
-//! is an `ob` array, a bound of an OPE range an `op` hex string. The engine
-//! does not build that envelope yet; it will need to when the ordered EQL
-//! types become producible.
+//! a `{v, i, lo, hi}` envelope ([`RANGE_BOUND_KEYS`]). Each bound is one
+//! lowercase hex string: an `ob` for an ORE range, and an `op` for an OPE
+//! range. The typed route builds the envelope: each range query type derives
+//! `QueryTarget`. The dynamic route does not build it.
 //!
 //! The range parameter must be cast to its exact range domain. `between` has
 //! many overloads over jsonb-backed domains, and PostgreSQL resolves a

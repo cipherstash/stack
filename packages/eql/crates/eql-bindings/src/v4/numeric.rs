@@ -316,6 +316,10 @@ impl DomainType for NumericOrdOpe {
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
 #[stash(plaintext = Option<crate::v4::plaintext::Decimal>)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`NumericEq`] for `op::Eq`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Eq = NumericEq))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericEqQuery {
@@ -366,6 +370,18 @@ impl DomainType for NumericEqQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`NumericOrdOre`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = NumericOrdOre,
+        stack_encrypt::op::Lt = NumericOrdOre,
+        stack_encrypt::op::Lte = NumericOrdOre,
+        stack_encrypt::op::Gt = NumericOrdOre,
+        stack_encrypt::op::Gte = NumericOrdOre
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericOrdOreQuery {
@@ -418,6 +434,18 @@ impl DomainType for NumericOrdOreQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`NumericOrd`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = NumericOrd,
+        stack_encrypt::op::Lt = NumericOrd,
+        stack_encrypt::op::Lte = NumericOrd,
+        stack_encrypt::op::Gt = NumericOrd,
+        stack_encrypt::op::Gte = NumericOrd
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericOrdQuery {
@@ -470,6 +498,18 @@ impl DomainType for NumericOrdQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Decimal)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`NumericOrdOpe`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = NumericOrdOpe,
+        stack_encrypt::op::Lt = NumericOrdOpe,
+        stack_encrypt::op::Lte = NumericOrdOpe,
+        stack_encrypt::op::Gt = NumericOrdOpe,
+        stack_encrypt::op::Gte = NumericOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericOrdOpeQuery {
@@ -515,14 +555,21 @@ impl DomainType for NumericOrdOpeQuery {
     doc,
     doc = " See the [EQL numeric reference](https://cipherstash.com/docs/reference/eql/numbers) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`NumericOrdOre`] for `op::Between`. Its query takes a pair of two bounds, `(Decimal, Decimal)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (crate::v4::plaintext::Decimal, crate::v4::plaintext::Decimal))]
+#[stash(satisfies(stack_encrypt::op::Between = NumericOrdOre))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericRangeOreQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub lo: OreBlockTerm<crate::v4::plaintext::Decimal>,
+    #[stash(high)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub hi: OreBlockTerm<crate::v4::plaintext::Decimal>,
@@ -561,14 +608,26 @@ impl DomainType for NumericRangeOreQuery {
     doc,
     doc = " See the [EQL numeric reference](https://cipherstash.com/docs/reference/eql/numbers) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`NumericOrd`] and [`NumericOrdOpe`] for `op::Between`. Its query takes a pair of two bounds, `(Decimal, Decimal)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (crate::v4::plaintext::Decimal, crate::v4::plaintext::Decimal))]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Between = NumericOrd,
+        stack_encrypt::op::Between = NumericOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NumericRangeOpeQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub lo: OpeTerm<crate::v4::plaintext::Decimal>,
+    #[stash(high)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub hi: OpeTerm<crate::v4::plaintext::Decimal>,

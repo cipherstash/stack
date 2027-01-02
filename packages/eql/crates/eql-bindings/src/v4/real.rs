@@ -316,6 +316,10 @@ impl DomainType for RealOrdOpe {
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = f32)]
 #[stash(plaintext = Option<f32>)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`RealEq`] for `op::Eq`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Eq = RealEq))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealEqQuery {
@@ -366,6 +370,18 @@ impl DomainType for RealEqQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = f32)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`RealOrdOre`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = RealOrdOre,
+        stack_encrypt::op::Lt = RealOrdOre,
+        stack_encrypt::op::Lte = RealOrdOre,
+        stack_encrypt::op::Gt = RealOrdOre,
+        stack_encrypt::op::Gte = RealOrdOre
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealOrdOreQuery {
@@ -418,6 +434,18 @@ impl DomainType for RealOrdOreQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = f32)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`RealOrd`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = RealOrd,
+        stack_encrypt::op::Lt = RealOrd,
+        stack_encrypt::op::Lte = RealOrd,
+        stack_encrypt::op::Gt = RealOrd,
+        stack_encrypt::op::Gte = RealOrd
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealOrdQuery {
@@ -470,6 +498,18 @@ impl DomainType for RealOrdQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = f32)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`RealOrdOpe`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = RealOrdOpe,
+        stack_encrypt::op::Lt = RealOrdOpe,
+        stack_encrypt::op::Lte = RealOrdOpe,
+        stack_encrypt::op::Gt = RealOrdOpe,
+        stack_encrypt::op::Gte = RealOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealOrdOpeQuery {
@@ -515,14 +555,21 @@ impl DomainType for RealOrdOpeQuery {
     doc,
     doc = " See the [EQL real reference](https://cipherstash.com/docs/reference/eql/numbers) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`RealOrdOre`] for `op::Between`. Its query takes a pair of two bounds, `(f32, f32)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (f32, f32))]
+#[stash(satisfies(stack_encrypt::op::Between = RealOrdOre))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealRangeOreQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub lo: OreBlockTerm<f32>,
+    #[stash(high)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub hi: OreBlockTerm<f32>,
@@ -561,14 +608,26 @@ impl DomainType for RealRangeOreQuery {
     doc,
     doc = " See the [EQL real reference](https://cipherstash.com/docs/reference/eql/numbers) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`RealOrd`] and [`RealOrdOpe`] for `op::Between`. Its query takes a pair of two bounds, `(f32, f32)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (f32, f32))]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Between = RealOrd,
+        stack_encrypt::op::Between = RealOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RealRangeOpeQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub lo: OpeTerm<f32>,
+    #[stash(high)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub hi: OpeTerm<f32>,

@@ -42,7 +42,7 @@ use stack_encrypt::output::{
 use stack_encrypt::{SealedValue, SealedValueError};
 
 use super::{EqlMatch, IdentifierError};
-use crate::v4::terms::{BloomFilter, Ciphertext, Hmac256};
+use crate::v4::terms::{BloomFilter, Ciphertext, Hmac256, QueryBloomFilter};
 use crate::v4::{LabelError, Labels};
 use crate::{Identifier, SchemaVersion};
 
@@ -51,6 +51,11 @@ use crate::{Identifier, SchemaVersion};
 ///
 /// It is the error of the visitor that the derive writes for each stored
 /// scalar type, such as `TextEqVisitor`, and of its `into_output`.
+///
+/// The visitor of a query type, such as `TextEqQueryVisitor`, returns a
+/// [`TranscodeError`](stack_encrypt::output::stored::TranscodeError). When
+/// a field of the query type refuses its component, the `TranscodeError`
+/// has this error as its source.
 ///
 /// No message quotes the value of a label, a term, or a name.
 #[derive(Debug, thiserror::Error)]
@@ -107,7 +112,12 @@ pub enum OutputError {
     ///
     /// A `bf` stores each position of a filter as a `smallint`. Each
     /// position of a filter under [`EqlMatch`] is below 2048, so it fits a
-    /// `smallint`. No type of this crate returns this error.
+    /// `smallint`. So no stored type returns this error.
+    ///
+    /// A [`QueryBloomFilter`] returns it for match terms with no position.
+    /// EQL's SQL raises on a query whose filter is empty. A match query of
+    /// text with no token does not reach it: the engine refuses that text
+    /// first.
     #[error("a term of the type `{term}` cannot be written to the EQL type")]
     TermNotWritten {
         /// The Rust type of the term, from [`std::any::type_name`], such as
@@ -364,6 +374,40 @@ impl EncryptedFrom<String> for BloomFilter {
     }
 }
 
+/// `bf` of a query: each position of the match terms of the query under
+/// [`EqlMatch`], as a `smallint`. A query of the match index takes a
+/// `String`, and sends these terms.
+impl EncryptedFrom<String> for QueryBloomFilter {
+    type Component = MatchTerms<EqlMatch>;
+    type Error = OutputError;
+
+    /// # Errors
+    ///
+    /// [`OutputError::TermNotWritten`] of the match terms when they have no
+    /// position. EQL's SQL raises on a query whose filter is empty, and the
+    /// engine refuses the text of such a query before any key request.
+    /// The same error refuses a position that does not fit a `smallint`.
+    fn from_component(terms: MatchTerms<EqlMatch>) -> Result<Self, OutputError> {
+        let not_written = || OutputError::TermNotWritten {
+            term: std::any::type_name::<MatchTerms<EqlMatch>>(),
+        };
+        if terms.positions().is_empty() {
+            return Err(not_written());
+        }
+        super::bloom_filter(terms.positions())
+            .map(QueryBloomFilter)
+            .map_err(|_| not_written())
+    }
+
+    /// # Errors
+    ///
+    /// [`OutputError::TermNotRead`] of the match terms, as for the `bf` of
+    /// a stored type.
+    fn try_into_component(self) -> Result<MatchTerms<EqlMatch>, OutputError> {
+        <BloomFilter as EncryptedFrom<String>>::try_into_component(self.0)
+    }
+}
+
 /// `l`: each label as the JSON of its value, under its key. See
 /// [`Labels::with_label`] and [`Labels::label`].
 impl StoredLabels for Labels {
@@ -598,6 +642,43 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    mod given_the_match_terms_of_a_query {
+        use super::*;
+
+        /// `terms` of a query, as a `bf` of a query.
+        fn query_bloom_filter(positions: Vec<u16>) -> Result<QueryBloomFilter, OutputError> {
+            let terms = MatchTerms::<EqlMatch>::from_positions(positions)
+                .expect("each position should be in the filter");
+            <QueryBloomFilter as EncryptedFrom<String>>::from_component(terms)
+        }
+
+        #[test]
+        fn with_no_position_are_refused_as_not_written() {
+            let refused = query_bloom_filter(Vec::new());
+
+            assert!(
+                matches!(
+                    refused,
+                    Err(OutputError::TermNotWritten { term })
+                        if term == std::any::type_name::<MatchTerms<EqlMatch>>()
+                ),
+                "match terms with no position should be refused as not written, got: \
+                 {refused:?}"
+            );
+        }
+
+        #[test]
+        fn with_positions_are_written_as_each_position() {
+            let written = query_bloom_filter(vec![7, 3, 2047]);
+
+            assert_eq!(
+                written.ok().map(|filter| filter.0 .0),
+                Some(vec![3, 7, 2047]),
+                "the `bf` should have each position, sorted"
+            );
         }
     }
 

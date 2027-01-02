@@ -316,6 +316,10 @@ impl DomainType for DateOrdOpe {
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Date)]
 #[stash(plaintext = Option<crate::v4::plaintext::Date>)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`DateEq`] for `op::Eq`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Eq = DateEq))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateEqQuery {
@@ -366,6 +370,18 @@ impl DomainType for DateEqQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Date)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`DateOrdOre`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = DateOrdOre,
+        stack_encrypt::op::Lt = DateOrdOre,
+        stack_encrypt::op::Lte = DateOrdOre,
+        stack_encrypt::op::Gt = DateOrdOre,
+        stack_encrypt::op::Gte = DateOrdOre
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateOrdOreQuery {
@@ -418,6 +434,18 @@ impl DomainType for DateOrdOreQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Date)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`DateOrd`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = DateOrd,
+        stack_encrypt::op::Lt = DateOrd,
+        stack_encrypt::op::Lte = DateOrd,
+        stack_encrypt::op::Gt = DateOrd,
+        stack_encrypt::op::Gte = DateOrd
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateOrdQuery {
@@ -470,6 +498,18 @@ impl DomainType for DateOrdQuery {
 /// See the [complete encryption example](crate::encryption#example).
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = crate::v4::plaintext::Date)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`DateOrdOpe`] for `op::Eq`, `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Eq = DateOrdOpe,
+        stack_encrypt::op::Lt = DateOrdOpe,
+        stack_encrypt::op::Lte = DateOrdOpe,
+        stack_encrypt::op::Gt = DateOrdOpe,
+        stack_encrypt::op::Gte = DateOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateOrdOpeQuery {
@@ -515,14 +555,21 @@ impl DomainType for DateOrdOpeQuery {
     doc,
     doc = " See the [EQL date reference](https://cipherstash.com/docs/reference/eql/dates-and-times) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`DateOrdOre`] for `op::Between`. Its query takes a pair of two bounds, `(Date, Date)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (crate::v4::plaintext::Date, crate::v4::plaintext::Date))]
+#[stash(satisfies(stack_encrypt::op::Between = DateOrdOre))]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateRangeOreQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub lo: OreBlockTerm<crate::v4::plaintext::Date>,
+    #[stash(high)]
     #[ts(as = "OreBlockHex")]
     #[schemars(with = "OreBlockHex")]
     pub hi: OreBlockTerm<crate::v4::plaintext::Date>,
@@ -561,14 +608,26 @@ impl DomainType for DateRangeOreQuery {
     doc,
     doc = " See the [EQL date reference](https://cipherstash.com/docs/reference/eql/dates-and-times) for SQL domain variants, operators, and query examples."
 )]
+///
+/// Built from the typed output of a query of `op::Between`, with `#[derive(QueryTarget)]`. It is the query struct of [`DateOrd`] and [`DateOrdOpe`] for `op::Between`. Its query takes a pair of two bounds, `(Date, Date)`. `lo` stores the low bound, and `hi` the high bound.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(plaintext = (crate::v4::plaintext::Date, crate::v4::plaintext::Date))]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Between = DateOrd,
+        stack_encrypt::op::Between = DateOrdOpe
+    )
+)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DateRangeOpeQuery {
     pub v: SchemaVersion,
     pub i: Identifier,
+    #[stash(low)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub lo: OpeTerm<crate::v4::plaintext::Date>,
+    #[stash(high)]
     #[ts(as = "OpeHex")]
     #[schemars(with = "OpeHex")]
     pub hi: OpeTerm<crate::v4::plaintext::Date>,

@@ -348,6 +348,153 @@ fn typed_output_attr(eql: EqlVersion, family: &DomainFamily, domain: &Domain) ->
     quote!(#[stash(error = crate::encryption::OutputError)])
 }
 
+/// The operator of Stack Encrypt that a query sends for the SQL operator
+/// `symbol`. A query of `op::Eq` is the operand of `=` and of `<>`.
+fn query_operator(symbol: &str) -> Option<TokenStream> {
+    Some(match symbol {
+        "=" | "<>" => quote!(stack_encrypt::op::Eq),
+        "<" => quote!(stack_encrypt::op::Lt),
+        "<=" => quote!(stack_encrypt::op::Lte),
+        ">" => quote!(stack_encrypt::op::Gt),
+        ">=" => quote!(stack_encrypt::op::Gte),
+        "@@" => quote!(stack_encrypt::op::Matches),
+        _ => return None,
+    })
+}
+
+/// Whether the query type of `domain` is built from the typed output of a
+/// query, through `#[derive(stack_encrypt::QueryTarget)]`.
+///
+/// It is for an EQL v4 query type that stores one term, of a domain that
+/// [`is_built_from_typed_output`]. A query of one operator derives one
+/// term. So a query type of two terms, such as `TextOrdQuery`, does not
+/// get it. A query type of optional terms, such as `TextSearchQuery`, does
+/// not get it either.
+pub fn is_query_built_from_typed_output(
+    eql: EqlVersion,
+    family: &DomainFamily,
+    domain: &Domain,
+) -> bool {
+    is_built_from_typed_output(eql, family, domain)
+        && encryption_gap(eql, family, domain).is_none()
+        && Term::payload_terms(domain.terms).len() == 1
+}
+
+/// The attributes of `#[derive(stack_encrypt::QueryTarget)]`, for the
+/// query type of `domain`.
+///
+/// The query type is the query struct of its own stored domain, for each
+/// operator of the terms of that domain. EQL's SQL compares a stored
+/// domain with its own query domain alone. Every other pair in a family
+/// raises. So `TextEqQuery` has `op::Eq` for `TextEq`, and for no other
+/// stored type.
+///
+/// The attributes are empty for a domain that
+/// [`is_query_built_from_typed_output`] refuses.
+fn query_target_attrs(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -> TokenStream {
+    if !is_query_built_from_typed_output(eql, family, domain) {
+        return TokenStream::new();
+    }
+    let stored = format_ident!("{}", domain.struct_ident(family.name));
+    satisfies_attrs(&stored, Term::operators_for_terms(domain.terms))
+}
+
+/// The attributes of `#[derive(stack_encrypt::QueryTarget)]` for a query
+/// struct of `stored`, for the query operator of each SQL operator in
+/// `symbols`. `=` and `<>` are both the query of `op::Eq`, so it is named
+/// once.
+fn satisfies_attrs<'a>(
+    stored: &syn::Ident,
+    symbols: impl IntoIterator<Item = &'a str>,
+) -> TokenStream {
+    let mut operators: Vec<TokenStream> = Vec::new();
+    for symbol in symbols {
+        let operator = query_operator(symbol)
+            .unwrap_or_else(|| panic!("the SQL operator {symbol} has no query operator"));
+        if !operators
+            .iter()
+            .any(|seen| seen.to_string() == operator.to_string())
+        {
+            operators.push(operator);
+        }
+    }
+    let shown = operators
+        .iter()
+        .map(|operator| {
+            let text = operator.to_string().replace(' ', "");
+            format!("`{}`", text.trim_start_matches("stack_encrypt::"))
+        })
+        .collect::<Vec<_>>();
+    let doc = format!(
+        " Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query \
+         struct of [`{stored}`] for {}. So `keyset.encrypt_with(field.query::<{first}>(), value)` \
+         returns it for a field of that type, with no type on the `let`.",
+        list_with_and(&shown),
+        first = shown[0].trim_matches('`'),
+    );
+    quote! {
+        #[doc = ""]
+        #[doc = #doc]
+        #[derive(stack_encrypt::QueryTarget)]
+        #[stash(satisfies(#(#operators = #stored),*))]
+    }
+}
+
+/// `items` joined for a sentence: `a`, `a and b`, or `a, b, and c`.
+fn list_with_and(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// The attributes of `#[derive(stack_encrypt::QueryTarget)]`, for the range
+/// query type of `family` and the order term `term`.
+///
+/// The range query type is the query struct of `op::Between` for each
+/// stored domain that `between(column, range)` takes, and that is built
+/// from the typed output. Its `lo` and `hi` fields are the two bounds. Its
+/// query takes a pair of two values of the plaintext of the family, such
+/// as `(i32, i32)`.
+fn range_query_target_attrs(family: &DomainFamily, term: Term) -> TokenStream {
+    let eql = crate::range::RANGE_VERSION;
+    let stored: Vec<_> = family
+        .range_columns(term)
+        .into_iter()
+        .filter(|domain| {
+            is_built_from_typed_output(eql, family, domain)
+                && encryption_gap(eql, family, domain).is_none()
+        })
+        .map(|domain| format_ident!("{}", domain.struct_ident(family.name)))
+        .collect();
+    if stored.is_empty() {
+        return TokenStream::new();
+    }
+    let (_, rust) = plaintext_of(family.name).expect("a derived family names its plaintext");
+    let plaintext: syn::Type = syn::parse_str(rust).expect("plaintext is a type path");
+    let shown_plaintext = rust.rsplit("::").next().unwrap_or(rust);
+    let shown = stored
+        .iter()
+        .map(|stored| format!("[`{stored}`]"))
+        .collect::<Vec<_>>();
+    let doc = format!(
+        " Built from the typed output of a query of `op::Between`, with \
+         `#[derive(QueryTarget)]`. It is the query struct of {} for `op::Between`. Its query \
+         takes a pair of two bounds, `({shown_plaintext}, {shown_plaintext})`. `lo` stores the \
+         low bound, and `hi` the high bound.",
+        list_with_and(&shown)
+    );
+    quote! {
+        #[doc = ""]
+        #[doc = #doc]
+        #[derive(stack_encrypt::QueryTarget)]
+        #[stash(plaintext = (#plaintext, #plaintext))]
+        #[stash(satisfies(#(stack_encrypt::op::Between = #stored),*))]
+    }
+}
+
 /// One query-operand payload struct + its `DomainType` impl for a capability
 /// domain: the storage struct MINUS the `c` ciphertext. A query operand carries
 /// only index terms (no stored ciphertext), so its `eql_v3.query_<name>` domain
@@ -424,6 +571,7 @@ fn render_query_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) 
     }
     let term_keys = Term::term_json_keys(domain.terms);
     let projections = render_query_projections(eql, family, domain);
+    let query_target = query_target_attrs(eql, family, domain);
 
     quote! {
         #[doc = #summary]
@@ -431,6 +579,7 @@ fn render_query_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) 
         #[doc = #detail]
         #reference
         #encryption
+        #query_target
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
         #ts_export
         #[serde(deny_unknown_fields)]
@@ -474,9 +623,9 @@ fn render_query_struct(eql: EqlVersion, family: &DomainFamily, domain: &Domain) 
 /// struct for the same term holds (`OreBlockTerm<i32>` for an integer's `ob`,
 /// `OpeTerm<i32>` for its `op`, [`term_type`]):
 /// the single-bound domain's `ob` or `op` value, in a `{v, i, lo, hi}`
-/// envelope. No struct derives Stack Encrypt's traits yet: the ordered types
-/// it ranges over are not producible, and the engine does not build the
-/// envelope (see [`RANGE_BOUND_KEYS`]).
+/// envelope. Each struct derives `QueryTarget`
+/// ([`range_query_target_attrs`]), so the typed route builds the envelope.
+/// The dynamic route does not build it (see [`RANGE_BOUND_KEYS`]).
 fn render_range_query_struct(family: &DomainFamily, term: Term) -> TokenStream {
     let eql = crate::range::RANGE_VERSION;
     let ident = format_ident!("{}", family.range_struct_ident(term));
@@ -505,19 +654,28 @@ fn render_range_query_struct(family: &DomainFamily, term: Term) -> TokenStream {
     let attrs = term_field_attrs(eql, term, false);
     let [lo, hi] = RANGE_BOUND_KEYS.map(|k| format_ident!("{k}"));
     let bound_keys = RANGE_BOUND_KEYS;
+    let query_target = range_query_target_attrs(family, term);
+    let (low, high) = if query_target.is_empty() {
+        (TokenStream::new(), TokenStream::new())
+    } else {
+        (quote!(#[stash(low)]), quote!(#[stash(high)]))
+    };
 
     quote! {
         #[doc = #summary]
         #[doc = ""]
         #[doc = #detail]
         #reference
+        #query_target
         #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
         #[serde(deny_unknown_fields)]
         pub struct #ident {
             pub v: SchemaVersion,
             pub i: Identifier,
+            #low
             #attrs
             pub #lo: #ty,
+            #high
             #attrs
             pub #hi: #ty,
         }
@@ -667,6 +825,12 @@ pub fn query_projection_ident(family: &DomainFamily, domain: &Domain, term: Term
 /// its operator does not read (a match term, which text shorter than one
 /// 3-gram cannot make, is derived only for `@@`). Not domains: no
 /// `DomainType`, not in the inventory. Empty for every other domain.
+///
+/// Each projection derives `QueryTarget` too. It is the query struct of the
+/// stored domain for each operator of its term. So each operator of the
+/// stored domain has one query struct, and `encrypt_with` needs no type on
+/// the `let`. The twin has optional terms, so it derives no `QueryTarget`.
+/// A program converts a projection into it.
 fn render_query_projections(
     eql: EqlVersion,
     family: &DomainFamily,
@@ -678,6 +842,7 @@ fn render_query_projections(
     {
         return TokenStream::new();
     }
+    let stored = format_ident!("{}", domain.struct_ident(family.name));
     let twin = format_ident!("{}Query", domain.struct_ident(family.name));
     let query_domain = format!("{}.{}", eql.prefix(), domain.query_name(family.name));
     let (_, rust) = plaintext_of(family.name).expect("a derived family names its plaintext");
@@ -690,19 +855,23 @@ fn render_query_projections(
             let ident = format_ident!("{}", query_projection_ident(family, domain, term));
             let fid = format_ident!("{}", term.json_key());
             let tid = term_type(eql, family, term, query_term_newtype(eql, term));
-            let ops = Term::operators_for_terms(domain.terms)
+            let symbols: Vec<&str> = Term::operators_for_terms(domain.terms)
                 .into_iter()
                 .filter(|op| Term::extractor_for_operator(domain.terms, op) == Some(term.extractor()))
+                .collect();
+            let ops = symbols
+                .iter()
                 .map(|op| format!("`{op}`"))
                 .collect::<Vec<_>>()
                 .join(" ");
+            let query_target = satisfies_attrs(&stored, symbols.iter().copied());
             let summary = format!(
                 " The `{query_domain}` query operand for {ops}: the `{}` term alone.",
                 term.json_key()
             );
             let detail = format!(
-                " `{ident}` derives only the `{}` term, through `EncryptTarget<{shown}>`. Convert \
-                 it into [`{twin}`] to bind it in SQL.",
+                " `{ident}` has the `{}` term alone, of a `{shown}`. Convert it into [`{twin}`] to \
+                 bind it in SQL.",
                 term.json_key()
             );
             let others: TokenStream = terms
@@ -720,6 +889,7 @@ fn render_query_projections(
                 #[doc = " Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`."]
                 #[derive(stack_encrypt::EncryptTarget)]
                 #[stash(plaintext = #plaintext_ty)]
+                #query_target
                 #[derive(Clone, Debug, PartialEq)]
                 pub struct #ident {
                     #[stash(default)]
@@ -1862,6 +2032,258 @@ mod tests {
     fn has_typed_half(src: &str, struct_name: &str) -> bool {
         let (on_struct, _) = stash_items(src, struct_name);
         on_struct.iter().any(|item| item.starts_with("error"))
+    }
+
+    /// The `satisfies(..)` pairs of `struct_name`, without spaces, or
+    /// `None` when it has no `satisfies(..)`.
+    fn satisfies_of(src: &str, struct_name: &str) -> Option<String> {
+        let (on_struct, _) = stash_items(src, struct_name);
+        on_struct
+            .iter()
+            .find(|item| item.starts_with("satisfies"))
+            .map(|item| item.replace(' ', "").replace("stack_encrypt::op::", ""))
+    }
+
+    /// The `plaintext = ..` items of `struct_name`, without spaces.
+    fn plaintexts_of(src: &str, struct_name: &str) -> Vec<String> {
+        let (on_struct, _) = stash_items(src, struct_name);
+        on_struct
+            .iter()
+            .filter(|item| item.starts_with("plaintext"))
+            .map(|item| item.replace(' ', ""))
+            .collect()
+    }
+
+    #[test]
+    fn each_v4_query_struct_states_the_plaintext_of_its_query() {
+        let integer = render_family_bindings(EqlVersion::V4, family("integer"));
+        let text = render_family_bindings(EqlVersion::V4, family("text"));
+        let date = render_family_bindings(EqlVersion::V4, family("date"));
+        let cases = [
+            (
+                &integer,
+                "IntegerEqQuery",
+                vec!["plaintext=i32", "plaintext=Option<i32>"],
+            ),
+            (&integer, "IntegerOrdQuery", vec!["plaintext=i32"]),
+            (
+                &integer,
+                "IntegerRangeOreQuery",
+                vec!["plaintext=(i32,i32)"],
+            ),
+            (
+                &integer,
+                "IntegerRangeOpeQuery",
+                vec!["plaintext=(i32,i32)"],
+            ),
+            (
+                &text,
+                "TextEqQuery",
+                vec!["plaintext=String", "plaintext=Option<String>"],
+            ),
+            (&text, "TextMatchQuery", vec!["plaintext=String"]),
+            (
+                &text,
+                "TextRangeOreQuery",
+                vec!["plaintext=(String,String)"],
+            ),
+            (
+                &date,
+                "DateRangeOreQuery",
+                vec!["plaintext=(crate::v4::plaintext::Date,crate::v4::plaintext::Date)"],
+            ),
+        ];
+        for (src, ident, plaintexts) in cases {
+            assert_eq!(
+                plaintexts_of(src, ident),
+                plaintexts,
+                "{ident} should state each plaintext of its query once"
+            );
+        }
+    }
+
+    #[test]
+    fn each_v4_query_type_of_one_term_is_the_query_struct_of_its_own_stored_type() {
+        let order = "Eq=STORED,Lt=STORED,Lte=STORED,Gt=STORED,Gte=STORED";
+        for name in [
+            "smallint",
+            "integer",
+            "bigint",
+            "real",
+            "double",
+            "numeric",
+            "date",
+            "timestamp",
+        ] {
+            let family = family(name);
+            let src = render_family_bindings(EqlVersion::V4, family);
+            let stem = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+            let cases = [
+                (format!("{stem}EqQuery"), format!("Eq={stem}Eq")),
+                (
+                    format!("{stem}OrdOreQuery"),
+                    order.replace("STORED", &format!("{stem}OrdOre")),
+                ),
+                (
+                    format!("{stem}OrdQuery"),
+                    order.replace("STORED", &format!("{stem}Ord")),
+                ),
+                (
+                    format!("{stem}OrdOpeQuery"),
+                    order.replace("STORED", &format!("{stem}OrdOpe")),
+                ),
+                (
+                    format!("{stem}RangeOreQuery"),
+                    format!("Between={stem}OrdOre"),
+                ),
+                (
+                    format!("{stem}RangeOpeQuery"),
+                    format!("Between={stem}Ord,Between={stem}OrdOpe"),
+                ),
+            ];
+            for (ident, pairs) in cases {
+                assert_eq!(
+                    satisfies_of(&src, &ident),
+                    Some(format!("satisfies({pairs})")),
+                    "{ident} should be the query struct of its own stored type"
+                );
+            }
+        }
+
+        let text = render_family_bindings(EqlVersion::V4, family("text"));
+        let cases = [
+            ("TextEqQuery", Some("satisfies(Eq=TextEq)")),
+            ("TextMatchQuery", Some("satisfies(Matches=TextMatch)")),
+            (
+                "TextRangeOreQuery",
+                Some("satisfies(Between=TextOrdOre,Between=TextSearchOre)"),
+            ),
+            (
+                "TextRangeOpeQuery",
+                Some("satisfies(Between=TextOrd,Between=TextOrdOpe,Between=TextSearch)"),
+            ),
+            ("TextSearchEqualityQuery", Some("satisfies(Eq=TextSearch)")),
+            (
+                "TextSearchOrderQuery",
+                Some("satisfies(Lt=TextSearch,Lte=TextSearch,Gt=TextSearch,Gte=TextSearch)"),
+            ),
+            (
+                "TextSearchMatchQuery",
+                Some("satisfies(Matches=TextSearch)"),
+            ),
+            (
+                "TextSearchOreEqualityQuery",
+                Some("satisfies(Eq=TextSearchOre)"),
+            ),
+            (
+                "TextSearchOreOrderQuery",
+                Some(
+                    "satisfies(Lt=TextSearchOre,Lte=TextSearchOre,Gt=TextSearchOre,\
+                     Gte=TextSearchOre)",
+                ),
+            ),
+            (
+                "TextSearchOreMatchQuery",
+                Some("satisfies(Matches=TextSearchOre)"),
+            ),
+            ("TextOrdQuery", None),
+            ("TextOrdOpeQuery", None),
+            ("TextOrdOreQuery", None),
+            ("TextSearchQuery", None),
+            ("TextSearchOreQuery", None),
+        ];
+        for (ident, pairs) in cases {
+            assert_eq!(
+                satisfies_of(&text, ident).as_deref(),
+                pairs,
+                "{ident}: a query type of two terms, or of optional terms, is no query struct. \
+                 A query type of one term is the query struct of its operators"
+            );
+        }
+        for projection in [
+            "TextSearchEqualityQuery",
+            "TextSearchOrderQuery",
+            "TextSearchMatchQuery",
+            "TextSearchOreEqualityQuery",
+            "TextSearchOreOrderQuery",
+            "TextSearchOreMatchQuery",
+        ] {
+            assert_eq!(
+                plaintexts_of(&text, projection),
+                ["plaintext=String"],
+                "{projection} should state the plaintext of its query once"
+            );
+        }
+        for range in ["TextRangeOreQuery", "TextRangeOpeQuery"] {
+            let (_, fields) = stash_items(&text, range);
+            let roles: Vec<_> = fields
+                .iter()
+                .map(|(field, items)| (field.as_str(), items.clone()))
+                .collect();
+            assert_eq!(
+                roles,
+                [
+                    ("v", vec![]),
+                    ("i", vec![]),
+                    ("lo", vec!["low".to_owned()]),
+                    ("hi", vec!["high".to_owned()]),
+                ],
+                "{range} should store the low bound in `lo` and the high bound in `hi`"
+            );
+        }
+
+        for name in ["text", "integer"] {
+            let v3 = render_family_bindings(EqlVersion::V3, family(name));
+            assert!(
+                !v3.contains("QueryTarget"),
+                "a v3 query type of {name} should not derive `QueryTarget`"
+            );
+        }
+    }
+
+    #[test]
+    fn each_operator_of_a_v4_text_type_has_one_query_struct() {
+        let text = render_family_bindings(EqlVersion::V4, family("text"));
+        let file = syn::parse_file(&text).expect("generated source parses");
+        let mut structs_of_each_pair: std::collections::BTreeMap<String, Vec<String>> =
+            std::collections::BTreeMap::new();
+        for item in &file.items {
+            let syn::Item::Struct(each) = item else {
+                continue;
+            };
+            let ident = each.ident.to_string();
+            let Some(satisfies) = satisfies_of(&text, &ident) else {
+                continue;
+            };
+            let pairs = satisfies
+                .trim_start_matches("satisfies(")
+                .trim_end_matches(')')
+                .split(',')
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            for pair in pairs {
+                structs_of_each_pair
+                    .entry(pair)
+                    .or_default()
+                    .push(ident.clone());
+            }
+        }
+        for stored in ["TextSearch", "TextSearchOre"] {
+            for operator in ["Eq", "Lt", "Lte", "Gt", "Gte", "Matches", "Between"] {
+                let pair = format!("{operator}={stored}");
+                assert!(
+                    structs_of_each_pair.contains_key(&pair),
+                    "`{pair}` should have a query struct"
+                );
+            }
+        }
+        for (pair, structs) in &structs_of_each_pair {
+            assert_eq!(
+                structs.len(),
+                1,
+                "`{pair}` should have one query struct, not {structs:?}"
+            );
+        }
     }
 
     #[test]

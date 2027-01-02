@@ -230,7 +230,8 @@ fn document_types(out: &mut String) {
 /// `eql_v4.between` (ADR-0009 decision 7), so a `Between` term binds as one
 /// parameter. Each holds the JSON `{"v", "i", "lo", "hi"}` value as bytes,
 /// like every other query type. Not in the `Types` table, which lists
-/// stored types; no stored type is producible yet for a range to query.
+/// stored types. The guest answers no `between` on an EQL type, so nothing
+/// in Go builds a range type.
 fn range_types(out: &mut String) {
     for family in eql_domains::families_with_scalar_domains() {
         for term in family.range_terms() {
