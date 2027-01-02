@@ -136,8 +136,10 @@ $$;
 --! @param val jsonb Candidate document.
 --! @return boolean True when `val` is an envelope with `v = {{eql_version}}`, `i`, a
 --!         string header `h`, a non-empty `sv` array of valid entries and
---!         the document's containment projection `q`, a group, and no
---!         other key. A document always has a root, so `sv` is never empty.
+--!         the document's containment projection `q`, a group. It may
+--!         have one other key, `l`: the labels of the declaration. The
+--!         check does not read `l`. A document always has a root, so `sv`
+--!         is never empty.
 CREATE OR REPLACE FUNCTION public.{{prefix}}_is_valid_json_tree_document_payload(val jsonb)
   RETURNS boolean
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
@@ -150,7 +152,7 @@ AS $$
      AND jsonb_typeof(val -> 'h') = 'string'
      AND jsonb_typeof(val -> 'sv') = 'array'
      AND jsonb_array_length(val -> 'sv') >= 1
-     AND val - ARRAY['v', 'i', 'h', 'sv', 'q']::text[] = '{}'::jsonb
+     AND val - ARRAY['v', 'i', 'h', 'sv', 'q', 'l']::text[] = '{}'::jsonb
      AND NOT EXISTS (
        SELECT 1
        FROM jsonb_array_elements(val -> 'sv') AS elem
@@ -185,7 +187,8 @@ $$;
 --! @brief Storage domain for an encrypted JSON tree column.
 --!
 --! CHECK: the EQL envelope (`v = {{eql_version}}`, `i`, `h`) around a non-empty `sv`
---! array of valid entries and the projection `q`. The firewall in
+--! array of valid entries and the projection `q`, with an optional `l` of
+--! labels. The firewall in
 --! blockers.sql attaches to this domain to stop native jsonb operators from
 --! reaching a column value.
 --!
