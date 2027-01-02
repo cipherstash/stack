@@ -21,10 +21,11 @@ use std::sync::Mutex;
 
 use common::{recording_cipher, RecordingSource, SentDescriptors};
 use stack_encrypt::context::{from_field, given, label, TenantId, UniqueId};
-use stack_encrypt::decrypt::DecryptionDeclaration as _;
+use stack_encrypt::decrypt::{any, DecryptionDeclaration as _};
 use stack_encrypt::dynamic::frame::{self, OwnedFrame};
 use stack_encrypt::dynamic::{
-    DynamicDeclaration, DynamicEncrypted, DynamicGivenValues, DynamicOutput, GivenError, ValueKind,
+    DynamicDeclaration, DynamicEncrypted, DynamicGivenValues, DynamicOutput, DynamicValue,
+    GivenError, ValueKind,
 };
 use stack_encrypt::encrypt::{
     ciphertext, equality, ore, passthrough, record, sequence, Declaration,
@@ -895,6 +896,104 @@ mod given_a_value_from_a_field {
             "the second row is of the tenant 43, got: {opened:?}"
         );
         assert_no_key_request(&sent);
+    }
+
+    #[tokio::test]
+    async fn one_call_opens_the_rows_of_two_tenants_with_any() {
+        let rows = || {
+            let of_another_tenant = Note {
+                tenant: 43,
+                ..note(8)
+            };
+            vec![note(7), of_another_tenant]
+        };
+
+        for (case, notes) in [
+            (
+                "a partition",
+                data(sequence().each(note!(partition(from_the_tenant!())))),
+            ),
+            (
+                "a labelled partition",
+                data(sequence().each(note!(partition(label(from_the_tenant!()))))),
+            ),
+        ] {
+            let (cipher, sent) = recording_cipher().await;
+            let stored = notes
+                .clone()
+                .encrypt(rows(), &cipher.default_keyset())
+                .typed()
+                .await
+                .expect("each row has its tenant");
+            let _ = asked(&sent);
+
+            let opened: Result<Vec<Note>, _> = notes
+                .decrypt_typed(stored, &cipher)
+                .expect(any::<TenantId<DynamicValue>>())
+                .await;
+
+            assert_eq!(opened.ok(), Some(rows()), "{case}: each row should open");
+            let (_, retrieved) = asked(&sent);
+            assert!(
+                matches!(retrieved.as_slice(), [keys] if keys.len() == 2),
+                "{case}: one request should have the key of each row, got: {retrieved:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn any_keeps_the_comparison_of_the_label_with_the_field() {
+        let (cipher, sent) = recording_cipher().await;
+        let labelled = || data(note!(partition(label(from_the_tenant!()))));
+        let stored = sealed(
+            &cipher,
+            note!(partition(label(from_the_tenant!()))),
+            note(7),
+        )
+        .await;
+        let changed = with_entry(stored, "tenant", |_| clear(43u64));
+        let _ = asked(&sent);
+
+        let refused: Result<Note, _> = labelled()
+            .decrypt_typed(changed, &cipher)
+            .expect(any::<TenantId<DynamicValue>>())
+            .await;
+
+        assert!(
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "the label is 42 and the field is 43, got: {refused:?}"
+        );
+        assert_no_key_request(&sent);
+    }
+
+    #[tokio::test]
+    async fn a_bind_takes_no_any() {
+        let (cipher, sent) = recording_cipher().await;
+
+        for (case, bound) in [
+            ("a bind", data(note!(bind(from_the_id!())))),
+            ("a labelled bind", data(note!(bind(label(from_the_id!()))))),
+        ] {
+            let stored = bound
+                .clone()
+                .encrypt(note(7), &cipher.default_keyset())
+                .typed()
+                .await
+                .expect("the record has the bind");
+            let _ = asked(&sent);
+
+            let refused: Result<Note, _> = bound
+                .decrypt_typed(stored, &cipher)
+                .expect(any::<UniqueId<DynamicValue>>())
+                .await;
+
+            assert_eq!(
+                given_error(refused),
+                Some(GivenError::ExtraValue("unique_id")),
+                "{case}: each record has its own value"
+            );
+            assert_no_key_request(&sent);
+        }
     }
 
     #[tokio::test]
@@ -1775,6 +1874,198 @@ mod given_a_record_with_no_typed_output {
             assert_eq!(reason(opened), no_plaintext, "{case}, at decryption");
         }
         assert_no_key_request(&sent);
+    }
+}
+
+mod given_a_label_with_its_value_in_the_data {
+    use super::*;
+
+    /// The value that a call gives to `expect`.
+    #[derive(Debug, Clone, Copy)]
+    enum Expected {
+        /// The value of the label.
+        TheValue,
+        /// Another value than the label has.
+        AnotherValue,
+        /// `any`, for the kind of the label.
+        Any,
+    }
+
+    /// The error of a typed decrypt call for `stored` with an `expect` for the
+    /// label under `key`: the tenant 42, or the row 9.
+    async fn refused<T>(
+        cipher: &Cipher,
+        declaration: &DynamicDeclaration,
+        stored: &DynamicOutput,
+        key: &str,
+        expected: Expected,
+    ) -> Option<GivenError>
+    where
+        T: Decrypt + Zeroize + 'static,
+    {
+        let call = declaration
+            .clone()
+            .decrypt_typed::<T, _>(stored.clone(), cipher);
+        let call = match (key, expected) {
+            ("tenant_id", Expected::TheValue) => call.expect(TenantId(42u64)),
+            ("tenant_id", Expected::AnotherValue) => call.expect(TenantId(43u64)),
+            ("tenant_id", Expected::Any) => call.expect(any::<TenantId<DynamicValue>>()),
+            (_, Expected::TheValue) => call.expect(UniqueId(9u64)),
+            (_, Expected::AnotherValue) => call.expect(UniqueId(10u64)),
+            (_, Expected::Any) => call.expect(any::<UniqueId<DynamicValue>>()),
+        };
+        given_error(call.await)
+    }
+
+    /// Checks that a typed decrypt call of `value` opens with no `expect`, and
+    /// is refused with an `expect` for the label under `key`. The refused calls
+    /// request no key.
+    async fn check<T>(case: &str, key: &'static str, declaration: DynamicDeclaration, value: T)
+    where
+        T: Encrypt + Decrypt + Zeroize + Clone + PartialEq + std::fmt::Debug + 'static,
+    {
+        let (cipher, sent) = recording_cipher().await;
+        let stored = declaration
+            .clone()
+            .encrypt(frame_of(value.clone()), &cipher.default_keyset())
+            .typed()
+            .await
+            .expect("the data has every value");
+        let _ = asked(&sent);
+
+        for expected in [Expected::TheValue, Expected::AnotherValue, Expected::Any] {
+            assert_eq!(
+                refused::<T>(&cipher, &declaration, &stored, key, expected).await,
+                Some(GivenError::ExtraValue(key)),
+                "{case}, with an `expect` of {expected:?}"
+            );
+            assert_no_key_request(&sent);
+        }
+
+        let opened: Result<T, _> = declaration.decrypt_typed(stored, &cipher).await;
+        assert_eq!(opened.ok(), Some(value), "{case}, with no `expect`");
+    }
+
+    /// A text with the partition or the bind `$component`.
+    macro_rules! text {
+        ($component:ident($value:expr)) => {
+            ciphertext()
+                .of::<String>()
+                .path(segment!("texts"))
+                .$component($value)
+        };
+    }
+
+    #[tokio::test]
+    async fn a_ciphertext_takes_no_expect_for_it() {
+        let value = || "ada@example.com".to_owned();
+
+        check(
+            "a labelled partition",
+            "tenant_id",
+            data(text!(partition(label(TenantId(42u64))))),
+            value(),
+        )
+        .await;
+        check(
+            "a labelled bind",
+            "unique_id",
+            data(text!(bind(label(UniqueId(9u64))))),
+            value(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_record_takes_no_expect_for_it() {
+        check(
+            "a labelled partition",
+            "tenant_id",
+            data(note!(partition(label(TenantId(42u64))))),
+            note(7),
+        )
+        .await;
+        check(
+            "a labelled bind",
+            "unique_id",
+            data(note!(bind(label(UniqueId(9u64))))),
+            note(7),
+        )
+        .await;
+    }
+
+    /// An empty sequence has no element that could refuse the call.
+    #[tokio::test]
+    async fn a_sequence_takes_no_expect_for_it_with_no_element_and_with_one() {
+        for rows in [Vec::new(), vec![note(7)]] {
+            check(
+                "records with a labelled partition",
+                "tenant_id",
+                data(sequence().each(note!(partition(label(TenantId(42u64)))))),
+                rows.clone(),
+            )
+            .await;
+            check(
+                "records with a labelled bind",
+                "unique_id",
+                data(sequence().each(note!(bind(label(UniqueId(9u64)))))),
+                rows,
+            )
+            .await;
+        }
+        for values in [Vec::new(), vec!["ada@example.com".to_owned()]] {
+            check(
+                "texts with a labelled partition",
+                "tenant_id",
+                data(sequence().each(text!(partition(label(TenantId(42u64)))))),
+                values.clone(),
+            )
+            .await;
+            check(
+                "texts with a labelled bind",
+                "unique_id",
+                data(sequence().each(text!(bind(label(UniqueId(9u64)))))),
+                values,
+            )
+            .await;
+        }
+    }
+
+    /// The caller gives the tenant, and the data has the row. So the call
+    /// expects the tenant only.
+    #[tokio::test]
+    async fn the_other_label_of_the_record_takes_its_expect() {
+        let (cipher, sent) = recording_cipher().await;
+        let notes = data(note!(
+            partition(label(given::<TenantId<u64>>())),
+            bind(label(UniqueId(9u64)))
+        ));
+        let stored = notes
+            .clone()
+            .encrypt(note(7), &cipher.default_keyset())
+            .typed()
+            .with_given(tenant_42())
+            .await
+            .expect("the call has the tenant");
+        let _ = asked(&sent);
+
+        let both: Result<Note, _> = notes
+            .clone()
+            .decrypt_typed(stored.clone(), &cipher)
+            .expect((TenantId(42u64), UniqueId(9u64)))
+            .await;
+        assert_eq!(
+            given_error(both),
+            Some(GivenError::ExtraValue("unique_id")),
+            "the data has the row"
+        );
+        assert_no_key_request(&sent);
+
+        let opened: Result<Note, _> = notes
+            .decrypt_typed(stored, &cipher)
+            .expect(TenantId(42u64))
+            .await;
+        assert_eq!(opened.ok(), Some(note(7)), "the call expects the tenant");
     }
 }
 

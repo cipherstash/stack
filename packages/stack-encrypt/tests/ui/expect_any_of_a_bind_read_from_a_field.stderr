@@ -1,0 +1,45 @@
+error[E0277]: the record has no bind of the type `UniqueId<u64>` that `expect` takes
+  --> tests/ui/expect_any_of_a_bind_read_from_a_field.rs:26:10
+   |
+26 |         .expect(any::<UniqueId<u64>>());
+   |          ^^^^^^ the record takes no `expect` for a `UniqueId<u64>`
+   |
+   = help: the trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>`
+   = note: a bind that the record reads from a field takes no `expect`: each record has its own value
+   = note: `expect` takes the unique ID of a labelled bind, in the type of the declaration
+help: the following other types implement trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<V>`
+  --> src/encrypt/record/with_field.rs
+   |
+   | / impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
+   | | where
+   | |     A: RecordBase,
+   | |__________________^ `stack_encrypt::encrypt::Bind<A, Labelled<UniqueId<T>>>`
+...
+   | / impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>>
+   | | where
+   | |     A: RecordBase,
+   | |__________________^ `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>`
+   = note: required for `WithField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>, stack_encrypt::encrypt::Passthrough<u64>>` to implement `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>`
+
+error[E0277]: the record has no bind of the type `UniqueId<u64>` that `expect` takes
+  --> tests/ui/expect_any_of_a_bind_read_from_a_field.rs:36:10
+   |
+36 |         .expect(any::<UniqueId<u64>>());
+   |          ^^^^^^ the record takes no `expect` for a `UniqueId<u64>`
+   |
+   = help: the trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<FromField<UniqueId<u64>>>>`
+   = note: a bind that the record reads from a field takes no `expect`: each record has its own value
+   = note: `expect` takes the unique ID of a labelled bind, in the type of the declaration
+help: the following other types implement trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<V>`
+  --> src/encrypt/record/with_field.rs
+   |
+   | / impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
+   | | where
+   | |     A: RecordBase,
+   | |__________________^ `stack_encrypt::encrypt::Bind<A, Labelled<UniqueId<T>>>`
+...
+   | / impl<A, T> RecordExpectsBind<UniqueId<T>> for Bind<A, Labelled<Given<UniqueId<T>>>>
+   | | where
+   | |     A: RecordBase,
+   | |__________________^ `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>`
+   = note: required for `WithField<stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, Labelled<FromField<UniqueId<u64>>>>, stack_encrypt::encrypt::Passthrough<u64>>` to implement `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>`

@@ -278,28 +278,6 @@ mod given_an_output_to_decrypt {
     }
 
     #[tokio::test]
-    async fn opens_a_label_of_the_declaration_that_the_call_expects_too() {
-        let (cipher, _) = recording_cipher().await;
-        let declaration = ciphertext()
-            .of::<u64>()
-            .path(segment!("users"))
-            .partition(label(TenantId(42u64)));
-        let encrypted = declaration
-            .encrypt(1u64, &cipher.default_keyset())
-            .typed()
-            .await
-            .expect("the typed call should seal the value");
-
-        let opened: u64 = declaration
-            .decrypt_typed(encrypted, &cipher)
-            .expect(TenantId(42u64))
-            .await
-            .expect("`expect` should take a label of the declaration");
-
-        assert_eq!(opened, 1, "the output should open to the sealed value");
-    }
-
-    #[tokio::test]
     async fn opens_with_each_given_label_expected() {
         let (cipher, _) = recording_cipher().await;
         let declaration = || {

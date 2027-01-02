@@ -82,13 +82,15 @@ help: remove the `.await`
 81 +         ?;
    |
 
-error[E0277]: the trait bound `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>: stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>` is not satisfied
+error[E0277]: the record has no bind of the type `UniqueId<u64>` that `expect` takes
   --> tests/ui/stored_call_with_a_value_read_from_a_field.rs:89:59
    |
 89 |     let _account: Account = cipher.decrypt_stored(record).expect(UniqueId(7u64)).await?;
-   |                                                           ^^^^^^ unsatisfied trait bound
+   |                                                           ^^^^^^ the record takes no `expect` for a `UniqueId<u64>`
    |
    = help: the trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<UniqueId<u64>>` is not implemented for `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, stack_encrypt::context::PathSegment>, FromField<UniqueId<u64>>>`
+   = note: a bind that the record reads from a field takes no `expect`: each record has its own value
+   = note: `expect` takes the unique ID of a labelled bind, in the type of the declaration
 help: the following other types implement trait `stack_encrypt::encrypt::record::with_field::RecordExpectsBind<V>`
   --> src/encrypt/record/with_field.rs
    |

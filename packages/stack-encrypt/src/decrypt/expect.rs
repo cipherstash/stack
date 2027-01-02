@@ -1,8 +1,12 @@
-//! What a caller expects a label to be: [`Expectation`].
+//! What a caller expects a label to be: [`Expectation`], and [`any`].
+
+use std::marker::PhantomData;
 
 use recipher_aead::output::{Concat, HCons, HNil};
 
 use crate::__private::PrivateTrait;
+use crate::context::bind::UNIQUE_ID;
+use crate::context::partition::TENANT_ID;
 use crate::context::{Given, Labelled, OuterContext, TenantId, UniqueId};
 use crate::decrypt::DecryptFold;
 use crate::encrypt::{Bind, OutputLabels, Partition};
@@ -13,12 +17,14 @@ use crate::IntoContext;
 /// [`TypedDecryptCall::expect`](crate::decrypt::TypedDecryptCall::expect)
 /// take it. A typed call must expect each label that the caller gave at
 /// encryption. It must also expect the tenant of a partition that a record
-/// reads from a field.
+/// reads from a field. A label whose value is in the declaration takes no
+/// `expect` on a typed call: the call compares the label with that value.
 ///
 /// | Value | The declaration has |
 /// |---|---|
 /// | A [`TenantId`] | A labelled partition of that type, or a partition of that type that a record reads from a field |
 /// | A [`UniqueId`] | A labelled bind of that type that a record does not read from a field |
+/// | [`any::<K>()`](any) | What a value of the kind `K` needs. The label is then not compared with a value of the caller |
 /// | A tuple of two values | Each of the two |
 ///
 /// A record compares a partition read from a field with the tenant in
@@ -47,9 +53,9 @@ use crate::IntoContext;
 ///
 /// Only this crate implements this trait.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not the value of a label of this declaration",
-    label = "the declaration has no label of this type",
-    note = "`expect` takes the value of a labelled partition or bind: a `TenantId` or a `UniqueId` of the type in the declaration",
+    message = "`expect` does not take `{Self}`",
+    label = "this is not a kind of label",
+    note = "`expect` says what a labelled partition or bind must be: a `TenantId` or a `UniqueId` of the type in the declaration",
     note = "say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`"
 )]
 pub trait Expectation<D>: PrivateTrait<Expected> {
@@ -57,10 +63,15 @@ pub trait Expectation<D>: PrivateTrait<Expected> {
     /// of. A typed decrypt call takes them out of the list of the labels
     /// that it must expect.
     ///
-    /// For a [`TenantId`] it is `HList![TenantId<T>]` when the caller gives
-    /// the tenant at encryption. It is empty when the declaration has the
-    /// value of the tenant, because the call compares the label with that
-    /// value. A tuple has the labels of each of its two values.
+    /// For a [`TenantId`] and for [`any::<TenantId<T>>()`](any) it is
+    /// `HList![TenantId<T>]`. A call lists that label when the caller gives
+    /// the tenant at encryption, or when a record reads it from a field. A
+    /// call does not list a label whose value is in the declaration. So
+    /// `expect` for that label does not compile on a typed call. A tuple has
+    /// the labels of each of its two values.
+    ///
+    /// For a declaration as data it is empty. The data says only when the
+    /// code runs which labels the call must expect.
     type Expected;
 
     /// `outer` with this value as one more that the caller expects.
@@ -76,15 +87,13 @@ pub struct Expected;
 /// `V`. A decrypt call of it takes a `V` as an [`Expectation`].
 #[diagnostic::on_unimplemented(
     message = "this declaration has no labelled partition of the type `{V}`",
-    label = "`expect` has no label to compare this value with",
+    label = "`expect` has no label of this type to check",
     note = "say the label in the declaration: `.partition(label(given::<TenantId<u64>>()))`",
-    note = "the value in `expect` has the type of the label in the declaration"
+    note = "the type in `expect` is the type of the label in the declaration"
 )]
 pub trait ExpectsPartition<V>: DecryptFold {
-    /// The labels that a typed decrypt call must expect for this
-    /// partition: the
-    /// [`OutputLabels::Expected`]
-    /// of the labelled partition.
+    /// The label that an `expect` for this partition takes out of the list
+    /// of a typed decrypt call, as [`Expectation::Expected`] says.
     type Expected;
 }
 
@@ -92,23 +101,24 @@ pub trait ExpectsPartition<V>: DecryptFold {
 /// decrypt call of it takes a `V` as an [`Expectation`].
 #[diagnostic::on_unimplemented(
     message = "this declaration has no labelled bind of the type `{V}`",
-    label = "`expect` has no label to compare this value with",
+    label = "`expect` has no label of this type to check",
     note = "say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`",
-    note = "the value in `expect` has the type of the label in the declaration"
+    note = "the type in `expect` is the type of the label in the declaration"
 )]
 pub trait ExpectsBind<V>: DecryptFold {
-    /// The labels that a typed decrypt call must expect for this bind: the
-    /// [`OutputLabels::Expected`]
-    /// of the labelled bind.
+    /// The label that an `expect` for this bind takes out of the list of a
+    /// typed decrypt call, as [`Expectation::Expected`] says.
     type Expected;
 }
 
-/// A labelled tenant ID with its value in the declaration.
+/// A labelled tenant ID with its value in the declaration. A typed call does
+/// not list this label, so its `expect` refuses it. The call of the tree
+/// route takes an `expect` for it.
 impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>>
 where
     Partition<A, Labelled<TenantId<T>>>: DecryptFold,
 {
-    type Expected = <Labelled<TenantId<T>> as OutputLabels>::Expected;
+    type Expected = <Labelled<TenantId<T>> as OutputLabels>::Labels;
 }
 
 /// A labelled tenant ID that the caller gives at encryption.
@@ -129,12 +139,13 @@ where
     type Expected = A::Expected;
 }
 
-/// A labelled unique ID with its value in the declaration.
+/// A labelled unique ID with its value in the declaration, as for the
+/// partition.
 impl<A, T> ExpectsBind<UniqueId<T>> for Bind<A, Labelled<UniqueId<T>>>
 where
     Bind<A, Labelled<UniqueId<T>>>: DecryptFold,
 {
-    type Expected = <Labelled<UniqueId<T>> as OutputLabels>::Expected;
+    type Expected = <Labelled<UniqueId<T>> as OutputLabels>::Labels;
 }
 
 /// A labelled unique ID that the caller gives at encryption.
@@ -175,6 +186,235 @@ where
     }
 }
 
+/// Any value of a label, in place of the one value that the caller expects.
+/// [`any`] returns it, and `expect` takes it.
+///
+/// `K` is the kind of the label, such as `TenantId<u64>`. Each label of that
+/// kind passes the check of `expect`. So a call with an `AnyValue` opens the
+/// values of every tenant that it is given. Read the docs of [`any`] before
+/// you use it.
+///
+/// It is not for a label whose value is in the declaration, nor for a bind
+/// that a record reads from a field. A typed call with one of those takes no
+/// `expect`.
+pub struct AnyValue<K>(PhantomData<fn() -> K>);
+
+/// An `AnyValue` has no value in it. So it is `Copy` for every `K`, and also
+/// for a `K` that is not `Copy`.
+impl<K> Clone for AnyValue<K> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<K> Copy for AnyValue<K> {}
+
+/// Accept any value of the label of the kind `K`, in place of one expected
+/// value.
+///
+/// **This turns off one check.** A call with
+/// `.expect(any::<TenantId<u64>>())` does not compare the tenant of a value
+/// with the tenant of the caller. So the call opens the values of every
+/// tenant that it is given.
+///
+/// For the values of one tenant, state the tenant. Take it from the session
+/// of the caller, and not from the value:
+///
+/// ```
+/// use stack_encrypt::context::{from_field, label, TenantId};
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::encrypt::{
+///     ciphertext, passthrough, record, sequence, Declaration as _, EncryptionDeclaration as _,
+///     RecordDeclaration as _,
+/// };
+/// use stack_encrypt::{segment, Decrypt, Encrypt, Error, StackCipher};
+///
+/// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+/// struct Note {
+///     tenant: u64,
+///     body: String,
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// // Each note is in the partition of its own tenant.
+/// let notes = || {
+///     sequence().each(
+///         record()
+///             .path(segment!("notes"))
+///             .partition(label(from_field::<TenantId<u64>>("tenant")))
+///             .field("tenant", passthrough().of::<u64>())
+///             .field("body", ciphertext().of::<String>().path(segment!("body"))),
+///     )
+/// };
+/// let rows = notes()
+///     .encrypt(
+///         vec![
+///             Note { tenant: 42, body: String::from("of the tenant 42") },
+///             Note { tenant: 43, body: String::from("of the tenant 43") },
+///         ],
+///         &cipher.default_keyset(),
+///     )
+///     .typed()
+///     .await?;
+///
+/// // The caller is the tenant 42. One row is of the tenant 43, so the call
+/// // is refused before any key request.
+/// let refused: Result<Vec<Note>, Error> = notes()
+///     .decrypt_typed(rows, &cipher)
+///     .expect(TenantId(42u64))
+///     .await;
+/// assert!(
+///     matches!(refused, Err(Error::ContextMismatch { .. })),
+///     "the row of the tenant 43 should be refused"
+/// );
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// # When to use it
+///
+/// Use it for a query across tenants, in a program that may read the values
+/// of all of them. An example is a report for the operator of a service:
+///
+/// ```
+/// use stack_encrypt::context::{from_field, label, TenantId};
+/// use stack_encrypt::decrypt::{any, DecryptionDeclaration as _};
+/// use stack_encrypt::encrypt::{
+///     ciphertext, passthrough, record, sequence, Declaration as _, EncryptionDeclaration as _,
+///     RecordDeclaration as _,
+/// };
+/// use stack_encrypt::{segment, Decrypt, Encrypt, StackCipher};
+///
+/// #[derive(Encrypt, Decrypt, zeroize::Zeroize)]
+/// struct Note {
+///     tenant: u64,
+///     body: String,
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// # let notes = || {
+/// #     sequence().each(
+/// #         record()
+/// #             .path(segment!("notes"))
+/// #             .partition(label(from_field::<TenantId<u64>>("tenant")))
+/// #             .field("tenant", passthrough().of::<u64>())
+/// #             .field("body", ciphertext().of::<String>().path(segment!("body"))),
+/// #     )
+/// # };
+/// # let rows = notes()
+/// #     .encrypt(
+/// #         vec![
+/// #             Note { tenant: 42, body: String::from("of the tenant 42") },
+/// #             Note { tenant: 43, body: String::from("of the tenant 43") },
+/// #         ],
+/// #         &cipher.default_keyset(),
+/// #     )
+/// #     .typed()
+/// #     .await?;
+/// // `notes` and `rows` are those of the first example. This program may
+/// // read the notes of every tenant.
+/// let opened: Vec<Note> = notes()
+///     .decrypt_typed(rows, &cipher)
+///     .expect(any::<TenantId<u64>>())
+///     .await?;
+/// assert_eq!(opened.len(), 2, "the notes of both tenants should open");
+/// # Ok::<(), stack_encrypt::Error>(())
+/// # }).unwrap();
+/// ```
+///
+/// # What you give up
+///
+/// The program decrypts every row that the query returns. So the query is
+/// the only tenant check. A query that lacks its `WHERE tenant = 42` gives
+/// the rows of other tenants, and they open.
+///
+/// For a bind, `any::<UniqueId<u64>>()` turns off the check that a value
+/// belongs to the row that you read. A value that was moved to another row
+/// with its label opens there.
+///
+/// # What still protects the data
+///
+/// - The label is part of the context. A value opens only under the context
+///   that it was sealed with. A label that was changed fails as
+///   [`Error::Aead`](crate::Error::Aead), after the key request.
+/// - A label that a record reads from a field is compared with that field.
+///   A difference is refused with
+///   [`Error::ContextMismatch`](crate::Error::ContextMismatch), before any
+///   key request.
+/// - Each other label of the call needs its own `expect`.
+///
+/// # What does not compile
+///
+/// On a typed call or a stored call, a label whose value is in the
+/// declaration takes no `expect`. So it does not take `any` either. The call
+/// compares the label with the value in the declaration:
+///
+/// ```compile_fail,E0277
+/// use stack_encrypt::context::{label, TenantId};
+/// use stack_encrypt::decrypt::{any, DecryptionDeclaration as _};
+/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+/// use stack_encrypt::output::{Encrypted, HList, HNil};
+/// use stack_encrypt::{segment, Pending, StackCipher};
+///
+/// fn open<K>(
+///     stored: Encrypted<String, HNil, HList![TenantId<u64>]>,
+///     cipher: &StackCipher<K>,
+/// ) -> Pending<'_, String, K> {
+///     ciphertext()
+///         .of::<String>()
+///         .path(segment!("users"))
+///         .partition(label(TenantId(42u64)))
+///         .decrypt_typed(stored, cipher)
+///         .expect(any::<TenantId<u64>>())
+///         .pending()
+/// }
+/// ```
+pub fn any<K>() -> AnyValue<K> {
+    AnyValue(PhantomData)
+}
+
+impl<K> PrivateTrait<Expected> for AnyValue<K> {}
+
+/// Any tenant ID. The labelled partition, or the partition that a record
+/// reads from a field, is not compared with a value of the caller.
+impl<DECLARATION, VALUE> Expectation<DECLARATION> for AnyValue<TenantId<VALUE>>
+where
+    DECLARATION: ExpectsPartition<TenantId<VALUE>>,
+{
+    type Expected = <DECLARATION as ExpectsPartition<TenantId<VALUE>>>::Expected;
+
+    fn expected_in(self, outer: OuterContext) -> OuterContext {
+        outer.accepting_any(TENANT_ID)
+    }
+}
+
+/// Any unique ID. The labelled bind is not compared with a value of the
+/// caller.
+impl<DECLARATION, VALUE> Expectation<DECLARATION> for AnyValue<UniqueId<VALUE>>
+where
+    DECLARATION: ExpectsBind<UniqueId<VALUE>>,
+{
+    type Expected = <DECLARATION as ExpectsBind<UniqueId<VALUE>>>::Expected;
+
+    fn expected_in(self, outer: OuterContext) -> OuterContext {
+        outer.accepting_any(UNIQUE_ID)
+    }
+}
+
 impl<First, Second> PrivateTrait<Expected> for (First, Second) {}
 
 /// Two values that the caller expects. Both must hold.
@@ -205,7 +445,8 @@ impl<LABEL, REST> PrivateTrait<Expected> for HCons<LABEL, REST> {}
 ///
 /// `PLACES` says where each label is in the list. The compiler finds it,
 /// so a caller never names it. A developer meets this trait only in an
-/// error: a label that the call expects already is not in the list.
+/// error. Two labels are not in the list: a label that the call expects
+/// already, and a label whose value is in the declaration.
 ///
 /// Only this crate implements this trait.
 pub trait Without<LABELS, PLACES>: PrivateTrait<Expected> {
@@ -235,11 +476,6 @@ where
 /// where it is, as for [`Without`].
 ///
 /// Only this crate implements this trait.
-#[diagnostic::on_unimplemented(
-    message = "the call expects the label `{LABEL}` already",
-    label = "`{LABEL}` is expected already",
-    note = "call `expect` once for each label"
-)]
 pub trait WithoutLabel<LABEL, PLACE>: PrivateTrait<Expected> {
     /// The labels that are left.
     type Rest: PrivateTrait<Expected>;
@@ -257,6 +493,33 @@ where
     TAIL: WithoutLabel<LABEL, PLACE>,
 {
     type Rest = HCons<HEAD, TAIL::Rest>;
+}
+
+/// The end of the list has no label to take out. So a label that reaches it
+/// is not in the list.
+///
+/// The trait `LeftToExpect` has no implementor, so this impl
+/// never applies. The impl is here for the compiler error. With no impl for
+/// `HNil`, the compiler says only that two lists differ.
+impl<LABEL, PLACE> WithoutLabel<LABEL, PLACE> for HNil
+where
+    LABEL: left::LeftToExpect,
+{
+    type Rest = HNil;
+}
+
+/// The bound of the error for a label that is not in the list. A caller
+/// never names it, so it is public only in this private module.
+mod left {
+    /// A label that a typed decrypt call must still expect. No type
+    /// implements this trait.
+    #[diagnostic::on_unimplemented(
+        message = "the call takes no `expect` for the label `{Self}`",
+        label = "remove this `expect` for the label `{Self}`",
+        note = "a label whose value is in the declaration takes no `expect`: the call compares the label with that value",
+        note = "each other label takes one `expect`, and not a second one"
+    )]
+    pub trait LeftToExpect {}
 }
 
 /// The place of a label in a list, as types. A caller never names them, so
@@ -529,6 +792,65 @@ mod tests {
                 reason(&refused),
                 Some(Reason::NotLabel),
                 "a value in the clear under the key should be refused, got: {refused:?}"
+            );
+        }
+    }
+
+    mod given_any_value_of_a_label {
+        use super::*;
+        use crate::decrypt::any;
+
+        /// The value 7 for the tenant 42 and the unique ID 9, opened with
+        /// what `$expected` says. Both are labels that the caller gives.
+        macro_rules! opened_with {
+            ($expected:expr) => {{
+                let cipher = cipher().await;
+                let email = || {
+                    ciphertext()
+                        .of::<u64>()
+                        .path(segment!("users"))
+                        .partition(label(given::<TenantId<u64>>()))
+                        .bind(label(given::<UniqueId<u128>>()))
+                };
+                let encrypted = email()
+                    .encrypt(7u64, &cipher.default_keyset())
+                    .typed()
+                    .with_partition(TenantId(42u64))
+                    .with_bind(UniqueId(9u128))
+                    .await
+                    .expect("the declaration should encrypt");
+                let opened: Result<u64, Error> = email()
+                    .decrypt_typed(encrypted, &cipher)
+                    .expect($expected)
+                    .await;
+                opened
+            }};
+        }
+
+        #[tokio::test]
+        async fn opens_for_any_partition_and_any_bind() {
+            let opened = opened_with!((any::<TenantId<u64>>(), any::<UniqueId<u128>>()));
+
+            assert_eq!(opened.ok(), Some(7), "each label should be accepted");
+        }
+
+        #[tokio::test]
+        async fn refuses_a_bind_that_differs_beside_any_partition() {
+            let refused = opened_with!((any::<TenantId<u64>>(), UniqueId(8u128)));
+
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "expected `Error::ContextMismatch`, got: {refused:?}"
+            );
+        }
+
+        #[tokio::test]
+        async fn refuses_a_partition_that_differs_beside_any_bind() {
+            let refused = opened_with!((TenantId(43u64), any::<UniqueId<u128>>()));
+
+            assert!(
+                matches!(refused, Err(Error::ContextMismatch { .. })),
+                "expected `Error::ContextMismatch`, got: {refused:?}"
             );
         }
     }

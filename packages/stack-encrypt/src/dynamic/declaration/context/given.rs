@@ -142,6 +142,13 @@ where
             .then_some(<Labelled<MaybeGiven<P>> as Label>::KEY)
     }
 
+    /// The key of this component when it is a label whose value is in the
+    /// data.
+    pub(in crate::dynamic::declaration) fn stated_label(&self) -> Option<&'static str> {
+        matches!(self, Self::Label(Labelled(MaybeGiven::Stated(_))))
+            .then_some(<Labelled<MaybeGiven<P>> as Label>::KEY)
+    }
+
     /// Whether the caller gives the value of this component.
     pub(in crate::dynamic::declaration) fn is_given(&self) -> bool {
         matches!(
@@ -421,6 +428,12 @@ where
 /// that a record reads from a field needs one for the same reason: see
 /// [`DynamicRecord`](crate::dynamic::DynamicRecord).
 ///
+/// A label whose value is in the data takes no `expect` in a typed decrypt
+/// call, with a value or with [`any`](crate::decrypt::any()). The call
+/// compares the label with the value in the data. A call with such an
+/// `expect` is refused with [`GivenError::ExtraValue`], before any key
+/// request.
+///
 /// ```
 /// use stack_encrypt::context::TenantId;
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
@@ -586,8 +599,8 @@ pub enum GivenError {
          with a partition that is read from a field, give the expected value with `expect`"
     )]
     NoValue(&'static str),
-    /// The call gives a value of this kind, and no component of the
-    /// declaration takes it.
+    /// The call gives or expects a value of this kind, and no component of
+    /// the declaration takes it.
     ///
     /// The declaration has no such component, or states its value. At
     /// decryption, a `given` label takes no value from `with_given`: the
@@ -595,11 +608,23 @@ pub enum GivenError {
     /// [`expect`](crate::decrypt::DecryptCall::expect) for a label. An
     /// `expect` for a component that is not a label is refused so too.
     ///
+    /// In a typed decrypt call, an `expect` for a label whose value is in the
+    /// data is refused so, with a value or with
+    /// [`any`](crate::decrypt::any()). The call compares the label with the
+    /// value in the data.
+    ///
+    /// A call of a static `sequence().each(..)` over a [`DynamicDeclaration`]
+    /// returns this error for the first element. With no element, that call is
+    /// not refused.
+    ///
     /// A record can read a component from one of its fields. That component
     /// takes no value from `with_given`. A partition that is read so takes an
     /// `expect`, with a label or without one. A bind that is read so takes
     /// none. See [`DynamicRecord`](crate::dynamic::DynamicRecord).
-    #[error("the call gives a `{0}`, and no component of the declaration takes it")]
+    #[error(
+        "the declaration takes no `{0}` from this call: remove it from `with_given`, or remove \
+         its `expect`"
+    )]
     ExtraValue(&'static str),
 }
 

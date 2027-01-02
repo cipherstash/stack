@@ -8,7 +8,7 @@ use crate::context::{Given, IntoPartition, Label, LabelValue, Labelled, NotReadF
 use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`TenantId`] in a context.
-const TENANT_ID: &str = "tenant_id";
+pub(crate) const TENANT_ID: &str = "tenant_id";
 
 /// A [`TenantId`] as it is in a context: the pair of its name and `value`.
 fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {

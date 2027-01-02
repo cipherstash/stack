@@ -8,7 +8,7 @@ use crate::context::{Given, IntoBind, Label, LabelValue, Labelled, NotReadFromAF
 use crate::{ContextPiece, IntoContext, IntoNonEmpty};
 
 /// The name of a [`UniqueId`] in a context.
-const UNIQUE_ID: &str = "unique_id";
+pub(crate) const UNIQUE_ID: &str = "unique_id";
 
 /// A [`UniqueId`] as it is in a context: the pair of its name and `value`.
 fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {

@@ -91,7 +91,9 @@ impl<K> PrivateTrait for FromField<K> {}
 ///   another tenant is refused with [`Error::ContextMismatch`] before any
 ///   key is requested. A call with no `expect(..)` for the tenant is
 ///   refused the same way. A typed call with no `expect(..)` does not
-///   compile.
+///   compile. A program that may read the values of every tenant can accept
+///   any tenant, with [`any`](crate::decrypt::any()). That turns off this
+///   check. Read its docs before you use it.
 ///
 /// # A field alone
 ///

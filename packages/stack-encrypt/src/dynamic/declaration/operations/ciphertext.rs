@@ -368,7 +368,8 @@ impl DynamicCiphertext {
     /// # Errors
     ///
     /// - a [`GivenError`] when the values do not fit this data, or when a
-    ///   typed decrypt call does not expect a `given` label;
+    ///   typed decrypt call does not expect a `given` label, or expects a label
+    ///   whose value is in this data;
     /// - `no_plaintext` when the call is typed and this data states no
     ///   plaintext.
     pub(in crate::dynamic::declaration) fn check_call(

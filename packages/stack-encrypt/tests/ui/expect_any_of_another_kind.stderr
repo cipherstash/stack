@@ -1,0 +1,72 @@
+error[E0277]: this declaration has no labelled bind of the type `UniqueId<u64>`
+  --> tests/ui/expect_any_of_another_kind.rs:22:35
+   |
+22 |     let _ = call!(stored, cipher).expect(any::<UniqueId<u64>>());
+   |                                   ^^^^^^ `expect` has no label of this type to check
+   |
+   = help: the trait `ExpectsBind<UniqueId<u64>>` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>`
+   = note: say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`
+   = note: the type in `expect` is the type of the label in the declaration
+   = help: the following other types implement trait `ExpectsBind<V>`:
+             `DynamicDeclaration` implements `ExpectsBind<UniqueId<T>>`
+             `Each<D>` implements `ExpectsBind<V>`
+             `OnlyField<RECORD, FIELD>` implements `ExpectsBind<V>`
+             `WithField<A, D>` implements `ExpectsBind<V>`
+             `stack_encrypt::encrypt::Bind<A, Labelled<Given<UniqueId<T>>>>` implements `ExpectsBind<UniqueId<T>>`
+             `stack_encrypt::encrypt::Bind<A, Labelled<UniqueId<T>>>` implements `ExpectsBind<UniqueId<T>>`
+   = note: required for `AnyValue<UniqueId<u64>>` to implement `Expectation<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>>`
+
+error[E0277]: this declaration has no labelled partition of the type `TenantId<u32>`
+  --> tests/ui/expect_any_of_another_kind.rs:26:35
+   |
+26 |     let _ = call!(stored, cipher).expect(any::<TenantId<u32>>());
+   |                                   ^^^^^^ `expect` has no label of this type to check
+   |
+   = help: the trait `ExpectsPartition<TenantId<u32>>` is not implemented for `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>`
+   = note: say the label in the declaration: `.partition(label(given::<TenantId<u64>>()))`
+   = note: the type in `expect` is the type of the label in the declaration
+help: the following other types implement trait `ExpectsPartition<V>`
+  --> src/decrypt/expect.rs
+   |
+   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<TenantId<T>>>
+   | | where
+   | |     Partition<A, Labelled<TenantId<T>>>: DecryptFold,
+   | |_____________________________________________________^ `Partition<A, Labelled<TenantId<T>>>`
+...
+   | / impl<A, T> ExpectsPartition<TenantId<T>> for Partition<A, Labelled<Given<TenantId<T>>>>
+   | | where
+   | |     Partition<A, Labelled<Given<TenantId<T>>>>: DecryptFold,
+   | |____________________________________________________________^ `Partition<A, Labelled<Given<TenantId<T>>>>`
+   = note: required for `AnyValue<TenantId<u32>>` to implement `Expectation<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>>`
+
+error[E0277]: `expect` does not take `AnyValue<u64>`
+  --> tests/ui/expect_any_of_another_kind.rs:30:42
+   |
+30 |     let _ = call!(stored, cipher).expect(any::<u64>());
+   |                                   ------ ^^^^^^^^^^^^ this is not a kind of label
+   |                                   |
+   |                                   required by a bound introduced by this call
+   |
+   = help: the trait `Expectation<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::context::PathSegment>, Labelled<Given<TenantId<u64>>>>>` is not implemented for `AnyValue<u64>`
+   = note: `expect` says what a labelled partition or bind must be: a `TenantId` or a `UniqueId` of the type in the declaration
+   = note: say the label in the declaration: `.bind(label(given::<UniqueId<u128>>()))`
+help: the following other types implement trait `Expectation<D>`
+  --> src/decrypt/expect.rs
+   |
+   | / impl<DECLARATION, VALUE> Expectation<DECLARATION> for AnyValue<TenantId<VALUE>>
+   | | where
+   | |     DECLARATION: ExpectsPartition<TenantId<VALUE>>,
+   | |___________________________________________________^ `AnyValue<TenantId<VALUE>>`
+...
+   | / impl<DECLARATION, VALUE> Expectation<DECLARATION> for AnyValue<UniqueId<VALUE>>
+   | | where
+   | |     DECLARATION: ExpectsBind<UniqueId<VALUE>>,
+   | |______________________________________________^ `AnyValue<UniqueId<VALUE>>`
+note: required by a bound in `TypedDecryptCall::<'a, DECLARATION, T, K, PARTITIONS, BINDS, EXPECTED>::expect`
+  --> src/decrypt/typed_call.rs
+   |
+   |     pub fn expect<E, PLACES>(
+   |            ------ required by a bound in this associated function
+...
+   |         E: Expectation<DECLARATION>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedDecryptCall::<'a, DECLARATION, T, K, PARTITIONS, BINDS, EXPECTED>::expect`

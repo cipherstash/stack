@@ -48,7 +48,8 @@
 //! The value of a [label](crate::context::label()) is in the encrypted
 //! value. A `ciphertext()` reads each label from its own outputs. So the
 //! caller does not give the value of a label. [`DecryptCall::expect`]
-//! says what a label must be.
+//! says what a label must be. [`any`](crate::decrypt::any()) says that the
+//! caller accepts every value of it.
 //!
 //! A label is refused, before any key is requested, when:
 //!
@@ -79,8 +80,8 @@ mod typed_call;
 
 pub use call::DecryptCall;
 pub use expect::{
-    Expectation, ExpectedAlready, ExpectsBind, ExpectsPartition, NothingToExpect, Without,
-    WithoutLabel,
+    any, AnyValue, Expectation, ExpectedAlready, ExpectsBind, ExpectsPartition, NothingToExpect,
+    Without, WithoutLabel,
 };
 
 pub use stored_call::StoredDecryptCall;

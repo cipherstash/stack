@@ -284,6 +284,10 @@ impl<'a, D, T, K, P, B> DecryptCall<'a, D, T, K, P, B> {
     /// any key is requested. See
     /// [`from_field`](crate::context::from_field()).
     ///
+    /// For such a record, a program that may read the values of every tenant
+    /// can accept any tenant, with [`any`](crate::decrypt::any()). That
+    /// turns off this check. Read its docs before you use it.
+    ///
     /// # A record
     ///
     /// A labelled partition or bind of a record is a label of every field.

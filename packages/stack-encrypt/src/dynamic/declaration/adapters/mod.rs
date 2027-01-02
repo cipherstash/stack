@@ -52,6 +52,47 @@ impl Components {
         }
     }
 
+    /// Checks that a typed decrypt call has each `expect` that it needs, and
+    /// none for a label whose value is in the data. `outer` has the values
+    /// that the call gives to `expect`.
+    ///
+    /// The check reads no value of a record. So it refuses a call for a
+    /// sequence that has no record too.
+    ///
+    /// # Errors
+    ///
+    /// - [`GivenError::NoValue`] for a value with no `expect`;
+    /// - [`GivenError::ExtraValue`] for an `expect` of a label whose value is
+    ///   in the data.
+    pub(super) fn check_expected_values(&self, outer: &OuterContext) -> Result<(), GivenError> {
+        self.expects_each_needed_value(outer)?;
+        self.expects_no_stated_label(outer)
+    }
+
+    /// Checks that a typed decrypt call has no `expect` for a label whose
+    /// value is in the data. `outer` has the values that the call gives to
+    /// `expect`.
+    ///
+    /// The fold compares the label with the value in the data. So the caller
+    /// has nothing to add. The same `expect` on a typed call of a static
+    /// declaration does not compile.
+    ///
+    /// # Errors
+    ///
+    /// [`GivenError::ExtraValue`] for such an `expect`.
+    fn expects_no_stated_label(&self, outer: &OuterContext) -> Result<(), GivenError> {
+        let partition = self
+            .partition
+            .as_ref()
+            .and_then(MaybeLabelled::stated_label);
+        let bind = self.bind.as_ref().and_then(MaybeLabelled::stated_label);
+        partition
+            .into_iter()
+            .chain(bind)
+            .find(|key| outer.expects(key))
+            .map_or(Ok(()), |key| Err(GivenError::ExtraValue(key)))
+    }
+
     /// Checks that a typed decrypt call has each `expect` that it needs.
     /// `outer` has the values that the call gives to `expect`.
     ///
@@ -75,13 +116,10 @@ impl Components {
     /// A bind that a record reads from a field needs no `expect`. Each record
     /// has its own value, so there is no one value to expect.
     ///
-    /// The check reads no value of a record. So it refuses a call for a
-    /// sequence that has no record too.
-    ///
     /// # Errors
     ///
     /// [`GivenError::NoValue`] for a value with no `expect`.
-    pub(super) fn expects_each_needed_value(&self, outer: &OuterContext) -> Result<(), GivenError> {
+    fn expects_each_needed_value(&self, outer: &OuterContext) -> Result<(), GivenError> {
         let partition = self.partition.as_ref().and_then(|partition| {
             let from_a_field = partition.reads_a_field().then_some(TENANT);
             from_a_field.or_else(|| partition.given_label())
@@ -519,17 +557,42 @@ mod tests {
         }
 
         #[test]
+        fn takes_any_tenant_and_no_acceptance_of_any_row() {
+            let any = |key| OuterContext::empty().at_decryption().accepting_any(key);
+
+            for labelled in [false, true] {
+                let data = of_the_data(labelled);
+
+                assert_eq!(
+                    data.check_expected_values(&any("tenant_id")),
+                    Ok(()),
+                    "the call accepts any tenant"
+                );
+                assert_eq!(
+                    data.check_values(&any("tenant_id")),
+                    Ok(()),
+                    "the fold reads the tenant"
+                );
+                assert_eq!(
+                    data.check_values(&any("unique_id")),
+                    Err(GivenError::ExtraValue("unique_id")),
+                    "each record has its own row"
+                );
+            }
+        }
+
+        #[test]
         fn needs_an_expected_tenant_with_no_record_to_read() {
             for labelled in [false, true] {
                 let data = of_the_data(labelled);
 
                 assert_eq!(
-                    data.expects_each_needed_value(&OuterContext::empty().at_decryption()),
+                    data.check_expected_values(&OuterContext::empty().at_decryption()),
                     Err(GivenError::NoValue("tenant_id")),
                     "the call expects no tenant"
                 );
                 assert_eq!(
-                    data.expects_each_needed_value(&expecting(42)),
+                    data.check_expected_values(&expecting(42)),
                     Ok(()),
                     "the call expects a tenant, and the bind needs no `expect`"
                 );
@@ -545,7 +608,7 @@ mod tests {
                 };
 
                 assert_eq!(
-                    data.expects_each_needed_value(&OuterContext::empty().at_decryption()),
+                    data.check_expected_values(&OuterContext::empty().at_decryption()),
                     Ok(()),
                     "each record has its own row"
                 );
@@ -644,14 +707,85 @@ mod tests {
                 "the tenant has no value"
             );
             assert_eq!(
-                data.expects_each_needed_value(&OuterContext::empty()),
+                data.check_expected_values(&OuterContext::empty()),
                 missing,
                 "the call expects no tenant"
             );
             assert_eq!(
-                data.expects_each_needed_value(&expecting),
+                data.check_expected_values(&expecting),
                 Ok(()),
                 "the call expects the tenant"
+            );
+        }
+    }
+
+    mod given_a_label_with_its_value_in_the_data {
+        use super::*;
+        use crate::tests::pair;
+
+        /// A partition and a bind with their values in the data. Each is a
+        /// label when `labelled`.
+        fn of_the_data(labelled: bool) -> Components {
+            let component = |value| match labelled {
+                true => json!({ "label": value }),
+                false => value,
+            };
+            components(json!({
+                "path": ["users"],
+                "partition": component(json!({ "tenant_id": 42 })),
+                "bind": component(json!({ "unique_id": 9 })),
+            }))
+        }
+
+        fn at_decryption() -> OuterContext {
+            OuterContext::empty().at_decryption()
+        }
+
+        #[test]
+        fn takes_no_expected_value_and_no_any() {
+            for (key, id) in [("tenant_id", 42), ("unique_id", 9)] {
+                let of_the_value =
+                    at_decryption().expecting(pair(text(key), ContextPiece::U64(id)));
+
+                for outer in [of_the_value, at_decryption().accepting_any(key)] {
+                    assert_eq!(
+                        of_the_data(true).check_expected_values(&outer),
+                        Err(GivenError::ExtraValue(key)),
+                        "the data has the value of `{key}`"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn needs_no_expected_value() {
+            assert_eq!(
+                of_the_data(true).check_expected_values(&at_decryption()),
+                Ok(()),
+                "the fold compares each label with the data"
+            );
+        }
+
+        /// The check of the values refuses this call, on both routes.
+        #[test]
+        fn is_left_to_the_check_of_the_values_when_it_is_not_a_label() {
+            let outer = at_decryption().accepting_any("tenant_id");
+
+            assert_eq!(of_the_data(false).check_expected_values(&outer), Ok(()));
+            assert_eq!(
+                of_the_data(false).check_values(&outer),
+                Err(GivenError::ExtraValue("tenant_id")),
+                "the partition is not a label"
+            );
+        }
+
+        /// The call of the tree route does not run the check of the `expect`s.
+        #[test]
+        fn passes_the_check_of_the_values_with_an_expected_value() {
+            assert_eq!(
+                of_the_data(true).check_values(&at_decryption().accepting_any("tenant_id")),
+                Ok(()),
+                "the partition is a label"
             );
         }
     }
