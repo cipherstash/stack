@@ -3,8 +3,8 @@
 
 use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::plaintext::{
-    FixedType, Float, Int, Location, Logical, MapSink, Physical, SeqSink, Sink, TakesMap,
-    TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
+    FixedType, Float, Int, Location, Logical, MapSink, MaybeNull, NeverNull, Physical, SeqSink,
+    Sink, TakesMap, TakesNull, TakesPassthrough, TakesScalar, TakesSeq,
 };
 use recipher_aead::{EncryptError, EncryptMap, EncryptSink, Plaintext, Refusal, Unencryptable};
 use serde_json::{Map, Number, Value};
@@ -16,8 +16,9 @@ use crate::context::{IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts, OpenedInto, WalkOpened};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    outputs, BindDeclaration, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path,
-    PathDeclaration, PathLabelling, WalkError,
+    outputs, BindDeclaration, Declaration, DeclaredOutput, DecryptOutputFold, EnclosingContext,
+    EncryptFold, EncryptOutputFold, Encrypts, IntoStoredPath, LabelContexts, Nullness,
+    PartitionDeclaration, Path, PathDeclaration, PathLabelling, TakesNullness, WalkError,
 };
 use crate::error::refusal::{self, Reason};
 use crate::index::json::{
@@ -25,6 +26,8 @@ use crate::index::json::{
     wipe_value, JsonDocument, JsonOptions, JsonPlaintext, JsonTree, PlainJson, MAX_DEPTH,
 };
 use crate::index::TermError;
+use crate::kms::MaybeSend;
+use crate::output::{list, EncryptedTerms, HCons, HList, HNil, NoCiphertext};
 use crate::target::IndexSpec;
 use crate::{
     AsJson, ContextPiece, EmptyError, Error, KeysetCipher, Node, NonEmpty, PassthroughFrame,
@@ -269,26 +272,26 @@ pub fn json_tree() -> JsonTree {
     JsonTree::new()
 }
 
-impl PrivateTrait for JsonTree {}
+impl<T> PrivateTrait for JsonTree<T> {}
 
 /// A JSON tree takes no value from the caller of its own.
-impl Declaration for JsonTree {
+impl<T> Declaration for JsonTree<T> {
     type GivenPartitions = ();
     type GivenBinds = ();
 }
 
 /// A JSON tree takes a path, as a ciphertext does.
-impl PathDeclaration for JsonTree {}
+impl<T> PathDeclaration for JsonTree<T> {}
 
 /// The first segment of a path can be a label, or not.
-impl<Segment> PathLabelling<Segment> for JsonTree {}
+impl<T, Segment> PathLabelling<Segment> for JsonTree<T> {}
 
 /// A JSON tree takes a partition after its path.
-impl<P> PartitionDeclaration for Path<JsonTree, P> where P: IntoPath {}
+impl<T, P> PartitionDeclaration for Path<JsonTree<T>, P> where P: IntoPath {}
 
 /// A JSON tree takes a bind after its path. The bind is in the context of
 /// the entries only.
-impl<P> BindDeclaration for Path<JsonTree, P> where P: IntoPath {}
+impl<T, P> BindDeclaration for Path<JsonTree<T>, P> where P: IntoPath {}
 
 /// What the walk of a JSON document stages: the document, wiped on drop,
 /// or no document for a null at the root.
@@ -352,9 +355,15 @@ pub trait Put: Sized {
 /// That refusal stops the walk. So the error names the location of the
 /// document, and no key is requested for it. A null is refused for
 /// options that the document cannot use, whatever the value.
+///
+/// A declaration of a document that is never absent refuses a null at the
+/// root, with `wrong_type`. The root of a field of that declaration
+/// refuses it too.
 #[doc(hidden)]
 pub struct Root<'o> {
     options: &'o JsonOptions,
+    /// Whether the declaration takes an absent value.
+    nullable: bool,
 }
 
 impl Put for Root<'_> {
@@ -373,6 +382,9 @@ impl Put for Root<'_> {
 
     fn null(self) -> Result<DocumentStaged, WalkError> {
         self.options.check().map_err(TermError::into_walk_error)?;
+        if !self.nullable {
+            return Err(refused(Unencryptable::WrongType));
+        }
         Ok(DocumentStaged(None))
     }
 }
@@ -431,10 +443,11 @@ pub struct DocumentSink<P> {
 }
 
 impl<'o> DocumentSink<Root<'o>> {
-    /// The sink of the root of a document under `options`.
-    fn new(options: &'o JsonOptions) -> Self {
+    /// The sink of the root of a document under `options`. The root takes a
+    /// null when `nullable` is true.
+    fn new(options: &'o JsonOptions, nullable: bool) -> Self {
         Self {
-            put: Root { options },
+            put: Root { options, nullable },
             depth: 0,
         }
     }
@@ -717,13 +730,17 @@ pub struct AsDocumentText;
     note = "an `Option` of one of these is taken too. `None` stores no document"
 )]
 pub trait DocumentValue: PrivateTrait<AsDocumentValue> {
-    /// The document, staged under `options`.
+    /// Whether the value can be absent: [`MaybeNull`] for an `Option`, and
+    /// [`NeverNull`] otherwise.
+    type Null: Nullness;
+
+    /// The document, staged by the sink of `root`.
     ///
     /// # Errors
     ///
     /// The refusal of the walk of a struct or a map, or of the document
     /// ([`Root`]).
-    fn into_staged(self, options: &JsonOptions) -> Result<DocumentStaged, WalkError>;
+    fn into_staged(self, root: Root<'_>) -> Result<DocumentStaged, WalkError>;
 
     /// Wipe the value, for a call that is refused before the value is
     /// staged.
@@ -735,8 +752,10 @@ impl PrivateTrait<AsDocumentValue> for Value {}
 /// A document moves in, and is read in place. It is not written to JSON
 /// text. It is wiped when the staged document is dropped.
 impl DocumentValue for Value {
-    fn into_staged(self, options: &JsonOptions) -> Result<DocumentStaged, WalkError> {
-        Root { options }.put(DocumentNode::new(self))
+    type Null = NeverNull;
+
+    fn into_staged(self, root: Root<'_>) -> Result<DocumentStaged, WalkError> {
+        root.put(DocumentNode::new(self))
     }
 
     fn discard(self) {
@@ -749,8 +768,10 @@ impl PrivateTrait<AsDocumentValue> for JsonPlaintext {}
 /// A parsed document moves in, and is read in place, as a
 /// `serde_json::Value` is.
 impl DocumentValue for JsonPlaintext {
-    fn into_staged(self, options: &JsonOptions) -> Result<DocumentStaged, WalkError> {
-        self.into_value().into_staged(options)
+    type Null = NeverNull;
+
+    fn into_staged(self, root: Root<'_>) -> Result<DocumentStaged, WalkError> {
+        self.into_value().into_staged(root)
     }
 
     fn discard(self) {
@@ -762,8 +783,13 @@ impl<M: EncryptMap> PrivateTrait<AsDocumentValue> for AsJson<M> {}
 
 /// A struct or a map is walked into the document.
 impl<M: EncryptMap> DocumentValue for AsJson<M> {
-    fn into_staged(self, options: &JsonOptions) -> Result<DocumentStaged, WalkError> {
-        self.0.visit_map(DocumentSink::new(options))
+    type Null = NeverNull;
+
+    fn into_staged(self, root: Root<'_>) -> Result<DocumentStaged, WalkError> {
+        self.0.visit_map(DocumentSink {
+            put: root,
+            depth: 0,
+        })
     }
 
     fn discard(self) {
@@ -776,10 +802,12 @@ impl<T: DocumentValue> PrivateTrait<AsDocumentValue> for Option<T> {}
 /// `Some` is the value inside. `None` is an absent value: it stages no
 /// document, as a null at the root of a field does.
 impl<T: DocumentValue> DocumentValue for Option<T> {
-    fn into_staged(self, options: &JsonOptions) -> Result<DocumentStaged, WalkError> {
+    type Null = MaybeNull;
+
+    fn into_staged(self, root: Root<'_>) -> Result<DocumentStaged, WalkError> {
         match self {
-            Some(value) => value.into_staged(options),
-            None => Root { options }.null(),
+            Some(value) => value.into_staged(root),
+            None => root.null(),
         }
     }
 
@@ -790,8 +818,31 @@ impl<T: DocumentValue> DocumentValue for Option<T> {
     }
 }
 
-/// A JSON tree takes a [`DocumentValue`].
+/// A JSON tree that states no document takes a [`DocumentValue`].
 impl<V: DocumentValue> Encrypts<V> for JsonTree {
+    fn stage(&self, value: V) -> Result<DocumentStaged, StageError> {
+        self.stage_document(value)
+    }
+}
+
+/// A JSON tree of the document `T` takes a `T`.
+impl<T: DocumentValue> Encrypts<T> for JsonTree<T> {
+    fn stage(&self, value: T) -> Result<DocumentStaged, StageError> {
+        self.stage_document(value)
+    }
+}
+
+/// A JSON tree of a document that can be absent takes the document too,
+/// as a ciphertext of an `Option` takes a value.
+impl<T: DocumentValue> Encrypts<T> for JsonTree<Option<T>> {
+    fn stage(&self, value: T) -> Result<DocumentStaged, StageError> {
+        self.stage_document(value)
+    }
+}
+
+impl<T> JsonTree<T> {
+    /// The staged document of `value`.
+    ///
     /// Options that the document cannot use are refused first, before the
     /// walk. The value is then not walked into the sink of the document.
     /// It is wiped instead, as a walk wipes it.
@@ -799,7 +850,7 @@ impl<V: DocumentValue> Encrypts<V> for JsonTree {
     /// The root of the document refuses the options too. That is the
     /// refusal of a document in a record: the stage of the record walks
     /// the value into the sink of the document.
-    fn stage(&self, value: V) -> Result<DocumentStaged, StageError> {
+    fn stage_document<V: DocumentValue>(&self, value: V) -> Result<DocumentStaged, StageError> {
         match self.options().check() {
             Err(refused) => {
                 value.discard();
@@ -809,17 +860,61 @@ impl<V: DocumentValue> Encrypts<V> for JsonTree {
                     cause: refused,
                 }))
             }
-            Ok(()) => value.into_staged(self.options()).map_err(StageError::of),
+            Ok(()) => value.into_staged(self.root()).map_err(StageError::of),
         }
+    }
+
+    /// The root of a document of this declaration.
+    fn root(&self) -> Root<'_> {
+        Root {
+            options: self.options(),
+            nullable: self.nullable(),
+        }
+    }
+
+    /// The stored document of `document`. Its terms are derived under
+    /// `term`. Its entries are sealed under `stored`. A null has no
+    /// document, so it requests no key.
+    fn seal_document<'a, K>(
+        &self,
+        document: Option<Protected<PlainJson>>,
+        cipher: &'a KeysetCipher<'_, K>,
+        term: ContextPiece<'static>,
+        stored: ContextPiece<'static>,
+    ) -> Pending<'a, Option<JsonDocument>, K>
+    where
+        K: 'static,
+    {
+        let Some(document) = document else {
+            return Pending::ready(cipher, Ok(None));
+        };
+        let contexts = NonEmpty::new(term.clone())
+            .and_then(|term| NonEmpty::new(stored.clone()).map(|stored| (term, stored)));
+        let (term_context, stored_context) = match contexts {
+            Ok(contexts) => contexts,
+            Err(error) => return Pending::failed(cipher, Error::Other(Box::new(error))),
+        };
+        seal_pending(
+            document,
+            self.options(),
+            cipher,
+            term_context,
+            stored_context,
+        )
+        .under_context(term, stored)
+        .map(Some)
     }
 }
 
-impl EncryptFold for JsonTree {
+impl<T> EncryptFold for JsonTree<T> {
     type StagedPlaintext = DocumentStaged;
-    type Sink<'s> = DocumentSink<Root<'s>>;
+    type Sink<'s>
+        = DocumentSink<Root<'s>>
+    where
+        T: 's;
 
     fn sink(&self) -> DocumentSink<Root<'_>> {
-        DocumentSink::new(self.options())
+        DocumentSink::new(self.options(), self.nullable())
     }
 
     /// The document under the key `json`, then a node for each label. A
@@ -845,28 +940,16 @@ impl EncryptFold for JsonTree {
             stored,
             labels,
         } = under;
-        let Some(document) = document else {
-            return Pending::ready(cipher, Ok(outputs::with_labels(outputs::nothing(), labels)));
-        };
-        let contexts = NonEmpty::new(term.clone())
-            .and_then(|term| NonEmpty::new(stored.clone()).map(|stored| (term, stored)));
-        let (term_context, stored_context) = match contexts {
-            Ok(contexts) => contexts,
-            Err(error) => return Pending::failed(cipher, Error::Other(Box::new(error))),
-        };
-        seal_pending(
-            document,
-            self.options(),
-            cipher,
-            term_context,
-            stored_context,
-        )
-        .under_context(term, stored)
-        .try_map(move |document| {
-            stored_bytes(&document).map(|bytes| {
-                outputs::with_labels(outputs::term(IndexSpec::JSON_OUTPUT_KEY, bytes), labels)
+        self.seal_document(document, cipher, term, stored)
+            .try_map(move |document| {
+                let node = match document {
+                    Some(document) => {
+                        outputs::term(IndexSpec::JSON_OUTPUT_KEY, stored_bytes(&document)?)
+                    }
+                    None => outputs::nothing(),
+                };
+                Ok(outputs::with_labels(node, labels))
             })
-        })
     }
 }
 
@@ -947,6 +1030,11 @@ pub trait DocumentText: PrivateTrait<AsDocumentText> + Sized {
     /// How the opened text becomes this type.
     #[doc(hidden)]
     type Opened: OpenedInto<Self> + 'static;
+
+    /// Whether the type takes an absent document: [`MaybeNull`] for an
+    /// `Option`, and [`NeverNull`] otherwise.
+    #[doc(hidden)]
+    type Null: Nullness;
 }
 
 impl PrivateTrait<AsDocumentText> for Value {}
@@ -963,26 +1051,32 @@ impl PrivateTrait<AsDocumentText> for Option<String> {}
 
 impl DocumentText for Value {
     type Opened = ParseOpened;
+    type Null = NeverNull;
 }
 
 impl DocumentText for JsonPlaintext {
     type Opened = WalkOpened;
+    type Null = NeverNull;
 }
 
 impl DocumentText for String {
     type Opened = WalkOpened;
+    type Null = NeverNull;
 }
 
 impl DocumentText for Option<Value> {
     type Opened = ParseOpened;
+    type Null = MaybeNull;
 }
 
 impl DocumentText for Option<JsonPlaintext> {
     type Opened = WalkOpened;
+    type Null = MaybeNull;
 }
 
 impl DocumentText for Option<String> {
     type Opened = WalkOpened;
+    type Null = MaybeNull;
 }
 
 /// The opened text, parsed into a `serde_json::Value`.
@@ -1015,12 +1109,59 @@ impl OpenedInto<Option<Value>> for ParseOpened {
     }
 }
 
-/// A JSON tree decrypts into a [`DocumentText`].
-impl<T: DocumentText> Decrypts<T> for JsonTree {
-    type Opened = T::Opened;
+/// A JSON tree that states no document decrypts into a [`DocumentText`].
+impl<X: DocumentText> Decrypts<X> for JsonTree {
+    type Opened = X::Opened;
 }
 
-impl DecryptFold for JsonTree {
+/// A document that `json_tree().of::<T>()` states: a document, or one
+/// `Option` of one. Only this crate implements this trait.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "a JSON tree does not state the document `{Self}`",
+    label = "neither a document nor one `Option` of one",
+    note = "`of` takes a `serde_json::Value`, a `JsonPlaintext`, a value inside `AsJson`, or one `Option` of one",
+    note = "wrap a struct that derives `Encrypt`, or a map, in `AsJson`: `of::<AsJson<T>>()`",
+    note = "a document is present or absent: state it with at most one `Option`"
+)]
+pub trait StatedDocument: DocumentValue {}
+
+/// A JSON tree of a stated document decrypts into a [`DocumentText`] that
+/// takes its nullness. A document that can be absent opens only into an
+/// `Option`. A document that is never absent opens into an `Option` too.
+///
+/// There is one impl for each document type, and none for any `T`. An impl
+/// for any `T` would match `JsonTree` with no stated document too. The
+/// compiler would then not name the bound that a type fails, such as
+/// `DocumentText`.
+///
+/// The macro writes the impl of [`StatedDocument`] for each document type
+/// too, so the types that `of` takes are the types that decrypt.
+macro_rules! decrypts_a_stated_document {
+    ($($document:ty $(where $m:ident: $bound:path)?),+ $(,)?) => {$(
+        impl<$($m: $bound)?> StatedDocument for $document {}
+
+        impl<$($m,)? X> Decrypts<X> for JsonTree<$document>
+        where
+            $($m: $bound,)?
+            X: DocumentText,
+            X::Null: TakesNullness<<$document as DocumentValue>::Null>,
+        {
+            type Opened = X::Opened;
+        }
+    )+};
+}
+
+decrypts_a_stated_document!(
+    Value,
+    JsonPlaintext,
+    AsJson<M> where M: EncryptMap,
+    Option<Value>,
+    Option<JsonPlaintext>,
+    Option<AsJson<M>> where M: EncryptMap,
+);
+
+impl<T> DecryptFold for JsonTree<T> {
     type DecryptPartitions = ();
     type DecryptBinds = ();
 
@@ -1045,13 +1186,119 @@ impl DecryptFold for JsonTree {
             },
         );
         match opening {
-            Ok((None, _)) => Pending::ready(cipher, null_leaf()),
-            Ok((Some(bytes), Under { term, stored, .. })) => match stored_document(&bytes) {
-                Ok(document) => open_document_under(document, cipher, term.clone(), stored.clone())
-                    .under_context(term, stored)
-                    .try_map(text_leaf),
+            Ok((bytes, under)) => match bytes.as_deref().map(stored_document).transpose() {
+                Ok(document) => open_leaf(document, cipher, under),
                 Err(error) => Pending::failed(cipher, error),
             },
+            Err(error) => Pending::failed(cipher, error),
+        }
+    }
+}
+
+/// The leaf of `document`, opened under `under`: its JSON text. An absent
+/// document is a null, and requests no key.
+fn open_leaf<'a, K>(
+    document: Option<JsonDocument>,
+    cipher: CipherRef<'a, K>,
+    under: Under,
+) -> Pending<'a, Node<Plaintext>, K>
+where
+    K: 'a,
+{
+    let Some(document) = document else {
+        return Pending::ready(cipher, null_leaf());
+    };
+    let Under { term, stored, .. } = under;
+    open_document_under(document, cipher, term.clone(), stored.clone())
+        .under_context(term, stored)
+        .try_map(text_leaf)
+}
+
+/// The typed output of a JSON document: the stored tree as the one term,
+/// with no ciphertext of its own. A document that can be absent has an
+/// `Option` of the tree. Only a declaration that states its document has a
+/// typed output.
+#[diagnostic::do_not_recommend]
+impl<T, PATH, LABELS> DeclaredOutput<PATH, LABELS> for JsonTree<T>
+where
+    T: DocumentValue,
+{
+    type Output = EncryptedTerms<HList![<T::Null as Nullness>::Item<JsonDocument>], LABELS>;
+}
+
+/// A JSON document seals under the same contexts as on the tree route.
+/// Each adapter has taken its given value, so the lists of the given values
+/// are empty.
+#[diagnostic::do_not_recommend]
+impl<T, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for JsonTree<T>
+where
+    T: DocumentValue,
+    PATH: IntoStoredPath,
+    LABELS: MaybeSend,
+{
+    fn fold_encrypt_output<'a, K>(
+        self,
+        staged: DocumentStaged,
+        cipher: &'a KeysetCipher<'_, K>,
+        enclosing: EnclosingContext<PATH, LABELS, ((), ())>,
+    ) -> Pending<'a, Self::Output, K>
+    where
+        K: 'static,
+        Self::Output: MaybeSend + 'a,
+    {
+        let EnclosingContext {
+            context,
+            path,
+            labels,
+            ..
+        } = enclosing;
+        let DocumentStaged(document) = staged;
+        // The context is checked first, as on the tree route.
+        let Under { term, stored, .. } = match Under::new(&context) {
+            Ok(under) => under,
+            Err(error) => return Pending::failed(cipher, error),
+        };
+        let path = path.into_stored_path();
+        self.seal_document(document, cipher, term, stored)
+            .try_map(move |document| {
+                // The root of the sink took a null only when `T` can be
+                // absent. A null for a `T` that cannot is a fault of the
+                // engine.
+                let item = <T::Null as Nullness>::item(document)
+                    .ok_or_else(|| Error::from(refusal::Error::Internal))?;
+                Ok(EncryptedTerms::from_parts(
+                    NoCiphertext,
+                    path,
+                    list![item],
+                    labels,
+                ))
+            })
+    }
+}
+
+/// A JSON document reads its labels from the types of the output, with
+/// the checks that the tree route makes on the stored copies.
+#[diagnostic::do_not_recommend]
+impl<T, PATH, LABELS> DecryptOutputFold<PATH, LABELS> for JsonTree<T>
+where
+    T: DocumentValue,
+    LABELS: LabelContexts,
+{
+    type Expected = HNil;
+
+    fn fold_decrypt_output<'a, K>(
+        self,
+        stored: Self::Output,
+        cipher: CipherRef<'a, K>,
+        outer: OuterContext,
+    ) -> Pending<'a, Node<Plaintext>, K>
+    where
+        K: 'a,
+    {
+        let (NoCiphertext, path, HCons(item, HNil), labels) = stored.into_parts();
+        let outer = outer.with_typed_labels_read(path, labels.into_contexts());
+        match Under::new(&outer) {
+            Ok(under) => open_leaf(<T::Null as Nullness>::term(item), cipher, under),
             Err(error) => Pending::failed(cipher, error),
         }
     }
@@ -1094,9 +1341,11 @@ mod tests {
     static OPTIONS: std::sync::LazyLock<JsonOptions> =
         std::sync::LazyLock::new(JsonOptions::default);
 
-    /// The sink of the root of a document under the default options.
+    /// The sink of the root of a document under the default options. The
+    /// root takes a null, as the root of a declaration with no stated
+    /// document.
     fn root() -> DocumentSink<Root<'static>> {
-        DocumentSink::new(&OPTIONS)
+        DocumentSink::new(&OPTIONS, true)
     }
 
     /// The document that the sink of the root builds from `value`.
@@ -1492,7 +1741,10 @@ mod tests {
         fn moves_the_document_in_as_it_is() {
             assert_eq!(
                 JsonPlaintext::from(json!({"a": 1}))
-                    .into_staged(&OPTIONS)
+                    .into_staged(Root {
+                        options: &OPTIONS,
+                        nullable: true,
+                    })
                     .map(staged)
                     .ok(),
                 Some(Some(json!({"a": 1}))),

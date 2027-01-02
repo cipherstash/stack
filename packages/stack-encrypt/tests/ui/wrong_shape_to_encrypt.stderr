@@ -10,14 +10,14 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `User`
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<User>`
    = note: 1 redundant requirement hidden
@@ -43,14 +43,14 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Vec<u64>`
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Vec<u64>>`
    = note: 1 redundant requirement hidden
@@ -76,14 +76,14 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `OfAnyShap
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<OfAnyShape>`
    = note: 1 redundant requirement hidden
@@ -109,14 +109,14 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -139,14 +139,14 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -169,14 +169,14 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `recipher_
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<recipher_aead::Seq<std::array::IntoIter<&str, 1>>>`
    = note: 1 redundant requirement hidden
@@ -202,14 +202,14 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs

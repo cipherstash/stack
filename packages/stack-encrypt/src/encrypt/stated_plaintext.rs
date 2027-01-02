@@ -227,6 +227,12 @@ impl<T: AsValueKind> StatedKind for T {
 /// plaintext that can be null takes both. A plaintext that is never null
 /// takes only a value that is never null.
 #[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "a type that is never null does not take a value that can be null",
+    label = "the value here can be null",
+    note = "a declaration of an `Option` opens only into an `Option`",
+    note = "a declaration of a value that is never null takes no `Option`"
+)]
 pub trait TakesNullness<Value> {}
 
 impl TakesNullness<NeverNull> for NeverNull {}

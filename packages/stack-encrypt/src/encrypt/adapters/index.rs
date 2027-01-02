@@ -177,6 +177,10 @@ pub trait IndexDeclaration:
 /// Only this crate implements this trait.
 #[doc(hidden)]
 pub trait Nullness: PrivateTrait + 'static {
+    /// Whether the plaintext can be null: `false` for [`NeverNull`], and
+    /// `true` for [`MaybeNull`].
+    const NULLABLE: bool;
+
     /// The item of a term `TERM` under this nullness: `TERM`, or
     /// `Option<TERM>`.
     type Item<TERM: crate::output::Term>: crate::output::MaybeTerm;
@@ -184,6 +188,9 @@ pub trait Nullness: PrivateTrait + 'static {
     /// `term` as an item, or `None` when a term is missing. A plaintext
     /// that is never null has no item without its term.
     fn item<TERM: crate::output::Term>(term: Option<TERM>) -> Option<Self::Item<TERM>>;
+
+    /// The term of `item`, or `None` for the item of a null.
+    fn term<TERM: crate::output::Term>(item: Self::Item<TERM>) -> Option<TERM>;
 }
 
 impl PrivateTrait for NeverNull {}
@@ -192,19 +199,31 @@ impl PrivateTrait for MaybeNull {}
 
 /// A plaintext that is never null: the item is the term.
 impl Nullness for NeverNull {
+    const NULLABLE: bool = false;
+
     type Item<TERM: crate::output::Term> = TERM;
 
     fn item<TERM: crate::output::Term>(term: Option<TERM>) -> Option<TERM> {
         term
     }
+
+    fn term<TERM: crate::output::Term>(item: TERM) -> Option<TERM> {
+        Some(item)
+    }
 }
 
 /// A plaintext that can be null: the item is an `Option` of the term.
 impl Nullness for MaybeNull {
+    const NULLABLE: bool = true;
+
     type Item<TERM: crate::output::Term> = Option<TERM>;
 
     fn item<TERM: crate::output::Term>(term: Option<TERM>) -> Option<Option<TERM>> {
         Some(term)
+    }
+
+    fn term<TERM: crate::output::Term>(item: Option<TERM>) -> Option<TERM> {
+        item
     }
 }
 

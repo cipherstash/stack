@@ -216,7 +216,7 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
     note = "each ciphertext in the declaration must state its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null",
     note = "in the type shown, a field or an element with no `of` has a `Ciphertext` with no plaintext: `Ciphertext`, not `Ciphertext<String>`",
     note = "a `passthrough()` field or element with no `of` has no typed output: `Passthrough`, not `Passthrough<u64>`",
-    note = "a `json_tree()` field or element has no typed output: look for `JsonTree` in the type shown",
+    note = "a `json_tree()` field or element with no `of` has no typed output: `JsonTree`, not `JsonTree<serde_json::Value>`. State the document with `json_tree().of::<serde_json::Value>()`",
     note = "`encrypt` and `decrypt` take a declaration with no typed output"
 )]
 pub trait DeclaredOutput<PATH, LABELS> {

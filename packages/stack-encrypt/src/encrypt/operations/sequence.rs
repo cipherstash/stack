@@ -324,7 +324,7 @@ impl<T> ElementDeclaration for Passthrough<T> {}
 
 impl ElementDeclaration for Equality {}
 
-impl ElementDeclaration for JsonTree {}
+impl<T> ElementDeclaration for JsonTree<T> {}
 
 impl<S, T> ElementDeclaration for OrderIndex<S, T> where Self: Declaration {}
 

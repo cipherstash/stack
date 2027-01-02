@@ -156,7 +156,7 @@ error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
-             JsonTree
+             JsonTree<T>
              OnlyField<RECORD, FIELD>
              Partition<A, P>
              WithField<A, D>

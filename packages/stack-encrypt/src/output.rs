@@ -245,3 +245,23 @@ use crate::SealedValue;
 /// no index has no terms. So its output is `Encrypted<T, HNil, HList![..]>`.
 pub type Encrypted<T, TERMS = HNil, LABELS = HNil> =
     recipher_aead::output::Encrypted<Ciphertext<T, SealedValue>, TERMS, LABELS>;
+
+/// One value that a declaration encrypted with no ciphertext of its own:
+/// its labelled path, its terms, and its labels.
+///
+/// A [`json_tree()`](crate::encrypt::json_tree()) that states its document
+/// gives one. Its one term is the stored tree, a
+/// [`JsonDocument`](crate::index::json::JsonDocument). Each entry of the
+/// tree has a ciphertext of its own. A declaration of
+/// `json_tree().of::<serde_json::Value>()` returns an
+/// `EncryptedTerms<HList![JsonDocument]>`. A document that can be absent
+/// has the term `Option<JsonDocument>`.
+///
+/// [`Encrypted<T, ..>`](Encrypted) is the alias for a value with a sealed
+/// value. Both aliases name the one `Encrypted` type of `recipher-aead`.
+/// The ciphertext of this one is [`NoCiphertext`].
+///
+/// `TERMS` and `LABELS` are [`HList!`] types, each in the order of the
+/// declaration, as for [`Encrypted`].
+pub type EncryptedTerms<TERMS, LABELS = HNil> =
+    recipher_aead::output::Encrypted<NoCiphertext, TERMS, LABELS>;

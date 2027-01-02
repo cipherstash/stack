@@ -11,7 +11,7 @@ error[E0277]: `stack_encrypt::encrypt::Sequence` does not take a path
    = help: the following other types implement trait `PathDeclaration`:
              IndexQuery<I, Op, T>
              Indexed<A, I>
-             JsonTree
+             JsonTree<T>
              JsonTreeQuery<Op>
              MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
@@ -41,7 +41,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `PathDeclaration`:
              IndexQuery<I, Op, T>
              Indexed<A, I>
-             JsonTree
+             JsonTree<T>
              JsonTreeQuery<Op>
              MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
@@ -71,7 +71,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op, T>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
              stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>
@@ -101,7 +101,7 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = help: the following other types implement trait `BindDeclaration`:
              Partition<A, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -212,14 +212,14 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -244,14 +244,14 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -274,14 +274,14 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
@@ -307,11 +307,11 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
-             `JsonTree` implements `Decrypts<T>`
-             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
-             `Partition<A, P>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `JsonTree` implements `Decrypts<X>`
+             `JsonTree<AsJson<M>>` implements `Decrypts<X>`
+             `JsonTree<JsonPlaintext>` implements `Decrypts<X>`
+             `JsonTree<Option<AsJson<M>>>` implements `Decrypts<X>`
+             `JsonTree<Option<JsonPlaintext>>` implements `Decrypts<X>`
            and $N others
 note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
   --> src/decrypt/traits/decryption.rs
@@ -337,11 +337,11 @@ error[E0277]: `Each<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphert
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
-             `JsonTree` implements `Decrypts<T>`
-             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
-             `Partition<A, P>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `JsonTree` implements `Decrypts<X>`
+             `JsonTree<AsJson<M>>` implements `Decrypts<X>`
+             `JsonTree<JsonPlaintext>` implements `Decrypts<X>`
+             `JsonTree<Option<AsJson<M>>>` implements `Decrypts<X>`
+             `JsonTree<Option<JsonPlaintext>>` implements `Decrypts<X>`
            and $N others
 note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
   --> src/decrypt/traits/decryption.rs

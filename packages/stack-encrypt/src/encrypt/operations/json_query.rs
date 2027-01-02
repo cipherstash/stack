@@ -291,7 +291,7 @@ fn term_bytes(term: &impl serde::Serialize) -> Result<Vec<u8>, Error> {
 /// The query of each operator of a query of a JSON document.
 macro_rules! queries {
     ($($op:ty),+) => {$(
-        impl Queries<$op> for JsonTree {
+        impl<T> Queries<$op> for JsonTree<T> {
             type Query = JsonTreeQuery<$op>;
 
             fn into_query(self) -> Self::Query {
