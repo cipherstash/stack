@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An output is written as transport bytes, and read back.** A language SDK
+  sends the output of encryption to its language in these bytes. Both items
+  need the `dynamic` feature.
+  - `dynamic::write_transport(output)` writes the typed output of a
+    declaration. It takes a `DynamicOutput`, and the typed output of a static
+    declaration. The bytes have the same keys and nodes, in the same order, as
+    the encoded `StackCipherText` of the same value. So each encrypted value of
+    a record has its full path and a copy of each label.
+  - `DynamicDeclaration::read_transport(bytes)` reads the bytes as the
+    `DynamicOutput` that `decrypt_typed` opens. It drops every term, because
+    decryption reads none. A record has the labels of its first encrypted
+    value. The copies are not compared. A value that was sealed under
+    other labels does not open, with `Error::Aead`.
+  - `read_transport` refuses bytes that are not one ciphertext, and a record
+    with other fields than the declaration, with `Error::OpenedType`.
+    The bytes can nest `frame::MAX_DEPTH` levels deep. No limit is on the
+    number of fields, elements, or bytes.
+  - `write_transport` refuses an output that has no form in the bytes with
+    `Error::UnsupportedShape`. One example is a term of
+    `matching().under::<C>()`.
 - **One field of a stored record is encrypted, decrypted, or queried
   alone.** The derive of a stored record writes a field reference for
   each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant

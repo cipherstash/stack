@@ -8,7 +8,7 @@ use recipher_aead::output::HNil;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
-use crate::context::{FieldValues, Labelled, OuterContext};
+use crate::context::{FieldValues, IntoBind, IntoPartition, Labelled, OuterContext};
 use crate::dynamic::declaration::context::given::{
     with_bind, with_components, with_partition, Bind, GivenError, Partition,
 };
@@ -47,6 +47,13 @@ impl Components {
             MaybeLabelled::Label(Labelled(paths)) => Ok(paths.to_output_path()?),
             MaybeLabelled::Plain(_) => Ok(crate::output::Path::default()),
         }
+    }
+
+    /// Whether the partition or the bind is a label under `key`.
+    pub(super) fn states_the_label(&self, key: &str) -> bool {
+        let partition = self.partition.as_ref().and_then(IntoPartition::label);
+        let bind = self.bind.as_ref().and_then(IntoBind::label);
+        partition.into_iter().chain(bind).any(|label| label == key)
     }
 
     /// Checks that a typed decrypt call expects each `given` label. `outer`
@@ -319,6 +326,18 @@ mod tests {
                 field.context.ciphertext(),
                 of_the_data().for_a_field(of_a_call()).ciphertext(),
                 "a field should be under the context of the record"
+            );
+        }
+
+        #[test]
+        fn states_the_label_of_its_tenant_only() {
+            let stated =
+                ["tenant_id", "unique_id", "path"].map(|key| of_the_data().states_the_label(key));
+
+            assert_eq!(
+                stated,
+                [true, false, false],
+                "the bind is not a label, and a path is not in the list of labels"
             );
         }
 

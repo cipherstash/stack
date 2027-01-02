@@ -24,9 +24,9 @@ use crate::error::refusal::{self, Reason};
 use crate::{CipherText, Error, PassthroughFrame, StackCipherText};
 
 /// The key of a value's ciphertext.
-const CIPHERTEXT: &str = "c";
+pub(crate) const CIPHERTEXT: &str = "c";
 /// The key of a value that is kept in the clear.
-const PASSTHROUGH: &str = "passthrough";
+pub(crate) const PASSTHROUGH: &str = "passthrough";
 
 /// The entries of a map of outputs, or of a stored record: each node
 /// under its key, in order.

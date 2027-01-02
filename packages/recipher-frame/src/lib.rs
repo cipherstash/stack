@@ -13,6 +13,9 @@
 //! [`PassthroughFrame`]: crate::PassthroughFrame
 //! [`decode_ciphertext`]: crate::decode_ciphertext
 //! [`encode_ciphertext`]: crate::encode_ciphertext
+//! [`NodeWriter`]: crate::NodeWriter
+//! [`TransportNode::parse`]: crate::TransportNode::parse
+//! [`write_nodes`]: crate::write_nodes
 //! [`tags`]: crate::tags
 //! [`to_frame`]: crate::to_frame
 //!
@@ -54,5 +57,6 @@ pub use recipher_aead::tags;
 pub use recipher_aead::{to_frame, Frame, FrameWriter, OwnedFrame, PassthroughFrame};
 pub use transport::{
     decode_ciphertext, decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len,
-    CodecError, DecodeError, EncodeLeaf, LeafWriter,
+    write_nodes, CodecError, DecodeError, EncodeLeaf, LeafWriter, MapWriter, NodeWriter,
+    SequenceWriter, TransportNode, WrittenNode,
 };

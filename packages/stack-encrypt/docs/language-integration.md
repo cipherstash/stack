@@ -414,6 +414,11 @@ engine reads each straight into a typed message with serde
 a binding can use to hold plaintext as a tree, by design. If you find
 yourself building one, you are building a second value model.
 
+The output of a [`crate::dynamic::DynamicDeclaration`] has transport bytes of
+its own. [`crate::dynamic::write_transport`] writes them, and
+[`crate::dynamic::DynamicDeclaration::read_transport`] reads them for
+decryption.
+
 The frame format itself is documented in the crate that owns it,
 `recipher-frame`: the byte layout, the tag table, and the depth and
 length limits. This guide does not restate it. This crate re-exports it as
