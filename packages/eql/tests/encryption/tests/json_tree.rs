@@ -751,6 +751,164 @@ fn postgres_containment_over_the_encrypted_column_is_jsonb_containment() {
 }
 
 // =============================================================================
+// PostgreSQL: a labelled document
+// =============================================================================
+
+/// A document stored by a declaration with a labelled partition, through
+/// the typed output of `json_tree()`, has the key `l`.
+mod given_a_labelled_document {
+    use super::*;
+    use eql_bindings::encryption::IntoOutput as _;
+    use stack_encrypt::context::{label, TenantId};
+    use stack_encrypt::decrypt::DecryptionDeclaration as _;
+    use stack_encrypt::encrypt::{json_tree, Declaration as _, EncryptionDeclaration as _};
+    use stack_encrypt::op;
+    use stack_encrypt::output::{HCons, HNil, Reader as _};
+    use stack_encrypt::segment;
+
+    /// The declaration of the column `users`, `profile`, with the
+    /// [`ORDERED`] paths ordered, in the partition of tenant 42. The path
+    /// and the partition are labels.
+    macro_rules! tenant_profile {
+        () => {
+            json_tree()
+                .ordered(ORDERED.map(|path| JsonPath::parse(path).unwrap()))
+                .of::<Value>()
+                .path(label(segment!("users")))
+                .path(label(segment!("profile")))
+                .partition(label(TenantId(42u64)))
+        };
+    }
+
+    /// The JSON text of the one term of a query of [`tenant_profile!`]:
+    /// the `eql_v4.query_json` operand.
+    fn operand(
+        query: stack_encrypt::output::EncryptedQuery<stack_encrypt::output::HList![JsonQuery]>,
+    ) -> String {
+        let (_, HCons(term, HNil)) = query.into_parts();
+        serde_json::to_string(&term).unwrap()
+    }
+
+    /// The domain check accepts the document with `l`. `@>` and `<@` find
+    /// it, and the declaration opens it as PostgreSQL returns it.
+    #[test]
+    #[ignore = "requires EQL_TEST_DATABASE_URL pointing to an EQL v4 database"]
+    fn postgres_stores_finds_and_opens_it() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (cipher, _) = wait(&runtime, common::cipher());
+        let keyset = cipher.default_keyset();
+        let mut db = connect();
+        db.batch_execute(
+            "CREATE TEMP TABLE json_tree_labelled (id int PRIMARY KEY, doc public.eql_v4_json_search NOT NULL);",
+        )
+        .unwrap();
+
+        let stored: JsonTreeDocument = wait(
+            &runtime,
+            tenant_profile!().encrypt(fixture(), &keyset).typed(),
+        )
+        .unwrap()
+        .transcode()
+        .unwrap();
+        let text = serde_json::to_string(&stored).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap()["l"],
+            json!({"tenant_id": 42}),
+            "the document should have the tenant in `l`"
+        );
+        db.execute(
+            "INSERT INTO json_tree_labelled VALUES (1, $1::text::jsonb::public.eql_v4_json_search)",
+            &[&text],
+        )
+        .unwrap();
+
+        let contains = operand(
+            wait(
+                &runtime,
+                tenant_profile!()
+                    .query::<op::Contains>()
+                    .encrypt(json!({"nested": {"deep": "constant"}}), &keyset)
+                    .typed(),
+            )
+            .unwrap(),
+        );
+        let found: Vec<i32> = db
+            .query(
+                "SELECT id FROM json_tree_labelled WHERE doc @> $1::text::jsonb::eql_v4.query_json",
+                &[&contains],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(found, [1], "`@>` should find the labelled document");
+
+        let wider = json!({
+            "hello": "world-1",
+            "nested": {"deep": "constant", "list": [{"x": 1}, {"x": 2}], "more": true},
+            "number": 1,
+        });
+        let contained_by = operand(
+            wait(
+                &runtime,
+                tenant_profile!()
+                    .query::<op::ContainedBy>()
+                    .encrypt(JsonPlaintext::from(wider), &keyset)
+                    .typed(),
+            )
+            .unwrap(),
+        );
+        let found: Vec<i32> = db
+            .query(
+                "SELECT id FROM json_tree_labelled WHERE doc <@ $1::text::jsonb::eql_v4.query_json",
+                &[&contained_by],
+            )
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        assert_eq!(found, [1], "`<@` should find the labelled document");
+
+        let returned: String = db
+            .query_one(
+                "SELECT doc::jsonb::text FROM json_tree_labelled WHERE id = 1",
+                &[],
+            )
+            .unwrap()
+            .get(0);
+        let returned: JsonTreeDocument = serde_json::from_str(&returned).unwrap();
+        assert_eq!(
+            returned, stored,
+            "PostgreSQL should return the document as stored"
+        );
+        let opened: Value = wait(
+            &runtime,
+            tenant_profile!().decrypt_typed(returned.into_output().unwrap(), &cipher),
+        )
+        .unwrap();
+        assert_eq!(
+            opened,
+            fixture(),
+            "the declaration should open the document"
+        );
+
+        let mut other_key: Value = serde_json::from_str(&text).unwrap();
+        other_key["x"] = json!({"tenant_id": 42});
+        let refused = db.execute(
+            "SELECT $1::text::jsonb::public.eql_v4_json_search",
+            &[&other_key.to_string()],
+        );
+        assert!(
+            refused.is_err(),
+            "the domain check should refuse a key other than `l`"
+        );
+    }
+}
+
+// =============================================================================
 // PostgreSQL: generated documents
 // =============================================================================
 
