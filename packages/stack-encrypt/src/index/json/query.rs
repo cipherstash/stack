@@ -803,6 +803,14 @@ impl Serialize for JsonSubtreeKey {
 impl QueryTerm for JsonQuery {}
 impl QueryTerm for JsonLeafQuery {}
 
+/// The term of a query of containment, or of equality at a path, in the
+/// typed output of a query of a JSON tree.
+impl crate::output::Term for JsonQuery {}
+
+/// The term of an ordering at a path in the typed output of a query of a
+/// JSON tree. A range at a path has a `RangeQuery` of two of them.
+impl crate::output::Term for JsonLeafQuery {}
+
 impl Json {
     /// The operators this index answers: its one declaration, as
     /// `Equality::OPERATORS`. The orderings at a path (`lt_at` …
