@@ -11,6 +11,7 @@
 //! A caller names none of these items. The ones that a public impl names are
 //! public in this private module, so no other crate can name them.
 
+use super::super::ciphertext::NoCiphertext;
 use super::super::hlist::{HCons, HNil};
 use super::super::label::LabelList;
 use super::super::path::Path;
@@ -175,6 +176,53 @@ impl<CIPHERTEXT: IntoLeaf, TERMS: TermList, LABELS: LabelList> ReadInContext<CIP
     }
 }
 
+/// A value with no ciphertext gives the visitor its context and its other
+/// parts. [`OutputVisitor::ciphertext`] is not called.
+impl<LEAF, CONTEXT, TERMS, LABELS> OutputsReader<LEAF>
+    for InContext<CONTEXT, Encrypted<NoCiphertext, TERMS, LABELS>>
+where
+    CONTEXT: EnclosingContext,
+    TERMS: TermList,
+    LABELS: LabelList,
+{
+    fn read_outputs<VISITOR: OutputVisitor<LEAF>>(
+        self,
+        visitor: VISITOR,
+    ) -> Result<VISITOR, VISITOR::Error> {
+        let InContext(context, value) = self;
+        let (NoCiphertext, own_path, terms, labels) = value.into_parts();
+        let path = context.full_path(own_path);
+        let visitor = if path.is_empty() {
+            visitor
+        } else {
+            visitor.path(path)?
+        };
+        let visitor = context.read_labels(visitor)?;
+        let visitor = labels.read_labels(visitor)?;
+        terms.read_terms(visitor)
+    }
+}
+
+/// A value with no ciphertext is read with any leaf type. So it can be a
+/// field of a record whose other fields are sealed values, and one visitor
+/// reads the whole record.
+///
+/// `NoCiphertext` does not implement [`IntoLeaf`], so this impl and the
+/// impl for a ciphertext never apply to the same type.
+impl<LEAF, TERMS, LABELS> ReadInContext<LEAF> for Encrypted<NoCiphertext, TERMS, LABELS>
+where
+    TERMS: TermList,
+    LABELS: LabelList,
+{
+    fn read_in_context<CONTEXT: EnclosingContext, VISITOR: Visitor<LEAF>>(
+        self,
+        context: CONTEXT,
+        visitor: VISITOR,
+    ) -> Result<VISITOR::Value, VISITOR::Error> {
+        visitor.encrypted(InContext(context, self))
+    }
+}
+
 /// The shape inside an `UnderContext` is read in a [`NestedContext`] of its
 /// labels and path segments.
 impl<LEAF, LABELS: LabelList, INNER: ReadInContext<LEAF>> ReadInContext<LEAF>
@@ -303,6 +351,21 @@ impl<CIPHERTEXT: IntoLeaf, TERMS: TermList, LABELS: LabelList> Reader<CIPHERTEXT
     for Encrypted<CIPHERTEXT, TERMS, LABELS>
 {
     fn read<VISITOR: Visitor<CIPHERTEXT::Leaf>>(
+        self,
+        visitor: VISITOR,
+    ) -> Result<VISITOR::Value, VISITOR::Error> {
+        self.read_in_context(NoContext, visitor)
+    }
+}
+
+/// A value with no ciphertext alone is a whole output, read in
+/// `NoContext` with any leaf type.
+impl<LEAF, TERMS, LABELS> Reader<LEAF> for Encrypted<NoCiphertext, TERMS, LABELS>
+where
+    TERMS: TermList,
+    LABELS: LabelList,
+{
+    fn read<VISITOR: Visitor<LEAF>>(
         self,
         visitor: VISITOR,
     ) -> Result<VISITOR::Value, VISITOR::Error> {

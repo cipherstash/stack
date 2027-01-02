@@ -53,7 +53,9 @@ pub trait IntoDeclaration<STORED, PLAINTEXT>: PrivateTrait {
 }
 
 /// A declaration with a typed output gives itself, for any stored type
-/// that its output builds. Its output has a sealed value.
+/// that its output builds. The leaf is [`SealedValue`]. A visitor of that
+/// leaf reads an output with no ciphertext too, such as the output of a
+/// `json_tree()` that states its document.
 impl<DECLARATION, STORED, PLAINTEXT> IntoDeclaration<STORED, PLAINTEXT> for DECLARATION
 where
     DECLARATION: Declaration + DeclaredOutput<HNil, HNil>,

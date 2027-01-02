@@ -9,6 +9,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A JSON tree states its document, and has a typed output.**
+  `json_tree().of::<T>()` states the document, as `ciphertext().of::<T>()`
+  states a plaintext. `T` is a `serde_json::Value`, a `JsonPlaintext`, a
+  value inside `AsJson`, or an `Option` of one. `JsonTree` has a parameter
+  for it, `JsonTree<T>`, with the default `Unstated`. So `json_tree()` is
+  a `JsonTree`, as before, and code that names `JsonTree` compiles as it
+  is.
+  - The output has no ciphertext of its own. Its one term is the stored
+    tree, a `JsonDocument`. The output of
+    `json_tree().of::<serde_json::Value>().path(label(segment!("profile")))`
+    is `output::EncryptedTerms<HList![JsonDocument]>`. The labels of the
+    declaration are its second parameter. A document that can be absent
+    has the term `Option<JsonDocument>`, and keeps its path and its
+    labels.
+  - The typed route seals and opens a document under the contexts of the
+    tree route, with the same key requests. So a document sealed by one
+    route opens by the other. The typed route takes a path, a partition, a
+    bind, labels, and `given` values as the tree route does. A stated
+    document is a field of a record, an element of a sequence, and the one
+    field of `only`. A visitor of a record reads the profile and the
+    sealed fields together.
+  - `decrypt_typed` opens the output into each type that `decrypt` opens
+    a document into. The checks of a ciphertext come first: the labels,
+    the path, and `expect`.
+  - A declaration of `T` takes a `T` at the top of a call. A declaration
+    of `Option<T>` takes a `T` or an `Option<T>`. A declaration of
+    `Option<T>` decrypts only into an `Option`.
+  - In a field or an element, a declaration of a `T` that is not an
+    `Option` refuses an absent value before any key request. The reason
+    is `Reason::FieldType`. `json_tree()` with no `of` stores no document
+    for an absent value, as before.
+  - A `json_tree()` with no `of` has no typed output. The compiler's
+    message for `typed()` on it names `of`.
+  - `JsonDocument` implements `Term`.
+
+- **`output::EncryptedTerms`: one value that a declaration encrypted with
+  no ciphertext of its own.** The type is
+  `EncryptedTerms<TERMS, LABELS = HNil>`, an alias of the `Encrypted` of
+  `recipher-aead` with `NoCiphertext` as its ciphertext. The output has
+  its labelled path, its terms, and its labels. A `json_tree()` that
+  states its document gives one, with the `JsonDocument` as its one term.
+  `output::Encrypted<T, ..>` is the alias for a value with a sealed value.
+  A caller names either type with no dependency on `recipher-aead`.
+
+- **A query of a JSON tree has a typed output.**
+  `json_tree().query::<Op>().encrypt(value, &keyset).typed()` gives an
+  `EncryptedQuery` with the labelled path and the term. The output has no
+  label.
+  - `op::Contains`, `op::ContainedBy`, and `op::AtPath<op::Eq>` give
+    `EncryptedQuery<HList![JsonQuery]>`.
+  - `op::AtPath` of `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte` give
+    `EncryptedQuery<HList![JsonLeafQuery]>`.
+  - `op::AtPath<op::Between>` gives
+    `EncryptedQuery<HList![RangeQuery<JsonLeafQuery>]>`: one range of the
+    two leaf queries, low first.
+  - Each term is the term that the tree route sends. The two routes share
+    one derivation. `JsonQuery` and `JsonLeafQuery` implement `Term`.
+  - The tree route of a query reads each label of the context into its
+    output, and refuses a label whose value has no frame. The typed route
+    writes no label, so it does not refuse one, as the typed query of an
+    index does not.
+
 - **One field of a stored record is encrypted, decrypted, or queried
   alone.** The derive of a stored record writes a field reference for
   each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant
@@ -94,7 +156,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     term of a pair of bounds, such as the query of `op::Between`, is a
     `RangeQuery` of two terms.
   - recipher-aead has the output of a query: `EncryptedQuery`, and the leaf
-    type `NoCiphertext` with no value. A query struct implements
+    type `NoCiphertext`, a unit struct. A query struct implements
     `Transcode<NoCiphertext, EncryptedQuery<..>>`.
 - **The derive writes a query struct.** `#[derive(QueryTarget)]` writes
   the code of a query struct: the `Satisfies` impls, the `DeclaredQuery`
@@ -1140,8 +1202,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     record has only what is stated on it. A field moved from the row of
     another tenant fails with `Error::Aead` after the key request, where
     the tree route refuses it with `Error::ContextMismatch` before. A
-    `passthrough()` field and a `json_tree()` field have no typed output,
-    so a record or a sequence with either has none.
+    `passthrough()` field and a `json_tree()` field with no `of` have no
+    typed output, so a record or a sequence with either has none.
 
 - **A label is read back as the type of its declaration (#2196).** A
   visitor that stores a label can give it back to `decrypt_typed`.
@@ -1380,6 +1442,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
   The `Deserialize` of each type needs the `dynamic` feature alone. A label of
   a typed output is written without `test-support`. No stored byte changes.
+
+- **Breaking for a visitor of a query: `output::NoCiphertext` is a unit
+  struct.** The type was an empty enum. The type is in `recipher-aead`.
+  Its path does not change. A visitor of an `EncryptedQuery` wrote
+  `fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, E> { match leaf {} }`.
+  That body does not compile with the unit struct. Write
+  `fn ciphertext(self, _: NoCiphertext) -> Result<Self, E> { Ok(self) }`.
+  No reader calls the method for a query.
+  - A visitor of any leaf type reads a value with `NoCiphertext` as its
+    ciphertext. The reader does not call `ciphertext` for it. The typed
+    output of a JSON tree is such a value.
+
+- **`stack-encrypt-derive`: the visitor that `#[derive(QueryTarget)]`
+  writes takes the `NoCiphertext` value and ignores it.** It matched on
+  the empty enum before. The code of a struct that derives `QueryTarget`
+  does not change.
+
+- **A failed nullness check has a message.** A declaration of
+  `Option<T>` that is decrypted into a type with no `None` does not
+  compile. The message says that a type that is never null does not take
+  a value that can be null.
+
+- **Breaking: the note of a declaration with no typed output names
+  `of` for a JSON tree.** The note was "a `json_tree()` field or element
+  has no typed output". The new note shows how to state the document.
+
+- **Breaking: the hidden trait `Nullness` has two new items: `NULLABLE`,
+  and `term`.** Only this crate implements the trait. The hidden traits
+  `DocumentValue` and `DocumentText` have a new item, `Null`. The hidden
+  trait `JsonTreeOperator` derives a term in place of a node. The new
+  hidden trait `StatedDocument` names the types that
+  `json_tree().of::<T>()` takes: a document, or one `Option` of one.
 
 - **Breaking: the length of an n-gram in a match index is at most 16**
   (#2241). Before, `Tokenizer::Ngram { length }` took any length of 1 or

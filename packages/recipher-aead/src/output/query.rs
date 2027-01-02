@@ -6,20 +6,12 @@
 //! of a query, such as the operand of an EQL query, is built from it with a
 //! visitor.
 
+use super::ciphertext::NoCiphertext;
 use super::hlist::{Get, HNil};
 use super::path::Path;
 use super::read::{OutputsReader, Reader};
 use super::term::TermList;
 use super::visitor::{OutputVisitor, Visitor};
-
-/// The leaf of an output that has no ciphertext, such as [`EncryptedQuery`].
-///
-/// A visitor names the type of the leaf that it reads. The visitor of a
-/// query names this type. The type has no value, so no reader can call
-/// [`OutputVisitor::ciphertext`] with one. The body of that method in a
-/// visitor of a query is `match leaf {}`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NoCiphertext {}
 
 /// The output of a query: the labelled path, and the terms that the
 /// engine derives.
@@ -72,8 +64,9 @@ pub enum NoCiphertext {}
 /// impl OutputVisitor<NoCiphertext> for Parts {
 ///     type Error = UnsupportedShape;
 ///
-///     fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, UnsupportedShape> {
-///         match leaf {}
+///     fn ciphertext(self, _: NoCiphertext) -> Result<Self, UnsupportedShape> {
+///         // A query has no ciphertext, so no reader calls this method.
+///         Ok(self)
 ///     }
 ///     fn path(mut self, path: Path) -> Result<Self, UnsupportedShape> {
 ///         let segments: Vec<&str> = path.segments().iter().map(PathSegment::as_str).collect();

@@ -142,6 +142,15 @@ note: required by a bound in `IndexPlaintext`
              i16
            and $N others
 
+error[E0046]: not all trait items implemented, missing: `NULLABLE`, `term`
+  --> tests/ui/order_index_traits_are_sealed.rs:40:1
+   |
+40 | impl Nullness for Mine {
+   | ^^^^^^^^^^^^^^^^^^^^^^ missing `NULLABLE`, `term` in implementation
+   |
+   = help: implement the missing item: `const NULLABLE: bool = false;`
+   = help: implement the missing item: `fn term<TERM>(_: <Self as Nullness>::Item<TERM>) -> Option<TERM> where TERM: stack_encrypt::output::Term { todo!() }`
+
 error[E0277]: the trait bound `Mine: stack_encrypt::__private::only_this_crate::PrivateTrait` is not satisfied
   --> tests/ui/order_index_traits_are_sealed.rs:40:19
    |

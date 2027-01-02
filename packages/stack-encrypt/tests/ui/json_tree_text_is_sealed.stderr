@@ -1,10 +1,11 @@
-error[E0046]: not all trait items implemented, missing: `Opened`
+error[E0046]: not all trait items implemented, missing: `Opened`, `Null`
   --> tests/ui/json_tree_text_is_sealed.rs:10:1
    |
 10 | impl DocumentText for Profile {}
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `Opened` in implementation
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `Opened`, `Null` in implementation
    |
    = help: implement the missing item: `type Opened = /* Type */;`
+   = help: implement the missing item: `type Null = /* Type */;`
 
 error[E0277]: the trait bound `Profile: stack_encrypt::__private::only_this_crate::PrivateTrait<operations::json::AsDocumentText>` is not satisfied
   --> tests/ui/json_tree_text_is_sealed.rs:10:23

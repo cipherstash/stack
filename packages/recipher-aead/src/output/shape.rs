@@ -14,8 +14,11 @@ use super::path::Path;
 /// stored form, such as an EQL value.
 ///
 /// - `CIPHERTEXT` is the plaintext as the cipher sealed it. Its type can
-///   record the type of the plaintext too. A visitor reads an `Encrypted`
-///   when `CIPHERTEXT` implements [`IntoLeaf`].
+///   record the type of the plaintext too. A visitor of the leaf type of
+///   `CIPHERTEXT` reads an `Encrypted` when `CIPHERTEXT` implements
+///   [`IntoLeaf`]. A value with no ciphertext of its own has
+///   [`NoCiphertext`](crate::output::NoCiphertext) here. A visitor of any
+///   leaf type reads it, and is given no ciphertext.
 /// - `TERMS` is the list of its terms: a [`TermList`](crate::output::TermList).
 /// - `LABELS` is the list of its labels: a [`LabelList`](crate::output::LabelList).
 ///
@@ -27,8 +30,9 @@ use super::path::Path;
 /// not here: it is in the [`UnderContext`] around that record or sequence.
 /// A visitor is given both.
 ///
-/// The terms, the labels, and the path are not encrypted, and nothing here
-/// authenticates them.
+/// The labels and the path are not encrypted, and nothing here
+/// authenticates them. A term can have sealed parts of its own: see
+/// [`Term`](crate::output::Term).
 ///
 /// The lists can be [`HList!`](crate::output::HList) types, known when the
 /// code is compiled:

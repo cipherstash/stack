@@ -118,7 +118,7 @@ impl<T: StatedKind> FieldContext for Ciphertext<T> {
 
 /// The entries of a JSON tree are sealed under the context of a
 /// ciphertext.
-impl FieldContext for JsonTree {
+impl<T> FieldContext for JsonTree<T> {
     fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
         outer.ciphertext()
     }
@@ -159,7 +159,7 @@ where
 
 impl<T: StatedKind, PathLabel> UnderAFieldPath<PathLabel> for Ciphertext<T> {}
 
-impl<PathLabel> UnderAFieldPath<PathLabel> for JsonTree {}
+impl<T, PathLabel> UnderAFieldPath<PathLabel> for JsonTree<T> {}
 
 impl<A> UnderAFieldPath<NotALabel> for Path<A, PathSegment> where A: UnderAFieldPath<NotALabel> {}
 

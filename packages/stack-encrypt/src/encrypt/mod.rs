@@ -367,6 +367,15 @@
 //! `None` is an absent value. An absent value at the root stores no
 //! document.
 //!
+//! [`of`](crate::index::json::JsonTree::of) states the document, as
+//! `ciphertext().of::<T>()` states a plaintext. A declaration of
+//! `json_tree().of::<serde_json::Value>()` takes a `serde_json::Value`. A
+//! declaration of an `Option` takes the value, or an `Option` of it. A
+//! stated document has a typed output, an
+//! [`EncryptedTerms`](crate::output::EncryptedTerms): its one term is the
+//! stored tree. In a field or an element, a declaration of a document that
+//! is not an `Option` refuses an absent value.
+//!
 //! A struct or a map in a field of a record or an element of a sequence
 //! needs no `AsJson`. A `String` is never read as JSON text.
 //!
@@ -724,6 +733,7 @@
 //! | [`ore::<T>()`](ore()), [`ope::<T>()`](ope()), or [`ore_block::<T>()`](ore_block()), alone or beside a ciphertext | A `T`, or a reference to one. An index of `String` takes a `&str` too | As for `equality()` |
 //! | [`matching()`], alone or beside a ciphertext | Text: a `String`, a `&str`, or a `&String` | As for `equality()` |
 //! | [`json_tree()`] | A `serde_json::Value`, a [`JsonPlaintext`](crate::index::json::JsonPlaintext), or a struct or a map inside [`AsJson`](crate::AsJson), or an `Option` of one. In a field of a record, a struct or a map needs no `AsJson` | A `serde_json::Value`, a `JsonPlaintext`, or a `String`, or an `Option` of one |
+//! | [`json_tree().of::<T>()`](crate::index::json::JsonTree::of) | A `T`. A declaration of `Option<T>` takes a `T` too | As for `json_tree()`. A declaration of an `Option` decrypts only into an `Option` |
 //! | A dynamic declaration, a `DynamicDeclaration` | A value of any shape | Any type |
 //!
 //! ```compile_fail,E0277

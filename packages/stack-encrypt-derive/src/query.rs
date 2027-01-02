@@ -446,7 +446,6 @@ impl Query {
         let label_type = names.ident("LABEL");
         let term_type = names.ident("TERM");
         let term = names.ident("term");
-        let leaf = names.ident("leaf");
         let path = names.ident("path");
 
         let name = &input.ident;
@@ -620,8 +619,10 @@ impl Query {
             impl #private::OutputVisitor<#query::NoCiphertext> for #visitor {
                 type Error = #error;
 
-                fn ciphertext(self, #leaf: #query::NoCiphertext) -> ::core::result::Result<Self, #error> {
-                    match #leaf {}
+                // A query has no ciphertext, so no reader calls this
+                // method.
+                fn ciphertext(self, _: #query::NoCiphertext) -> ::core::result::Result<Self, #error> {
+                    ::core::result::Result::Ok(self)
                 }
 
                 fn path(self, #path: #private::Path) -> ::core::result::Result<Self, #error> {

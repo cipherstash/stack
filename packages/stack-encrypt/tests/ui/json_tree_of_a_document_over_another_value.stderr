@@ -1,0 +1,33 @@
+error[E0308]: mismatched types
+  --> tests/ui/json_tree_of_a_document_over_another_value.rs:14:18
+   |
+14 |         .encrypt(document, keyset);
+   |          ------- ^^^^^^^^ expected `Value`, found `JsonPlaintext`
+   |          |
+   |          arguments to this method are incorrect
+   |
+note: method defined here
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ^^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/ui/json_tree_of_a_document_over_another_value.rs:20:18
+   |
+20 |         .encrypt(None::<Value>, keyset);
+   |          ------- ^^^^^^^^^^^^^ expected `Value`, found `Option<Value>`
+   |          |
+   |          arguments to this method are incorrect
+   |
+   = note: expected enum `serde_json::Value`
+              found enum `Option<serde_json::Value>`
+note: method defined here
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ^^^^^^^
+help: call `Into::into` on this expression to convert `Option<serde_json::Value>` into `serde_json::Value`
+   |
+20 |         .encrypt(None::<Value>.into(), keyset);
+   |                               +++++++

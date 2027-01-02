@@ -38,6 +38,13 @@
 //!   the value in the clear, as its own type. A visitor is given the
 //!   `u64` through [`Visitor::passthrough`]. It is not encrypted, and nothing
 //!   authenticates it.
+//! - [`EncryptedTerms`] is one value with no ciphertext of its own, with its
+//!   labelled path segments, its terms, and its labels. A
+//!   [`json_tree()`](crate::encrypt::json_tree()) that states its document
+//!   gives one: its one term is the stored tree, a
+//!   [`JsonDocument`](crate::index::json::JsonDocument). [`Encrypted`] and
+//!   [`EncryptedTerms`] are two aliases of the one `Encrypted` type of
+//!   `recipher-aead`.
 //! - The query of an index gives an [`EncryptedQuery`]: the labelled path, and
 //!   the term of the query as its own type. A query output has no
 //!   ciphertext and no label. A visitor of a query output is a `Visitor<NoCiphertext>`. A
@@ -61,10 +68,14 @@ back as another value.
 
 "
 )]
-//! The terms, the labels, and the path are stored in the clear, beside the
-//! sealed value. A label is part of the context of the sealed value, so
-//! the value opens only under the labels it was sealed under. A term is
-//! not authenticated.
+//! The labels and the path are stored in the clear, beside the sealed
+//! value. A label is part of the context of the sealed value, so the value
+//! opens only under the labels it was sealed under.
+//!
+//! A term is stored beside the labels and the path. A term is not
+//! authenticated as a whole. A term can have sealed parts of its own: each
+//! entry of the stored tree of a JSON document has a ciphertext. The engine authenticates each of those
+//! parts when it opens it.
 //!
 //! When the declaration labels a path segment, decryption compares the
 //! stored path with the labelled segments of the declaration, before it
@@ -243,5 +254,29 @@ use crate::SealedValue;
 /// `TERMS` and `LABELS` are [`HList!`] types, each in the order of the
 /// declaration. Each index adds its term. A declaration of one value with
 /// no index has no terms. So its output is `Encrypted<T, HNil, HList![..]>`.
+///
+/// A value with no ciphertext of its own, such as the output of a
+/// [`json_tree()`](crate::encrypt::json_tree()), is an [`EncryptedTerms`].
+/// Both aliases name the one `Encrypted` type of `recipher-aead`.
 pub type Encrypted<T, TERMS = HNil, LABELS = HNil> =
     recipher_aead::output::Encrypted<Ciphertext<T, SealedValue>, TERMS, LABELS>;
+
+/// One value that a declaration encrypted with no ciphertext of its own:
+/// its labelled path, its terms, and its labels.
+///
+/// A [`json_tree()`](crate::encrypt::json_tree()) that states its document
+/// gives one. Its one term is the stored tree, a
+/// [`JsonDocument`](crate::index::json::JsonDocument). Each entry of the
+/// tree has a ciphertext of its own. A declaration of
+/// `json_tree().of::<serde_json::Value>()` returns an
+/// `EncryptedTerms<HList![JsonDocument]>`. A document that can be absent
+/// has the term `Option<JsonDocument>`.
+///
+/// [`Encrypted<T, ..>`](Encrypted) is the alias for a value with a sealed
+/// value. Both aliases name the one `Encrypted` type of `recipher-aead`.
+/// The ciphertext of this one is [`NoCiphertext`].
+///
+/// `TERMS` and `LABELS` are [`HList!`] types, each in the order of the
+/// declaration, as for [`Encrypted`].
+pub type EncryptedTerms<TERMS, LABELS = HNil> =
+    recipher_aead::output::Encrypted<NoCiphertext, TERMS, LABELS>;

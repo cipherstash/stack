@@ -203,9 +203,14 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
 /// declaration has the output
 /// `Encrypted<String, HNil, HList![TenantId<u64>, UniqueId<u64>]>`.
 ///
+/// A [`json_tree()`](crate::encrypt::json_tree()) that states its document
+/// with `of` gives an [`EncryptedTerms`](crate::output::EncryptedTerms): a
+/// value with no ciphertext of its own. Its one term is the stored tree.
+///
 /// The query of an index gives an
 /// [`EncryptedQuery`](crate::output::EncryptedQuery) in place of an
-/// `Encrypted`: the labelled path, and the term.
+/// `Encrypted`: the labelled path, and the term. So does the query of a
+/// JSON tree.
 ///
 /// The trait gives the output type before the call is made. So
 /// `decrypt_typed` can name the type that it opens. A declaration with no
@@ -216,7 +221,7 @@ impl<PATH, LABELS, PARTITIONS, BINDS> EnclosingContext<PATH, LABELS, (PARTITIONS
     note = "each ciphertext in the declaration must state its plaintext with `of`, such as `ciphertext().of::<u32>()`, or `of::<Option<u32>>()` for a plaintext that can be null",
     note = "in the type shown, a field or an element with no `of` has a `Ciphertext` with no plaintext: `Ciphertext`, not `Ciphertext<String>`",
     note = "a `passthrough()` field or element with no `of` has no typed output: `Passthrough`, not `Passthrough<u64>`",
-    note = "a `json_tree()` field or element has no typed output: look for `JsonTree` in the type shown",
+    note = "a `json_tree()` field or element with no `of` has no typed output: `JsonTree`, not `JsonTree<serde_json::Value>`. State the document with `json_tree().of::<serde_json::Value>()`",
     note = "`encrypt` and `decrypt` take a declaration with no typed output"
 )]
 pub trait DeclaredOutput<PATH, LABELS> {

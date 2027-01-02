@@ -1,0 +1,39 @@
+error[E0277]: a JSON tree does not state the document `Option<Option<serde_json::Value>>`
+ --> tests/ui/json_tree_of_a_nested_option.rs:7:30
+  |
+7 |     let _ = json_tree().of::<Option<Option<serde_json::Value>>>();
+  |                         --   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ neither a document nor one `Option` of one
+  |                         |
+  |                         required by a bound introduced by this call
+  |
+  = help: the trait `StatedDocument` is not implemented for `Option<Option<serde_json::Value>>`
+  = note: `of` takes a `serde_json::Value`, a `JsonPlaintext`, a value inside `AsJson`, or one `Option` of one
+  = note: wrap a struct that derives `Encrypt`, or a map, in `AsJson`: `of::<AsJson<T>>()`
+  = note: a document is present or absent: state it with at most one `Option`
+help: the following other types implement trait `StatedDocument`
+ --> src/encrypt/operations/json.rs
+  |
+  |           impl<$($m: $bound)?> StatedDocument for $document {}
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |           |
+  |           `Option<AsJson<M>>`
+  |           `Option<JsonPlaintext>`
+  |           `Option<serde_json::Value>`
+...
+  | / decrypts_a_stated_document!(
+  | |     Value,
+  | |     JsonPlaintext,
+  | |     AsJson<M> where M: EncryptMap,
+... |
+  | |     Option<AsJson<M>> where M: EncryptMap,
+  | | );
+  | |_- in this macro invocation
+note: required by a bound in `JsonTree::of`
+ --> src/index/json/tree.rs
+  |
+  |     pub fn of<T>(self) -> JsonTree<T>
+  |            -- required by a bound in this associated function
+  |     where
+  |         T: StatedDocument,
+  |            ^^^^^^^^^^^^^^ required by this bound in `JsonTree::of`
+  = note: this error originates in the macro `decrypts_a_stated_document` (in Nightly builds, run with -Z macro-backtrace for more info)

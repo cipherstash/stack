@@ -11,14 +11,18 @@ use crate::context::{IntoPath, OuterContext};
 use crate::encrypt::operations::wrong_type;
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
-    outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
-    PathLabelling, Queries, WalkError,
+    outputs, Declaration, DeclaredOutput, EnclosingContext, EncryptFold, EncryptOutputFold,
+    Encrypts, IntoStoredPath, PartitionDeclaration, Path, PathDeclaration, PathLabelling, Queries,
+    WalkError,
 };
 use crate::error::refusal;
 use crate::field_reference::json::{held, JsonOrdered, JsonScalar};
 use crate::index::json::inputs::{Containment, LeafAt, LeafRange, Parsed, ScalarAt, TermContext};
-use crate::index::json::{JsonOptions, JsonPlaintext, JsonTree};
+use crate::index::json::{JsonLeafQuery, JsonOptions, JsonPlaintext, JsonQuery, JsonTree};
+use crate::index::RangeQuery;
+use crate::kms::MaybeSend;
 use crate::op::{self, Operator};
+use crate::output::{list, EncryptedQuery, HList, Term};
 use crate::target::IndexSpec;
 use crate::{ContextPiece, Error, KeysetCipher, NonEmpty, Pending, StackCipherText};
 
@@ -119,6 +123,18 @@ use crate::{ContextPiece, Error, KeysetCipher, NonEmpty, Pending, StackCipherTex
 /// `score` is `null`. Check a computed float before you put it in a
 /// document.
 ///
+/// # The typed output
+///
+/// `.typed()` on the call gives an [`EncryptedQuery`]: the labelled path,
+/// and the term that the tree route writes under `json`. The output has no
+/// label.
+///
+/// | Operator | The output |
+/// |---|---|
+/// | [`op::Contains`], [`op::ContainedBy`], `op::AtPath<op::Eq>` | `EncryptedQuery<HList![JsonQuery]>` |
+/// | `op::AtPath<op::Lt>`, `Lte`, `Gt`, `Gte` | `EncryptedQuery<HList![JsonLeafQuery]>` |
+/// | `op::AtPath<op::Between>` | `EncryptedQuery<HList![RangeQuery<JsonLeafQuery>]>` |
+///
 /// # What the query writes
 ///
 /// The output is a map. The last node of the map is the term, under the
@@ -207,15 +223,19 @@ impl<Op: JsonTreeOperator, Segment> PathLabelling<Segment> for JsonTreeQuery<Op>
 /// A query takes no bind: a term is never derived under a bind.
 impl<Op: JsonTreeOperator, P: IntoPath> PartitionDeclaration for Path<JsonTreeQuery<Op>, P> {}
 
-/// An operator of a query of a JSON document: what its query stages, and
-/// the node that it writes under the key `json`.
+/// An operator of a query of a JSON document. The operator says what its
+/// query stages and the term that it derives. The node under the key `json`
+/// is written from the term.
 ///
-/// | Operator | What the query stages | The node |
+/// | Operator | What the query stages | The term |
 /// |---|---|---|
 /// | [`op::Contains`], [`op::ContainedBy`] | The document | The `JsonQuery` of the document |
 /// | `op::AtPath<op::Eq>` | The path and the scalar, checked | The `JsonQuery` of a document with the scalar at the path |
-/// | `op::AtPath<op::Lt>`, `Lte`, `Gt`, `Gte` | The path and the value, checked | The ordering operand |
-/// | `op::AtPath<op::Between>` | The path and the two bounds, checked | The ordering operands of the two bounds |
+/// | `op::AtPath<op::Lt>`, `Lte`, `Gt`, `Gte` | The path and the value, checked | The ordering operand, a `JsonLeafQuery` |
+/// | `op::AtPath<op::Between>` | The path and the two bounds, checked | A `RangeQuery` of the ordering operands of the two bounds |
+///
+/// The term is the typed output of the query. The node of the tree route
+/// is written from the same term.
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
@@ -224,19 +244,30 @@ pub trait JsonTreeOperator: Operator + PrivateTrait<JsonTreeOf> {
     /// options of the document. The plaintext in it is wiped when it drops.
     type Checked: 'static;
 
-    /// The node under the key `json`: the term of `checked`, derived under
-    /// `context`. The context is the paths and the partitions of the query.
+    /// The term that a query of this operator derives.
+    type Term: Term + MaybeSend;
+
+    /// The term of `checked`, derived under `context`. The context is the
+    /// paths and the partitions of the query.
     ///
     /// # Errors
     ///
     /// The refusal of a document nested deeper than the index reads. The
     /// stage of the query refused such a document already.
-    fn node<'a, K: 'static>(
+    fn term<'a, K: 'static>(
         checked: Self::Checked,
         cipher: &'a KeysetCipher<'_, K>,
         options: &JsonOptions,
         context: NonEmpty<ContextPiece<'static>>,
-    ) -> Result<Pending<'a, StackCipherText, K>, Error>;
+    ) -> Result<Pending<'a, Self::Term, K>, Error>;
+
+    /// The node under the key `json`: the JSON text of `term`.
+    ///
+    /// # Errors
+    ///
+    /// An internal error when the term cannot be written. See
+    /// `term_bytes`.
+    fn node(term: &Self::Term) -> Result<StackCipherText, Error>;
 }
 
 /// The parameter of [`PrivateTrait`] for the traits of a query of a JSON
@@ -288,10 +319,19 @@ fn term_bytes(term: &impl serde::Serialize) -> Result<Vec<u8>, Error> {
     serde_json::to_vec(term).map_err(|_| refusal::Error::Internal.into())
 }
 
+/// The node of `term` under the key `json`: its JSON text.
+///
+/// # Errors
+///
+/// An internal error when the term cannot be written. See `term_bytes`.
+fn term_node(term: &impl serde::Serialize) -> Result<StackCipherText, Error> {
+    term_bytes(term).map(|bytes| outputs::term(IndexSpec::JSON_OUTPUT_KEY, bytes))
+}
+
 /// The query of each operator of a query of a JSON document.
 macro_rules! queries {
     ($($op:ty),+) => {$(
-        impl Queries<$op> for JsonTree {
+        impl<T> Queries<$op> for JsonTree<T> {
             type Query = JsonTreeQuery<$op>;
 
             fn into_query(self) -> Self::Query {
@@ -319,16 +359,19 @@ macro_rules! containment {
         /// The `JsonQuery` of the document.
         impl JsonTreeOperator for $op {
             type Checked = Containment;
+            type Term = JsonQuery;
 
-            fn node<'a, K: 'static>(
+            fn term<'a, K: 'static>(
                 checked: Containment,
                 cipher: &'a KeysetCipher<'_, K>,
                 options: &JsonOptions,
                 context: NonEmpty<ContextPiece<'static>>,
-            ) -> Result<Pending<'a, StackCipherText, K>, Error> {
-                Ok(checked
-                    .json_query(cipher, &TermContext::new(context), options)?
-                    .try_map(move |query| term_bytes(&query).map(|bytes| outputs::term(IndexSpec::JSON_OUTPUT_KEY, bytes))))
+            ) -> Result<Pending<'a, JsonQuery, K>, Error> {
+                Ok(checked.json_query(cipher, &TermContext::new(context), options)?)
+            }
+
+            fn node(term: &JsonQuery) -> Result<StackCipherText, Error> {
+                term_node(term)
             }
         }
 
@@ -361,18 +404,19 @@ impl PrivateTrait<JsonTreeOf> for op::AtPath<op::Eq> {}
 /// The `JsonQuery` of a document with the scalar at the path.
 impl JsonTreeOperator for op::AtPath<op::Eq> {
     type Checked = ScalarAt;
+    type Term = JsonQuery;
 
-    fn node<'a, K: 'static>(
+    fn term<'a, K: 'static>(
         checked: ScalarAt,
         cipher: &'a KeysetCipher<'_, K>,
         options: &JsonOptions,
         context: NonEmpty<ContextPiece<'static>>,
-    ) -> Result<Pending<'a, StackCipherText, K>, Error> {
-        Ok(checked
-            .json_query(cipher, &TermContext::new(context), options)
-            .try_map(move |query| {
-                term_bytes(&query).map(|bytes| outputs::term(IndexSpec::JSON_OUTPUT_KEY, bytes))
-            }))
+    ) -> Result<Pending<'a, JsonQuery, K>, Error> {
+        Ok(checked.json_query(cipher, &TermContext::new(context), options))
+    }
+
+    fn node(term: &JsonQuery) -> Result<StackCipherText, Error> {
+        term_node(term)
     }
 }
 
@@ -413,18 +457,19 @@ macro_rules! ordering {
         /// term of the value.
         impl JsonTreeOperator for op::AtPath<$op> {
             type Checked = LeafAt;
+            type Term = JsonLeafQuery;
 
-            fn node<'a, K: 'static>(
+            fn term<'a, K: 'static>(
                 checked: LeafAt,
                 cipher: &'a KeysetCipher<'_, K>,
                 options: &JsonOptions,
                 context: NonEmpty<ContextPiece<'static>>,
-            ) -> Result<Pending<'a, StackCipherText, K>, Error> {
-                Ok(checked
-                    .operand(cipher, &TermContext::new(context), options)
-                    .try_map(move |operand| {
-                        term_bytes(&operand).map(|bytes| outputs::term(IndexSpec::JSON_OUTPUT_KEY, bytes))
-                    }))
+            ) -> Result<Pending<'a, JsonLeafQuery, K>, Error> {
+                Ok(checked.operand(cipher, &TermContext::new(context), options))
+            }
+
+            fn node(term: &JsonLeafQuery) -> Result<StackCipherText, Error> {
+                term_node(term)
             }
         }
 
@@ -454,26 +499,29 @@ ordering!(op::Lt, op::Lte, op::Gt, op::Gte);
 
 impl PrivateTrait<JsonTreeOf> for op::AtPath<op::Between> {}
 
-/// The ordering operands of the two bounds, as a sequence of two terms:
-/// the low bound, then the high bound.
+/// The ordering operands of the two bounds, as one range. The node is a
+/// sequence of two terms: the low bound, then the high bound.
 impl JsonTreeOperator for op::AtPath<op::Between> {
     type Checked = LeafRange;
+    type Term = RangeQuery<JsonLeafQuery>;
 
-    fn node<'a, K: 'static>(
+    fn term<'a, K: 'static>(
         checked: LeafRange,
         cipher: &'a KeysetCipher<'_, K>,
         options: &JsonOptions,
         context: NonEmpty<ContextPiece<'static>>,
-    ) -> Result<Pending<'a, StackCipherText, K>, Error> {
+    ) -> Result<Pending<'a, RangeQuery<JsonLeafQuery>, K>, Error> {
         Ok(checked
             .operands(cipher, &TermContext::new(context), options)
-            .try_map(move |(low, high)| {
-                Ok(outputs::range(
-                    IndexSpec::JSON_OUTPUT_KEY,
-                    term_bytes(&low)?,
-                    term_bytes(&high)?,
-                ))
-            }))
+            .map(|(low, high)| RangeQuery::new(low, high)))
+    }
+
+    fn node(term: &RangeQuery<JsonLeafQuery>) -> Result<StackCipherText, Error> {
+        Ok(outputs::range(
+            IndexSpec::JSON_OUTPUT_KEY,
+            term_bytes(term.lo())?,
+            term_bytes(term.hi())?,
+        ))
     }
 }
 
@@ -610,9 +658,60 @@ impl<Op: JsonTreeOperator> EncryptFold for JsonTreeQuery<Op> {
             // path, then each partition. A query has no bind.
             .and_then(|term| outer.label_frames().map(|labels| (labels, term)))
             .and_then(|(labels, term)| {
-                Op::node(staged, cipher, &self.options, term).map(|node| (labels, node))
+                Op::term(staged, cipher, &self.options, term).map(|term| (labels, term))
             })
-            .map(|(labels, node)| node.map(move |node| outputs::after_labels(labels, node)))
+            .map(|(labels, term)| {
+                term.try_map(move |term| {
+                    Op::node(&term).map(|node| outputs::after_labels(labels, node))
+                })
+            })
+            .unwrap_or_else(|error| Pending::failed(cipher, error))
+    }
+}
+
+/// The output of a query of a JSON document: the labelled path, and the
+/// term that the operator derives. A query has no label and no ciphertext.
+///
+/// | Operator | The output |
+/// |---|---|
+/// | [`op::Contains`], [`op::ContainedBy`], `op::AtPath<op::Eq>` | `EncryptedQuery<HList![JsonQuery]>` |
+/// | `op::AtPath<op::Lt>`, `Lte`, `Gt`, `Gte` | `EncryptedQuery<HList![JsonLeafQuery]>` |
+/// | `op::AtPath<op::Between>` | `EncryptedQuery<HList![RangeQuery<JsonLeafQuery>]>` |
+#[diagnostic::do_not_recommend]
+impl<Op, PATH, LABELS> DeclaredOutput<PATH, LABELS> for JsonTreeQuery<Op>
+where
+    Op: JsonTreeOperator,
+{
+    type Output = EncryptedQuery<HList![Op::Term]>;
+}
+
+/// The typed route derives the term as the tree route does: under the
+/// paths and the partitions, after the same checks of the context. Each
+/// label of the context goes into the context of the term, and none into
+/// the output. Every refusal comes before any key is requested.
+#[diagnostic::do_not_recommend]
+impl<Op, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for JsonTreeQuery<Op>
+where
+    Op: JsonTreeOperator,
+    PATH: IntoStoredPath,
+{
+    fn fold_encrypt_output<'a, K>(
+        self,
+        staged: Op::Checked,
+        cipher: &'a KeysetCipher<'_, K>,
+        enclosing: EnclosingContext<PATH, LABELS, ((), ())>,
+    ) -> Pending<'a, Self::Output, K>
+    where
+        K: 'static,
+        Self::Output: MaybeSend + 'a,
+    {
+        let EnclosingContext { context, path, .. } = enclosing;
+        let path = path.into_stored_path();
+        context
+            .checked_term()
+            .and_then(|term| NonEmpty::new(term).map_err(|empty| Error::Other(Box::new(empty))))
+            .and_then(|term| Op::term(staged, cipher, &self.options, term))
+            .map(|term| term.map(move |term| EncryptedQuery::from_parts(path, list![term])))
             .unwrap_or_else(|error| Pending::failed(cipher, error))
     }
 }

@@ -14,7 +14,7 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, Unstat
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
-             JsonTree
+             JsonTree<T>
              MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
              OrderIndex<S, T>
@@ -50,7 +50,7 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, Unstat
              DynamicDeclaration
              Each<D>
              Indexed<A, I>
-             JsonTree
+             JsonTree<T>
              MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
              MatchIndexUnder<C>
              OrderIndex<S, T>
@@ -84,7 +84,7 @@ error[E0277]: `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, Unstat
    = note: a record, a term alone, and a query are not fields of a record
    = help: the following other types implement trait `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`:
              `Indexed<A, I>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
-             `JsonTree` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
+             `JsonTree<T>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
              `stack_encrypt::encrypt::Ciphertext<T>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<PathLabel>`
              `stack_encrypt::encrypt::Path<A, Labelled<stack_encrypt::context::PathSegment>>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<IsALabel>`
              `stack_encrypt::encrypt::Path<A, stack_encrypt::context::PathSegment>` implements `stack_encrypt::encrypt::record::field_declaration::UnderAFieldPath<NotALabel>`

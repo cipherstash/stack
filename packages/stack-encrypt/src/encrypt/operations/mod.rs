@@ -49,7 +49,7 @@ pub use equality::equality;
 pub(crate) use equality::EqualityStaged;
 pub use json::json_tree;
 #[doc(hidden)]
-pub use json::{DocumentText, DocumentValue};
+pub use json::{DocumentText, DocumentValue, StatedDocument};
 pub use json_query::JsonTreeQuery;
 #[doc(hidden)]
 pub use json_query::{JsonTreeOperator, JsonTreeQueryValue, PathText, QuerySink};

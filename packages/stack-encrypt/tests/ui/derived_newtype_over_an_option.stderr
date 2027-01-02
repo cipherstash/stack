@@ -10,14 +10,14 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not encrypt a `Nickname`
    = note: a sequence encrypts a sequence, such as a `Vec`
    = note: `passthrough()` takes a value of any shape
    = help: the following other types implement trait `Encrypts<V>`:
-             DynamicCiphertext
-             DynamicDeclaration
-             IndexQuery<I, Op, T>
-             Indexed<A, I>
-             JsonTree
-             JsonTreeQuery<Op>
-             MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
-             MatchIndexUnder<C>
+             `DynamicCiphertext` implements `Encrypts<V>`
+             `DynamicDeclaration` implements `Encrypts<V>`
+             `IndexQuery<I, Op, T>` implements `Encrypts<V>`
+             `Indexed<A, I>` implements `Encrypts<V>`
+             `JsonTree` implements `Encrypts<V>`
+             `JsonTree<Option<T>>` implements `Encrypts<T>`
+             `JsonTree<T>` implements `Encrypts<T>`
+             `JsonTreeQuery<Op>` implements `Encrypts<V>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Encrypts<Nickname>`
    = note: 1 redundant requirement hidden

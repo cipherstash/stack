@@ -11,7 +11,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encry
   = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
   = help: the following other types implement trait `BindDeclaration`:
             stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-            stack_encrypt::encrypt::Path<JsonTree, P>
+            stack_encrypt::encrypt::Path<JsonTree<T>, P>
             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
             stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -37,7 +37,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<stack_encrypt::Equality, stack_encry
    = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
    = help: the following other types implement trait `BindDeclaration`:
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>
@@ -64,7 +64,7 @@ error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, 
    = note: a sequence takes no bind: the bind goes on the declaration inside `each(..)`
    = help: the following other types implement trait `BindDeclaration`:
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>

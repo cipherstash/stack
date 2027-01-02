@@ -354,7 +354,7 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not take a partition
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op, T>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
              stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>

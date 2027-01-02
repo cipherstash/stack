@@ -1685,10 +1685,12 @@ These are the limits of a field alone:
 - A field alone has no form for the dynamic interface.
 - A query of a field encrypts into a `StackCipherText`, and not into a
   stored type.
-- A field with no typed output, such as a JSON tree, has no field
-  reference, and `encrypt_with` and `decrypt_with` refuse it. Written by
-  hand, `only(..)` gives its field alone: the tree route seals and
-  opens it, and `query::<op::Contains>()` gives its query.
+- A JSON tree has no field reference. A `JsonDocument` is not a
+  component of a stored struct, so no stored record has a JSON tree
+  field. A JSON tree with no `of` has no typed output. So `encrypt_with`
+  and `decrypt_with` refuse it. Written by hand, `only(..)` gives its
+  field alone. The tree route seals and opens it, and
+  `query::<op::Contains>()` gives its query.
 
 ### What a stored record checks
 

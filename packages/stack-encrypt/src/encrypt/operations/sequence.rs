@@ -215,8 +215,9 @@ pub struct Sequence;
 /// `of::<T>()`, a null element is refused with
 /// [`Reason::FieldType`](crate::error::refusal::Reason::FieldType), before
 /// any key is requested. A sequence of
-/// [`passthrough()`](crate::encrypt::passthrough()) with no `of`, or of
-/// [`json_tree()`](crate::encrypt::json_tree()), has no typed output.
+/// [`passthrough()`](crate::encrypt::passthrough()) or of
+/// [`json_tree()`](crate::encrypt::json_tree()) with no `of` has no typed
+/// output.
 ///
 /// # Where a `sequence()` can be used
 ///
@@ -324,7 +325,7 @@ impl<T> ElementDeclaration for Passthrough<T> {}
 
 impl ElementDeclaration for Equality {}
 
-impl ElementDeclaration for JsonTree {}
+impl<T> ElementDeclaration for JsonTree<T> {}
 
 impl<S, T> ElementDeclaration for OrderIndex<S, T> where Self: Declaration {}
 

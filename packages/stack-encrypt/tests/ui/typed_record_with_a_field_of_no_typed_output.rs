@@ -1,4 +1,4 @@
-//! A passthrough field with no `of` and a JSON tree field have no typed
+//! A passthrough field or a JSON tree field with no `of` has no typed
 //! output. So a record with one of them has no typed output either.
 //! `typed` on that record does not compile.
 use stack_encrypt::encrypt::{

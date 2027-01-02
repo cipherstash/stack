@@ -224,8 +224,9 @@ pub trait Visitor<LEAF>: Sized {
 /// One generic method takes every kind of label, and one takes every kind
 /// of term. So a new kind needs no change to this trait.
 ///
-/// The labels, the terms, and the path are not encrypted, and nothing here
-/// authenticates them. Only the ciphertext is authenticated.
+/// The labels and the path are not encrypted, and nothing here
+/// authenticates them. The ciphertext is authenticated. A term can have
+/// sealed parts of its own: see [`Term`].
 ///
 /// ```
 /// use recipher_aead::output::{
@@ -300,6 +301,11 @@ pub trait OutputVisitor<LEAF>: Sized {
 
     /// The ciphertext of the encrypted value as its leaf: the sealed bytes
     /// of this value, without the type of its plaintext.
+    ///
+    /// Not called for a value with no ciphertext of its own, whose
+    /// ciphertext is [`NoCiphertext`](crate::output::NoCiphertext). Not
+    /// called for a query either. A visitor of a query has the leaf type
+    /// `NoCiphertext`, and takes the value and ignores it.
     ///
     /// # Errors
     ///

@@ -174,7 +174,7 @@ error[E0277]: `Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ci
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op, T>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
              stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>
@@ -210,7 +210,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the following other types implement trait `PartitionDeclaration`:
              stack_encrypt::encrypt::Path<IndexQuery<I, Op, T>, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<JsonTreeQuery<Op>, P>
              stack_encrypt::encrypt::Path<MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>, P>
              stack_encrypt::encrypt::Path<MatchIndexUnder<C>, P>
@@ -246,7 +246,7 @@ error[E0277]: `stack_encrypt::encrypt::Bind<stack_encrypt::encrypt::Path<stack_e
    = help: the following other types implement trait `BindDeclaration`:
              Partition<A, P>
              stack_encrypt::encrypt::Path<Indexed<A, I>, P>
-             stack_encrypt::encrypt::Path<JsonTree, P>
+             stack_encrypt::encrypt::Path<JsonTree<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext<T>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Path<A, Q>, P>
              stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, P>

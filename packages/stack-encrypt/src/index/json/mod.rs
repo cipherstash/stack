@@ -567,6 +567,13 @@ impl JsonDocument {
     }
 }
 
+/// The stored tree is the one term of the typed output of a
+/// [`json_tree()`](crate::encrypt::json_tree()) that states its document.
+/// The output has no ciphertext of its own: each entry of the tree has its
+/// ciphertext. A visitor gets this type with
+/// [`downcast`](crate::output::Term::downcast).
+impl crate::output::Term for JsonDocument {}
+
 impl Decryptable for JsonDocument {
     const DECRYPTABLE: bool = true;
 }

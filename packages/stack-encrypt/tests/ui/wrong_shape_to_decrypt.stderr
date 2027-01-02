@@ -13,11 +13,11 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `User
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
-             `JsonTree` implements `Decrypts<T>`
-             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
-             `Partition<A, P>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `JsonTree` implements `Decrypts<X>`
+             `JsonTree<AsJson<M>>` implements `Decrypts<X>`
+             `JsonTree<JsonPlaintext>` implements `Decrypts<X>`
+             `JsonTree<Option<AsJson<M>>>` implements `Decrypts<X>`
+             `JsonTree<Option<JsonPlaintext>>` implements `Decrypts<X>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<User>`
    = note: 1 redundant requirement hidden
@@ -46,11 +46,11 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Opti
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
-             `JsonTree` implements `Decrypts<T>`
-             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
-             `Partition<A, P>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `JsonTree` implements `Decrypts<X>`
+             `JsonTree<AsJson<M>>` implements `Decrypts<X>`
+             `JsonTree<JsonPlaintext>` implements `Decrypts<X>`
+             `JsonTree<Option<AsJson<M>>>` implements `Decrypts<X>`
+             `JsonTree<Option<JsonPlaintext>>` implements `Decrypts<X>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<Option<User>>`
    = note: 1 redundant requirement hidden
@@ -79,11 +79,11 @@ error[E0277]: `stack_encrypt::encrypt::Ciphertext` does not decrypt into a `Vec<
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
-             `JsonTree` implements `Decrypts<T>`
-             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
-             `Partition<A, P>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `JsonTree` implements `Decrypts<X>`
+             `JsonTree<AsJson<M>>` implements `Decrypts<X>`
+             `JsonTree<JsonPlaintext>` implements `Decrypts<X>`
+             `JsonTree<Option<AsJson<M>>>` implements `Decrypts<X>`
+             `JsonTree<Option<JsonPlaintext>>` implements `Decrypts<X>`
            and $N others
    = note: required for `stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Ciphertext, stack_encrypt::context::PathSegment>` to implement `Decrypts<Vec<u64>>`
    = note: 1 redundant requirement hidden
@@ -112,11 +112,11 @@ error[E0277]: `WithField<WithField<stack_encrypt::encrypt::Path<stack_encrypt::e
              `DynamicCiphertext` implements `Decrypts<T>`
              `DynamicDeclaration` implements `Decrypts<T>`
              `Indexed<A, I>` implements `Decrypts<T>`
-             `JsonTree` implements `Decrypts<T>`
-             `OnlyField<RECORD, FIELD>` implements `Decrypts<T>`
-             `Partition<A, P>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Bind<A, B>` implements `Decrypts<T>`
-             `stack_encrypt::encrypt::Ciphertext<T>` implements `Decrypts<X>`
+             `JsonTree` implements `Decrypts<X>`
+             `JsonTree<AsJson<M>>` implements `Decrypts<X>`
+             `JsonTree<JsonPlaintext>` implements `Decrypts<X>`
+             `JsonTree<Option<AsJson<M>>>` implements `Decrypts<X>`
+             `JsonTree<Option<JsonPlaintext>>` implements `Decrypts<X>`
            and $N others
 note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
   --> src/decrypt/traits/decryption.rs
