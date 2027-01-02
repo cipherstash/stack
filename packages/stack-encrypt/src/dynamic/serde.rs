@@ -167,8 +167,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use recipher_frame::{frame, OwnedFrame};
     use serde_json::json;
-    use vitaminc_protected::Controlled as _;
 
     use super::*;
 
@@ -194,10 +194,9 @@ mod tests {
             .map_err(|refused| refused.to_string())
     }
 
-    /// [`from_json`], for the frame of `data`.
-    fn from_frame(data: &serde_json::Value) -> Result<PersonData, String> {
-        let frame = recipher_frame::serde::to_vec(data).expect("the data has a frame");
-        recipher_frame::serde::from_slice(frame.risky_ref())
+    /// [`from_json`], for a frame.
+    fn from_frame(data: &OwnedFrame) -> Result<PersonData, String> {
+        recipher_frame::serde::from_frame(data.frame())
             .map(|StrictMap(person)| person)
             .map_err(|refused| refused.to_string())
     }
@@ -208,9 +207,10 @@ mod tests {
         #[test]
         fn reads_each_key_that_is_present() {
             let data = json!({ "name": "Ada", "age": 36 });
+            let frame = frame!({ "name": "Ada", "age": 36u32 });
 
             assert_eq!(
-                (from_json(&data), from_frame(&data)),
+                (from_json(&data), from_frame(&frame)),
                 (Ok(person(Some(36))), Ok(person(Some(36)))),
                 "both keys should be read, from JSON and from a frame"
             );
@@ -219,9 +219,10 @@ mod tests {
         #[test]
         fn reads_an_optional_key_that_is_absent_as_none() {
             let data = json!({ "name": "Ada" });
+            let frame = frame!({ "name": "Ada" });
 
             assert_eq!(
-                (from_json(&data), from_frame(&data)),
+                (from_json(&data), from_frame(&frame)),
                 (Ok(person(None)), Ok(person(None))),
                 "an absent key should be `None`"
             );
@@ -230,8 +231,9 @@ mod tests {
         #[test]
         fn refuses_a_null_under_an_optional_key() {
             let data = json!({ "name": "Ada", "age": null });
+            let frame = frame!({ "name": "Ada", "age": null });
 
-            for refused in [from_json(&data), from_frame(&data)] {
+            for refused in [from_json(&data), from_frame(&frame)] {
                 assert!(
                     refused
                         .as_ref()
@@ -243,7 +245,7 @@ mod tests {
 
         #[test]
         fn names_the_field_in_the_error_of_a_frame() {
-            let refused = from_frame(&json!({ "name": "Ada", "age": "old" }));
+            let refused = from_frame(&frame!({ "name": "Ada", "age": "old" }));
 
             assert!(
                 refused
@@ -279,8 +281,8 @@ mod tests {
         #[test]
         fn tells_it_which_format_the_data_has() {
             let json = serde_json::from_str::<StrictMap<Format>>("{}").map(|StrictMap(it)| it);
-            let frame = recipher_frame::serde::to_vec(&json!({})).expect("a map has a frame");
-            let frame = recipher_frame::serde::from_slice::<StrictMap<Format>>(frame.risky_ref())
+            let frame = frame!({});
+            let frame = recipher_frame::serde::from_frame::<StrictMap<Format>>(frame.frame())
                 .map(|StrictMap(it)| it);
 
             assert_eq!(
@@ -302,8 +304,8 @@ mod tests {
         #[test]
         fn refuses_a_list() {
             let json = serde_json::from_str::<StrictMap<Format>>("[]");
-            let frame = recipher_frame::serde::to_vec(&json!([])).expect("a list has a frame");
-            let frame = recipher_frame::serde::from_slice::<StrictMap<Format>>(frame.risky_ref());
+            let frame = frame!([]);
+            let frame = recipher_frame::serde::from_frame::<StrictMap<Format>>(frame.frame());
 
             assert!(json.is_err(), "a list should be refused from JSON");
             assert!(frame.is_err(), "a list should be refused from a frame");
@@ -328,12 +330,10 @@ mod tests {
             }
         }
 
-        /// The struct that the frame of `data` says, or the message of the
+        /// The struct that the frame `data` says, or the message of the
         /// refusal.
-        fn plain_from_frame(data: &serde_json::Value) -> Result<Plain, String> {
-            let frame = recipher_frame::serde::to_vec(data).expect("the data has a frame");
-            recipher_frame::serde::from_slice(frame.risky_ref())
-                .map_err(|refused| refused.to_string())
+        fn plain_from_frame(data: &OwnedFrame) -> Result<Plain, String> {
+            recipher_frame::serde::from_frame(data.frame()).map_err(|refused| refused.to_string())
         }
 
         #[test]
@@ -349,7 +349,7 @@ mod tests {
 
         #[test]
         fn a_frame_refuses_a_list() {
-            let refused = plain_from_frame(&json!(["Ada", 36]));
+            let refused = plain_from_frame(&frame!(["Ada", 36u32]));
 
             assert!(
                 refused
@@ -362,11 +362,12 @@ mod tests {
         #[test]
         fn json_and_a_frame_read_a_null_as_none() {
             let data = json!({ "name": "Ada", "age": null });
+            let frame = frame!({ "name": "Ada", "age": null });
 
             assert_eq!(
                 (
                     serde_json::from_value(data.clone()).ok(),
-                    plain_from_frame(&data)
+                    plain_from_frame(&frame)
                 ),
                 (Some(plain(None)), Ok(plain(None))),
                 "the derived code should read a null as `None`"
@@ -379,8 +380,13 @@ mod tests {
 
         #[test]
         fn refuses_it_with_the_expected_form() {
-            for data in [json!(["Ada", 36]), json!([]), json!(null), json!("Ada")] {
-                for refused in [from_json(&data), from_frame(&data)] {
+            for (data, frame) in [
+                (json!(["Ada", 36]), frame!(["Ada", 36u32])),
+                (json!([]), frame!([])),
+                (json!(null), frame!(null)),
+                (json!("Ada"), frame!("Ada")),
+            ] {
+                for refused in [from_json(&data), from_frame(&frame)] {
                     assert!(
                         refused.as_ref().is_err_and(
                             |message| message.contains("expected a map with the key `name`")
