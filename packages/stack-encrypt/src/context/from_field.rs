@@ -370,9 +370,34 @@ where
     const KEY: &'static str = <Labelled<UniqueId<T>> as Label>::KEY;
 }
 
+/// The passthrough field `name` among `fields`. Each item is the name of a
+/// field, and what the caller has of it when it is a passthrough field.
+///
+/// A record can read a partition or a bind from such a field only. The fold
+/// of a record finds the field with this function, and has its value. The
+/// reader of a record in the data finds it so too, and has its declaration.
+///
+/// # Errors
+///
+/// Each refusal names the field:
+///
+/// - `field_missing` when no field has the name;
+/// - `not_passthrough` when the field is not a passthrough field.
+pub(crate) fn passthrough_field<'n, FOUND>(
+    name: &str,
+    fields: impl IntoIterator<Item = (&'n str, Option<FOUND>)>,
+) -> Result<FOUND, refusal::Error> {
+    let refused = |reason| refusal::Error::bad_plan(reason).in_field(name);
+    let (_, found) = fields
+        .into_iter()
+        .find(|(field, _)| *field == name)
+        .ok_or_else(|| refused(Reason::FieldMissing))?;
+    found.ok_or_else(|| refused(Reason::NotPassthrough))
+}
+
 /// The value of each passthrough field of one record, as the fold of the
 /// record finds it. A field that is not a passthrough field is there too,
-/// so that a refusal can say that the field is encrypted.
+/// with no value, so that a refusal can say that the field is encrypted.
 ///
 /// The fold of a record adds each field as it goes down to the part of the
 /// record before its first field. That part reads the value of a partition
@@ -381,12 +406,10 @@ where
 /// The type is `pub` because a method of `IntoPartition` and `IntoBind`
 /// takes it. Its module is private, so code outside this crate cannot name
 /// it.
-pub struct FieldValues<'r>(Vec<(&'static str, FieldValue<'r>)>);
+pub struct FieldValues<'r>(Vec<(&'r str, Option<FieldValue<'r>>)>);
 
-/// The value of one field of a record, where a fold finds it.
+/// The value of one passthrough field of a record, where a fold finds it.
 pub(crate) enum FieldValue<'r> {
-    /// A field that is not a passthrough field.
-    Sealed,
     /// The staged value of a passthrough field, at encryption. It is the
     /// value itself for a passthrough of a stated plaintext, and an
     /// [`OwnedFrame`] for one that states none.
@@ -400,31 +423,22 @@ pub(crate) enum FieldValue<'r> {
 }
 
 impl<'r> FieldValue<'r> {
-    /// The staged value of a field: `staged` for a passthrough field.
-    pub(crate) fn staged(passthrough: bool, staged: &'r dyn Any) -> Self {
-        if passthrough {
-            Self::Staged(staged)
-        } else {
-            Self::Sealed
-        }
+    /// The staged value of a field: `staged` for a passthrough field, and
+    /// `None` for any other field.
+    pub(crate) fn staged(passthrough: bool, staged: &'r dyn Any) -> Option<Self> {
+        passthrough.then_some(Self::Staged(staged))
     }
 
-    /// The typed output of a field: `output` for a passthrough field.
-    pub(crate) fn output(passthrough: bool, output: &'r dyn Any) -> Self {
-        if passthrough {
-            Self::Output(output)
-        } else {
-            Self::Sealed
-        }
+    /// The typed output of a field: `output` for a passthrough field, and
+    /// `None` for any other field.
+    pub(crate) fn output(passthrough: bool, output: &'r dyn Any) -> Option<Self> {
+        passthrough.then_some(Self::Output(output))
     }
 
-    /// The stored outputs of a field: `stored` for a passthrough field.
-    pub(crate) fn stored(passthrough: bool, stored: Option<&'r StackCipherText>) -> Self {
-        if passthrough {
-            Self::Stored(stored)
-        } else {
-            Self::Sealed
-        }
+    /// The stored outputs of a field: `stored` for a passthrough field, and
+    /// `None` for any other field.
+    pub(crate) fn stored(passthrough: bool, stored: Option<&'r StackCipherText>) -> Option<Self> {
+        passthrough.then_some(Self::Stored(stored))
     }
 }
 
@@ -434,8 +448,9 @@ impl<'r> FieldValues<'r> {
         Self(Vec::new())
     }
 
-    /// These fields and the field `name`, with `value`.
-    pub(crate) fn with_field(mut self, name: &'static str, value: FieldValue<'r>) -> Self {
+    /// These fields and the field `name`. `value` is `None` for a field that
+    /// is not a passthrough field.
+    pub(crate) fn with_field(mut self, name: &'r str, value: Option<FieldValue<'r>>) -> Self {
         self.0.push((name, value));
         self
     }
@@ -458,20 +473,14 @@ impl<'r> FieldValues<'r> {
     ///   frame is not the frame of one value;
     /// - `field_type`, as a refusal of the stored record, when the stored
     ///   value is not a `V`.
-    pub(crate) fn value_of<V>(&self, name: &'static str) -> Result<V, Error>
+    pub(crate) fn value_of<V>(&self, name: &str) -> Result<V, Error>
     where
         V: Decrypt + Clone + 'static,
     {
         let in_the_declaration = |reason| refusal::Error::bad_plan(reason).in_field(name);
         let in_the_record = |reason| refusal::Error::bad_record(reason).in_field(name);
-        let value = self
-            .0
-            .iter()
-            .find(|(field, _)| *field == name)
-            .map(|(_, value)| value)
-            .ok_or_else(|| in_the_declaration(Reason::FieldMissing))?;
-        match value {
-            FieldValue::Sealed => Err(in_the_declaration(Reason::NotPassthrough).into()),
+        let fields = self.0.iter().map(|(field, value)| (*field, value.as_ref()));
+        match passthrough_field(name, fields)? {
             FieldValue::Staged(staged) => match staged.downcast_ref::<V>() {
                 Some(value) => Ok(value.clone()),
                 None => staged
@@ -498,7 +507,7 @@ impl<'r> FieldValues<'r> {
 /// of another type is refused with `wrong_type`.
 fn read_frame<V>(
     frame: &PassthroughFrame,
-    name: &'static str,
+    name: &str,
     wrong_type: impl FnOnce() -> refusal::Error,
 ) -> Result<V, Error>
 where
@@ -508,4 +517,87 @@ where
         Error::Input(refused) => (*refused).in_field(name).into(),
         _ => wrong_type().into(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reason and the field of a refusal.
+    fn refused<T>(result: Result<T, refusal::Error>) -> Option<(Option<Reason>, Option<String>)> {
+        let refused = result.err()?;
+        Some((refused.reason(), refused.field().map(str::to_owned)))
+    }
+
+    /// The reason of the refusal of a call.
+    fn reason<T>(result: Result<T, Error>) -> Option<Reason> {
+        match result {
+            Err(Error::Input(refused)) => refused.reason(),
+            _ => None,
+        }
+    }
+
+    mod given_the_fields_of_a_record {
+        use super::*;
+
+        const FIELDS: [(&str, Option<u8>); 2] = [("email", None), ("id", Some(1))];
+
+        #[test]
+        fn finds_the_passthrough_field_of_the_name() {
+            assert_eq!(
+                passthrough_field("id", FIELDS).ok(),
+                Some(1),
+                "the field in the clear should be found"
+            );
+        }
+
+        #[test]
+        fn refuses_a_name_that_no_field_has() {
+            assert_eq!(
+                refused(passthrough_field("tenant", FIELDS)),
+                Some((Some(Reason::FieldMissing), Some("tenant".to_owned()))),
+                "the name should be in the refusal"
+            );
+        }
+
+        #[test]
+        fn refuses_a_field_that_is_not_a_passthrough() {
+            assert_eq!(
+                refused(passthrough_field("email", FIELDS)),
+                Some((Some(Reason::NotPassthrough), Some("email".to_owned()))),
+                "an encrypted field has no value to read"
+            );
+        }
+    }
+
+    mod given_the_staged_value_of_a_field {
+        use super::*;
+
+        #[test]
+        fn reads_the_value_and_the_frame_of_it() {
+            let frame = OwnedFrame::of(7u64).expect("an integer has a frame");
+            let fields = FieldValues::none()
+                .with_field("id", FieldValue::staged(true, &7u64))
+                .with_field("framed", FieldValue::staged(true, &frame));
+
+            assert_eq!(fields.value_of::<u64>("id").ok(), Some(7), "the value");
+            assert_eq!(fields.value_of::<u64>("framed").ok(), Some(7), "its frame");
+        }
+
+        #[test]
+        fn refuses_a_value_of_another_type() {
+            let frame = OwnedFrame::of("7").expect("text has a frame");
+            let fields = FieldValues::none()
+                .with_field("id", FieldValue::staged(true, &7u32))
+                .with_field("framed", FieldValue::staged(true, &frame));
+
+            for name in ["id", "framed"] {
+                assert_eq!(
+                    reason(fields.value_of::<u64>(name)),
+                    Some(Reason::FieldType),
+                    "the value of `{name}` is not a `u64`"
+                );
+            }
+        }
+    }
 }
