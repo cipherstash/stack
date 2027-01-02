@@ -72,6 +72,10 @@ let back: Node<[u8; 16]> =
     decode_ciphertext_with(&bytes, |leaf| <[u8; 16]>::try_from(leaf)).expect("decodes");
 ```
 
+To write a ciphertext with no tree, call [`write_nodes`]. It gives a
+[`NodeWriter`] for each node. [`TransportNode::parse`] reads the bytes as
+borrowed nodes. Both have the rules of the codec above, and the same bytes.
+
 ## Installation
 
 ```sh

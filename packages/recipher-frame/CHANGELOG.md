@@ -17,6 +17,13 @@
 
 ### Added
 
+- `write_nodes` writes a ciphertext one node at a time, with no `CipherText` tree.
+  It gives a `NodeWriter` for each node.
+  A `NodeWriter` writes a leaf, a term, a label, a passthrough, a sequence, or a map.
+  The bytes are the ones that `encode_ciphertext` writes for the same nodes.
+  They are in a `Buffer`, because a passthrough can be plaintext.
+- `TransportNode::parse` reads the same bytes as borrowed nodes, with no `CipherText` tree.
+  It takes the bytes that `decode_ciphertext` takes, and refuses the same bytes.
 - The ciphertext codec reads and writes a label node, `CT_LABEL` (`0x09`): a `u32` length and the frame of the label's value.
   The frame is checked as a passthrough's frame is: it has to be one value, with no bytes left over.
   `0x0a` is now the first byte that is not a kind.

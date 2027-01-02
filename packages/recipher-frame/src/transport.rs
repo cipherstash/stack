@@ -44,11 +44,18 @@
 //! On the way back, [`decode_ciphertext_with`] reads each leaf with a
 //! function the caller gives. Its error, [`DecodeError`], keeps a malformed
 //! tree apart from a leaf that function refused.
+//!
+//! [`write_nodes`] and [`TransportNode`] write and read the same bytes one
+//! node at a time, with no [`CipherText`] tree.
 
 use std::collections::HashSet;
 
 use recipher_aead::{CipherText, Frame, Node, PassthroughFrame, Term};
 use vitaminc_protected::OpaqueDebug;
+
+mod nodes;
+
+pub use nodes::{write_nodes, MapWriter, NodeWriter, SequenceWriter, TransportNode, WrittenNode};
 
 // The framing tags and the depth bound live with the frame in
 // `recipher_aead::frame`, so this codec and the frame cannot drift apart.
@@ -104,13 +111,14 @@ fn decode_passthrough(
     Ok(PassthroughFrame(bytes.to_vec()))
 }
 
-/// Refuse `bytes` unless they are exactly one frame node at `depth`.
-fn one_frame(bytes: &[u8], depth: usize) -> Result<(), CodecError> {
-    let (_, rest) = Frame::parse_nested(bytes, depth).map_err(|_| CodecError)?;
+/// `bytes` as a frame. Refuse them unless they are exactly one frame node
+/// at `depth`.
+fn one_frame(bytes: &[u8], depth: usize) -> Result<Frame<'_>, CodecError> {
+    let (frame, rest) = Frame::parse_nested(bytes, depth).map_err(|_| CodecError)?;
     if !rest.is_empty() {
         return Err(CodecError);
     }
-    Ok(())
+    Ok(frame)
 }
 
 /// Opaque codec error. Like the trait-layer `Unspecified`, it carries no
