@@ -1,0 +1,24 @@
+error[E0277]: `StoredEncryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, FakeDataKeySource, (), ()>` is not a future
+  --> tests/ui/query_struct_with_no_partition.rs:14:10
+   |
+14 |         .await?;
+   |          ^^^^^ `StoredEncryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, FakeDataKeySource, (), ()>` is not a future
+   |
+   = help: the trait `IntoFuture` is not implemented for `StoredEncryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, FakeDataKeySource, (), ()>`
+   = note: StoredEncryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, FakeDataKeySource, (), ()> must be a future or must implement `IntoFuture` to be awaited
+help: the trait `IntoFuture` is implemented for `StoredEncryptCall<'_, DECLARATION, STORED, K, PARTITIONS, BINDS>`
+  --> src/encrypt/stored_call.rs
+   |
+   | / impl<'a, DECLARATION, STORED, K, PARTITIONS, BINDS> IntoFuture
+   | |     for StoredEncryptCall<'a, DECLARATION, STORED, K, PARTITIONS, BINDS>
+   | | where
+   | |     DECLARATION: Declaration
+...  |
+   | |     K: 'static,
+   | |     Pending<'a, STORED, K>: IntoFuture,
+   | |_______________________________________^
+help: remove the `.await`
+   |
+14 -         .await?;
+14 +         ?;
+   |

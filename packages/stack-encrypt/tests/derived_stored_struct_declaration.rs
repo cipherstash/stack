@@ -83,8 +83,8 @@ impl VisitorError for StoredError {
     fn term_missing(field: &'static str) -> Self {
         Self::Missing(field)
     }
-    fn term_not_stored(key: &'static str) -> Self {
-        Self::NotStored(key)
+    fn term_not_stored(term: &'static str) -> Self {
+        Self::NotStored(term)
     }
     fn label_missing(key: &'static str) -> Self {
         Self::Missing(key)

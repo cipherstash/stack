@@ -51,13 +51,7 @@ use super::path::Path;
 /// #[derive(Debug, PartialEq)]
 /// struct EqualityTerm(Vec<u8>);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for EqualityTerm {}
 ///
 /// const EMAIL: PathSegment = PathSegment::from_static("email");
 ///
@@ -96,13 +90,7 @@ use super::path::Path;
 ///
 /// struct EqualityTerm(Vec<u8>);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for EqualityTerm {}
 ///
 /// /// Every kind of term that the binding knows.
 /// enum DynamicTerm {

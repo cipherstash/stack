@@ -1,0 +1,22 @@
+error[E0277]: `AgeQuery` is not built from the output `EncryptedQuery<HCons<OreTerm<u32>, HNil>>`
+  --> tests/ui/query_struct_not_built_from_the_output.rs:17:10
+   |
+17 |         .encrypt_with(EncryptedPerson::AGE.query::<op::Lt>(), 30u32)
+   |          ^^^^^^^^^^^^ `AgeQuery` is not built from this output
+   |
+   = note: a stored type names the outputs that it is built from: the type of the ciphertext, and the terms in the order of its keys
+help: the trait `Transcode<NoCiphertext, EncryptedQuery<HCons<OreTerm<u32>, HNil>>>` is not implemented for `AgeQuery`
+      but trait `Transcode<NoCiphertext, EncryptedQuery<HCons<EqualityTerm, HNil>>>` is implemented for it
+  --> tests/ui/support/query_structs.rs
+   |
+   | impl Transcode<NoCiphertext, EncryptedQuery<HList![EqualityTerm]>> for AgeQuery {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `EqualityTerm`, found `OreTerm<u32>`
+note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+  --> src/encrypt/stored_call.rs
+   |
+   |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
+   |            ------------ required by a bound in this associated function
+...
+   |         STORED: Transcode<INTO::Leaf, TypedOutputOf<INTO::Declaration>>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`

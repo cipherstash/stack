@@ -297,10 +297,26 @@ before any field. The path of the field is the path that its declaration
 states. The derive of a stored record builds one for each encrypted
 field, in its field reference.
 
-The output of a field alone has the labels of the record, then the labels
-of the field. The record can read a partition or a bind from a field. Its
-field alone takes that value from the caller, as a `given` value.
+On the tree route, the output of a sealed field alone has the labels of
+the record, then the labels of the field. The typed output of a query of a
+field alone has no label (see **Query struct**).
+
+The record can read a partition or a bind from a field. The field alone
+takes that value from the caller, as a `given` value.
 _Avoid_: column, single field, field handle (that is the dynamic form)
+
+**Query struct**:
+The operand of a query, such as the value that SQL compares a column
+with. A query struct stores a path and the terms of the query. A query
+struct has no sealed value and no label. The stored type of a field names
+its query struct for an operator with `Satisfies<OP, OPERAND>`. So
+`encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), value)` needs no
+type on the `let`.
+
+The query struct states the declaration of its query with
+`DeclaredQuery`. A query struct is optional. Most programs take the
+`EncryptedQuery` that `.typed()` returns.
+_Avoid_: query term (that is one term of a query struct), operand type
 
 **Reader**:
 An operation that reads its plaintext through a reference: sealing a

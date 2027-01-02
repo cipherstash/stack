@@ -210,32 +210,46 @@ impl<K> KeysetCipher<'_, K> {
         STORED: Declared<PLAINTEXT> + Transcode<SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>,
         StoredDeclarationOf<STORED, PLAINTEXT>: EncryptionDeclaration + Encrypts<PLAINTEXT>,
         DeclaredOutputOf<STORED, PLAINTEXT>: Reader<SealedValue>,
-        VisitorErrorOf<STORED, DeclaredOutputOf<STORED, PLAINTEXT>>:
+        VisitorErrorOf<STORED, SealedValue, DeclaredOutputOf<STORED, PLAINTEXT>>:
             std::error::Error + Send + Sync + 'static,
     {
         self.encrypt_with(STORED::declaration(), plaintext)
     }
 
-    /// Encrypts `plaintext` under `declaration`, into the stored type that
-    /// the `let` names.
+    /// Encrypts `plaintext` under `declaration`, into a stored type.
     ///
-    /// `declaration` is a declaration with a typed output, or a
-    /// [`FieldReference`](crate::output::stored::FieldReference) that
-    /// builds one. The derive of a stored record writes a field reference
-    /// for each encrypted field, such as `EncryptedUser::EMAIL`. The call
-    /// encrypts one field of the record alone, with the context that the
-    /// field has in the whole record.
+    /// `declaration` is one of these ([`IntoDeclaration`]):
+    ///
+    /// - a declaration with a typed output;
+    /// - a [`FieldReference`](crate::output::stored::FieldReference). The
+    ///   derive of a stored record writes a field reference for each
+    ///   encrypted field, such as `EncryptedUser::EMAIL`. The call encrypts
+    ///   one field of the record alone, with the context that the field has
+    ///   in the whole record;
+    /// - the query of a field reference,
+    ///   [`FieldQueryNew`](crate::output::stored::FieldQueryNew), such as
+    ///   `EncryptedUser::EMAIL.query::<op::Eq>()`.
     ///
     /// The declaration is one that can encrypt, as for
     /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt). A
     /// ciphertext with no path has no context, so it does not compile.
     ///
-    /// The stored type is any type built from the typed output of the
+    /// For a declaration or a field reference, the `let` names the stored
+    /// type. The stored type is any type built from the typed output of the
     /// declaration: a stored struct, or an EQL type. The call checks only
     /// that the type is built from that output. It does not check that the
     /// type states this declaration. A stored struct with a path, encrypted
     /// under another path, then fails at
     /// [`decrypt_stored`](crate::StackCipher::decrypt_stored).
+    ///
+    /// For the query of a field, the stored type is a query struct. The
+    /// stored type of the field names it, with its impl of
+    /// [`Satisfies`](crate::output::stored::Satisfies) for the operator. So
+    /// the `let` needs no type. The query struct states the declaration of
+    /// its query ([`DeclaredQuery`](crate::output::stored::DeclaredQuery)).
+    ///
+    /// The typed output of a query has a path and the terms of the query.
+    /// The output has no sealed value and no label.
     ///
     /// [`encrypt_stored`](Self::encrypt_stored) is this call, with the
     /// declaration that the stored struct states.
@@ -337,11 +351,11 @@ impl<K> KeysetCipher<'_, K> {
         plaintext: PLAINTEXT,
     ) -> StoredEncryptCall<'_, INTO::Declaration, STORED, K, (), ()>
     where
-        INTO: IntoDeclaration,
+        INTO: IntoDeclaration<STORED>,
         INTO::Declaration: EncryptionDeclaration + Encrypts<PLAINTEXT>,
-        STORED: Transcode<SealedValue, TypedOutputOf<INTO::Declaration>>,
-        TypedOutputOf<INTO::Declaration>: Reader<SealedValue>,
-        VisitorErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
+        STORED: Transcode<INTO::Leaf, TypedOutputOf<INTO::Declaration>>,
+        TypedOutputOf<INTO::Declaration>: Reader<INTO::Leaf>,
+        VisitorErrorOf<STORED, INTO::Leaf, TypedOutputOf<INTO::Declaration>>:
             std::error::Error + Send + Sync + 'static,
     {
         let declaration = declaration.into_declaration();
@@ -365,8 +379,11 @@ impl<K> KeysetCipher<'_, K> {
 /// [`encrypt_with`](KeysetCipher::encrypt_with), before it is awaited.
 ///
 /// `STORED` is the stored type, such as a stored struct or a `Vec` of them.
-/// The `let` names it. `DECLARATION` is the declaration that the call
-/// encrypts under. The call walks the plaintext into the
+/// The `let` names it. For the query of a field, `STORED` is the query
+/// struct that the stored type of the field names
+/// ([`Satisfies`](crate::output::stored::Satisfies)). So the `let` needs
+/// no type there. `DECLARATION` is the declaration that the call encrypts
+/// under. The call walks the plaintext into the
 /// declaration when the call is made, as a typed call does. Nothing is sent
 /// before the call is awaited, or made a [`Pending`].
 ///

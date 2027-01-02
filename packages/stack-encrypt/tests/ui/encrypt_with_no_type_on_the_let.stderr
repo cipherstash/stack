@@ -30,8 +30,8 @@ note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetC
    |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
    |            ------------ required by a bound in this associated function
 ...
-   |         STORED: Transcode<SealedValue, TypedOutputOf<INTO::Declaration>>,
-   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+   |         STORED: Transcode<INTO::Leaf, TypedOutputOf<INTO::Declaration>>,
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0284]: type annotations needed
@@ -43,5 +43,5 @@ error[E0284]: type annotations needed
    = note: cannot satisfy `<_ as stack_encrypt::output::Transcode<SealedValue, recipher_aead::output::Encrypted<stack_encrypt::output::Ciphertext<std::string::String, SealedValue>, HCons<EqualityTerm, HNil>, HCons<TenantId<u64>, HNil>>>>::Visitor == _`
 help: consider specifying the generic arguments
    |
-16 |         .encrypt_with::<stack_encrypt::output::stored::FieldReference<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>>, STORED, std::string::String>(EncryptedUser::EMAIL, String::from("ada@example.com"))
-   |                      +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+16 |         .encrypt_with::<stack_encrypt::output::stored::FieldReference<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email>, STORED, std::string::String>(EncryptedUser::EMAIL, String::from("ada@example.com"))
+   |                      ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++

@@ -702,8 +702,62 @@ struct Parts {
     path: Vec<String>,
     /// Each label: its key, and its value as JSON.
     labels: Vec<(&'static str, String)>,
-    /// Each term: its key, and its bytes.
+    /// Each term: its Rust type, and its bytes.
     terms: Vec<(&'static str, Vec<u8>)>,
+}
+
+/// The key that the tree route writes a kind of term under, and the bytes
+/// of a term. A term has neither of its own, so these tests name them for
+/// each kind.
+trait TreeTerm: Term + Into<Vec<u8>> {
+    const TREE_KEY: &'static str;
+}
+
+impl TreeTerm for EqualityTerm {
+    const TREE_KEY: &'static str = "eq";
+}
+
+impl TreeTerm for MatchTerms<MatchIndex> {
+    const TREE_KEY: &'static str = "match";
+}
+
+impl TreeTerm for OreTerm<u32> {
+    const TREE_KEY: &'static str = "ore";
+}
+
+impl TreeTerm for OpeTerm<u32> {
+    const TREE_KEY: &'static str = "ope";
+}
+
+impl TreeTerm for OreBlockTerm<u32> {
+    const TREE_KEY: &'static str = "ore_block";
+}
+
+/// The bytes of a term of a kind of these tests, found with a downcast.
+fn bytes_of<TERM: Term>(term: TERM) -> Vec<u8> {
+    let term = match term.downcast::<EqualityTerm>() {
+        Ok(term) => return term.into(),
+        Err(term) => term,
+    };
+    let term = match term.downcast::<MatchTerms<MatchIndex>>() {
+        Ok(term) => return term.into(),
+        Err(term) => term,
+    };
+    let term = match term.downcast::<OreTerm<u32>>() {
+        Ok(term) => return term.into(),
+        Err(term) => term,
+    };
+    let term = match term.downcast::<OpeTerm<u32>>() {
+        Ok(term) => return term.into(),
+        Err(term) => term,
+    };
+    match term.downcast::<OreBlockTerm<u32>>() {
+        Ok(term) => term.into(),
+        Err(term) => panic!(
+            "a term of a kind that these tests do not have: {}",
+            std::any::type_name_of_val(&term)
+        ),
+    }
 }
 
 impl OutputVisitor<SealedValue> for Parts {
@@ -731,7 +785,8 @@ impl OutputVisitor<SealedValue> for Parts {
     }
 
     fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, UnsupportedShape> {
-        self.terms.push((TERM::KEY, Term::into_bytes(term)));
+        self.terms
+            .push((std::any::type_name::<TERM>(), bytes_of(term)));
         Ok(self)
     }
 }
@@ -1403,13 +1458,13 @@ mod given_a_record_with_indexed_fields {
         let (_, _, HCons(equality, HNil), _) = email.into_parts().1.into_parts();
         let (_, _, HCons(order, HNil), _) = age.into_parts().1.into_parts();
         assert_eq!(
-            Term::into_bytes(equality),
-            term_of_field(&tree, "email", <EqualityTerm as Term>::KEY),
+            Vec::from(equality),
+            term_of_field(&tree, "email", EqualityTerm::TREE_KEY),
             "the equality term of the email should be the tree's"
         );
         assert_eq!(
-            Term::into_bytes(order),
-            term_of_field(&tree, "age", <OreTerm<u32> as Term>::KEY),
+            Vec::from(order),
+            term_of_field(&tree, "age", OreTerm::<u32>::TREE_KEY),
             "the order term of the age should be the tree's"
         );
     }
@@ -1430,8 +1485,8 @@ mod given_a_record_with_indexed_fields {
                 path: vec!["members".to_owned(), "email".to_owned()],
                 labels: vec![("tenant_id", "42".to_owned())],
                 terms: vec![(
-                    <EqualityTerm as Term>::KEY,
-                    term_of_field(&tree, "email", <EqualityTerm as Term>::KEY),
+                    std::any::type_name::<EqualityTerm>(),
+                    term_of_field(&tree, "email", EqualityTerm::TREE_KEY),
                 )],
             }),
             "the email should have the full path, the tenant of the record, and its term"
@@ -1644,7 +1699,7 @@ mod given_a_null_under_a_plaintext_that_can_be_null {
                 );
                 let keys = output_keys_of_field(&tree, "value");
                 assert!(
-                    !keys.iter().any(|key| key == <$term as Term>::KEY),
+                    !keys.iter().any(|key| key == <$term as TreeTerm>::TREE_KEY),
                     "the tree route should store no term for the null, got: {keys:?}"
                 );
 
@@ -1765,9 +1820,9 @@ mod given_a_null_under_a_plaintext_that_can_be_null {
         ]
     }
 
-    /// The keys of the terms that a visitor is given for the field `field`
-    /// of the row `row`.
-    async fn term_keys(cipher: &Cipher, row: usize, field: &'static str) -> Vec<&'static str> {
+    /// The Rust types of the terms that a visitor is given for the field
+    /// `field` of the row `row`.
+    async fn term_types(cipher: &Cipher, row: usize, field: &'static str) -> Vec<&'static str> {
         let typed = noted!()
             .encrypt(ada_and_grace(), &cipher.default_keyset())
             .typed()
@@ -1776,7 +1831,7 @@ mod given_a_null_under_a_plaintext_that_can_be_null {
         let parts = typed
             .read(FieldOfRow { row, field })
             .expect("a visitor should read the field");
-        parts.terms.into_iter().map(|(key, _)| key).collect()
+        parts.terms.into_iter().map(|(term, _)| term).collect()
     }
 
     #[tokio::test]
@@ -1784,22 +1839,22 @@ mod given_a_null_under_a_plaintext_that_can_be_null {
         let (cipher, _) = recording_cipher().await;
 
         assert_eq!(
-            term_keys(&cipher, 0, "value").await,
-            [<OreTerm<u32> as Term>::KEY],
+            term_types(&cipher, 0, "value").await,
+            [std::any::type_name::<OreTerm<u32>>()],
             "the visitor should be given the order term of the number"
         );
         assert_eq!(
-            term_keys(&cipher, 0, "notes").await,
-            [<MatchTerms<MatchIndex> as Term>::KEY],
+            term_types(&cipher, 0, "notes").await,
+            [std::any::type_name::<MatchTerms<MatchIndex>>()],
             "the visitor should be given the match terms of the text"
         );
         assert_eq!(
-            term_keys(&cipher, 1, "value").await,
+            term_types(&cipher, 1, "value").await,
             Vec::<&str>::new(),
             "the visitor should be given no term for the null number"
         );
         assert_eq!(
-            term_keys(&cipher, 1, "notes").await,
+            term_types(&cipher, 1, "notes").await,
             Vec::<&str>::new(),
             "the visitor should be given no term for the null text"
         );
@@ -1863,8 +1918,8 @@ mod given_a_null_under_a_plaintext_that_can_be_null {
         let (_, _, HCons(terms, HNil), _) = value.into_parts().1.into_parts();
         let terms = terms.expect("a text that is present should have match terms");
         assert_eq!(
-            Term::into_bytes(terms),
-            term_of_field(&tree, "value", <MatchTerms<MatchIndex> as Term>::KEY),
+            Vec::from(terms),
+            term_of_field(&tree, "value", MatchTerms::<MatchIndex>::TREE_KEY),
             "the match terms should be the tree's"
         );
     }
@@ -1906,8 +1961,8 @@ mod given_a_null_under_a_plaintext_that_can_be_null {
         let (key, value) = value.into_parts();
         let (scalar, path, HCons(term, HNil), labels) = value.into_parts();
         assert_eq!(
-            Term::into_bytes(term.clone()),
-            term_of_field(&tree, "value", <EqualityTerm as Term>::KEY),
+            Vec::from(term.clone()),
+            term_of_field(&tree, "value", EqualityTerm::TREE_KEY),
             "the equality term of the null should be the tree's"
         );
         let value = Encrypted::from_parts(scalar, path, HCons(term, HNil), labels);
@@ -2346,7 +2401,7 @@ mod given_a_null_that_a_host_walks_as_a_scalar {
         let term = |row: WithAnIndex<Option<String>, EqualityTerm>| {
             let HCons(_, HCons(entry, HNil)) = entries_of(row);
             let (_, _, HCons(term, HNil), _) = entry.into_parts().1.into_parts();
-            Term::into_bytes(term)
+            Vec::from(term)
         };
 
         let of_the_host = people!(value())

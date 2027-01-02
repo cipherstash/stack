@@ -381,7 +381,7 @@
 //!             Offer::Declined(slot_3, term) => (slot_3, term),
 //!         };
 //!         let _ = (slot_0, slot_1, slot_2, slot_3, term);
-//!         Err(<TranscodeError as VisitorError>::term_not_stored(<TERM as Term>::KEY))
+//!         Err(<TranscodeError as VisitorError>::term_not_stored(std::any::type_name::<TERM>()))
 //!     }
 //! }
 //!

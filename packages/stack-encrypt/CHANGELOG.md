@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alone.** The derive of a stored record writes a field reference for
   each encrypted field, such as `EncryptedUser::EMAIL`. It is a constant
   with the name of the field in capitals. It has the visibility of the
-  field. Its type is `output::stored::FieldReference<OnlyField<..>>`. A passthrough
-  field has none. Part of #2028.
+  field. Its type is `output::stored::FieldReference<OnlyField<..>, Email>`:
+  the declaration of the field alone, then the stored type of the field. A
+  passthrough field has none. Part of #2028.
   - `keyset.encrypt_with(EncryptedUser::EMAIL, email)` encrypts the field
     alone, into the type that the `let` names: a stored struct, or an EQL
     type. `cipher.decrypt_with(EncryptedUser::EMAIL, stored)` opens it, on
@@ -54,7 +55,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The limits: `encrypt_with` does not check that the stored type states
     the declaration, so a stored struct encrypted under another path is
     refused by `decrypt_stored`. A field alone has no form for the dynamic
-    interface. A query encrypts into a `StackCipherText`.
+    interface.
+- **A query encrypts into a query struct.** A query struct is the operand
+  of a query, such as the value that SQL compares a column with. It stores
+  a path and the terms of the query, with no sealed value and no label.
+  - `keyset.encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), email)`
+    encrypts the query of a field into its query struct. The `let` names
+    no type. The stored type of the field names the query struct, through
+    the new marker trait `output::stored::Satisfies<OP, OPERAND>`: the
+    line `impl Satisfies<op::Eq, EmailQuery> for Email {}`.
+  - `output::stored::DeclaredQuery<FIELD, OP>` gives the declaration of
+    the query struct from the declaration of the field.
+    `output::stored::IntoDeclaration` takes the stored type as a
+    parameter: `IntoDeclaration<STORED>`. A declaration with a typed
+    output and a field reference implement it for any stored type. The
+    query of a field implements it for the query struct of its stored
+    type. `decrypt_with` takes a first argument whose output has a sealed
+    value only.
+  - `FieldReference` has a second type parameter, the stored type of the
+    field. `FieldReference::query` returns an
+    `output::stored::FieldQueryNew`. Its `encrypt(value, &keyset)` is the
+    tree route of the query, as before.
+  - `IndexQuery` has a typed output. `.typed()` on its call gives an
+    `output::EncryptedQuery`: the path of the query, with its one term. The
+    term of a pair of bounds, such as the query of `op::Between`, is a
+    `RangeQuery` of two terms.
+  - recipher-aead has the output of a query: `EncryptedQuery`, and the leaf
+    type `NoCiphertext` with no value. A query struct implements
+    `Transcode<NoCiphertext, EncryptedQuery<..>>`.
 - **The derive writes a stored record.** A struct with
   `#[stash(record = User, path = "users")]` stores the encrypted form of
   one plaintext struct, field by field. The type of each encrypted field
@@ -187,6 +215,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `VisitorError` builds each refusal of a stored struct, such as a term
     that no field stores. A label whose value is not a value of the type
     of its field is refused with `LabelValueError`.
+  - A refusal of a term names the Rust type of the term, from
+    `std::any::type_name`. `VisitorError::term_not_stored` takes it, and
+    `TranscodeError::TermNotStored` has the field `term` for it.
   - `TranscodeError` is a ready-made error for a stored struct, so the
     struct needs no error type of its own:
     `#[stash(error = TranscodeError)]`, with
@@ -1010,9 +1041,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     with `Option<String>`.
   - `index::EqualityTerm`, `index::MatchTerms<O>`, `index::OreTerm<T>`,
     `index::OpeTerm<T>`, and `index::OreBlockTerm<T>` implement
-    `output::Term`. The key of each is the key that `encrypt` writes it
-    under: `eq`, `match`, `ore`, `ope`, or `ore_block`. The bytes are the
-    bytes that `encrypt` writes.
+    `output::Term`. Each converts into a `Vec<u8>`: the bytes that
+    `encrypt` writes. `OreTerm<T>`, `OpeTerm<T>`, and `OreBlockTerm<T>`
+    have this conversion from this release.
   - A visitor gets the real type of a term with `Term::downcast`. The
     term of an order index has the type of its plaintext, so a visitor
     names it: `downcast::<OreTerm<u32>>()`. A visitor is given a term only
@@ -1257,9 +1288,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The term type of an index declaration.** These items are hidden from
   the docs.
-  - `IndexDeclaration::Term` now has the bound `output::Term`. Before, it
-    had `Into<Vec<u8>> + 'static`. Generic code that called `.into()` on
-    a term to get its bytes calls `output::Term::into_bytes` now.
+  - `IndexDeclaration::Term` now has the bound
+    `output::Term + Into<Vec<u8>>`. Before, it had
+    `Into<Vec<u8>> + 'static`. Generic code that calls `.into()` on a term
+    for its bytes is as before.
   - The term of `OrderIndex<S, T>` is now `OreTerm<T>`, `OpeTerm<T>`, or
     `OreBlockTerm<T>`. Before, it was `Vec<u8>`. A caller of
     `IndexDeclaration::derive_term` on an order index gets the term type,

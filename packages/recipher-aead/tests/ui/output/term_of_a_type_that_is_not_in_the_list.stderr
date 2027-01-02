@@ -1,7 +1,7 @@
 error[E0277]: the list has no item of the type `OreTerm`
-  --> tests/ui/output/term_of_a_type_that_is_not_in_the_list.rs:42:34
+  --> tests/ui/output/term_of_a_type_that_is_not_in_the_list.rs:24:34
    |
-42 |     let _term: &OreTerm = stored.term();
+24 |     let _term: &OreTerm = stored.term();
    |                                  ^^^^ no item of the type `OreTerm` in this list
    |
    = help: the trait `Get<OreTerm, _>` is not implemented for `HNil`

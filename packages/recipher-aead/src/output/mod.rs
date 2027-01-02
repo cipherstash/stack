@@ -18,6 +18,10 @@
 //! - [`Passthrough`] is a value in the clear, as its own type, such as the
 //!   `id` of a record. It is not encrypted.
 //!
+//! A query has an output of its own: [`EncryptedQuery`], a path and a list
+//! of terms. It has no ciphertext and no label. Its leaf is
+//! [`NoCiphertext`].
+//!
 //! A [`Tree`] states the same shapes as variants, for an output whose shape
 //! is read when the code runs. It states a value in the clear as its frame.
 //!
@@ -31,8 +35,8 @@
 //! visitor reads every field of a record, whatever the type of each
 //! plaintext. [`IntoLeaf`] says how a ciphertext gives its leaf.
 //!
-//! A *term* is bytes that an index derives from a plaintext, so that a query
-//! can find the row. A *label* is a part of the encryption context that is
+//! A *term* is a value that an index derives from a plaintext, so that a
+//! query can find the row. A *label* is a part of the encryption context that is
 //! stored in the clear, such as a tenant. The *path* is the labelled
 //! segments that the declaration states, such as `users` and `email`. Each
 //! kind of term and each kind of label is its own type: a [`Term`] or a
@@ -77,10 +81,10 @@
 //! `Vec` of a [`MaybeTerm`] or [`AnyLabel`] type. A visitor reads both with
 //! the same calls.
 //!
-//! A visitor is given each term with a generic type. A visitor that stores a
-//! kind it names gets the real type with [`Term::downcast`]. A visitor that
-//! names no kind writes each term as its key and its bytes, as the example
-//! below does.
+//! A visitor is given each term with a generic type. The visitor gets the
+//! real type with [`Term::downcast`], to the kind that it stores, as the
+//! example below does. A term has no bytes method. So a visitor stores only
+//! the kinds that it names.
 //!
 //! A stored type that implements [`Transcode`] names its visitor, and the
 //! type of the output it is built from: `output.transcode::<T>()`. A
@@ -115,13 +119,7 @@
 //! /// A kind of term: the bytes that an equality index derives.
 //! struct EqualityTerm(Vec<u8>);
 //!
-//! impl Term for EqualityTerm {
-//!     const KEY: &'static str = "eq";
-//!
-//!     fn into_bytes(self) -> Vec<u8> {
-//!         self.0
-//!     }
-//! }
+//! impl Term for EqualityTerm {}
 //!
 //! /// The leaf: the sealed bytes of one value, as a cipher writes them.
 //! struct Sealed(&'static str);
@@ -178,7 +176,9 @@
 //!         Ok(self)
 //!     }
 //!     fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, UnsupportedShape> {
-//!         self.0.push_str(&format!(" {}={:?}", TERM::KEY, term.into_bytes()));
+//!         // The column stores an equality term, and no other kind.
+//!         let equality = term.downcast::<EqualityTerm>().map_err(|_| UnsupportedShape)?;
+//!         self.0.push_str(&format!(" eq={:?}", equality.0));
 //!         Ok(self)
 //!     }
 //! }
@@ -221,6 +221,8 @@
 //! - `path`: `Path`, `PathSegment`, `SegmentError`, and `PathError`;
 //! - `term`: `Term`, `TermList`, and `MaybeTerm`;
 //! - `label`: `Label`, `LabelList`, `AnyLabel`, and `DeserializeLabel`;
+//! - `query`: `EncryptedQuery` and `NoCiphertext`, with the reader of a
+//!   `EncryptedQuery`;
 //! - `tree`: `Tree`;
 //! - `visitor`: `Visitor`, `OutputVisitor`, `EntryVisitor`, `Transcode`,
 //!   `IntoOutput`, and `UnsupportedShape`;
@@ -234,6 +236,7 @@ mod ciphertext;
 mod hlist;
 mod label;
 mod path;
+mod query;
 mod read;
 mod shape;
 mod term;
@@ -247,6 +250,7 @@ pub use ciphertext::{Ciphertext, CiphertextOfKind, SealedLeaf};
 pub use hlist::{Concat, Get, HCons, HNil, Push};
 pub use label::{AnyLabel, DeserializeLabel, Label, LabelList};
 pub use path::{Path, PathError, PathSegment, SegmentError};
+pub use query::{EncryptedQuery, NoCiphertext};
 pub use read::{MapReader, OutputsReader, Reader, SequenceReader};
 pub use shape::{Encrypted, Entry, IntoLeaf, Map, Passthrough, UnderContext};
 pub use term::{MaybeTerm, Term, TermList};

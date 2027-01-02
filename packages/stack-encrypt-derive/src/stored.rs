@@ -685,7 +685,7 @@ impl Stored {
             &term,
             self.refusal(
                 "term_not_stored",
-                quote!(<#term_type as #private::Term>::KEY),
+                quote!(::core::any::type_name::<#term_type>()),
             ),
         );
         let label_body = offer_to_each(

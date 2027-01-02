@@ -963,7 +963,11 @@ mod given_a_stored_value_that_is_not_read {
         let refused: Result<Encrypted<String, HList![EqualityTerm]>, _> = stored.into_output();
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotRead { key: "eq" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotRead { term })
+                    if term == std::any::type_name::<EqualityTerm>()
+            ),
             "an `hm` that is not hex should be refused, got: {:?}",
             refused.err()
         );
@@ -980,7 +984,11 @@ mod given_a_stored_value_that_is_not_read {
         let refused: Result<Encrypted<String, HList![EqualityTerm]>, _> = stored.into_output();
 
         assert!(
-            matches!(refused, Err(OutputError::TermNotRead { key: "eq" })),
+            matches!(
+                refused,
+                Err(OutputError::TermNotRead { term })
+                    if term == std::any::type_name::<EqualityTerm>()
+            ),
             "an `hm` of one byte should be refused, got: {:?}",
             refused.err()
         );

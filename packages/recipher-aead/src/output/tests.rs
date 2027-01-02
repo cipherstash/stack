@@ -1,10 +1,10 @@
 //! Tests of the typed output: what a visitor is given, and in which order.
 
 use super::{
-    list, AnyLabel, Concat, Encrypted, Entry, EntryVisitor, Get, HCons, HList, HNil, IntoLeaf,
-    IntoOutput, Label, Map, MapReader, MaybeTerm, OutputVisitor, OutputsReader, Passthrough, Path,
-    PathError, PathSegment, Push, Reader, SegmentError, SequenceReader, Term, Transcode, Tree,
-    UnderContext, UnsupportedShape, Visitor,
+    list, AnyLabel, Concat, Encrypted, EncryptedQuery, Entry, EntryVisitor, Get, HCons, HList,
+    HNil, IntoLeaf, IntoOutput, Label, Map, MapReader, MaybeTerm, NoCiphertext, OutputVisitor,
+    OutputsReader, Passthrough, Path, PathError, PathSegment, Push, Reader, SegmentError,
+    SequenceReader, Term, Transcode, Tree, UnderContext, UnsupportedShape, Visitor,
 };
 use crate::frame::PassthroughFrame;
 use crate::plaintext::Sink as _;
@@ -64,24 +64,12 @@ impl Label for UniqueId {
 #[derive(Debug, Clone, PartialEq)]
 struct EqualityTerm(Vec<u8>);
 
-impl Term for EqualityTerm {
-    const KEY: &'static str = "eq";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl Term for EqualityTerm {}
 
 #[derive(Debug, Clone, PartialEq)]
 struct MatchTerm(Vec<u8>);
 
-impl Term for MatchTerm {
-    const KEY: &'static str = "match";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl Term for MatchTerm {}
 
 /// A label whose kind is known only when the code runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -140,13 +128,7 @@ impl<PARAMETER> Tagged<PARAMETER> {
     }
 }
 
-impl<PARAMETER: 'static> Term for Tagged<PARAMETER> {
-    const KEY: &'static str = "tagged";
-
-    fn into_bytes(self) -> Vec<u8> {
-        self.0
-    }
-}
+impl<PARAMETER: 'static> Term for Tagged<PARAMETER> {}
 
 /// The parameter of the kind that `Kinds` stores.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,12 +255,28 @@ impl OutputVisitor<Sealed> for Parts {
     }
 
     fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
-        if self.refuse == Some(TERM::KEY) {
-            return Err(Refused::Term(TERM::KEY));
+        let (name, bytes) = named(term);
+        if self.refuse == Some(name) {
+            return Err(Refused::Term(name));
         }
-        self.calls
-            .push(format!("term {}={:?}", TERM::KEY, term.into_bytes()));
+        self.calls.push(format!("term {name}={bytes:?}"));
         Ok(self)
+    }
+}
+
+/// The short name and the bytes of a term of a kind of these tests. A term
+/// has no name and no bytes of its own, so each kind is found with a
+/// downcast.
+fn named<TERM: Term>(term: TERM) -> (&'static str, Vec<u8>) {
+    match term.downcast::<EqualityTerm>() {
+        Ok(equality) => ("eq", equality.0),
+        Err(term) => match term.downcast::<MatchTerm>() {
+            Ok(matching) => ("match", matching.0),
+            Err(term) => match term.downcast::<Tagged<Eql>>() {
+                Ok(tagged) => ("tagged", tagged.0),
+                Err(_) => panic!("a term of a kind that these tests do not have"),
+            },
+        },
     }
 }
 
@@ -1347,7 +1345,7 @@ mod given_two_lists {
 }
 
 /// Names each term by its real type: an equality term, a `Tagged<Eql>`,
-/// or another kind by its key.
+/// or another kind by its Rust type name.
 struct Kinds;
 
 impl Visitor<Sealed> for Kinds {
@@ -1384,7 +1382,7 @@ impl OutputVisitor<Sealed> for KindParts {
             Ok(equality) => format!("equality {:?}", equality.0),
             Err(term) => match term.downcast::<Tagged<Eql>>() {
                 Ok(tagged) => format!("tagged eql {:?}", tagged.tag_bytes()),
-                Err(_) => format!("other {}", TERM::KEY),
+                Err(_) => format!("other {}", std::any::type_name::<TERM>()),
             },
         };
         self.0.push(call);
@@ -1446,7 +1444,11 @@ mod given_a_term_read_by_its_real_type {
     use super::*;
 
     fn expected() -> Vec<String> {
-        calls(&["equality [1]", "tagged eql [5]", "other match"])
+        vec![
+            "equality [1]".to_owned(),
+            "tagged eql [5]".to_owned(),
+            format!("other {}", std::any::type_name::<MatchTerm>()),
+        ]
     }
 
     #[test]
@@ -1493,7 +1495,10 @@ mod given_a_term_read_by_its_real_type {
         );
         assert_eq!(
             stored.read(Kinds),
-            Ok(calls(&["other tagged"])),
+            Ok(vec![format!(
+                "other {}",
+                std::any::type_name::<Tagged<Other>>()
+            )]),
             "Tagged<Other> should not downcast to Tagged<Eql>",
         );
     }
@@ -1936,6 +1941,223 @@ mod given_a_vec_of_stored_types {
             outputs.map(texts),
             Err(Refused::Shape),
             "the error of an element should be the error of the whole vec"
+        );
+    }
+}
+
+mod given_the_output_of_a_query {
+    use super::*;
+
+    /// Writes down each call that a query output gives, in order.
+    struct QueryLog;
+
+    impl Visitor<NoCiphertext> for QueryLog {
+        type Value = Vec<String>;
+        type Error = Refused;
+
+        fn encrypted<READER: OutputsReader<NoCiphertext>>(
+            self,
+            outputs: READER,
+        ) -> Result<Vec<String>, Refused> {
+            Ok(outputs.read_outputs(QueryParts(Vec::new()))?.0)
+        }
+    }
+
+    struct QueryParts(Vec<String>);
+
+    impl OutputVisitor<NoCiphertext> for QueryParts {
+        type Error = Refused;
+
+        fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, Refused> {
+            match leaf {}
+        }
+
+        fn path(mut self, path: Path) -> Result<Self, Refused> {
+            let segments: Vec<&str> = path.segments().iter().map(PathSegment::as_str).collect();
+            self.0.push(format!("path {}", segments.join(".")));
+            Ok(self)
+        }
+
+        fn label<LABEL: Label>(mut self, _: &LABEL) -> Result<Self, Refused> {
+            self.0.push(format!("label {}", LABEL::KEY));
+            Ok(self)
+        }
+
+        fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
+            let (name, bytes) = named(term);
+            if name == "match" {
+                return Err(Refused::Term(name));
+            }
+            self.0.push(format!("term {name}={bytes:?}"));
+            Ok(self)
+        }
+    }
+
+    /// A stored query: its path, and the bytes of its equality term.
+    #[derive(Debug, PartialEq)]
+    struct EmailQuery {
+        path: Path,
+        hm: Vec<u8>,
+    }
+
+    impl Transcode<NoCiphertext, EncryptedQuery<HList![EqualityTerm]>> for EmailQuery {
+        type Visitor = EmailQueryVisitor;
+
+        fn visitor() -> EmailQueryVisitor {
+            EmailQueryVisitor::default()
+        }
+    }
+
+    /// Takes the path and one equality term, and refuses every other term.
+    #[derive(Default)]
+    struct EmailQueryVisitor {
+        path: Option<Path>,
+        hm: Option<Vec<u8>>,
+    }
+
+    impl Visitor<NoCiphertext> for EmailQueryVisitor {
+        type Value = EmailQuery;
+        type Error = Refused;
+
+        fn encrypted<READER: OutputsReader<NoCiphertext>>(
+            self,
+            outputs: READER,
+        ) -> Result<EmailQuery, Refused> {
+            let read = outputs.read_outputs(self)?;
+            match (read.path, read.hm) {
+                (Some(path), Some(hm)) => Ok(EmailQuery { path, hm }),
+                _ => Err(Refused::Shape),
+            }
+        }
+    }
+
+    impl OutputVisitor<NoCiphertext> for EmailQueryVisitor {
+        type Error = Refused;
+
+        fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, Refused> {
+            match leaf {}
+        }
+
+        fn path(mut self, path: Path) -> Result<Self, Refused> {
+            self.path = Some(path);
+            Ok(self)
+        }
+
+        fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, Refused> {
+            Err(Refused::Shape)
+        }
+
+        fn term<TERM: Term>(mut self, term: TERM) -> Result<Self, Refused> {
+            let term = term
+                .downcast::<EqualityTerm>()
+                .map_err(|_| Refused::Term(std::any::type_name::<TERM>()))?;
+            self.hm = Some(term.0);
+            Ok(self)
+        }
+    }
+
+    fn email_query() -> EncryptedQuery<HList![EqualityTerm]> {
+        EncryptedQuery::from_parts(segments(&["users", "email"]), list![EqualityTerm(vec![7])])
+    }
+
+    #[test]
+    fn the_visitor_is_given_the_path_then_each_term() {
+        let query: EncryptedQuery<HList![EqualityTerm, Tagged<Eql>]> = EncryptedQuery::from_parts(
+            segments(&["users", "email"]),
+            list![EqualityTerm(vec![7]), Tagged::new(vec![8])],
+        );
+
+        assert_eq!(
+            query.read(QueryLog),
+            Ok(calls(&[
+                "path users.email",
+                "term eq=[7]",
+                "term tagged=[8]"
+            ])),
+            "the path should come first, then each term in the order of the list",
+        );
+    }
+
+    #[test]
+    fn a_query_with_no_path_segment_has_no_path_call() {
+        let query: EncryptedQuery<HList![EqualityTerm]> =
+            EncryptedQuery::from_parts(Path::empty(), list![EqualityTerm(vec![7])]);
+
+        assert_eq!(
+            query.read(QueryLog),
+            Ok(calls(&["term eq=[7]"])),
+            "a query with no segment should be given only its terms",
+        );
+    }
+
+    #[test]
+    fn a_refused_term_stops_the_reading() {
+        let query: EncryptedQuery<HList![MatchTerm, EqualityTerm]> = EncryptedQuery::from_parts(
+            segments(&["users", "bio"]),
+            list![MatchTerm(vec![1]), EqualityTerm(vec![7])],
+        );
+
+        assert_eq!(
+            query.read(QueryLog),
+            Err(Refused::Term("match")),
+            "the error of the visitor should come back, and no later term be given",
+        );
+    }
+
+    #[test]
+    fn a_term_that_may_be_absent_is_given_only_when_present() {
+        let absent: EncryptedQuery<HList![Option<EqualityTerm>]> =
+            EncryptedQuery::from_parts(segments(&["users"]), list![None]);
+
+        assert_eq!(
+            absent.read(QueryLog),
+            Ok(calls(&["path users"])),
+            "an absent term should not be given to the visitor",
+        );
+    }
+
+    #[test]
+    fn a_stored_query_is_built_with_the_visitor_that_it_names() {
+        assert_eq!(
+            email_query().transcode::<EmailQuery>(),
+            Ok(EmailQuery {
+                path: segments(&["users", "email"]),
+                hm: vec![7],
+            }),
+            "the stored query should be built from the path and the term",
+        );
+    }
+
+    #[test]
+    fn a_term_is_found_by_its_type() {
+        let query = email_query();
+        let term: &EqualityTerm = query.term();
+
+        assert_eq!(
+            term,
+            &EqualityTerm(vec![7]),
+            "the term should be found by its type"
+        );
+        assert_eq!(
+            query.path(),
+            &segments(&["users", "email"]),
+            "the path should be the path of the query"
+        );
+    }
+
+    #[test]
+    fn into_parts_gives_back_what_from_parts_was_given() {
+        let (path, terms) = email_query().into_parts();
+
+        assert_eq!(
+            path,
+            segments(&["users", "email"]),
+            "the path should come back"
+        );
+        assert_eq!(
+            terms,
+            list![EqualityTerm(vec![7])],
+            "the terms should come back"
         );
     }
 }

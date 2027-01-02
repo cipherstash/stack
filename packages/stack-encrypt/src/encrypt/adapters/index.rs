@@ -91,9 +91,10 @@ pub trait IndexDeclaration:
     EncryptFold<GivenPartitions = (), GivenBinds = ()> + AnswersEachOperator + Clone + 'static
 {
     /// The term that this index derives, as its own type. A typed output
-    /// lists it, and a stored tree writes its bytes.
+    /// lists it. A stored tree writes its bytes, from the conversion into a
+    /// `Vec<u8>` of the term type.
     #[doc(hidden)]
-    type Term: crate::output::Term;
+    type Term: crate::output::Term + Into<Vec<u8>>;
 
     /// The item of this index in the terms of a typed output: the term, or
     /// an `Option` of it. `NULLNESS` is the nullness of the stated

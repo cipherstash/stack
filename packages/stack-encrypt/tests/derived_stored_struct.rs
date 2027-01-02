@@ -76,8 +76,8 @@ impl VisitorError for StoredError {
     fn term_missing(field: &'static str) -> Self {
         Self::TermMissing(field)
     }
-    fn term_not_stored(key: &'static str) -> Self {
-        Self::TermNotStored(key)
+    fn term_not_stored(term: &'static str) -> Self {
+        Self::TermNotStored(term)
     }
     fn label_missing(key: &'static str) -> Self {
         Self::LabelMissing(key)
@@ -498,7 +498,9 @@ mod given_a_term_that_no_field_stores {
 
         assert_eq!(
             refused.err(),
-            Some(StoredError::TermNotStored("ore_block")),
+            Some(StoredError::TermNotStored(std::any::type_name::<
+                OreBlockTerm<String>,
+            >())),
             "an order term should be refused by a struct with no field for it"
         );
     }
@@ -522,7 +524,9 @@ mod given_a_term_that_no_field_stores {
 
         assert_eq!(
             refused.err(),
-            Some(StoredError::TermNotStored("eq")),
+            Some(StoredError::TermNotStored(std::any::type_name::<
+                EqualityTerm,
+            >())),
             "a second equality term should be refused"
         );
     }
@@ -1375,7 +1379,11 @@ mod given_the_ready_made_error {
             .read(ContactVisitor::<String>::new());
 
         assert!(
-            matches!(refused, Err(TranscodeError::TermNotStored { key: "eq" })),
+            matches!(
+                refused,
+                Err(TranscodeError::TermNotStored { term })
+                    if term == std::any::type_name::<EqualityTerm>()
+            ),
             "a second equality term should be refused, got: {refused:?}"
         );
     }

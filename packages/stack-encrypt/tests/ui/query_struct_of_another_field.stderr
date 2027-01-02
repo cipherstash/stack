@@ -1,0 +1,12 @@
+error[E0308]: `?` operator has incompatible types
+  --> tests/ui/query_struct_of_another_field.rs:13:30
+   |
+13 |       let _operand: AgeQuery = cipher
+   |  ______________________________^
+14 | |         .default_keyset()
+15 | |         .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), "ada@example.com")
+16 | |         .with_partition(TenantId(42u64))
+17 | |         .await?;
+   | |_______________^ expected `AgeQuery`, found `EmailQuery`
+   |
+   = note: `?` operator cannot convert from `EmailQuery` to `AgeQuery`

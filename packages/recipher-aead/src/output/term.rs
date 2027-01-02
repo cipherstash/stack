@@ -1,8 +1,8 @@
 //! Terms: the kinds of term, and the lists of terms that one encrypted value
 //! has.
 //!
-//! A term is bytes that an index derives from a plaintext, so that a query
-//! can find the row. An equality index derives an equality term from an
+//! A term is a value that an index derives from a plaintext, so that a
+//! query can find the row. An equality index derives an equality term from an
 //! email, for example. The engine gives each encrypted value its list of
 //! terms, and an [`OutputVisitor`] is given each term in turn.
 
@@ -11,21 +11,20 @@ use std::any::Any;
 use super::hlist::{HCons, HNil};
 use super::visitor::OutputVisitor;
 
-/// A kind of term: bytes that an index derives from a plaintext, so that a
-/// query can find the row.
+/// A kind of term: a value that an index derives from a plaintext, so that
+/// a query can find the row.
 ///
 /// An equality term of an email is an example. Each kind is its own type.
 /// A new kind is one impl of this trait. This crate names no kind: the
 /// engine names them. A term is not encrypted and not authenticated.
 ///
-/// An [`OutputVisitor`] reads a term in one of two ways:
+/// An [`OutputVisitor`] is given each term as its own type. The visitor
+/// calls [`downcast`](Term::downcast) to the kind that it stores. The
+/// visitor then has the real type, and every method of it.
 ///
-/// - A visitor that stores a kind it names calls [`downcast`](Term::downcast)
-///   to that kind. The visitor then has the real type, and every method of
-///   it.
-/// - A visitor that names no kind, such as a language binding, writes any
-///   term as its [`KEY`](Term::KEY) and its bytes, from
-///   [`into_bytes`](Term::into_bytes).
+/// The trait gives no name and no bytes of a term. So a visitor cannot
+/// store a term whose kind it does not name. A refusal of a term names its
+/// Rust type, from [`std::any::type_name`].
 ///
 /// A kind is `'static`, so that [`downcast`](Term::downcast) can compare
 /// it with another kind.
@@ -36,25 +35,20 @@ use super::visitor::OutputVisitor;
 /// ```
 /// use recipher_aead::output::Term;
 ///
-/// struct EqualityTerm(Vec<u8>);
+/// struct EqualityTerm([u8; 4]);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
+/// impl Term for EqualityTerm {}
 ///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// struct OrderTerm(u64);
 ///
-/// assert_eq!(EqualityTerm(vec![1, 2]).into_bytes(), [1, 2], "the term should give its bytes");
+/// impl Term for OrderTerm {}
+///
+/// let term = EqualityTerm([1, 2, 3, 4]);
+/// let term = term.downcast::<OrderTerm>().err().expect("an equality term is not an order term");
+/// let equality = term.downcast::<EqualityTerm>().ok().expect("the term is an equality term");
+/// assert_eq!(equality.0, [1, 2, 3, 4], "the term should keep its field");
 /// ```
 pub trait Term: Sized + 'static {
-    /// The name of this kind of term, such as `eq`.
-    const KEY: &'static str;
-
-    /// Returns the bytes of the term.
-    fn into_bytes(self) -> Vec<u8>;
-
     /// Returns this term as `KIND` when the term is of the kind `KIND`.
     /// Otherwise gives the term back unchanged, so the caller can try
     /// another kind or refuse it.
@@ -93,13 +87,7 @@ pub trait Term: Sized + 'static {
     ///     }
     /// }
     ///
-    /// impl Term for MatchTerm {
-    ///     const KEY: &'static str = "match";
-    ///
-    ///     fn into_bytes(self) -> Vec<u8> {
-    ///         self.0.iter().flat_map(|position| position.to_be_bytes()).collect()
-    ///     }
-    /// }
+    /// impl Term for MatchTerm {}
     ///
     /// #[derive(Debug, PartialEq)]
     /// enum Refused {
@@ -141,7 +129,7 @@ pub trait Term: Sized + 'static {
     ///     }
     ///     fn term<TERM: Term>(self, term: TERM) -> Result<Self, Refused> {
     ///         // The real type: `positions` is a method of `MatchTerm`.
-    ///         let matching = term.downcast::<MatchTerm>().map_err(|_| Refused::NotAMatchTerm(TERM::KEY))?;
+    ///         let matching = term.downcast::<MatchTerm>().map_err(|_| Refused::NotAMatchTerm(std::any::type_name::<TERM>()))?;
     ///         Ok(Found(matching.positions().to_vec()))
     ///     }
     /// }
@@ -182,13 +170,7 @@ pub trait Term: Sized + 'static {
 ///
 /// struct EqualityTerm(Vec<u8>);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for EqualityTerm {}
 ///
 /// fn has_terms<TERMS: TermList>(_: &TERMS) {}
 ///
@@ -253,13 +235,7 @@ impl<TERM: MaybeTerm> TermList for Vec<TERM> {
 ///
 /// struct OrderTerm(Vec<u8>);
 ///
-/// impl Term for OrderTerm {
-///     const KEY: &'static str = "ore";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for OrderTerm {}
 ///
 /// let birthday: Encrypted<&str, HList![Option<OrderTerm>], HList![]> =
 ///     Encrypted::from_parts("ciphertext", Path::empty(), list![None], list![]);
@@ -278,13 +254,7 @@ impl<TERM: MaybeTerm> TermList for Vec<TERM> {
 ///
 /// struct EqualityTerm(Vec<u8>);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for EqualityTerm {}
 ///
 /// enum DynamicTerm {
 ///     Equality(EqualityTerm),

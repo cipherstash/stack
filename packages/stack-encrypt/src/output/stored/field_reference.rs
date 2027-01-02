@@ -1,34 +1,58 @@
-//! [`FieldReference`], one field of a stored record, and
-//! [`IntoDeclaration`], the first argument of
+//! [`FieldReference`], one field of a stored record, and its query,
+//! [`FieldQueryNew`]. [`IntoDeclaration`], the first argument of
 //! [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
 //! [`decrypt_with`](crate::StackCipher::decrypt_with).
 
-use crate::__private::PrivateTrait;
-use crate::encrypt::{Declaration, DeclaredOutput, Queries};
-use crate::op::Operator;
-use crate::output::HNil;
+use core::marker::PhantomData;
 
-/// A declaration with a typed output, or a field reference that builds
-/// one. [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
-/// [`decrypt_with`](crate::StackCipher::decrypt_with) take one as their
-/// first argument.
+use crate::__private::PrivateTrait;
+use crate::encrypt::{
+    Declaration, DeclaredOutput, EncryptCall, EncryptionDeclaration, Encrypts, Queries,
+};
+use crate::op::Operator;
+use crate::output::stored::{DeclaredQuery, Satisfies};
+use crate::output::{HNil, NoCiphertext};
+use crate::{KeysetCipher, SealedValue};
+
+/// The first argument of [`encrypt_with`](crate::KeysetCipher::encrypt_with)
+/// and [`decrypt_with`](crate::StackCipher::decrypt_with), for the stored
+/// type `STORED`: the declaration that the call folds, and the leaf of its
+/// output.
 ///
-/// Every declaration with a typed output has this trait, and gives
-/// itself. A [`FieldReference`] gives the declaration of its field alone.
+/// A value and a query build their stored type in different ways. So the
+/// declaration can depend on the stored type, and this trait takes it as a
+/// parameter.
+///
+/// | First argument | Declaration | Leaf |
+/// |---|---|---|
+/// | A declaration with a typed output | Itself, for every stored type | [`SealedValue`] |
+/// | A [`FieldReference`] | The declaration of its field alone, for every stored type | [`SealedValue`] |
+/// | The query of a field reference, [`FieldQueryNew`] | The declaration that the query struct `STORED` states ([`DeclaredQuery`]) | [`NoCiphertext`] |
+///
+/// For a query, the stored type of the field names the query struct of
+/// the operator ([`Satisfies`]). So the compiler finds `STORED` from the
+/// one impl of `Satisfies`, with no type on the `let`. `decrypt_with`
+/// takes a first argument with the leaf [`SealedValue`] only.
+///
 /// Only this crate implements the trait.
-pub trait IntoDeclaration: PrivateTrait {
-    /// The declaration that this value gives.
+pub trait IntoDeclaration<STORED>: PrivateTrait {
+    /// The leaf of the typed output: the sealed value, or no ciphertext.
+    type Leaf;
+
+    /// The declaration that the call folds for `STORED`.
     type Declaration: Declaration + DeclaredOutput<HNil, HNil>;
 
-    /// The declaration that this value gives.
+    /// The declaration that the call folds for `STORED`.
     fn into_declaration(self) -> Self::Declaration;
 }
 
-/// A declaration with a typed output gives itself.
-impl<DECLARATION> IntoDeclaration for DECLARATION
+/// A declaration with a typed output gives itself, for any stored type
+/// that its output builds. Its output has a sealed value.
+impl<DECLARATION, STORED> IntoDeclaration<STORED> for DECLARATION
 where
     DECLARATION: Declaration + DeclaredOutput<HNil, HNil>,
 {
+    type Leaf = SealedValue;
     type Declaration = DECLARATION;
 
     fn into_declaration(self) -> DECLARATION {
@@ -49,19 +73,23 @@ where
 /// alone opens as that field of the whole record, and the other way
 /// around.
 ///
+/// `STORED` is the stored type of the field, such as `Email` for the field
+/// `email: Email`. A query of the field finds its query struct from it
+/// ([`Satisfies`]).
+///
 /// A field reference is the first argument of
 /// [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
 /// [`decrypt_with`](crate::StackCipher::decrypt_with).
-/// [`query`](Self::query) gives the declaration of a query of the field.
+/// [`query`](Self::query) gives the query of the field, a
+/// [`FieldQueryNew`]. The query is a first argument of `encrypt_with` too.
+/// The call then encrypts into the query struct that `STORED` satisfies
+/// for the operator ([`Satisfies`]).
 ///
 /// A field reference has these limits:
 ///
 /// - The stored type of a field alone has a typed output. So a field with
 ///   no typed output, such as a JSON tree, has no field reference.
 /// - A field alone has no form for the dynamic interface.
-/// - A query of a field encrypts into a
-///   [`StackCipherText`](crate::StackCipherText), and not into a stored
-///   type.
 /// - A record reads a value from a field, such as the ID in
 ///   `bind(UniqueId<u64> = field(id))`. A field alone takes that value
 ///   from the caller, with `with_bind` or `with_partition`.
@@ -77,7 +105,6 @@ where
 ///
 /// ```
 /// use stack_encrypt::context::{TenantId, UniqueId};
-/// use stack_encrypt::encrypt::EncryptionDeclaration as _;
 /// use stack_encrypt::index::EqualityTerm;
 /// use stack_encrypt::output::stored::TranscodeError;
 /// use stack_encrypt::output::Path;
@@ -138,21 +165,27 @@ where
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
 /// ```
-pub struct FieldReference<DECLARATION> {
+pub struct FieldReference<DECLARATION, STORED> {
     /// The name of the field in the record.
     name: &'static str,
     /// Builds the declaration of the field alone.
     declaration: fn() -> DECLARATION,
+    /// The stored type of the field.
+    stored: PhantomData<fn() -> STORED>,
 }
 
-impl<DECLARATION> FieldReference<DECLARATION> {
+impl<DECLARATION, STORED> FieldReference<DECLARATION, STORED> {
     /// The field `name`, whose declaration alone `declaration` builds.
     ///
     /// The derive calls it. A program names the constant that the derive
     /// writes.
     #[doc(hidden)]
     pub const fn new(name: &'static str, declaration: fn() -> DECLARATION) -> Self {
-        Self { name, declaration }
+        Self {
+            name,
+            declaration,
+            stored: PhantomData,
+        }
     }
 
     /// The name of the field in the record, such as `"email"`.
@@ -160,43 +193,121 @@ impl<DECLARATION> FieldReference<DECLARATION> {
         self.name
     }
 
-    /// The declaration of the term that a query of `Op` sends for this
-    /// field. It is the query of the field. It has the paths of the record
-    /// and the partition of the record. A query has no bind.
+    /// The query of `Op` of this field. It has the paths of the record and
+    /// the partition of the record. A query has no bind.
     ///
-    /// The query encrypts a value into a
-    /// [`StackCipherText`](crate::StackCipherText), with
-    /// [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt). A
-    /// field with no index that answers `Op` does not compile.
-    pub fn query<Op>(self) -> <DECLARATION as Queries<Op>>::Query
+    /// [`encrypt_with`](crate::KeysetCipher::encrypt_with) encrypts a value
+    /// into the query struct that the stored type of the field satisfies
+    /// for `Op` ([`Satisfies`]). [`FieldQueryNew::encrypt`] encrypts it into
+    /// a [`StackCipherText`](crate::StackCipherText). A field with no index
+    /// that answers `Op` does not compile.
+    pub fn query<Op>(self) -> FieldQueryNew<DECLARATION, STORED, Op>
     where
         Op: Operator,
         DECLARATION: Queries<Op>,
     {
-        (self.declaration)().into_query()
+        FieldQueryNew {
+            field: (self.declaration)(),
+            operator: PhantomData,
+        }
     }
 }
 
 /// A field reference is a constant. So it is `Copy`, whatever the type of
-/// its declaration.
-impl<DECLARATION> Clone for FieldReference<DECLARATION> {
+/// its declaration and of its stored type.
+impl<DECLARATION, STORED> Clone for FieldReference<DECLARATION, STORED> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<DECLARATION> Copy for FieldReference<DECLARATION> {}
+impl<DECLARATION, STORED> Copy for FieldReference<DECLARATION, STORED> {}
 
-impl<DECLARATION> PrivateTrait for FieldReference<DECLARATION> {}
+impl<DECLARATION, STORED> PrivateTrait for FieldReference<DECLARATION, STORED> {}
 
-/// A field reference gives the declaration of its field alone.
-impl<DECLARATION> IntoDeclaration for FieldReference<DECLARATION>
+/// A field reference gives the declaration of its field alone, for any
+/// stored type that its output builds. Its output has a sealed value.
+impl<DECLARATION, S, STORED> IntoDeclaration<STORED> for FieldReference<DECLARATION, S>
 where
     DECLARATION: Declaration + DeclaredOutput<HNil, HNil>,
 {
+    type Leaf = SealedValue;
     type Declaration = DECLARATION;
 
     fn into_declaration(self) -> DECLARATION {
         (self.declaration)()
+    }
+}
+
+/// The query of the operator `OP` of one field of a stored record.
+/// [`FieldReference::query`] returns it.
+///
+/// `DECLARATION` is the declaration of the field alone. `STORED` is the
+/// stored type of the field. It is the query of a field, and not the query
+/// of its declaration, so it keeps the stored type of the field.
+///
+/// A query encrypts a value in two ways:
+///
+/// - [`encrypt_with`](crate::KeysetCipher::encrypt_with) encrypts it into
+///   the query struct that `STORED` satisfies for `OP` ([`Satisfies`]).
+///   The query struct states which terms the query derives
+///   ([`DeclaredQuery`]).
+/// - [`encrypt`](Self::encrypt) encrypts it into a
+///   [`StackCipherText`](crate::StackCipherText), with the term of the
+///   index that answers `OP`.
+///
+/// A query is not a declaration. So it goes into no call but these two.
+///
+/// The older field query has the name
+/// [`FieldQuery`](crate::field_reference::FieldQuery).
+pub struct FieldQueryNew<DECLARATION, STORED, OP> {
+    /// The declaration of the field alone.
+    field: DECLARATION,
+    /// The stored type of the field, and the operator.
+    operator: PhantomData<fn() -> (STORED, OP)>,
+}
+
+impl<DECLARATION, STORED, OP> PrivateTrait for FieldQueryNew<DECLARATION, STORED, OP> {}
+
+impl<DECLARATION, STORED, OP> FieldQueryNew<DECLARATION, STORED, OP>
+where
+    OP: Operator,
+    DECLARATION: Queries<OP>,
+{
+    /// Encrypts `value` under the query of the field for `OP`, into a
+    /// [`StackCipherText`](crate::StackCipherText).
+    ///
+    /// It is [`encrypt`](crate::encrypt::EncryptionDeclaration::encrypt) of
+    /// the query of the declaration of the field. So
+    /// [`typed`](EncryptCall::typed) gives the
+    /// [`EncryptedQuery`](crate::output::EncryptedQuery) of the query.
+    pub fn encrypt<'a, V, K>(
+        self,
+        value: V,
+        cipher: &'a KeysetCipher<'_, K>,
+    ) -> EncryptCall<'a, DECLARATION::Query, K, DECLARATION::GivenPartitions, ()>
+    where
+        DECLARATION::Query: EncryptionDeclaration + Encrypts<V>,
+        K: 'static,
+    {
+        self.field.into_query().encrypt(value, cipher)
+    }
+}
+
+/// A query encrypts into the query struct `OUT` that the stored type of
+/// the field satisfies for `OP`. The query struct states the declaration
+/// of its query from the declaration of the field.
+impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQueryNew<DECLARATION, STORED, OP>
+where
+    OP: Operator,
+    DECLARATION: Queries<OP>,
+    STORED: Satisfies<OP, OUT>,
+    OUT: DeclaredQuery<DECLARATION, OP>,
+{
+    type Leaf = NoCiphertext;
+    type Declaration = OUT::Declaration;
+
+    fn into_declaration(self) -> OUT::Declaration {
+        OUT::declaration(self.field)
     }
 }

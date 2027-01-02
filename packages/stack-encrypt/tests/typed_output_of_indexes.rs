@@ -24,7 +24,7 @@ use stack_encrypt::output::{
     list, Ciphertext, Encrypted, HCons, HList, HNil, Label, OutputVisitor, OutputsReader, Path,
     Reader, Term, UnsupportedShape, Visitor,
 };
-use stack_encrypt::{segment, CipherText, SealedValue, StackCipher, StackCipherText};
+use stack_encrypt::{segment, CipherText, Orderable, SealedValue, StackCipher, StackCipherText};
 
 /// A cipher over a key source that records each key request.
 type Cipher = StackCipher<RecordingSource>;
@@ -57,18 +57,44 @@ fn term_in_tree(stored: &StackCipherText, key: &str) -> Vec<u8> {
     }
 }
 
-/// The bytes of the term of the kind `T` in `stored`, found by the key of
-/// `T`. `None` when the tree has no term under that key.
-fn term_of_kind<T: Term>(stored: &StackCipherText) -> Option<Vec<u8>> {
+/// The key that the tree route writes a kind of term under. A term has no
+/// key of its own, so these tests name the key of each kind.
+trait TreeKey {
+    const TREE_KEY: &'static str;
+}
+
+impl TreeKey for EqualityTerm {
+    const TREE_KEY: &'static str = "eq";
+}
+
+impl TreeKey for MatchTerms<MatchIndex> {
+    const TREE_KEY: &'static str = "match";
+}
+
+impl<T: Orderable> TreeKey for OreTerm<T> {
+    const TREE_KEY: &'static str = "ore";
+}
+
+impl<T: Orderable> TreeKey for OpeTerm<T> {
+    const TREE_KEY: &'static str = "ope";
+}
+
+impl<T: Orderable> TreeKey for OreBlockTerm<T> {
+    const TREE_KEY: &'static str = "ore_block";
+}
+
+/// The bytes of the term of the kind `T` in `stored`, found by the tree
+/// key of `T`. `None` when the tree has no term under that key.
+fn term_of_kind<T: TreeKey>(stored: &StackCipherText) -> Option<Vec<u8>> {
     let CipherText::Map(outputs) = stored else {
         panic!("expected a map of outputs, got: {stored:?}");
     };
     outputs
         .iter()
-        .find(|(name, _)| name == T::KEY)
+        .find(|(name, _)| name == T::TREE_KEY)
         .map(|(_, node)| match node {
             CipherText::Term(term) => term.as_bytes().to_vec(),
-            other => panic!("expected a term under `{}`, got: {other:?}", T::KEY),
+            other => panic!("expected a term under `{}`, got: {other:?}", T::TREE_KEY),
         })
 }
 
@@ -204,12 +230,12 @@ mod given_two_indexes {
         let order: &OreTerm<String> = typed.term();
         assert_eq!(
             equality.to_bytes(),
-            term_in_tree(&tree, EqualityTerm::KEY),
+            term_in_tree(&tree, EqualityTerm::TREE_KEY),
             "the equality term should have the bytes of the tree route"
         );
         assert_eq!(
             order.to_bytes(),
-            term_in_tree(&tree, <OreTerm<String> as Term>::KEY),
+            term_in_tree(&tree, OreTerm::<String>::TREE_KEY),
             "the order term should have the bytes of the tree route"
         );
     }
@@ -271,9 +297,9 @@ mod given_each_kind_of_term {
     use super::*;
 
     /// The typed item and the tree of one declaration of the plaintext
-    /// `P`, for `value`. Each test reads the typed term's bytes with
-    /// `Term::into_bytes`, the bytes that a visitor writes. The test finds
-    /// the tree's term by the key of the kind.
+    /// `P`, for `value`. Each test reads the typed term's bytes with its
+    /// conversion into a `Vec<u8>`. The test finds the tree's term by the
+    /// tree key of the kind.
     macro_rules! both_routes {
         ($plaintext:ty, $index:expr, $value:expr, $item:ty) => {{
             let (cipher, _) = recording_cipher().await;
@@ -302,7 +328,7 @@ mod given_each_kind_of_term {
         let (typed, tree) = both_routes!(u64, equality(), 7u64, EqualityTerm);
 
         assert_eq!(
-            Some(Term::into_bytes(typed)),
+            Some(Vec::from(typed)),
             term_of_kind::<EqualityTerm>(&tree),
             "the equality term should be the tree's"
         );
@@ -315,7 +341,7 @@ mod given_each_kind_of_term {
         let (typed, tree) = both_routes!(Option<String>, equality(), None::<String>, EqualityTerm);
 
         assert_eq!(
-            Some(Term::into_bytes(typed)),
+            Some(Vec::from(typed)),
             term_of_kind::<EqualityTerm>(&tree),
             "the equality term of a null should be the tree's"
         );
@@ -327,7 +353,7 @@ mod given_each_kind_of_term {
             both_routes!(String, matching(), "ada lovelace", MatchTerms<MatchIndex>);
 
         assert_eq!(
-            Some(Term::into_bytes(typed)),
+            Some(Vec::from(typed)),
             term_of_kind::<MatchTerms<MatchIndex>>(&tree),
             "the match terms should be the tree's"
         );
@@ -338,7 +364,7 @@ mod given_each_kind_of_term {
         let (typed, tree) = both_routes!(u32, ore::<u32>(), 40u32, OreTerm<u32>);
 
         assert_eq!(
-            Some(Term::into_bytes(typed)),
+            Some(Vec::from(typed)),
             term_of_kind::<OreTerm<u32>>(&tree),
             "the ORE term should be the tree's"
         );
@@ -349,7 +375,7 @@ mod given_each_kind_of_term {
         let (typed, tree) = both_routes!(u32, ope::<u32>(), 40u32, OpeTerm<u32>);
 
         assert_eq!(
-            Some(Term::into_bytes(typed)),
+            Some(Vec::from(typed)),
             term_of_kind::<OpeTerm<u32>>(&tree),
             "the OPE term should be the tree's"
         );
@@ -362,7 +388,7 @@ mod given_each_kind_of_term {
         let (typed, tree) = both_routes!(u32, ore::<u32>(), 40, OreTerm<u32>);
 
         assert_eq!(
-            Some(Term::into_bytes(typed)),
+            Some(Vec::from(typed)),
             term_of_kind::<OreTerm<u32>>(&tree),
             "the ORE term of the literal should be the tree's"
         );
@@ -380,7 +406,7 @@ mod given_each_kind_of_term {
             "a value that is present should have an ORE term"
         );
         assert_eq!(
-            typed.map(Term::into_bytes),
+            typed.map(Vec::from),
             term_of_kind::<OreTerm<u32>>(&tree),
             "the ORE term should be the tree's"
         );
@@ -391,7 +417,7 @@ mod given_each_kind_of_term {
     #[tokio::test]
     async fn a_block_ore_term() {
         let (typed, tree) = both_routes!(u32, ore_block::<u32>(), 40u32, OreBlockTerm<u32>);
-        let typed = OreBlockTerm::<u32>::from_bytes(Term::into_bytes(typed))
+        let typed = OreBlockTerm::<u32>::from_bytes(Vec::from(typed))
             .expect("the typed term should give the bytes of a block ORE term");
         let tree = term_of_kind::<OreBlockTerm<u32>>(&tree)
             .expect("the tree should store a block ORE term");
@@ -573,13 +599,13 @@ enum Stored {
     Match(Vec<u16>),
     /// The bytes of an ORE term of text.
     OreOfText(Vec<u8>),
-    /// The key and the bytes of a term of a kind that the visitor does
-    /// not name.
-    Other(&'static str, Vec<u8>),
+    /// The Rust type of a term of a kind that the visitor does not name.
+    /// The visitor has no bytes of such a term.
+    Other(&'static str),
 }
 
 /// A visitor that stores each term that it names as its real type, and
-/// any other term as its key and its bytes.
+/// the Rust type of any other term.
 struct Terms;
 
 impl Visitor<SealedValue> for Terms {
@@ -620,7 +646,7 @@ impl OutputVisitor<SealedValue> for TermsOfOne {
                 // names the type that it stores.
                 Err(term) => match term.downcast::<OreTerm<String>>() {
                     Ok(order) => Stored::OreOfText(order.to_bytes()),
-                    Err(term) => Stored::Other(TERM::KEY, Term::into_bytes(term)),
+                    Err(term) => Stored::Other(std::any::type_name_of_val(&term)),
                 },
             },
         };
@@ -687,10 +713,6 @@ mod given_a_visitor {
             .typed()
             .await
             .expect("the typed call should seal the value");
-        let tree = declaration()
-            .encrypt(40u32, &keyset)
-            .await
-            .expect("the tree route should seal the value");
 
         let stored = typed
             .read(Terms)
@@ -698,7 +720,7 @@ mod given_a_visitor {
 
         assert_eq!(
             stored,
-            vec![Stored::Other("ore", term_in_tree(&tree, "ore"))],
+            vec![Stored::Other(std::any::type_name::<OreTerm<u32>>())],
             "the visitor should not get an ORE term of a `u32` as an ORE term of text"
         );
     }
@@ -731,7 +753,7 @@ mod given_a_visitor {
     }
 
     #[tokio::test]
-    async fn writes_a_kind_that_it_does_not_name_as_its_key_and_bytes() {
+    async fn writes_only_the_type_of_a_kind_that_it_does_not_name() {
         let (cipher, _) = recording_cipher().await;
         let keyset = cipher.default_keyset();
         let declaration = || {
@@ -745,10 +767,6 @@ mod given_a_visitor {
             .typed()
             .await
             .expect("the typed call should seal the value");
-        let tree = declaration()
-            .encrypt(40u64, &keyset)
-            .await
-            .expect("the tree route should seal the value");
 
         let stored = typed
             .read(Terms)
@@ -756,8 +774,8 @@ mod given_a_visitor {
 
         assert_eq!(
             stored,
-            vec![Stored::Other("ope", term_in_tree(&tree, "ope"))],
-            "the visitor should write the key and the bytes of the tree route"
+            vec![Stored::Other(std::any::type_name::<OpeTerm<u64>>())],
+            "the visitor should write the type of a kind that it does not name, and no bytes"
         );
     }
 }

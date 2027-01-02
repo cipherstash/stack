@@ -1138,7 +1138,8 @@ impl StoredRecord {
     /// has none.
     ///
     /// Each is a constant of the struct, with the visibility of the field.
-    /// Its name is the name of the field in capitals.
+    /// Its name is the name of the field in capitals. Its type names the
+    /// declaration of the field alone, then the stored type of the field.
     ///
     /// The record part of each field reference states a `given` value in
     /// place of each value that the record reads from a field. A field
@@ -1170,6 +1171,7 @@ impl StoredRecord {
                 #[doc = #doc]
                 #vis const #constant: #items::FieldReference<
                     #items::OnlyField<#record_type, #field_type>,
+                    #ty,
                 > = #items::FieldReference::new(#entry, || {
                     #items::only_field(#record_value, #field_value)
                 });
@@ -1560,6 +1562,18 @@ mod tests {
             assert!(
                 !has(&text, "const ID"),
                 "the passthrough field `id` should have no field reference: {text}"
+            );
+        }
+
+        #[test]
+        fn names_the_stored_type_of_the_field() {
+            let text = squeezed(&expand(users()));
+
+            assert!(
+                text.contains(
+                    ",Email,>=::stack_encrypt::__private::record::FieldReference::new(\"email\""
+                ),
+                "the type of the field reference should end with the stored type of the field: {text}"
             );
         }
 

@@ -178,7 +178,7 @@ pub mod record;
 use core::convert::Infallible;
 
 pub use error::TranscodeError;
-pub use field_reference::{FieldReference, IntoDeclaration};
+pub use field_reference::{FieldQueryNew, FieldReference, IntoDeclaration};
 
 #[doc(hidden)]
 pub use components::{
@@ -197,7 +197,9 @@ use crate::output::Path;
 use crate::output::{
     DeserializeLabel, HNil, IntoOutput, Label, Transcode, UnsupportedShape, Visitor,
 };
-use crate::{SealedValue, SealedValueError};
+#[cfg(doc)]
+use crate::SealedValue;
+use crate::SealedValueError;
 
 /// A field type of a stored struct that is encrypted from a plaintext of
 /// the type `PLAINTEXT`, as one encrypted component of its output.
@@ -401,6 +403,41 @@ pub trait Declared<PLAINTEXT>: Sized {
     fn declaration() -> Self::Declaration;
 }
 
+/// A stored type with `OPERAND` as the query struct of the operator `OP`.
+///
+/// The impl states a pair and nothing else, as `PartialEq<str> for String`
+/// does. A column of EQL's `TextEq` is compared with `=` through a
+/// `TextEqQuery`. So `TextEq` has `Satisfies<op::Eq, TextEqQuery>`. How the
+/// query struct is built is its own [`DeclaredQuery`] impl.
+///
+/// A call of [`encrypt_with`](crate::KeysetCipher::encrypt_with) with the
+/// query of a field reads the stored type of the field. The compiler then
+/// finds the query struct from the one impl of this trait for that type
+/// and operator. So the call needs no type on the `let`. A stored type
+/// with two query structs for one operator needs the type on each `let`.
+pub trait Satisfies<OP, OPERAND> {}
+
+/// The declaration of the query that builds this query struct, from the
+/// declaration `FIELD` of a field, for the operator `OP`.
+///
+/// A stored struct states its declaration with [`Declared`]. A query struct
+/// has no path of its own, so it takes the declaration of the field that
+/// it queries. The query has the path and the partition of the field.
+///
+/// The declaration chooses the terms that the query derives. A query
+/// struct with one term field takes the query of the field for `OP`:
+/// `field.query::<OP>()`. The output of the declaration is an
+/// [`EncryptedQuery`](crate::output::EncryptedQuery). The struct is built
+/// from that output with its [`Transcode`] impl, with the leaf
+/// [`NoCiphertext`](crate::output::NoCiphertext).
+pub trait DeclaredQuery<FIELD, OP>: Sized {
+    /// The declaration of the query that builds this struct.
+    type Declaration: Declaration + DeclaredOutput<HNil, HNil>;
+
+    /// The declaration of the query of `field` that builds this struct.
+    fn declaration(field: FIELD) -> Self::Declaration;
+}
+
 // The type aliases of the stored calls. Each name has one meaning.
 
 /// The typed output of `DECLARATION`.
@@ -433,9 +470,10 @@ pub(crate) type DecryptPartitionsOf<DECLARATION> = <DECLARATION as DecryptFold>:
 /// ones that are not labels.
 pub(crate) type DecryptBindsOf<DECLARATION> = <DECLARATION as DecryptFold>::DecryptBinds;
 
-/// The error of the visitor that builds `STORED` from `OUTPUT`.
-pub(crate) type VisitorErrorOf<STORED, OUTPUT> =
-    <<STORED as Transcode<SealedValue, OUTPUT>>::Visitor as Visitor<SealedValue>>::Error;
+/// The error of the visitor that builds `STORED` from `OUTPUT`, with the
+/// leaf `LEAF`.
+pub(crate) type VisitorErrorOf<STORED, LEAF, OUTPUT> =
+    <<STORED as Transcode<LEAF, OUTPUT>>::Visitor as Visitor<LEAF>>::Error;
 
 /// The error of `STORED` when it does not give back `OUTPUT`.
 pub(crate) type IntoOutputErrorOf<STORED, OUTPUT> = <STORED as IntoOutput<OUTPUT>>::Error;
@@ -683,7 +721,7 @@ impl LabelValueError {
 ///     fn path_not_stored() -> Self { Self::NotStored("path") }
 ///     fn ciphertext_missing() -> Self { Self::Missing("ciphertext") }
 ///     fn term_missing(field: &'static str) -> Self { Self::Missing(field) }
-///     fn term_not_stored(key: &'static str) -> Self { Self::NotStored(key) }
+///     fn term_not_stored(term: &'static str) -> Self { Self::NotStored(term) }
 ///     fn label_missing(key: &'static str) -> Self { Self::Missing(key) }
 ///     fn label_not_stored(key: &'static str) -> Self { Self::NotStored(key) }
 /// }
@@ -718,9 +756,10 @@ pub trait VisitorError:
     /// The output has no term for the field named `field`.
     fn term_missing(field: &'static str) -> Self;
 
-    /// No field takes the term of the output whose key is `key`. Either no
-    /// field stores its kind, or each field of its kind already has a term.
-    fn term_not_stored(key: &'static str) -> Self;
+    /// No field takes a term of the output. `term` is the Rust type of the
+    /// term, from [`std::any::type_name`]. Either no field stores its kind,
+    /// or each field of its kind already has a term.
+    fn term_not_stored(term: &'static str) -> Self;
 
     /// The output has no label whose key is `key` for a field of the
     /// struct.

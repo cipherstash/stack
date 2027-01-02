@@ -330,7 +330,8 @@
 //! `MatchTerms<MatchIndex>`, the type of the terms of `matching()`. The
 //! options of EQL do not change that type. These visitors take only
 //! `MatchTerms<EqlMatch>`. So they refuse the match terms of a dynamic
-//! output with [`OutputError::TermNotStored`] of the kind `match`.
+//! output with [`OutputError::TermNotStored`]. The error names the type
+//! `MatchTerms<MatchIndex>`.
 //!
 //! ## The way back
 //!

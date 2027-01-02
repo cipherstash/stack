@@ -339,10 +339,9 @@ pub trait OutputVisitor<LEAF>: Sized {
     /// in the order of its list.
     ///
     /// Inside this method the only fact about `TERM` is that it is a
-    /// [`Term`]. A visitor that stores a kind it names gets the real type
-    /// with [`Term::downcast`], and refuses or tries another kind when that
-    /// fails. A visitor that names no kind writes the term as `TERM::KEY`
-    /// and [`Term::into_bytes`].
+    /// [`Term`]. The visitor gets the real type with [`Term::downcast`], to
+    /// the kind that it stores. When that fails, the visitor refuses the
+    /// term or tries another kind.
     ///
     /// # Errors
     ///
@@ -479,13 +478,7 @@ pub trait EntryVisitor<LEAF>: Sized {
 ///
 /// struct EqualityTerm(Vec<u8>);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for EqualityTerm {}
 ///
 /// /// The leaf: the sealed bytes of one value.
 /// struct Sealed(&'static str);
@@ -547,7 +540,7 @@ pub trait EntryVisitor<LEAF>: Sized {
 ///     }
 ///     fn term<TERM: Term>(self, term: TERM) -> Result<Self, UnsupportedShape> {
 ///         let term = term.downcast::<EqualityTerm>().map_err(|_| UnsupportedShape)?;
-///         Ok(Parts(self.0, term.into_bytes()))
+///         Ok(Parts(self.0, term.0))
 ///     }
 /// }
 ///
@@ -637,13 +630,7 @@ pub trait Transcode<LEAF, OUTPUT>: Sized {
 /// #[derive(Debug, PartialEq)]
 /// struct EqualityTerm(Vec<u8>);
 ///
-/// impl Term for EqualityTerm {
-///     const KEY: &'static str = "eq";
-///
-///     fn into_bytes(self) -> Vec<u8> {
-///         self.0
-///     }
-/// }
+/// impl Term for EqualityTerm {}
 ///
 /// /// The ciphertext of an email: the sealed bytes of text.
 /// #[derive(Debug, PartialEq)]

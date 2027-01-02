@@ -113,14 +113,20 @@ where
     }
 
     /// This call as a [`TypedEncryptCall`]: a call that returns the typed
-    /// output of the declaration, an [`Encrypted`](crate::output::Encrypted)
-    /// whose type lists its terms and its labels.
+    /// output of the declaration. For a declaration that seals a value, the
+    /// output is an [`Encrypted`](crate::output::Encrypted) whose type lists
+    /// its terms and its labels.
     ///
     /// The caller gives the values of the `given` components to the typed
     /// call, after this method. The output has each label in the order of
     /// the declaration, and each labelled path segment. A partition, a bind,
     /// or a path segment that is not a label is in the context only. The
     /// key descriptor and the AAD are the ones of this call.
+    ///
+    /// For a query, the output is an
+    /// [`EncryptedQuery`](crate::output::EncryptedQuery): the labelled path,
+    /// and each term of the query as its own type. The output has no sealed
+    /// value and no label. See [`IndexQuery`](crate::encrypt::IndexQuery).
     ///
     /// Each index adds its term, as its own type, in the order of the
     /// declaration. The module [`output`](crate::output) has an example
