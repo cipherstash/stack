@@ -1111,6 +1111,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
 
+- **A sequence, and the kind of a passthrough, as data (#2264).** These
+  items are in the `dynamic` feature.
+  - `dynamic::DynamicDeclaration` reads a sequence:
+    `{ "sequence": { "each": { "ciphertext": { "path": ["tags"] } } } }`.
+    It is the data of `sequence().each(..)`, and runs the code of it. The
+    declaration of an element can be a sequence too.
+  - A refused element has the reason, the row, and the location that the
+    static sequence gives.
+  - `with_given` on the call gives the partition and the bind once, for
+    every element. An empty sequence is refused when a value is missing or
+    extra. A typed call of an empty sequence is refused when its ciphertext
+    states no plaintext.
+  - The typed output of a sequence is an `output::Tree::Sequence`.
+  - A passthrough can state its plaintext:
+    `{ "passthrough": { "plaintext": { "kind": "uint64" } } }` is
+    `passthrough().of::<u64>()`. Encryption refuses a value of another
+    kind, and a null for a plaintext that is never null. Decryption refuses
+    a value of another kind with `Error::OpenedType`. The value is not
+    authenticated, with a plaintext or without one.
+  - `DynamicDeclaration::from_declaration` and serde write a static
+    `sequence().each(..)`, and the plaintext of a static `passthrough()`.
+  - **Breaking:** the variant `DynamicDeclaration::Passthrough` has a
+    `dynamic::DynamicPassthrough` in it. Match `Passthrough(_)`. To make
+    one, call `DynamicDeclaration::from_declaration(passthrough())`.
+  - **Breaking:** `DynamicDeclaration` has a new variant, `Sequence`, with
+    a `dynamic::DynamicSequence` in it. A `match` with an arm for each
+    variant needs an arm for it.
+  - **Breaking:** the data of `passthrough().of::<T>()` has the plaintext.
+    Before, it was the text `"passthrough"`. An older reader refuses the
+    new data.
+  - **Breaking:** the message of `Error::OpenedType` is "the value is not of
+    the type {expected}". The old message said that the ciphertext opened.
+    That is not true for a passthrough.
+
 - **A dynamic declaration takes its partition and its bind from the caller
   (#2246).** With the `dynamic` feature, the partition and the bind of a
   `dynamic::DynamicDeclaration` can each be `given`:

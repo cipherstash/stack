@@ -32,7 +32,10 @@ use crate::{Error, KeysetCipher, PassthroughFrame, Pending, StackCipherText, Uns
 /// `T` is the plaintext that the passthrough states. `passthrough()`
 /// states none, so its `T` is [`Unstated`]. `passthrough().of::<u64>()`
 /// states a `u64`.
-pub struct Passthrough<T = Unstated>(PhantomData<fn() -> T>);
+///
+/// The plaintext is a value in it too, so the sink and the data form read it
+/// with no bound on `T`.
+pub struct Passthrough<T = Unstated>(StatedPlaintext, PhantomData<fn() -> T>);
 
 impl<T> Clone for Passthrough<T> {
     fn clone(&self) -> Self {
@@ -63,11 +66,9 @@ impl Passthrough {
     ///   itself. A passthrough that states no plaintext has no typed
     ///   output.
     ///
-    /// The data form of a passthrough states no plaintext. So
-    /// `passthrough().of::<u64>()` is written as the same data as
-    /// `passthrough()`. A declaration read back from that data takes a
-    /// value of any kind. On that route the value travels in a frame, with
-    /// the type of the value.
+    /// The data form of a passthrough has the stated plaintext:
+    /// `{ "passthrough": { "plaintext": { "kind": "uint64" } } }`. A
+    /// declaration read back from that data takes the same values.
     ///
     /// The value is not encrypted and not authenticated, as with
     /// [`passthrough()`].
@@ -75,7 +76,7 @@ impl Passthrough {
     where
         T: AsValueKind,
     {
-        Passthrough(PhantomData)
+        Passthrough(StatedPlaintext::of::<T>(), PhantomData)
     }
 }
 
@@ -98,7 +99,7 @@ impl Passthrough {
 /// A passthrough that states its plaintext with
 /// [`of`](Passthrough::of) has a typed output.
 pub fn passthrough() -> Passthrough {
-    Passthrough(PhantomData)
+    Passthrough(StatedPlaintext::of::<Unstated>(), PhantomData)
 }
 
 impl<T> PrivateTrait for Passthrough<T> {}
@@ -107,14 +108,16 @@ impl<T> Declaration for Passthrough<T> {
     type GivenPartitions = ();
     type GivenBinds = ();
 
-    /// The data form of every passthrough, with a stated plaintext or not.
-    /// The data states no plaintext.
+    /// The data form of a passthrough, with its stated plaintext if it has
+    /// one.
     #[cfg(feature = "dynamic")]
     fn to_dynamic(
         self,
         _: crate::context::OuterContext,
     ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
-        Ok(crate::dynamic::DynamicDeclaration::Passthrough)
+        Ok(crate::dynamic::DynamicDeclaration::Passthrough(
+            crate::dynamic::DynamicPassthrough::of(self.0),
+        ))
     }
 }
 
@@ -151,7 +154,7 @@ where
     type Sink<'s> = PassthroughSink<T>;
 
     fn sink(&self) -> PassthroughSink<T> {
-        PassthroughSink(StatedPlaintext::of::<T>(), PhantomData)
+        PassthroughSink::new(self.0)
     }
 
     /// The tree route stores a frame. So it writes the frame of the value,
@@ -182,6 +185,13 @@ where
 /// with the reason `field_type`. The sink takes a scalar or a null, and no
 /// sequence or map.
 pub struct PassthroughSink<T>(StatedPlaintext, PhantomData<fn() -> T>);
+
+impl<T> PassthroughSink<T> {
+    /// The sink of a passthrough of `plaintext`, which builds a `T`.
+    pub(crate) fn new(plaintext: StatedPlaintext) -> Self {
+        Self(plaintext, PhantomData)
+    }
+}
 
 /// A passthrough of a stated plaintext takes a scalar or a null. `checked()`
 /// returns a sink that refuses every other shape as not a scalar.
@@ -408,6 +418,28 @@ where
 fn plaintext_of(frame: &PassthroughFrame) -> Result<Node<Plaintext>, Error> {
     let value = frame.parse().map_err(|_| not_a_value())?;
     plaintext_of_value(value)
+}
+
+/// Read the value in `frame`, as [`plaintext_of`] does, when a passthrough
+/// of `plaintext` takes it. The sink that checks a value at encryption
+/// checks it here.
+///
+/// # Errors
+///
+/// - `not_passthrough` when the bytes are not the frame of one value;
+/// - [`Error::OpenedType`] when the sink refuses the value.
+#[cfg(feature = "dynamic")]
+pub(crate) fn stated_plaintext_of(
+    frame: &PassthroughFrame,
+    plaintext: StatedPlaintext,
+) -> Result<Node<Plaintext>, Error> {
+    let value = frame.parse().map_err(|_| not_a_value())?;
+    let taken = value
+        .visit(PassthroughSink::<OwnedFrame>::new(plaintext).checked())
+        .map_err(|_| Error::OpenedType {
+            expected: plaintext.name(),
+        })?;
+    plaintext_of_value(taken)
 }
 
 /// Walk `value` into a tree of plaintext. A decrypted value has that form.
@@ -698,20 +730,21 @@ mod tests {
 
         #[cfg(feature = "dynamic")]
         #[test]
-        fn is_written_as_the_data_of_a_passthrough_with_no_plaintext() {
+        fn is_written_as_data_that_states_the_plaintext() {
             use crate::dynamic::DynamicDeclaration;
 
-            let stated = DynamicDeclaration::from_declaration(passthrough().of::<u64>()).ok();
+            let of_a_u64 = DynamicDeclaration::from_declaration(passthrough().of::<u64>()).ok();
+            let of_a_u32 = DynamicDeclaration::from_declaration(passthrough().of::<u32>()).ok();
             let unstated = DynamicDeclaration::from_declaration(passthrough()).ok();
 
-            assert_eq!(
-                stated, unstated,
-                "a stated passthrough should be the same data as one with no plaintext"
+            assert!(
+                matches!(of_a_u64, Some(DynamicDeclaration::Passthrough(_))),
+                "the data should be a passthrough, got: {of_a_u64:?}"
             );
-            assert_eq!(
-                stated,
-                Some(DynamicDeclaration::Passthrough),
-                "the data should be a passthrough"
+            assert_ne!(of_a_u64, of_a_u32, "the data should state the plaintext");
+            assert_ne!(
+                of_a_u64, unstated,
+                "a passthrough with no plaintext should be other data"
             );
         }
 

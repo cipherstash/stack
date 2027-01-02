@@ -13,18 +13,16 @@ use recipher_aead::decrypt::Either;
 use recipher_aead::output::{Encrypted, HNil, IntoLeaf as _, Tree};
 use recipher_aead::{Node, Plaintext};
 
-use super::given::with_no_component;
 use super::index::StagedIndexes;
 use super::plaintext::DynamicPlaintext;
 use super::{DynamicCiphertext, DynamicDeclaration};
 use crate::cipher::CipherRef;
 use crate::context::{OuterContext, PATH};
-use crate::decrypt::DecryptFold;
 use crate::dynamic::{DynamicEncrypted, DynamicLabel, DynamicOutput};
 use crate::encrypt::operations::CiphertextStaged;
 use crate::encrypt::{
-    outputs, passthrough, Ciphertext, DeclaredOutput, DecryptOutputFold, EnclosingContext,
-    EncryptFold, EncryptOutputFold, LabelContexts as _,
+    outputs, Ciphertext, DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold,
+    LabelContexts as _,
 };
 use crate::error::refusal::{self, Reason};
 use crate::kms::MaybeSend;
@@ -43,7 +41,11 @@ impl DeclaredOutput<HNil, HNil> for DynamicDeclaration {
 /// order of the data.
 ///
 /// A passthrough is the frame of the tree route, as a
-/// [`Tree::Passthrough`].
+/// [`Tree::Passthrough`]. A passthrough with a stated plaintext is that
+/// frame too.
+///
+/// A sequence is a [`Tree::Sequence`] of the output of each element, in the
+/// order of the elements.
 ///
 /// # Errors
 ///
@@ -52,6 +54,8 @@ impl DeclaredOutput<HNil, HNil> for DynamicDeclaration {
 /// - `no_plaintext` when the ciphertext states no plaintext;
 /// - a [`GivenError`](super::GivenError) when the values of the call do not
 ///   fit the data.
+///
+/// A sequence with no element is refused for the same reasons.
 impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
     fn fold_encrypt_output<'a, K>(
         self,
@@ -67,14 +71,12 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
             (Self::Ciphertext(data), Either::Left(staged)) => data
                 .encrypt_output(staged, cipher, enclosing.context)
                 .map(Tree::Value),
-            (Self::Passthrough, Either::Right(staged)) => {
-                match with_no_component(enclosing.context) {
-                    Ok(outer) => passthrough()
-                        .fold_encrypt(staged, cipher, outer)
-                        .try_map(|stored| outputs::into_passthrough(stored).map(Tree::Passthrough)),
-                    Err(refused) => Pending::failed(cipher, refused.into()),
-                }
-            }
+            (Self::Passthrough(data), Either::Right(Either::Left(staged))) => data
+                .fold_encrypt(staged, cipher, enclosing.context)
+                .try_map(|stored| outputs::into_passthrough(stored).map(Tree::Passthrough)),
+            (Self::Sequence(data), Either::Right(Either::Right(staged))) => data
+                .fold_encrypt_output(staged, cipher, enclosing)
+                .map(Tree::Sequence),
             // The sink of the same data stages the value. A staged value of
             // the other operation is a bug of this crate.
             _ => Pending::failed(cipher, refusal::Error::Internal.into()),
@@ -91,7 +93,10 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
 /// [`UnderContext`](crate::output::UnderContext) of a static record does.
 /// They are read before the labels of the value, with the same checks. A
 /// passthrough has no context, so a `Tree::UnderContext` over a passthrough
-/// is refused.
+/// is refused. A sequence states no context of its own, so one over a
+/// sequence is refused too.
+///
+/// A sequence opens the output of each element, as a static sequence does.
 ///
 /// # Errors
 ///
@@ -102,16 +107,18 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
 ///   fit the data, or when the call does not expect a `given` label;
 /// - `field_type` when the value is of another kind than the stated
 ///   plaintext, or is null or not as the plaintext is not;
-/// - `no_ciphertext_node` or `not_passthrough` when the tree has another
-///   shape than the data, a `Tree::UnderContext` over a passthrough
-///   included;
+/// - `no_ciphertext_node`, `not_passthrough`, or `not_an_array` when the
+///   tree has another shape than the data, a `Tree::UnderContext` over a
+///   passthrough or a sequence included;
 /// - [`Error::ContextMismatch`] when a label
 ///   or the labelled path differs from the data.
 ///
 /// After the leaf is authenticated, the opened value is refused with
 /// [`Error::OpenedType`] when it is not of the
 /// stated plaintext. A [`CiphertextOfKind`](crate::output::CiphertextOfKind)
-/// built by hand can state a kind that its leaf does not have.
+/// built by hand can state a kind that its leaf does not have. A value in
+/// the clear is refused so too, when the data states its plaintext and the
+/// value is of another kind.
 impl DecryptOutputFold<HNil, HNil> for DynamicDeclaration {
     /// The type of the data does not say which labels are `given`. So this
     /// list is empty, and the fold checks that the call expects each `given`
@@ -136,19 +143,25 @@ impl DecryptOutputFold<HNil, HNil> for DynamicDeclaration {
             (Self::Ciphertext(data), Tree::Value(value)) => {
                 data.decrypt_output(value, cipher, outer)
             }
-            (Self::Passthrough, Tree::Passthrough(frame)) => match with_no_component(outer) {
-                Ok(outer) => passthrough().fold_decrypt(outputs::passthrough(frame), cipher, outer),
-                Err(refused) => Pending::failed(cipher, refused.into()),
-            },
+            (Self::Passthrough(data), Tree::Passthrough(frame)) => {
+                data.fold_decrypt(outputs::passthrough(frame), cipher, outer)
+            }
+            (Self::Sequence(data), Tree::Sequence(elements)) => {
+                data.fold_decrypt_output(elements, cipher, outer)
+            }
             // A tree of another shape is refused as the tree route refuses
             // a stored value of another shape. Nothing is opened.
             (Self::Ciphertext(_), _) => Pending::failed(
                 cipher,
                 refusal::Error::bad_record(Reason::NoCiphertextNode).into(),
             ),
-            (Self::Passthrough, _) => Pending::failed(
+            (Self::Passthrough(_), _) => Pending::failed(
                 cipher,
                 refusal::Error::bad_record(Reason::NotPassthrough).into(),
+            ),
+            (Self::Sequence(_), _) => Pending::failed(
+                cipher,
+                refusal::Error::bad_record(Reason::NotAnArray).into(),
             ),
         }
     }
@@ -204,6 +217,43 @@ impl DynamicCiphertext {
         })
     }
 
+    /// Checks that this data has a typed output, and that the values of the
+    /// call fit it, with no value to encrypt.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`output_parts`](Self::output_parts).
+    pub(super) fn check_typed_encryption(&self, outer: &OuterContext) -> Result<(), Error> {
+        self.clone().output_parts(outer.clone()).map(drop)
+    }
+
+    /// The plaintext of a typed output of this data, when the call expects
+    /// each `given` label.
+    ///
+    /// # Errors
+    ///
+    /// - `no_plaintext` when this data states no plaintext;
+    /// - a [`GivenError`](super::GivenError) for a `given` label with no
+    ///   `expect`.
+    fn typed_plaintext_to_open(&self, outer: &OuterContext) -> Result<DynamicPlaintext, Error> {
+        let plaintext = self.typed_plaintext()?;
+        self.expects_each_given_label(outer)?;
+        Ok(plaintext)
+    }
+
+    /// Checks that this data has a typed output, and that the values of the
+    /// call fit it, with no value to decrypt.
+    ///
+    /// # Errors
+    ///
+    /// - `no_plaintext` when this data states no plaintext;
+    /// - a [`GivenError`](super::GivenError) when the values of the call do
+    ///   not fit this data.
+    pub(super) fn check_typed_decryption(&self, outer: &OuterContext) -> Result<(), Error> {
+        self.typed_plaintext_to_open(outer)
+            .and_then(|_| self.check_values(outer))
+    }
+
     /// The typed output of `staged`, sealed under the context of this data
     /// inside `outer`, with the term of each index.
     fn encrypt_output<'a, K>(
@@ -254,13 +304,10 @@ impl DynamicCiphertext {
     where
         K: 'a,
     {
-        let plaintext = match self.typed_plaintext() {
+        let plaintext = match self.typed_plaintext_to_open(&outer) {
             Ok(plaintext) => plaintext,
             Err(refused) => return Pending::failed(cipher, refused),
         };
-        if let Err(refused) = self.expects_each_given_label(&outer) {
-            return Pending::failed(cipher, refused.into());
-        }
         let (sealed, path, _terms, labels) = stored.into_parts();
         if !plaintext.states(&sealed) {
             return Pending::failed(cipher, refusal::Error::bad_record(Reason::FieldType).into());

@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::context::{label, TenantId, UniqueId};
-use crate::encrypt::ciphertext;
+use crate::encrypt::{ciphertext, passthrough};
 use crate::error::refusal::Reason;
 use crate::tests::cipher;
 use crate::{nonempty, segment, CipherText, Error};
@@ -19,6 +19,11 @@ fn keys(encrypted: StackCipherText) -> Vec<String> {
 /// it.
 fn read(data: serde_json::Value) -> Result<DynamicDeclaration, String> {
     serde_json::from_value(data).map_err(|refused| refused.to_string())
+}
+
+/// The data of a passthrough that states no plaintext.
+fn in_the_clear() -> DynamicDeclaration {
+    DynamicDeclaration::from_declaration(passthrough()).expect("a passthrough has data")
 }
 
 /// Checks that `in_rust` and `data` give one context: each one decrypts
@@ -177,7 +182,7 @@ mod given_data_for_a_passthrough {
     fn reads_it() {
         assert_eq!(
             read(json!("passthrough")).ok(),
-            Some(DynamicDeclaration::Passthrough),
+            Some(in_the_clear()),
             "the text `passthrough` should be a passthrough"
         );
     }
@@ -185,8 +190,8 @@ mod given_data_for_a_passthrough {
     #[test]
     fn is_its_own_data() {
         assert_eq!(
-            DynamicDeclaration::from_declaration(DynamicDeclaration::Passthrough).ok(),
-            Some(DynamicDeclaration::Passthrough),
+            DynamicDeclaration::from_declaration(in_the_clear()).ok(),
+            Some(in_the_clear()),
             "the data of a passthrough that was read should be a passthrough"
         );
     }
@@ -195,7 +200,7 @@ mod given_data_for_a_passthrough {
     async fn gives_the_output_of_a_passthrough() {
         let cipher = cipher().await;
 
-        let encrypted = DynamicDeclaration::Passthrough
+        let encrypted = in_the_clear()
             .encrypt(7u64, &cipher.default_keyset())
             .await
             .expect("a passthrough should encrypt");
@@ -220,14 +225,12 @@ mod given_data_for_a_passthrough {
     #[tokio::test]
     async fn reads_the_value_back() {
         let cipher = cipher().await;
-        let encrypted = DynamicDeclaration::Passthrough
+        let encrypted = in_the_clear()
             .encrypt(7u64, &cipher.default_keyset())
             .await
             .expect("a passthrough should encrypt");
 
-        let read: Result<u64, _> = DynamicDeclaration::Passthrough
-            .decrypt(encrypted, &cipher)
-            .await;
+        let read: Result<u64, _> = in_the_clear().decrypt(encrypted, &cipher).await;
 
         assert_eq!(
             read.ok(),
@@ -238,8 +241,7 @@ mod given_data_for_a_passthrough {
 
     #[tokio::test]
     async fn reads_what_a_passthrough_in_rust_kept_and_the_reverse() {
-        each_decrypts_what_the_other_encrypted(passthrough(), DynamicDeclaration::Passthrough)
-            .await;
+        each_decrypts_what_the_other_encrypted(passthrough(), in_the_clear()).await;
     }
 }
 
@@ -253,7 +255,7 @@ mod given_a_staged_value_of_the_other_operation {
     async fn refuses_it_as_an_internal_error() {
         let cipher = cipher().await;
         let data = read(json!({ "ciphertext": { "path": ["users"] } })).expect("the data is read");
-        let staged = DynamicDeclaration::Passthrough
+        let staged = in_the_clear()
             .stage(7u64)
             .expect("a passthrough takes every value");
 
@@ -1176,9 +1178,7 @@ mod given_a_call_that_both_sides_refuse {
                 .expect("a ciphertext should encrypt")
         };
 
-        let by_the_data: Result<u64, _> = DynamicDeclaration::Passthrough
-            .decrypt(sealed().await, &cipher)
-            .await;
+        let by_the_data: Result<u64, _> = in_the_clear().decrypt(sealed().await, &cipher).await;
         let by_rust: Result<u64, _> = passthrough().decrypt(sealed().await, &cipher).await;
 
         let by_the_data =
@@ -1309,9 +1309,21 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
 
     /// Each documented form: every key, alone and as a label, and the least
     /// data that is a declaration.
-    fn documented() -> [Json; 11] {
+    fn documented() -> [Json; 16] {
         [
             json!("passthrough"),
+            json!({ "passthrough": { "plaintext": { "kind": "uint64" } } }),
+            json!({ "passthrough": { "plaintext": { "kind": "string", "nullable": true } } }),
+            json!({ "sequence": { "each": "passthrough" } }),
+            json!({ "sequence": { "each": { "ciphertext": {
+                "path": ["users", "tags"],
+                "partition": { "given": "tenant_id" },
+                "plaintext": { "kind": "string" },
+                "index": ["equality"],
+            } } } }),
+            json!({ "sequence": { "each": { "sequence": { "each": {
+                "passthrough": { "plaintext": { "kind": "uint64" } },
+            } } } } }),
             json!({ "ciphertext": { "path": ["users"] } }),
             json!({ "ciphertext": {
                 "path": ["users", "email"],
@@ -1544,7 +1556,37 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
             ),
             (
                 json!({ "passthrough": null }),
-                "invalid type: map, expected the text `\"passthrough\"` alone",
+                "invalid type: null, expected the text `\"passthrough\"` alone",
+            ),
+            (
+                json!({ "passthrough": [{ "kind": "uint64" }] }),
+                "invalid type: sequence, expected the text `\"passthrough\"` alone",
+            ),
+            (json!({ "passthrough": {} }), "missing field `plaintext`"),
+            (
+                json!({ "passthrough": { "plaintext": null } }),
+                "invalid type: null, expected a map with the key `kind`",
+            ),
+            (
+                json!({ "passthrough": { "path": ["users"] } }),
+                "unknown field `path`, expected `plaintext`",
+            ),
+            (
+                json!({ "sequence": null }),
+                "invalid type: null, expected a map with the key `each`",
+            ),
+            (
+                json!({ "sequence": ["passthrough"] }),
+                "invalid type: sequence, expected a map with the key `each`",
+            ),
+            (json!({ "sequence": {} }), "missing field `each`"),
+            (
+                json!({ "sequence": { "each": null } }),
+                "invalid type: null, expected `\"passthrough\"`, or a map with the one key",
+            ),
+            (
+                json!({ "sequence": { "each": "passthrough", "path": ["users"] } }),
+                "unknown field `path`, expected `each`",
             ),
             (
                 json!(null),
@@ -1565,14 +1607,19 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
     #[test]
     fn refuses_a_map_with_two_operations() {
         assert_refused(&json!({
+            "sequence": { "each": "passthrough" },
+            "ciphertext": { "path": ["users"] },
+        }));
+        assert_refused(&json!({
             "ciphertext": { "path": ["users"] },
             "passthrough": null,
         }));
     }
 
     #[test]
-    fn refuses_a_ciphertext_with_no_data() {
+    fn refuses_a_ciphertext_or_a_sequence_with_no_data() {
         assert_refused(&json!("ciphertext"));
+        assert_refused(&json!("sequence"));
     }
 
     /// The cases of `says_which_form_it_expected`. A frame starts the message
@@ -1625,11 +1672,19 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
             ),
             (
                 json!({ "passthrough": null }),
-                "expected the text `\"passthrough\"` alone",
+                "{0}: expected the text `\"passthrough\"` alone",
             ),
             (
                 json!(null),
                 "expected `\"passthrough\"`, or a map with the one key",
+            ),
+            (
+                json!({ "sequence": ["passthrough"] }),
+                "{0}: expected a map with the key `each`",
+            ),
+            (
+                json!({ "sequence": { "each": { "ciphertext": null } } }),
+                "{0}.each{0}: expected a map with the key `path`",
             ),
         ] {
             let refused = read_frame(&data).err();
@@ -1641,5 +1696,71 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
                 "{data} should be refused with `{expected}`, got: {refused:?}"
             );
         }
+    }
+}
+
+mod given_a_sequence_inside_many_sequences {
+    //! The type of the data has no last level, so a caller can nest it. The
+    //! readers of JSON and of a frame each have a limit.
+    use vitaminc_protected::Controlled as _;
+
+    use super::*;
+
+    /// The JSON of a passthrough inside `depth` sequences.
+    fn nested(depth: usize) -> String {
+        let (open, close) = (r#"{"sequence":{"each":"#, "}}");
+        format!(
+            "{}\"passthrough\"{}",
+            open.repeat(depth),
+            close.repeat(depth)
+        )
+    }
+
+    #[tokio::test]
+    async fn reads_and_runs_the_deepest_data_that_json_takes() {
+        const DEEPEST: usize = 63;
+        let data: DynamicDeclaration =
+            serde_json::from_str(&nested(DEEPEST)).expect("JSON takes this depth");
+        let frame = recipher_frame::serde::to_vec(&data).expect("a frame takes it too");
+        let value = (1..DEEPEST).fold(json!([7]), |inside, _| json!([inside]));
+
+        let encrypted = data
+            .clone()
+            .encrypt(
+                recipher_aead::OwnedFrame::from_buffer(
+                    recipher_frame::serde::to_vec(&value).expect("the value has a frame"),
+                )
+                .expect("the frame is whole"),
+                &cipher().await.default_keyset(),
+            )
+            .await;
+
+        assert_eq!(
+            recipher_frame::serde::from_slice(frame.risky_ref()).ok(),
+            Some(data),
+            "the frame should read back as the data"
+        );
+        assert!(
+            encrypted.is_ok(),
+            "a value of the same depth should be kept, got: {encrypted:?}"
+        );
+    }
+
+    #[test]
+    fn refuses_deeper_data_with_an_error() {
+        for depth in [64, 1_000] {
+            let refused = read_text(&nested(depth));
+
+            assert!(
+                refused
+                    .as_ref()
+                    .is_err_and(|message| message.contains("recursion limit exceeded")),
+                "{depth} sequences should be refused, got: {refused:?}"
+            );
+        }
+    }
+
+    fn read_text(json: &str) -> Result<DynamicDeclaration, String> {
+        serde_json::from_str(json).map_err(|refused| refused.to_string())
     }
 }

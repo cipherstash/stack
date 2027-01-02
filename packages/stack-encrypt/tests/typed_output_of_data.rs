@@ -18,7 +18,7 @@ use stack_encrypt::dynamic::{
     DynamicDeclaration, DynamicEncrypted, DynamicGivenValues, DynamicOutput, GivenError,
 };
 use stack_encrypt::encrypt::{
-    ciphertext, equality, matching, ore, ore_block, sequence, Declaration as _,
+    ciphertext, equality, matching, ore, ore_block, passthrough, sequence, Declaration as _,
     EncryptionDeclaration as _, MatchIndex,
 };
 use stack_encrypt::error::refusal::Reason;
@@ -41,6 +41,11 @@ fn reason<T>(result: Result<T, Error>) -> Option<Reason> {
         Err(Error::Input(refusal)) => refusal.reason(),
         _ => None,
     }
+}
+
+/// The data of a passthrough that states no plaintext.
+fn in_the_clear() -> DynamicDeclaration {
+    DynamicDeclaration::from_declaration(passthrough()).expect("a passthrough has data")
 }
 
 /// How many key requests were sent, to generate or to retrieve.
@@ -587,7 +592,7 @@ mod given_a_value_in_the_clear {
     async fn returns_its_frame_and_opens() {
         let (cipher, _) = recording_cipher().await;
 
-        let stored: DynamicOutput = DynamicDeclaration::Passthrough
+        let stored: DynamicOutput = in_the_clear()
             .encrypt("public", &cipher.default_keyset())
             .typed()
             .await
@@ -596,7 +601,7 @@ mod given_a_value_in_the_clear {
             matches!(stored, Tree::Passthrough(_)),
             "a value in the clear should be a frame"
         );
-        let opened: String = DynamicDeclaration::Passthrough
+        let opened: String = in_the_clear()
             .decrypt_typed(stored, &cipher)
             .await
             .expect("the data should read the value back");
@@ -1245,7 +1250,7 @@ mod given_a_tree_of_another_shape {
 
     /// The output of a value in the clear.
     async fn clear_output(cipher: &Cipher) -> DynamicOutput {
-        DynamicDeclaration::Passthrough
+        in_the_clear()
             .encrypt("public", &cipher.default_keyset())
             .typed()
             .await
@@ -1301,9 +1306,7 @@ mod given_a_tree_of_another_shape {
         let requested = key_requests(&sent);
 
         for (tree, what) in trees {
-            let opened: Result<String, _> = DynamicDeclaration::Passthrough
-                .decrypt_typed(tree, &cipher)
-                .await;
+            let opened: Result<String, _> = in_the_clear().decrypt_typed(tree, &cipher).await;
 
             assert_eq!(
                 reason(opened),

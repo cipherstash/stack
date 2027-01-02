@@ -595,6 +595,100 @@ mod given_values_that_do_not_fit {
     }
 }
 
+mod given_a_sequence_in_the_data {
+    use super::*;
+
+    /// A sequence in the data, of the declaration that `each` is.
+    fn sequence_of(each: &str) -> DynamicDeclaration {
+        declaration(&format!(r#"{{ "sequence": {{ "each": {each} }} }}"#))
+    }
+
+    fn emails() -> Vec<String> {
+        vec![EMAIL.to_owned(), "grace@example.com".to_owned()]
+    }
+
+    #[tokio::test]
+    async fn each_opens_the_elements_that_the_other_sealed_for_one_tenant_and_row() {
+        let (cipher, sent) = recording_cipher().await;
+        let keyset = cipher.default_keyset();
+
+        let from_rust = sequence()
+            .each(email!())
+            .encrypt(emails(), &keyset)
+            .with_partition(TenantId(42u64))
+            .with_bind(UniqueId(9u64))
+            .await
+            .expect("the static declaration should encrypt");
+        let from_data = sequence_of(EMAIL_DATA)
+            .encrypt(emails(), &keyset)
+            .with_given(values(TENANT_42_ROW_9))
+            .await
+            .expect("the data should encrypt");
+        assert_eq!(
+            sent.lock().expect("the lock").generate.len(),
+            2,
+            "each call should make one key request, for every element"
+        );
+
+        let by_data: Result<Vec<String>, _> = sequence_of(EMAIL_DATA)
+            .decrypt(from_rust, &cipher)
+            .with_given(values(TENANT_42_ROW_9))
+            .await;
+        let by_rust: Result<Vec<String>, _> = sequence()
+            .each(email!())
+            .decrypt(from_data, &cipher)
+            .with_partition(TenantId(42u64))
+            .with_bind(UniqueId(9u64))
+            .await;
+
+        assert_eq!(by_data.ok(), Some(emails()), "the data should open each");
+        assert_eq!(by_rust.ok(), Some(emails()), "Rust should open each");
+    }
+
+    #[tokio::test]
+    async fn the_typed_calls_take_the_values_and_the_labels() {
+        let (cipher, _) = recording_cipher().await;
+
+        let stored = sequence_of(LABELLED_EMAIL_DATA)
+            .encrypt(emails(), &cipher.default_keyset())
+            .typed()
+            .with_given(values(TENANT_42_ROW_9))
+            .await
+            .expect("the data should encrypt");
+        let opened: Result<Vec<String>, _> = sequence_of(LABELLED_EMAIL_DATA)
+            .decrypt_typed(stored, &cipher)
+            .expect(TenantId(42u64))
+            .expect(UniqueId(9u64))
+            .await;
+
+        assert_eq!(opened.ok(), Some(emails()), "the data should open each");
+    }
+
+    #[tokio::test]
+    async fn a_missing_value_is_refused_before_any_key_request_with_and_without_an_element() {
+        let (cipher, sent) = recording_cipher().await;
+
+        for rows in [Vec::new(), emails()] {
+            let refused = sequence_of(EMAIL_DATA)
+                .encrypt(rows, &cipher.default_keyset())
+                .await;
+
+            let Err(Error::Other(inside)) = refused else {
+                panic!("a missing value should be refused, got: {refused:?}");
+            };
+            assert_eq!(
+                inside.downcast_ref(),
+                Some(&GivenError::NoValue("unique_id")),
+                "the refusal should name the kind"
+            );
+        }
+        assert!(
+            sent.lock().expect("the lock").generated().is_empty(),
+            "no key should be requested"
+        );
+    }
+}
+
 mod given_an_integer_of_each_type {
     //! The type of an integer is in the context: its width, and whether it
     //! has a sign. The data does not state the type of a `given` value. A

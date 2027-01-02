@@ -281,11 +281,20 @@ where
 ///
 /// `with_given` takes the values. Each call of a
 /// [`DynamicDeclaration`] has the method: the
-/// calls of `encrypt` and `decrypt`, and their typed calls. A call of a
-/// [`DynamicCiphertext`](super::DynamicCiphertext) has no `with_given`, and
-/// neither has a call of `sequence().each(..)`. Each of those refuses data
-/// that has a `given` component, with [`GivenError::NoValue`]. One
-/// declaration serves every tenant:
+/// calls of `encrypt` and `decrypt`, and their typed calls. A
+/// [`DynamicSequence`](super::DynamicSequence) in the data takes the values
+/// too. The caller gives them once, and every element has them. An empty
+/// sequence is refused when a value is missing, as a sequence with an
+/// element is.
+///
+/// Two calls have no `with_given`: a call of a
+/// [`DynamicCiphertext`](super::DynamicCiphertext) alone, and a call of a
+/// static `sequence().each(..)` over a `DynamicDeclaration`. The ciphertext
+/// refuses data that has a `given` component, with [`GivenError::NoValue`].
+/// The static sequence refuses each element so. Use a sequence in the data
+/// for data that has one.
+///
+/// One declaration serves every tenant:
 ///
 /// ```
 /// use stack_encrypt::decrypt::DecryptionDeclaration as _;
@@ -475,10 +484,14 @@ pub enum GivenError {
     /// refused so when the call has no
     /// [`expect`](crate::decrypt::TypedDecryptCall::expect) for it.
     ///
-    /// Two calls have no `with_given`, so each one returns this error when
-    /// its data has a `given` component: a call of a
-    /// [`DynamicCiphertext`](super::DynamicCiphertext), and a call of
-    /// `sequence().each(..)`.
+    /// A [`DynamicSequence`](super::DynamicSequence) in the data is refused
+    /// so when it has no element too.
+    ///
+    /// Two calls have no `with_given`. A call of a
+    /// [`DynamicCiphertext`](super::DynamicCiphertext) alone returns this
+    /// error when its data has a `given` component. A call of a static
+    /// `sequence().each(..)` over a [`DynamicDeclaration`] returns it for the
+    /// first element. With no element, that call is not refused.
     #[error("the declaration takes its `{0}` from the caller, and the call gives none")]
     NoValue(&'static str),
     /// The call gives a value of this kind, and no component of the

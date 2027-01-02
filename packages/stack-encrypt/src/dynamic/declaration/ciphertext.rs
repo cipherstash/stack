@@ -385,6 +385,19 @@ impl DynamicCiphertext {
             .ok_or_else(|| refusal::Error::bad_plan(Reason::NoPlaintext).into())
     }
 
+    /// Checks the values of a call, in `outer`, with no value to encrypt or
+    /// decrypt.
+    ///
+    /// # Errors
+    ///
+    /// A [`GivenError`] when the values do not fit this data.
+    pub(super) fn check_values(&self, outer: &OuterContext) -> Result<(), Error> {
+        self.clone()
+            .inside(outer.clone())
+            .map(drop)
+            .map_err(Error::from)
+    }
+
     /// The ciphertext inside, and `outer` with the context of this data
     /// added.
     ///

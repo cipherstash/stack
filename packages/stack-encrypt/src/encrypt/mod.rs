@@ -750,7 +750,8 @@
 //!   `each(..)` checks each element when the code runs.
 //! - A value given to a dynamic declaration. A ciphertext in the data
 //!   refuses a value that is not a scalar or a null, when the code runs. A
-//!   passthrough in the data takes every shape.
+//!   passthrough in the data takes every shape, or the scalar that it
+//!   states. A sequence in the data refuses a value that is not a sequence.
 //! - The type that a [`passthrough()`], or a dynamic declaration, decrypts
 //!   into. The decrypt checks the value against that type when
 //!   the code runs.
@@ -857,7 +858,7 @@
 
 pub mod adapters;
 mod call;
-mod child_sink;
+pub(crate) mod child_sink;
 pub mod operations;
 pub(crate) mod outputs;
 pub mod record;

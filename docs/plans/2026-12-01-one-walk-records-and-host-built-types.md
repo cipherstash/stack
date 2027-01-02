@@ -1253,9 +1253,11 @@ Not decided:
 the frame is free, as long as the frame can represent every declaration.
 The language adapters build the frame, so they change with it.
 
-Two declarations have a form as data: a ciphertext with its context, and a
-passthrough. The variants of `DynamicDeclaration` for them are `Ciphertext`
-and `Passthrough`.
+Three declarations have a form as data: a ciphertext with its context, a
+passthrough, and a sequence. The variants of `DynamicDeclaration` for them
+are `Ciphertext`, `Passthrough`, and `Sequence`.
+
+A ciphertext has its context:
 
 ```json
 {
@@ -1266,6 +1268,25 @@ and `Passthrough`.
   }
 }
 ```
+
+A passthrough is the text `"passthrough"`. That form states no kind, and
+takes a value of any shape. A passthrough that states the kind of its
+plaintext is a map:
+
+```json
+{ "passthrough": { "plaintext": { "kind": "uint64" } } }
+```
+
+A stated kind refuses a value of another kind. A null is taken only when the
+plaintext also has `"nullable": true`.
+
+A sequence has the declaration of each element:
+
+```json
+{ "sequence": { "each": { "ciphertext": { "path": ["users", "tags"] } } } }
+```
+
+The declaration under `each` can be a sequence too.
 
 The data calls the same adapters as a declaration in Rust. So the two give
 the same context, the same outputs, and the same errors.

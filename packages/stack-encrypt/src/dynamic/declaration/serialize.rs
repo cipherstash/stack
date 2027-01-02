@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 
 use super::{DynamicDeclaration, PathError};
 use crate::context::OuterContext;
-use crate::encrypt::{Bind, Declaration, Partition, Passthrough, Path};
+use crate::encrypt::{Bind, Declaration, Each, Partition, Passthrough, Path};
 
 /// Why a static declaration has no form as a dynamic declaration.
 ///
@@ -61,7 +61,19 @@ where
         .serialize(serializer)
 }
 
-impl Serialize for Passthrough {
+impl<T> Serialize for Passthrough<T> {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serialize_as_data(self, serializer)
+    }
+}
+
+impl<D> Serialize for Each<D>
+where
+    Self: Declaration + Clone,
+{
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
@@ -114,8 +126,14 @@ mod tests {
     use crate::context::{given, label, SegmentError, TenantId, UniqueId};
     use crate::encrypt::{
         ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
+        sequence,
     };
     use crate::{segment, ContextPiece, NonEmpty};
+
+    /// The data of a passthrough that states no plaintext.
+    fn in_the_clear() -> DynamicDeclaration {
+        DynamicDeclaration::from_declaration(passthrough()).expect("a passthrough has data")
+    }
 
     mod given_a_declaration_in_rust {
         use super::*;
@@ -215,6 +233,51 @@ mod tests {
                 serde_json::to_value(passthrough()).ok(),
                 Some(json!("passthrough")),
                 "a passthrough should be the text `passthrough`"
+            );
+        }
+
+        #[test]
+        fn is_written_with_the_stated_plaintext_of_a_value_in_the_clear() {
+            let id = passthrough().of::<Option<u64>>();
+
+            assert_eq!(
+                serde_json::to_value(id).ok(),
+                Some(json!({ "passthrough": {
+                    "plaintext": { "kind": "uint64", "nullable": true },
+                } })),
+                "the data should have the kind, and that it can be null"
+            );
+            assert_written_and_read_back(id);
+            assert_written_and_read_back(passthrough().of::<String>());
+        }
+
+        #[test]
+        fn is_written_as_a_sequence_with_the_data_of_an_element() {
+            let tags = sequence().each(
+                ciphertext()
+                    .of::<String>()
+                    .index(equality())
+                    .path(segment!("tags"))
+                    .partition(given::<TenantId<u64>>()),
+            );
+
+            assert_eq!(
+                serde_json::to_value(tags).ok(),
+                Some(json!({ "sequence": { "each": { "ciphertext": {
+                    "path": ["tags"],
+                    "partition": { "given": "tenant_id" },
+                    "plaintext": { "kind": "string" },
+                    "index": ["equality"],
+                } } } })),
+                "the data of an element should be under `each`"
+            );
+            assert_written_and_read_back(tags);
+        }
+
+        #[test]
+        fn is_written_and_read_back_with_a_sequence_in_a_sequence() {
+            assert_written_and_read_back(
+                sequence().each(sequence().each(passthrough().of::<u64>())),
             );
         }
 
@@ -336,6 +399,18 @@ mod tests {
 
     mod given_a_declaration_with_no_form_as_data {
         use super::*;
+
+        #[test]
+        fn says_that_a_sequence_of_an_element_with_no_data_has_none() {
+            let documents = sequence().each(json_tree().path(segment!("users")));
+
+            let refused = DynamicDeclaration::from_declaration(documents).err();
+
+            assert!(
+                matches!(refused, Some(NotDynamic::Kind)),
+                "expected `NotDynamic::Kind`, got: {refused:?}"
+            );
+        }
 
         #[test]
         fn says_that_a_ciphertext_with_no_path_has_none() {
@@ -602,7 +677,10 @@ mod tests {
             for refused in [
                 users().with_given_partition("unique_id", false),
                 users().with_given_bind("tenant_id", true),
-                DynamicDeclaration::Passthrough.with_given_partition("tenant_id", false),
+                in_the_clear().with_given_partition("tenant_id", false),
+                DynamicDeclaration::from_declaration(sequence().each(users()))
+                    .expect("a sequence has data")
+                    .with_given_partition("tenant_id", false),
             ] {
                 assert!(
                     matches!(refused, Err(NotDynamic::Kind)),

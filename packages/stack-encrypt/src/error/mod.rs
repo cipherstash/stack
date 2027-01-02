@@ -41,12 +41,18 @@ pub enum Error {
         help("Open the value under the context it was sealed with. If the context is right, the ciphertext is damaged or was altered.")
     )]
     Aead,
-    /// A ciphertext opened, so every leaf in it is authentic and unaltered,
-    /// but it holds a value of another type or shape than the one it was
-    /// opened as: text opened as an integer, an integer too wide for the
-    /// target, a map without a field the target needs. The value was sealed
-    /// as another type or shape, or arrived as part of one, and is not
-    /// tampered with.
+    /// The value is of another type or shape than the one it was read as.
+    /// Examples are text read as an integer, an integer too wide for the
+    /// target, and a map without a field that the target needs.
+    ///
+    /// For a sealed value, every leaf that opened is authentic. The value was
+    /// sealed as another type or shape, or arrived as part of one. No leaf
+    /// that opened was altered.
+    ///
+    /// A passthrough gives this error too, with a stated kind or without
+    /// one. A passthrough is in the clear, and nothing authenticates it. So
+    /// for a passthrough, the error does not say whether the value was
+    /// altered.
     ///
     /// A container's membership and order are not authenticated, by design:
     /// a stored sequence is a set of rows and a stored map a row's columns,
@@ -57,10 +63,10 @@ pub enum Error {
     /// `expected` names what the target reads (a vitaminc kind such as
     /// `i32`, or the Rust type). The message never names what the value
     /// held, and never a map key.
-    #[error("the ciphertext opened, but it does not hold a value of the type {expected}")]
+    #[error("the value is not of the type {expected}")]
     #[diagnostic(
         code(stack_encrypt::opened_type),
-        help("Open the value as the type it was sealed as. The ciphertext is authentic: it was sealed as another type, not altered.")
+        help("Read the value as the type it was encrypted as. A ciphertext that opened is authentic: it was sealed as another type, not altered. A passthrough is not authenticated, so for a passthrough this error does not say whether the value was altered.")
     )]
     OpenedType { expected: &'static str },
     /// The database answered a JSON index read with an entry other than

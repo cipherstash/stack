@@ -15,7 +15,7 @@
 //!   an adapter, as [`path`](crate::encrypt::Declaration::path) is.
 
 use recipher_aead::plaintext::{
-    Checked, IntoSlot, Location, SeqOnly, SeqSink, Sink, Step, TakesSeq,
+    Checked, IntoSlot, Location, SeqOnly, SeqSink, Shape, Sink, Step, TakesSeq,
 };
 use recipher_aead::{Decrypt, EncryptError, EncryptSeq, Node, Plaintext, Refusal, Unencryptable};
 use zeroize::Zeroize;
@@ -232,8 +232,7 @@ pub struct Sequence;
 /// A `sequence()` takes no [`index`](Declaration::index): the index goes on
 /// the ciphertext inside `each(..)`. A [query](Declaration::query) is not
 /// the declaration of an element: a query takes one value. See
-/// [`ElementDeclaration`]. A dynamic declaration has no form for a
-/// `sequence()`: a `DynamicDeclaration` is never one.
+/// [`ElementDeclaration`].
 //
 // For maintainers: two decision records give the reasons for the rule in
 // "Each element is stored alone". A doc comment must not name a record, so
@@ -405,6 +404,20 @@ where
 {
     type GivenPartitions = D::GivenPartitions;
     type GivenBinds = D::GivenBinds;
+
+    /// The data form of a sequence, with the data form of the declaration
+    /// given to `each(..)`. A sequence adds no context, so that declaration
+    /// has the same outer context.
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        self.0
+            .to_dynamic(outer)
+            .map(crate::dynamic::DynamicSequence::of)
+            .map(crate::dynamic::DynamicDeclaration::Sequence)
+    }
 }
 
 /// An `Each` takes no path. With this impl, only one trait refuses the
@@ -415,6 +428,11 @@ impl<D, Segment> PathLabelling<Segment> for Each<D> where D: Declaration {}
 /// The error for a value that a `sequence()` refuses for `reason`.
 fn refused(reason: Unencryptable) -> WalkError {
     EncryptError::Shape(Refusal::new(reason, Location::new(Vec::new())))
+}
+
+/// The error for a value that is not a sequence. `found` is the shape of it.
+pub(crate) fn not_a_sequence(_found: Shape) -> WalkError {
+    refused(Unencryptable::NotASequence)
 }
 
 /// The error for the element at `position`, whose sink the source dropped
@@ -436,6 +454,16 @@ where
     each: &'s D,
 }
 
+impl<'s, D> SequenceSink<'s, D>
+where
+    D: EncryptFold,
+{
+    /// The sink of a sequence whose elements are declared by `each`.
+    pub(crate) fn over(each: &'s D) -> Self {
+        Self { each }
+    }
+}
+
 /// A `sequence()` takes a sequence. `checked()` returns a sink that
 /// accepts a value of every shape when the program compiles. When the code
 /// runs, that sink refuses every other shape as not a sequence.
@@ -448,7 +476,7 @@ where
     type Checked = Checked<Self, SeqOnly>;
 
     fn checked(self) -> Self::Checked {
-        Checked::refusing(self, |_| refused(Unencryptable::NotASequence))
+        Checked::refusing(self, not_a_sequence)
     }
 }
 
@@ -555,7 +583,7 @@ where
         Self: 's;
 
     fn sink(&self) -> SequenceSink<'_, D> {
-        SequenceSink { each: &self.0 }
+        SequenceSink::over(&self.0)
     }
 
     /// Seal every element.
