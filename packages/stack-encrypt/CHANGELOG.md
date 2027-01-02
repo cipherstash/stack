@@ -207,9 +207,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     value read from a field is for the partition or the bind of a record".
     A record inside `sequence().each(..)` takes one.
 - `TranscodeError` has the refusals of a stored record: `NotARecord`,
-  `FieldMissing`, `EntryNotAField`, `EntryRepeated`, `LabelsDiffer`,
+  `FieldMissing`, `EntryNotAField`, `EntryRepeated`,
   `PathOutsideRecord`, and `PassthroughRefused`. Each but `NotARecord`
   names the field or the key.
+- A stored record opens under the labels of its first encrypted field.
+  The labels of a later field are not compared. `TranscodeError` has no
+  variant for them. A later field sealed under other labels, such as
+  a field moved from the row of another tenant, is refused with
+  `Error::Aead`. That error names no field.
 - `passthrough().of::<T>()` states the plaintext of a passthrough, as
   `ciphertext().of::<T>()` does. `T` is a scalar, or an `Option` of one.
   The value is staged as a `T`. The typed output is

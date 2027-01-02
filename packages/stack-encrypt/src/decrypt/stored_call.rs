@@ -117,9 +117,14 @@ impl<K> StackCipher<K> {
     /// output is [`Error::Other`](crate::Error::Other). Its box contains the
     /// error of the struct: downcast the box to the type in
     /// `#[stash(error = ..)]`. The error of a stored record is always
-    /// `TranscodeError`, such as `TranscodeError::LabelsDiffer` for a field
-    /// with other labels. That error is not the `source()` of
+    /// `TranscodeError`, such as `TranscodeError::PathOutsideRecord` for a
+    /// field of another record. That error is not the `source()` of
     /// `Error::Other`. No key is requested for either error.
+    ///
+    /// The record opens under the labels of its first encrypted field. A
+    /// later field sealed under other labels is refused with
+    /// [`Error::Aead`](crate::Error::Aead), after the key request. That
+    /// error names no field.
     pub fn decrypt_stored<STORED, PLAINTEXT>(
         &self,
         stored: STORED,

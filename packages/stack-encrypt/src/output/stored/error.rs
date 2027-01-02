@@ -167,15 +167,6 @@ pub enum TranscodeError {
         /// The name of the field, such as `email`.
         field: &'static str,
     },
-    /// On the way back from a stored record, a field has other labels than
-    /// the first encrypted field. The record stores one list of labels.
-    #[error(
-        "the field `{field}` has other labels than the first encrypted field of the stored record"
-    )]
-    LabelsDiffer {
-        /// The name of the field, such as `name`.
-        field: &'static str,
-    },
     /// On the way back from a stored record, the path of a field does not
     /// begin with the path of the record.
     #[error("the path of the field `{field}` does not begin with the path of the stored record")]
@@ -419,7 +410,6 @@ mod tests {
                     "`phone`",
                 ),
                 (TranscodeError::EntryRepeated { field: "email" }, "`email`"),
-                (TranscodeError::LabelsDiffer { field: "name" }, "`name`"),
                 (
                     TranscodeError::PathOutsideRecord { field: "email" },
                     "`email`",

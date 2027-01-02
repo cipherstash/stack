@@ -1414,9 +1414,12 @@ segment of the parent.
 
 A record stores its labels once, around its map. The reader gives them
 to the visitor of each field, so a stored struct with a field of a label
-stores them. On the way back, the first encrypted field gives the labels
-of the record. A later field whose labels differ is refused with
-`TranscodeError::LabelsDiffer`, before any key request.
+stores them. So each field keeps a copy of each label of the record.
+
+On the way back, the first encrypted field gives the labels of the
+record. The labels of a later field are dropped. A later field sealed
+under other labels does not open: the AEAD refuses it with
+`Error::Aead`, and the error names no field.
 
 In a record with a labelled partition or bind, the type of each field
 stores the labels. The derive never drops a label.
@@ -1724,12 +1727,14 @@ When the code runs, before any key request:
 
 - a label that differs from the value in `expect`;
 - a label of a bind read from a field that differs from the field;
-- a field whose labels differ from the labels of the first encrypted
-  field;
 - a field in the place of another, when its stored struct stores the
   path: the stored path is not the path of the place;
 - a field whose stored path does not begin with the path of the record:
   `TranscodeError::PathOutsideRecord`.
+
+When the key is requested, the AEAD refuses a field sealed under other
+labels than the first encrypted field, with `Error::Aead`. The error
+names no field.
 
 A passthrough field is not authenticated. A record opens to the value in
 its passthrough field.
