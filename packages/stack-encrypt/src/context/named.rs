@@ -31,7 +31,7 @@ pub(crate) fn value_of<'p, 'a>(
 }
 
 /// Write `value` as data, under `name`: a map with the one key.
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 pub(crate) fn serialize<S, T>(
     name: &'static str,
     value: &T,

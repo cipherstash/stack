@@ -64,7 +64,7 @@
 use std::fmt;
 
 use serde::de::{MapAccess, Visitor};
-use serde::{forward_to_deserialize_any, Deserialize, Deserializer, Serialize};
+use serde::{forward_to_deserialize_any, Deserialize, Deserializer};
 
 /// A struct that is read from a map alone. A list of the values is refused.
 ///
@@ -73,7 +73,7 @@ use serde::{forward_to_deserialize_any, Deserialize, Deserializer, Serialize};
 /// [module](self) has the example.
 ///
 /// The struct is written as `DATA` is.
-#[derive(Serialize)]
+#[cfg_attr(feature = "test-support", derive(serde::Serialize))]
 pub(crate) struct StrictMap<DATA>(pub(crate) DATA);
 
 impl<'de, DATA> Deserialize<'de> for StrictMap<DATA>

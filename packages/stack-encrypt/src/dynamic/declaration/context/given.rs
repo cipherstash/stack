@@ -7,7 +7,9 @@ use std::marker::PhantomData;
 use recipher_aead::output::HNil;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
+#[cfg(feature = "test-support")]
+use serde::{Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
 use super::label::{FromFirstKey, MaybeLabelled};
@@ -204,6 +206,7 @@ where
     }
 }
 
+#[cfg(feature = "test-support")]
 impl<P> Serialize for MaybeGiven<P>
 where
     P: Serialize,

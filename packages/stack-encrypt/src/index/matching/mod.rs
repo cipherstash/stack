@@ -182,10 +182,12 @@ pub fn matching() -> MatchIndex {
 ///
 /// # As data
 ///
-/// With the `dynamic` feature, the index is read and written with serde. The
-/// data has one key for each method that sets an option. A missing key is
-/// the default of [`matching()`], and an option that has its default is not
-/// written.
+/// With the `dynamic` feature, the index is read with serde. The data has one
+/// key for each method that sets an option. A missing key is the default of
+/// [`matching()`].
+///
+/// The `Serialize` of the index is for tests. It needs the `test-support`
+/// feature too. An option that has its default is not written.
 ///
 /// | Key | Method | The data |
 /// |---|---|---|

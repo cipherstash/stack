@@ -1,6 +1,6 @@
 //! The paths of a context, as data: a list of segments.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
@@ -18,8 +18,13 @@ use crate::error::refusal;
 /// each call changes the type of the declaration. The data has a list
 /// whose length is known only when the program runs. So the list is one
 /// value, and one call of `path` takes it.
-#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
-#[serde(try_from = "Vec<String>", into = "Vec<String>")]
+#[derive(Clone, PartialEq, Eq, OpaqueDebug, Deserialize)]
+#[cfg_attr(
+    feature = "test-support",
+    derive(serde::Serialize),
+    serde(into = "Vec<String>")
+)]
+#[serde(try_from = "Vec<String>")]
 pub(in crate::dynamic::declaration) struct Paths(#[non_sensitive] Vec<String>);
 
 impl TryFrom<Vec<String>> for Paths {
@@ -48,8 +53,9 @@ impl TryFrom<Vec<String>> for Paths {
 ///
 /// - When the data is read, serde refuses a list that breaks them, and
 ///   gives this message.
-/// - When a static declaration is written as a dynamic declaration,
-///   [`NotDynamic::Path`](crate::dynamic::NotDynamic::Path) has this error.
+/// - When a test writes a static declaration as a dynamic declaration,
+///   `NotDynamic::Path` has this error. That needs the `test-support`
+///   feature.
 ///
 /// The message names the rule and the place of the segment, never its
 /// text.
@@ -70,6 +76,7 @@ pub enum PathError {
     },
 }
 
+#[cfg(feature = "test-support")]
 impl From<Paths> for Vec<String> {
     fn from(paths: Paths) -> Self {
         paths.0

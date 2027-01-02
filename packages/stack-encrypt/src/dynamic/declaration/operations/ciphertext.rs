@@ -2,7 +2,9 @@
 
 use recipher_aead::plaintext::Tee;
 use recipher_aead::{Decrypt, Encrypt, Node, Plaintext};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::Deserialize;
+#[cfg(feature = "test-support")]
+use serde::{Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
@@ -14,7 +16,9 @@ use crate::dynamic::declaration::adapters::Components;
 use crate::dynamic::declaration::context::given::{Bind, GivenError, Partition};
 use crate::dynamic::declaration::context::label::MaybeLabelled;
 use crate::dynamic::declaration::stated_plaintext::DynamicPlaintext;
-use crate::dynamic::declaration::{Call, DynamicDeclaration, NotDynamic};
+use crate::dynamic::declaration::Call;
+#[cfg(feature = "test-support")]
+use crate::dynamic::declaration::NotDynamic;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -119,12 +123,10 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// - an index that does not take the stated plaintext, such as `matching`
 ///   for a `uint32`.
 ///
-/// A static declaration with indexes is written as the same data:
+/// Read the data of a ciphertext with two indexes:
 ///
 /// ```
 /// use stack_encrypt::dynamic::DynamicDeclaration;
-/// use stack_encrypt::encrypt::{ciphertext, equality, ore, Declaration as _};
-/// use stack_encrypt::segment;
 ///
 /// let name: DynamicDeclaration = serde_json::from_str(
 ///     r#"{ "ciphertext": {
@@ -133,13 +135,8 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///         "index": ["equality", { "ore": "string" }]
 ///     } }"#,
 /// )?;
-/// let in_rust = ciphertext()
-///     .of::<String>()
-///     .index(equality())
-///     .index(ore::<String>())
-///     .path(segment!("name"));
 ///
-/// assert_eq!(serde_json::to_string(&name)?, serde_json::to_string(&in_rust)?);
+/// assert!(matches!(name, DynamicDeclaration::Ciphertext(_)));
 /// # Ok::<(), serde_json::Error>(())
 /// ```
 ///
@@ -188,8 +185,9 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// | `"bind": { "label": { "given": "unique_id" } }` | `.bind(label(given::<UniqueId<_>>()))` |
 ///
 /// The caller gives the value on the call, with `with_given`. The calls of
-/// a [`DynamicDeclaration`] have that method, so run such data as
-/// [`DynamicDeclaration::Ciphertext`]. See
+/// a [`DynamicDeclaration`](crate::dynamic::DynamicDeclaration) have that
+/// method, so run such data as
+/// [`DynamicDeclaration::Ciphertext`](crate::dynamic::DynamicDeclaration::Ciphertext). See
 /// [`DynamicGivenValues`](crate::dynamic::DynamicGivenValues).
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Deserialize)]
 #[serde(try_from = "StrictMap<CiphertextData>")]
@@ -203,6 +201,7 @@ pub struct DynamicCiphertext {
 }
 
 /// The data of a [`DynamicCiphertext`] as it is written.
+#[cfg(feature = "test-support")]
 #[derive(Serialize)]
 struct CiphertextRef<'a> {
     path: &'a MaybeLabelled<Paths>,
@@ -216,6 +215,7 @@ struct CiphertextRef<'a> {
     index: &'a DynamicIndexes,
 }
 
+#[cfg(feature = "test-support")]
 impl Serialize for DynamicCiphertext {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -287,6 +287,8 @@ fn stated(plaintext: Option<DynamicPlaintext>) -> StatedPlaintext {
     plaintext.map_or(StatedPlaintext::of::<Unstated>(), DynamicPlaintext::stated)
 }
 
+/// What the writer of a static declaration calls.
+#[cfg(feature = "test-support")]
 impl DynamicCiphertext {
     /// The data for a ciphertext of `plaintext` under the context in
     /// `outer`.
@@ -319,12 +321,6 @@ impl DynamicCiphertext {
         })
     }
 
-    /// The plaintext that this data states, or the plaintext of
-    /// `ciphertext()` when it states none.
-    pub(super) fn stated_plaintext(&self) -> StatedPlaintext {
-        stated(self.plaintext)
-    }
-
     /// This data with `change` made to its components.
     ///
     /// # Errors
@@ -338,6 +334,14 @@ impl DynamicCiphertext {
             components: change(self.components)?,
             ..self
         })
+    }
+}
+
+impl DynamicCiphertext {
+    /// The plaintext that this data states, or the plaintext of
+    /// `ciphertext()` when it states none.
+    pub(super) fn stated_plaintext(&self) -> StatedPlaintext {
+        stated(self.plaintext)
     }
 
     /// The components of the context of this data.
@@ -409,8 +413,9 @@ impl Declaration for DynamicCiphertext {
     type GivenPartitions = ();
     type GivenBinds = ();
 
-    fn to_dynamic(self, _: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
-        Ok(DynamicDeclaration::Ciphertext(self))
+    #[cfg(feature = "test-support")]
+    fn to_dynamic(self, _: OuterContext) -> Result<crate::dynamic::DynamicDeclaration, NotDynamic> {
+        Ok(crate::dynamic::DynamicDeclaration::Ciphertext(self))
     }
 }
 
@@ -530,7 +535,7 @@ mod tests {
 
     use super::*;
     use crate::context::{TenantId, UniqueId};
-    use crate::dynamic::DynamicValue;
+    use crate::dynamic::{DynamicDeclaration, DynamicValue};
     use crate::encrypt::ciphertext;
     use crate::tests::{cipher, pair, sealed_node, text, with_paths};
     use crate::ContextPiece;

@@ -19,7 +19,7 @@
 
 mod unique_id;
 
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 pub(crate) use unique_id::unique_id_value;
 pub use unique_id::UniqueId;
 
@@ -112,7 +112,7 @@ pub trait IntoBind: PrivateTrait + Sized {
 
     /// The name of the kind of this bind when the caller gives the value.
     /// A declaration written as data has it in the place of the value.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     #[doc(hidden)]
     fn given_name(&self) -> Option<&'static str> {
         None

@@ -613,7 +613,7 @@ impl OuterContext {
 
     /// Each path, partition, and bind of the ciphertext context, in the
     /// order of the declaration.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     pub(crate) fn declared(&self) -> impl Iterator<Item = &ContextPiece<'static>> {
         self.components()
             .filter_map(|component| component.value.as_ref())

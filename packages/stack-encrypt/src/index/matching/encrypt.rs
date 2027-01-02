@@ -16,12 +16,19 @@ use super::{
 };
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
+use crate::dynamic::DynamicIndex;
 use crate::encrypt::adapters::{
     Found, IndexDeclaration, IndexPlaintext, IndexPlaintextOf, Nullness, TakesIndex, TakesValue,
     TakesValueOf, TwoIndexes,
 };
 use crate::encrypt::operations::{not_a_scalar, wrong_type};
 use crate::encrypt::traits::{stage_any_shape, StageError};
+#[cfg(feature = "dynamic")]
+use crate::encrypt::{
+    adapters::{plaintext_of_type_with, IndexStatedPlaintext},
+    StatedPlaintext,
+};
 use crate::encrypt::{
     outputs, Declaration, ElementDeclaration, EncryptFold, Encrypts, PartitionDeclaration, Path,
     PathDeclaration, PathLabelling, StatedKind, Unstated, WalkError,
@@ -30,14 +37,6 @@ use crate::error::refusal;
 use crate::index::TermError;
 use crate::op::{Between, Eq, Gt, Gte, Lt, Lte, Matches, No, OperatorAnswer, Yes};
 use crate::target::IndexSpec;
-#[cfg(feature = "dynamic")]
-use crate::{
-    dynamic::DynamicIndex,
-    encrypt::{
-        adapters::{plaintext_of_type_with, IndexStatedPlaintext},
-        StatedPlaintext,
-    },
-};
 use crate::{Encrypt, KeysetCipher, Pending, StackCipherText};
 
 impl<TOKENIZER, FILTER, BLOOM, EXPECTED> PrivateTrait
@@ -684,7 +683,7 @@ impl<TOKENIZER, FILTER, BLOOM, EXPECTED> IndexDeclaration
         IndexSpec::Match(self.options())
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic_index(&self) -> Option<DynamicIndex> {
         Some(DynamicIndex::Matching(self.clone().into_fixed()))
     }
@@ -735,7 +734,7 @@ where
         self.index.spec()
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic_index(&self) -> Option<DynamicIndex> {
         self.index.to_dynamic_index()
     }

@@ -408,7 +408,7 @@ where
     /// The data form of a sequence, with the data form of the declaration
     /// given to `each(..)`. A sequence adds no context, so that declaration
     /// has the same outer context.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic(
         self,
         outer: OuterContext,

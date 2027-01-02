@@ -378,7 +378,7 @@ pub(crate) const LABEL: &str = "label";
 
 /// As data, a label is a map with the one key `label`. The value under
 /// it is the data of the value that is labelled.
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 impl<P> serde::Serialize for Labelled<P>
 where
     P: serde::Serialize,
@@ -529,7 +529,7 @@ where
         self.0.read_from(fields)
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn given_name(&self) -> Option<&'static str> {
         self.0.given_name()
     }
@@ -557,7 +557,7 @@ where
         self.0.read_from(fields)
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn given_name(&self) -> Option<&'static str> {
         self.0.given_name()
     }

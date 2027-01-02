@@ -45,7 +45,9 @@ default-features = false
 # `fuzz`: the reader of a label's value, which is crate-private, for the
 # `label_value` and `ciphertext_decode` targets. `dynamic` is also the
 # reader of a dynamic declaration, for the `dynamic_declaration` target.
-features = ["dynamic", "fuzz"]
+# `test-support`: the writer of a declaration. That target writes each
+# declaration that it reads, and reads it back.
+features = ["dynamic", "fuzz", "test-support"]
 
 [[bin]]
 name = "sealed_value_decode"

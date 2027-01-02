@@ -1,22 +1,25 @@
-//! A [`MatchIndex`] as data: [`MatchingData`]. An index of any state is
-//! written. An index is read in the one state in which every option is
-//! set, [`FixedMatchIndex`]: the data names its options when the code
-//! runs.
+//! A [`MatchIndex`] as data: [`MatchingData`]. With the `test-support` feature,
+//! an index of any state is written. An index is read in the one state in
+//! which every option is set, [`FixedMatchIndex`]: the data names its options
+//! when the code runs.
 
 use std::fmt;
 use std::marker::PhantomData;
 
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, MapAccess, Unexpected, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
+#[cfg(feature = "test-support")]
+use serde::{Serialize, Serializer};
 
 use super::{matching, FixedMatchIndex, MatchIndex, Options, TokenFilter};
 use crate::dynamic::serde::{not_null, StrictMap};
 use crate::dynamic::TokenizerWire;
 
-/// The options as they are written. A key is missing, or it has a value: a
+/// The options as serde has them. A key is missing, or it has a value: a
 /// null is refused.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Deserialize)]
+#[cfg_attr(feature = "test-support", derive(Serialize))]
 #[serde(
     deny_unknown_fields,
     default,
@@ -85,7 +88,8 @@ struct NgramData {
 }
 
 /// The two arguments of `with_bloom_filter`.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
+#[cfg_attr(feature = "test-support", derive(Serialize))]
 #[serde(deny_unknown_fields, expecting = "a map with the keys `k` and `m`")]
 struct BloomFilterData {
     k: usize,
@@ -108,6 +112,7 @@ impl<'de> Deserialize<'de> for FixedMatchIndex {
 }
 
 /// Writes each option that is not the default of [`matching()`].
+#[cfg(feature = "test-support")]
 impl<TOKENIZER, FILTER, BLOOM, EXPECTED> Serialize
     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
 {
@@ -161,6 +166,7 @@ impl TryFrom<MatchingData> for Options {
 }
 
 /// Each option that is not the default of [`matching()`].
+#[cfg(feature = "test-support")]
 impl From<Options> for MatchingData {
     fn from(options: Options) -> Self {
         let default = matching().options;

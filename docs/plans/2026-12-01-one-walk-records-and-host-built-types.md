@@ -397,6 +397,9 @@ Decisions by Dan Draper:
   - The JSON form stays. JSON has no width for an integer, so a JSON
     number is read as 64 bits. The `Serialize` impl still refuses to write
     to JSON a value that JSON would read back as another value.
+  - The writer of a declaration is test support: the `Serialize` impls and
+    `DynamicDeclaration::from_declaration`. Tests use it to compare a static
+    declaration with its data. An application only reads the data.
   - A value whose context has a part with no form as data is refused when
     the data is written. The unit context `()` in a tuple is such a part.
   - The context of a dynamic call and the older plan keep their reader.

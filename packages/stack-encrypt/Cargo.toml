@@ -195,6 +195,11 @@ uuid = ["recipher-aead/uuid"]
 # `stack_encrypt::kms::FakeDataKeySource`: the in-memory key source for tests
 # with no ZeroKMS, so a caller's dev-dependency on stack-encrypt is enough and
 # no direct stack-kms dependency has to agree with this crate's.
+#
+# With `dynamic`, it also adds the writer of a dynamic declaration:
+# `DynamicDeclaration::from_declaration`, `NotDynamic`, and the `Serialize`
+# of a declaration and of each value in it. Tests use the writer to compare a
+# static declaration with its data. An application only reads the data.
 test-support = ["stack-kms/test-support"]
 # `stack_encrypt::testing`: `assert_context!`, which pins the context of a
 # declaration or a call in a test. No dependency; a dev-dependency on this
@@ -212,11 +217,13 @@ eql-simulator = []
 
 [dev-dependencies]
 # This crate's own tests and doc examples read stored JSON documents through
-# `eql_simulator`. A dev-dependency on the crate itself turns the feature on
-# for them under every feature set, and adds nothing else:
+# `eql_simulator`. With `dynamic`, its tests write a static declaration as data,
+# and `test-support` has that writer. A dev-dependency on the crate itself
+# turns the two features on for them under every feature set, and adds nothing
+# else:
 # `default-features = false` keeps `--no-default-features` builds free of
 # `http`. A path-only dev-dependency is dropped when the crate is published.
-stack-encrypt = { path = ".", default-features = false, features = ["eql-simulator"] }
+stack-encrypt = { path = ".", default-features = false, features = ["eql-simulator", "test-support"] }
 # The types `value::{Date, Timestamp, Decimal}` are built from, for the
 # tests and doc examples that build one.
 jiff = { version = "1.0.0", default-features = false }

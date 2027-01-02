@@ -10,12 +10,16 @@ use vitaminc_prf::IntoPrfContext as _;
 
 use crate::__private::PrivateTrait;
 use crate::context::{IntoPath, OuterContext};
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
+use crate::dynamic::DynamicIndex;
 use crate::encrypt::adapters::{
     IndexDeclaration, IndexPlaintext, IndexPlaintextOf, Nullness, TakesValue, TakesValueOf,
 };
 use crate::encrypt::operations::not_a_scalar;
 use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::traits::StageError;
+#[cfg(feature = "dynamic")]
+use crate::encrypt::{adapters::IndexStatedPlaintext, StatedPlaintext};
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
     PathLabelling, StatedKind, Unstated, ValueOf, WalkError,
@@ -23,11 +27,6 @@ use crate::encrypt::{
 use crate::field_reference::QueryInput;
 use crate::index::{equality_of_normalized, EqualityTerm, TermError};
 use crate::target::{Equality, IndexSpec};
-#[cfg(feature = "dynamic")]
-use crate::{
-    dynamic::DynamicIndex,
-    encrypt::{adapters::IndexStatedPlaintext, StatedPlaintext},
-};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// Derive the equality term of the value: the equality index, as a
@@ -280,7 +279,7 @@ impl IndexDeclaration for Equality {
         IndexSpec::Equality
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic_index(&self) -> Option<DynamicIndex> {
         Some(DynamicIndex::Equality)
     }

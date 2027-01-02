@@ -110,7 +110,7 @@ impl<T> Declaration for Passthrough<T> {
 
     /// The data form of a passthrough, with its stated plaintext if it has
     /// one.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic(
         self,
         _: crate::context::OuterContext,

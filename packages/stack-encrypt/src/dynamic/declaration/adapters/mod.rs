@@ -8,16 +8,13 @@ use recipher_aead::output::HNil;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
-use crate::context::bind::unique_id_value;
-use crate::context::partition::tenant_id_value;
-use crate::context::{FieldValues, Label, Labelled, OuterContext, TenantId, UniqueId};
+use crate::context::{FieldValues, Labelled, OuterContext};
 use crate::dynamic::declaration::context::given::{
-    with_bind, with_components, with_partition, Bind, GivenError, MaybeGiven, Partition,
+    with_bind, with_components, with_partition, Bind, GivenError, Partition,
 };
 use crate::dynamic::declaration::context::label::MaybeLabelled;
 use crate::dynamic::declaration::record::field_declaration::{self, FieldError};
 use crate::dynamic::declaration::typed::labels_to_store;
-use crate::dynamic::declaration::{DynamicValue, NotDynamic};
 use crate::dynamic::DynamicLabel;
 use crate::encrypt::record::{FieldContext, RecordBase};
 use crate::encrypt::{
@@ -43,72 +40,6 @@ pub(super) struct Components {
 }
 
 impl Components {
-    /// The data of the components in `outer`: what the adapters of a
-    /// declaration added. A path is text. A partition or a bind is read by
-    /// the file of its kind. Each of them is a label when `outer` has a
-    /// label under its key.
-    pub(super) fn from_outer(outer: &OuterContext) -> Result<Self, NotDynamic> {
-        let labels = outer.labels();
-        let is_a_label = |key: &str| labels.iter().any(|(found, _)| *found == key);
-        let mut segments = Vec::new();
-        let mut partition = None;
-        let mut bind = None;
-        for piece in outer.declared() {
-            if let ContextPiece::Text(segment) = piece {
-                segments.push(segment.to_string());
-            } else if let Some(value) = tenant_id_value(piece) {
-                partition = Some(TenantId(value_of(value)?));
-            } else if let Some(value) = unique_id_value(piece) {
-                bind = Some(UniqueId(value_of(value)?));
-            } else {
-                return Err(NotDynamic::Kind);
-            }
-        }
-        // Each segment comes from a `PathSegment` or from the data, and
-        // both follow the rule of a segment. Only a segment made without
-        // `segment!` can break it. Its data would not read back.
-        let path = Paths::try_from(segments).map_err(NotDynamic::Path)?;
-        Ok(Self {
-            path: MaybeLabelled::new(path, is_a_label(<Labelled<Paths> as Label>::KEY)),
-            partition: partition.map(|partition| {
-                MaybeLabelled::new(
-                    MaybeGiven::Stated(partition),
-                    is_a_label(<Labelled<TenantId<DynamicValue>> as Label>::KEY),
-                )
-            }),
-            bind: bind.map(|bind| {
-                MaybeLabelled::new(
-                    MaybeGiven::Stated(bind),
-                    is_a_label(<Labelled<UniqueId<DynamicValue>> as Label>::KEY),
-                )
-            }),
-        })
-    }
-
-    /// These components with a partition of the kind `name` that the caller
-    /// gives. It is a label when `labelled`.
-    ///
-    /// # Errors
-    ///
-    /// [`NotDynamic::Kind`] when the data has no such kind of partition.
-    pub(super) fn with_given_partition(
-        self,
-        name: &str,
-        labelled: bool,
-    ) -> Result<Self, NotDynamic> {
-        let given = MaybeGiven::of_kind(name).ok_or(NotDynamic::Kind)?;
-        let partition = Some(MaybeLabelled::new(given, labelled));
-        Ok(Self { partition, ..self })
-    }
-
-    /// These components with a bind of the kind `name` that the caller
-    /// gives. See [`with_given_partition`](Self::with_given_partition).
-    pub(super) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
-        let given = MaybeGiven::of_kind(name).ok_or(NotDynamic::Kind)?;
-        let bind = Some(MaybeLabelled::new(given, labelled));
-        Ok(Self { bind, ..self })
-    }
-
     /// The path that a typed output stores. It is the path of the data when
     /// that path is labelled. Otherwise it is an empty path.
     pub(super) fn output_path(&self) -> Result<crate::output::Path, Error> {
@@ -220,18 +151,6 @@ impl Components {
     }
 }
 
-/// The value of a partition or a bind, as data.
-///
-/// A value with no form as data, such as a tuple with the unit context in
-/// it, is taken here. Writing it is refused: see [`DynamicValue`].
-///
-/// # Errors
-///
-/// [`NotDynamic::Kind`] when `piece` is empty.
-fn value_of(piece: &ContextPiece<'static>) -> Result<DynamicValue, NotDynamic> {
-    DynamicValue::new(piece).ok_or(NotDynamic::Kind)
-}
-
 impl PrivateTrait for Components {}
 
 /// The data says which components the caller gives only when the code runs.
@@ -281,7 +200,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::context::{given, label};
+    use crate::context::{given, label, TenantId, UniqueId};
+    use crate::dynamic::NotDynamic;
     use crate::encrypt::{Bind, Partition};
     use crate::tests::text;
     use crate::{segment, Error};
