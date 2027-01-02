@@ -39,6 +39,9 @@ default = []
 # mapping as a versioned blob whose format is frozen, for bytes that are
 # kept (STORAGE.md).
 serde = ["dep:serde"]
+# For tests only: the `frame!` macro. The macro writes a frame from a literal.
+# Turn the feature on in a dev-dependency. No dependency comes with it.
+test-support = []
 
 [dev-dependencies]
 serde_bytes = "0.11"

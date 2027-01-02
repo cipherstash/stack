@@ -224,6 +224,9 @@ eql-simulator = []
 # `default-features = false` keeps `--no-default-features` builds free of
 # `http`. A path-only dev-dependency is dropped when the crate is published.
 stack-encrypt = { path = ".", default-features = false, features = ["eql-simulator", "test-support"] }
+# The tests write a frame from a literal with `frame!` (`test-support`). This
+# entry has a path only, so it is dropped when the crate is published.
+recipher-frame = { path = "../recipher-frame", features = ["test-support"] }
 # The types `value::{Date, Timestamp, Decimal}` are built from, for the
 # tests and doc examples that build one.
 jiff = { version = "1.0.0", default-features = false }
