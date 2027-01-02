@@ -799,10 +799,14 @@ impl DomainType for TextSearchOreQuery {
 }
 /// The `eql_v4.query_text_search_ore` query operand for `=` `<>`: the `hm` term alone.
 ///
-/// `TextSearchOreEqualityQuery` derives only the `hm` term, through `EncryptTarget<String>`. Convert it into [`TextSearchOreQuery`] to bind it in SQL.
+/// `TextSearchOreEqualityQuery` has the `hm` term alone, of a `String`. Convert it into [`TextSearchOreQuery`] to bind it in SQL.
 /// Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`.
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = String)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TextSearchOre`] for `op::Eq`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Eq = TextSearchOre))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSearchOreEqualityQuery {
     #[stash(default)]
@@ -824,10 +828,21 @@ impl From<TextSearchOreEqualityQuery> for TextSearchOreQuery {
 }
 /// The `eql_v4.query_text_search_ore` query operand for `<` `<=` `>` `>=`: the `ob` term alone.
 ///
-/// `TextSearchOreOrderQuery` derives only the `ob` term, through `EncryptTarget<String>`. Convert it into [`TextSearchOreQuery`] to bind it in SQL.
+/// `TextSearchOreOrderQuery` has the `ob` term alone, of a `String`. Convert it into [`TextSearchOreQuery`] to bind it in SQL.
 /// Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`.
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = String)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TextSearchOre`] for `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Lt>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Lt = TextSearchOre,
+        stack_encrypt::op::Lte = TextSearchOre,
+        stack_encrypt::op::Gt = TextSearchOre,
+        stack_encrypt::op::Gte = TextSearchOre
+    )
+)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSearchOreOrderQuery {
     #[stash(default)]
@@ -849,10 +864,14 @@ impl From<TextSearchOreOrderQuery> for TextSearchOreQuery {
 }
 /// The `eql_v4.query_text_search_ore` query operand for `@@`: the `bf` term alone.
 ///
-/// `TextSearchOreMatchQuery` derives only the `bf` term, through `EncryptTarget<String>`. Convert it into [`TextSearchOreQuery`] to bind it in SQL.
+/// `TextSearchOreMatchQuery` has the `bf` term alone, of a `String`. Convert it into [`TextSearchOreQuery`] to bind it in SQL.
 /// Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`.
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = String)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TextSearchOre`] for `op::Matches`. So `keyset.encrypt_with(field.query::<op::Matches>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Matches = TextSearchOre))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSearchOreMatchQuery {
     #[stash(default)]
@@ -924,10 +943,14 @@ impl DomainType for TextSearchQuery {
 }
 /// The `eql_v4.query_text_search` query operand for `=` `<>`: the `hm` term alone.
 ///
-/// `TextSearchEqualityQuery` derives only the `hm` term, through `EncryptTarget<String>`. Convert it into [`TextSearchQuery`] to bind it in SQL.
+/// `TextSearchEqualityQuery` has the `hm` term alone, of a `String`. Convert it into [`TextSearchQuery`] to bind it in SQL.
 /// Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`.
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = String)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TextSearch`] for `op::Eq`. So `keyset.encrypt_with(field.query::<op::Eq>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Eq = TextSearch))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSearchEqualityQuery {
     #[stash(default)]
@@ -949,10 +972,21 @@ impl From<TextSearchEqualityQuery> for TextSearchQuery {
 }
 /// The `eql_v4.query_text_search` query operand for `<` `<=` `>` `>=`: the `op` term alone.
 ///
-/// `TextSearchOrderQuery` derives only the `op` term, through `EncryptTarget<String>`. Convert it into [`TextSearchQuery`] to bind it in SQL.
+/// `TextSearchOrderQuery` has the `op` term alone, of a `String`. Convert it into [`TextSearchQuery`] to bind it in SQL.
 /// Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`.
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = String)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TextSearch`] for `op::Lt`, `op::Lte`, `op::Gt`, and `op::Gte`. So `keyset.encrypt_with(field.query::<op::Lt>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(
+    satisfies(
+        stack_encrypt::op::Lt = TextSearch,
+        stack_encrypt::op::Lte = TextSearch,
+        stack_encrypt::op::Gt = TextSearch,
+        stack_encrypt::op::Gte = TextSearch
+    )
+)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSearchOrderQuery {
     #[stash(default)]
@@ -974,10 +1008,14 @@ impl From<TextSearchOrderQuery> for TextSearchQuery {
 }
 /// The `eql_v4.query_text_search` query operand for `@@`: the `bf` term alone.
 ///
-/// `TextSearchMatchQuery` derives only the `bf` term, through `EncryptTarget<String>`. Convert it into [`TextSearchQuery`] to bind it in SQL.
+/// `TextSearchMatchQuery` has the `bf` term alone, of a `String`. Convert it into [`TextSearchQuery`] to bind it in SQL.
 /// Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`.
 #[derive(stack_encrypt::EncryptTarget)]
 #[stash(plaintext = String)]
+///
+/// Built from the typed output of a query, with `#[derive(QueryTarget)]`. It is the query struct of [`TextSearch`] for `op::Matches`. So `keyset.encrypt_with(field.query::<op::Matches>(), value)` returns it for a field of that type, with no type on the `let`.
+#[derive(stack_encrypt::QueryTarget)]
+#[stash(satisfies(stack_encrypt::op::Matches = TextSearch))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextSearchMatchQuery {
     #[stash(default)]

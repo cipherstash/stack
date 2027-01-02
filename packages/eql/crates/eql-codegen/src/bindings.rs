@@ -396,8 +396,19 @@ fn query_target_attrs(eql: EqlVersion, family: &DomainFamily, domain: &Domain) -
         return TokenStream::new();
     }
     let stored = format_ident!("{}", domain.struct_ident(family.name));
+    satisfies_attrs(&stored, Term::operators_for_terms(domain.terms))
+}
+
+/// The attributes of `#[derive(stack_encrypt::QueryTarget)]` for a query
+/// struct of `stored`, for the query operator of each SQL operator in
+/// `symbols`. `=` and `<>` are both the query of `op::Eq`, so it is named
+/// once.
+fn satisfies_attrs<'a>(
+    stored: &syn::Ident,
+    symbols: impl IntoIterator<Item = &'a str>,
+) -> TokenStream {
     let mut operators: Vec<TokenStream> = Vec::new();
-    for symbol in Term::operators_for_terms(domain.terms) {
+    for symbol in symbols {
         let operator = query_operator(symbol)
             .unwrap_or_else(|| panic!("the SQL operator {symbol} has no query operator"));
         if !operators
@@ -814,6 +825,12 @@ pub fn query_projection_ident(family: &DomainFamily, domain: &Domain, term: Term
 /// its operator does not read (a match term, which text shorter than one
 /// 3-gram cannot make, is derived only for `@@`). Not domains: no
 /// `DomainType`, not in the inventory. Empty for every other domain.
+///
+/// Each projection derives `QueryTarget` too. It is the query struct of the
+/// stored domain for each operator of its term. So each operator of the
+/// stored domain has one query struct, and `encrypt_with` needs no type on
+/// the `let`. The twin has optional terms, so it derives no `QueryTarget`.
+/// A program converts a projection into it.
 fn render_query_projections(
     eql: EqlVersion,
     family: &DomainFamily,
@@ -825,6 +842,7 @@ fn render_query_projections(
     {
         return TokenStream::new();
     }
+    let stored = format_ident!("{}", domain.struct_ident(family.name));
     let twin = format_ident!("{}Query", domain.struct_ident(family.name));
     let query_domain = format!("{}.{}", eql.prefix(), domain.query_name(family.name));
     let (_, rust) = plaintext_of(family.name).expect("a derived family names its plaintext");
@@ -837,19 +855,23 @@ fn render_query_projections(
             let ident = format_ident!("{}", query_projection_ident(family, domain, term));
             let fid = format_ident!("{}", term.json_key());
             let tid = term_type(eql, family, term, query_term_newtype(eql, term));
-            let ops = Term::operators_for_terms(domain.terms)
+            let symbols: Vec<&str> = Term::operators_for_terms(domain.terms)
                 .into_iter()
                 .filter(|op| Term::extractor_for_operator(domain.terms, op) == Some(term.extractor()))
+                .collect();
+            let ops = symbols
+                .iter()
                 .map(|op| format!("`{op}`"))
                 .collect::<Vec<_>>()
                 .join(" ");
+            let query_target = satisfies_attrs(&stored, symbols.iter().copied());
             let summary = format!(
                 " The `{query_domain}` query operand for {ops}: the `{}` term alone.",
                 term.json_key()
             );
             let detail = format!(
-                " `{ident}` derives only the `{}` term, through `EncryptTarget<{shown}>`. Convert \
-                 it into [`{twin}`] to bind it in SQL.",
+                " `{ident}` has the `{}` term alone, of a `{shown}`. Convert it into [`{twin}`] to \
+                 bind it in SQL.",
                 term.json_key()
             );
             let others: TokenStream = terms
@@ -867,6 +889,7 @@ fn render_query_projections(
                 #[doc = " Encryption context: `NonEmpty<Identifier>`, constructed with `Identifier::for_column(table, column)` and stored in `i`."]
                 #[derive(stack_encrypt::EncryptTarget)]
                 #[stash(plaintext = #plaintext_ty)]
+                #query_target
                 #[derive(Clone, Debug, PartialEq)]
                 pub struct #ident {
                     #[stash(default)]
