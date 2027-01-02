@@ -18,6 +18,7 @@
 //! | `child_sink` | The sinks of a sequence and a record |
 //! | `stated_plaintext` | The plaintext that a ciphertext states, as data |
 //! | `typed` | The typed route of a declaration |
+//! | `transport` | The reader of a typed output in transport bytes |
 //! | `serialize` | A static declaration, written as a dynamic declaration. It is for tests, and needs the `test-support` feature |
 
 mod adapters;
@@ -28,6 +29,7 @@ mod record;
 #[cfg(feature = "test-support")]
 mod serialize;
 mod stated_plaintext;
+mod transport;
 mod typed;
 
 use std::fmt;

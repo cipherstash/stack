@@ -42,6 +42,9 @@
 //! * [`DynamicDeclaration`] — a declaration that is read from data: a
 //!   ciphertext, a passthrough, a sequence, or a record. A test can write a
 //!   static declaration as this data, with the `test-support` feature.
+//! * [`write_transport`] and [`DynamicDeclaration::read_transport`]: the
+//!   typed output of a declaration as transport bytes, and back. A language
+//!   SDK sends an output to its language in these bytes.
 //! * [`record`] — a [`Plan`] for a record, *lowered* into the
 //!   combinators in [`target`](crate::target) and run by the engine. The
 //!   derive composes the same combinators. So a record written from any
@@ -125,6 +128,7 @@ mod target;
 mod term;
 #[cfg(test)]
 mod test_frame;
+mod transport;
 mod typed_output;
 pub mod value;
 
@@ -159,6 +163,7 @@ pub use record::{FieldPlan, NullMode, Output, Plan};
 pub use target::{NoTargets, TargetDescriptor, TargetError, TargetOptions, TargetResolver};
 pub(crate) use term::TokenizerWire;
 pub use term::{term, TermBytes};
+pub use transport::write_transport;
 pub use typed_output::{DynamicEncrypted, DynamicLabel, DynamicOutput, DynamicTerm, OrderTerms};
 
 /// vitaminc's value model, the sinks and scalar types a value describes

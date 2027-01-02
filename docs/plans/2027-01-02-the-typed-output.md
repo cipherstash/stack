@@ -348,6 +348,12 @@ An output can also go to a language SDK as the transport bytes of
 `recipher-frame`. Those bytes have a node for each term and each label. The key
 above the node of a term says its kind.
 
+The visitor that writes those bytes is in `stack-encrypt`, because that crate
+names each kind of term. The declaration reads the bytes back, because they do
+not state the kind of a plaintext. The bytes have a copy of each label of a
+record in every value. The reader takes the labels of the first value, and
+compares no copy.
+
 The document of a `json_tree()` is one term node in those bytes. The node has the
 JSON text of the encrypted document.
 

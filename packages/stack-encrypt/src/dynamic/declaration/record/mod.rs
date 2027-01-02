@@ -10,7 +10,9 @@
 
 pub(super) mod field_declaration;
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 
 use recipher_aead::output::{HNil, Tree, UnderContext};
 use recipher_aead::plaintext::Sink as _;
@@ -492,7 +494,14 @@ impl DynamicRecord {
         }
     }
 
-    /// The output of each field, taken out of `entries`, in the order of the
+    /// The name and the declaration of each field, in order.
+    pub(super) fn declared_fields(&self) -> impl Iterator<Item = (&str, &DynamicDeclaration)> {
+        self.fields
+            .iter()
+            .map(|field| (field.name.as_str(), &field.declaration))
+    }
+
+    /// What `entries` has for each field, such as its output, in the order of the
     /// declaration. The type of a static output has one entry for each field,
     /// in that order. A list says its entries only when the code runs.
     ///
@@ -500,10 +509,13 @@ impl DynamicRecord {
     ///
     /// [`Error::OpenedType`] when `entries` lacks a field, has an entry that
     /// no field names, or has the name of a field twice.
-    fn output_of_each_field(
+    pub(super) fn one_for_each_field<NAME, VALUE>(
         &self,
-        entries: Vec<(String, DynamicOutput)>,
-    ) -> Result<Vec<DynamicOutput>, Error> {
+        entries: Vec<(NAME, VALUE)>,
+    ) -> Result<Vec<VALUE>, Error>
+    where
+        NAME: Borrow<str> + Eq + Hash,
+    {
         let another_shape = || Error::OpenedType {
             expected: "a record with one entry for each field of the declaration",
         };
@@ -515,7 +527,11 @@ impl DynamicRecord {
         let mut entries: HashMap<_, _> = entries.into_iter().collect();
         self.fields
             .iter()
-            .map(|field| entries.remove(&field.name).ok_or_else(another_shape))
+            .map(|field| {
+                entries
+                    .remove(field.name.as_str())
+                    .ok_or_else(another_shape)
+            })
             .collect()
     }
 }
@@ -659,7 +675,7 @@ impl RecordDecryptOutputFold for DynamicRecord {
     where
         SOURCE: 'a,
     {
-        let outputs = self.output_of_each_field(entries)?;
+        let outputs = self.one_for_each_field(entries)?;
         let start = no_field_under(self.components, outer, &fields)?;
         let fields = self.fields.into_iter().zip(outputs);
         Ok(fields.fold(start, |folded, (field, output)| {
@@ -990,7 +1006,7 @@ mod tests {
 
         #[test]
         fn gives_each_output_in_the_order_of_the_data() {
-            let outputs = users().output_of_each_field(entries([("id", 2), ("email", 1)]));
+            let outputs = users().one_for_each_field(entries([("id", 2), ("email", 1)]));
 
             let bytes: Vec<u8> = outputs
                 .expect("there is an entry for each field")
@@ -1012,7 +1028,7 @@ mod tests {
                 entries([("email", 1), ("name", 2)]),
                 Vec::new(),
             ] {
-                let refused = users().output_of_each_field(names.clone());
+                let refused = users().one_for_each_field(names.clone());
 
                 assert!(
                     matches!(refused, Err(Error::OpenedType { .. })),
