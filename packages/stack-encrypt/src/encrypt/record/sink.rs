@@ -37,7 +37,7 @@ impl<'s, R> RecordSink<'s, R>
 where
     R: RecordEncryptFold,
 {
-    pub(super) fn new(record: &'s R) -> Self {
+    pub(crate) fn new(record: &'s R) -> Self {
         Self { record }
     }
 }

@@ -1,0 +1,1 @@
+0{"record":{"fields":[{"declaration":{"record":{"fields":[{"declaration":{"ciphertext":{"path":["email"]}},"name":"email"}],"path":["a"]}},"name":"a"}],"path":["users"]}}

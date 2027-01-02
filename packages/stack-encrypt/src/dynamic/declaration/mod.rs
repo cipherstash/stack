@@ -6,7 +6,10 @@
 //! | `index` | The indexes of a ciphertext |
 //! | `passthrough` | A value in the clear, as data |
 //! | `sequence` | A sequence, and the declaration of each element, as data |
-//! | `sinks` | The sinks of a sequence |
+//! | `record` | A record, and the declaration of each field, as data |
+//! | `components` | The path, the partition and the bind of a ciphertext or a record |
+//! | `field_rules` | Which fields a record takes |
+//! | `sinks` | The sinks of a sequence and a record |
 //! | `given` | A `given` partition or bind, and the values of one call |
 //! | `path` | The paths, as a list of segments |
 //! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
@@ -14,12 +17,15 @@
 //! | `serialize` | A static declaration, written as a dynamic declaration |
 
 mod ciphertext;
+mod components;
+mod field_rules;
 mod given;
 mod index;
 mod maybe_labelled;
 mod passthrough;
 mod path;
 mod plaintext;
+mod record;
 mod sequence;
 mod serialize;
 mod sinks;
@@ -39,15 +45,18 @@ use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
 pub use ciphertext::DynamicCiphertext;
+use components::Components;
+use field_rules::FieldError;
 pub use given::{DynamicGivenValues, GivenError};
 pub(crate) use index::DynamicIndex;
 pub use passthrough::DynamicPassthrough;
 use passthrough::PassthroughData;
 pub use path::PathError;
-use sequence::CheckCall;
+use record::no_tree_route;
+pub use record::DynamicRecord;
 pub use sequence::DynamicSequence;
 pub use serialize::NotDynamic;
-use sinks::{DynamicSequenceSink, StagedSequence};
+use sinks::{DynamicSequenceSink, StagedRecord, StagedSequence};
 pub use value::DynamicValue;
 #[doc(hidden)]
 pub use value::LabelForm;
@@ -58,13 +67,14 @@ use crate::context::OuterContext;
 use crate::decrypt::{DecryptFold, DecryptionDeclaration, Decrypts, WalkOpened};
 use crate::dynamic::serde::StrictMap;
 use crate::encrypt::operations::PassthroughSink;
+use crate::encrypt::record::{FieldContext, RecordSink};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     Declaration, ElementDeclaration, EncryptFold, EncryptionDeclaration, Encrypts, PathLabelling,
     StatedPlaintext, Unstated, WalkError,
 };
 use crate::error::refusal;
-use crate::{Error, KeysetCipher, Pending, StackCipherText};
+use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 
 /// A declaration that is read from data.
 ///
@@ -112,6 +122,10 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// | The type of a declaration says which values the caller gives, with [`given`](crate::context::given()). A call with a missing value, or with a value that the declaration does not take, does not compile | The data says it: `{ "given": "tenant_id" }`. `with_given` on the call takes [`DynamicGivenValues`]. A missing value and an extra value are refused with a [`GivenError`] when the call runs, before any key request | The data does not exist before the program runs |
 /// | A `given` value has the type that the declaration states | The value is a [`DynamicValue`]. The data does not state its type. An integer of another type gives another context: see [`DynamicGivenValues`] | The data has no Rust type |
 /// | [`expect`](crate::decrypt::DecryptCall::expect) on a component that is not a label does not compile. A typed decrypt call with no `expect` for a `given` label does not compile | The two are refused with a [`GivenError`] when the call runs, before any key request | The data says which components are labels |
+/// | The compiler checks each field of a record: a record is not a field, and a field takes the partition and the bind of its record | serde refuses data with a field that breaks one of these rules. It also refuses two fields of one name, or of one context. A static record with two such fields is refused when it runs | The data does not exist before the program runs |
+/// | The typed output of a record has one entry for each field, by its type | The typed output has a list of entries. A list that lacks a field, has an unknown one, or has a name twice is refused with [`Error::OpenedType`], before any key request | The list has no fixed length |
+/// | A record with a `passthrough()` field that states no plaintext has no typed output, so the call does not compile | A typed call of it is refused with the reason `no_plaintext`, before any key request | The data does not exist before the program runs |
+/// | A record has an untyped call and a typed call | A record has the typed calls only: `encrypt(..).typed()` and `decrypt_typed`. The untyped calls are refused with the reason `refused`, before any key request. So is such a call for a sequence of records | A record as data has no form in a [`StackCipherText`] |
 /// | A path is a label when each segment is labelled. A mix does not compile | The list of segments is labelled as a whole | The list is one value |
 /// | The walk stages the value for the one operation | The walk stages the value for the operation that the data says. The fold checks that the staged value is of that operation | The data says its operation only when the program runs |
 /// | A call gives a `given` value with `with_partition` or `with_bind`, on a declaration and on `sequence().each(..)` of one | `with_given` gives it on the data, a sequence in the data included. The values are checked once for a sequence, and again for each element | An empty sequence has no element to check them with |
@@ -143,6 +157,16 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// { "sequence": { "each": { "ciphertext": { "path": ["users", "tags"] } } } }
 /// ```
 ///
+/// ```json
+/// { "record": {
+///     "path": ["users"],
+///     "fields": [
+///       { "name": "id", "declaration": "passthrough" },
+///       { "name": "email", "declaration": { "ciphertext": { "path": ["email"] } } }
+///     ]
+/// } }
+/// ```
+///
 /// A ciphertext has these keys:
 ///
 /// | Key | Needed | What it is |
@@ -163,14 +187,18 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// declaration of each element. It can be any form of this data, a sequence
 /// included. [`DynamicSequence`] says more.
 ///
+/// A record has a `path` and its `fields`. It can have a `partition` and a
+/// `bind`, which each field then has. It has typed calls only.
+/// [`DynamicRecord`] says more.
+///
 /// The data has no order to get wrong. A value in the clear has no place
 /// for a context.
 ///
 /// The reader refuses these forms:
 ///
 /// - A list of the values, with no keys, in place of a map. A ciphertext, a
-///   passthrough with a plaintext, a sequence, a plaintext, and the options
-///   of a match index are maps.
+///   passthrough with a plaintext, a sequence, a record, a field of a record,
+///   a plaintext, and the options of a match index are maps.
 /// - A null under a key, such as `"partition": null`. Leave the key out
 ///   instead.
 /// - The maps `{ "passthrough": null }` and `{ "passthrough": {} }`. A
@@ -271,24 +299,74 @@ pub enum DynamicDeclaration {
     Passthrough(#[non_sensitive] DynamicPassthrough),
     /// The value is a sequence. One declaration encrypts every element.
     Sequence(#[non_sensitive] DynamicSequence),
+    /// The value is a record: a map with named fields. Each field has a
+    /// declaration of its own.
+    Record(#[non_sensitive] DynamicRecord),
+}
+
+/// Which call runs the data. A typed call needs more of the data than a call
+/// of the tree route does.
+#[derive(Clone, Copy)]
+enum Call {
+    /// `encrypt` or `decrypt`.
+    Tree,
+    /// `encrypt(..).typed()`.
+    TypedEncryption,
+    /// `decrypt_typed`.
+    TypedDecryption,
 }
 
 impl PrivateTrait for DynamicDeclaration {}
 
 impl DynamicDeclaration {
-    /// The ciphertext of this data, changed by `change`.
+    /// This data, with `change` made to the components of its context.
     ///
     /// # Errors
     ///
     /// The refusal of `change`, and [`NotDynamic::Kind`] for a passthrough or
     /// a sequence.
-    fn map_ciphertext(
+    fn map_components(
         self,
-        change: impl FnOnce(DynamicCiphertext) -> Result<DynamicCiphertext, NotDynamic>,
+        change: impl FnOnce(Components) -> Result<Components, NotDynamic>,
     ) -> Result<Self, NotDynamic> {
         match self {
-            Self::Ciphertext(data) => change(data).map(Self::Ciphertext),
+            Self::Ciphertext(data) => data.with_components(change).map(Self::Ciphertext),
+            Self::Record(data) => data.with_components(change).map(Self::Record),
             Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
+        }
+    }
+
+    /// This record with the field `name`, after its other fields. A static
+    /// record with a field is written so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when this data is not a record.
+    pub(crate) fn with_field(self, name: &str, field: Self) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Record(data) => Ok(Self::Record(data.with_field(name.to_owned(), field))),
+            Self::Ciphertext(_) | Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
+        }
+    }
+
+    /// This data, when each record in it has a field. A static record with no
+    /// field encrypts nothing, so it has no data.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when a record has no field.
+    fn with_a_field_in_each_record(self) -> Result<Self, NotDynamic> {
+        match self.has_a_field_in_each_record() {
+            true => Ok(self),
+            false => Err(NotDynamic::Kind),
+        }
+    }
+
+    fn has_a_field_in_each_record(&self) -> bool {
+        match self {
+            Self::Ciphertext(_) | Self::Passthrough(_) => true,
+            Self::Sequence(data) => data.each().has_a_field_in_each_record(),
+            Self::Record(data) => data.has_a_field(),
         }
     }
 
@@ -297,11 +375,17 @@ impl DynamicDeclaration {
     ///
     /// # Errors
     ///
-    /// [`NotDynamic::Kind`] when the data takes no such index. A passthrough
-    /// and a sequence take none. The compiler checks the rules of the
-    /// indexes on a static declaration, so its ciphertext takes each one.
+    /// [`NotDynamic::Kind`] when the data takes no such index. Only a
+    /// ciphertext takes one. The compiler checks the rules of the indexes on
+    /// a static declaration, so its ciphertext takes each one.
     pub(crate) fn with_index(self, index: DynamicIndex) -> Result<Self, NotDynamic> {
-        self.map_ciphertext(|data| data.with_index(index).map_err(|_| NotDynamic::Kind))
+        match self {
+            Self::Ciphertext(data) => data
+                .with_index(index)
+                .map(Self::Ciphertext)
+                .map_err(|_| NotDynamic::Kind),
+            Self::Passthrough(_) | Self::Sequence(_) | Self::Record(_) => Err(NotDynamic::Kind),
+        }
     }
 
     /// This data with a partition of the kind `name` that the caller gives.
@@ -316,7 +400,7 @@ impl DynamicDeclaration {
         name: &str,
         labelled: bool,
     ) -> Result<Self, NotDynamic> {
-        self.map_ciphertext(|data| data.with_given_partition(name, labelled))
+        self.map_components(|components| components.with_given_partition(name, labelled))
     }
 
     /// This data with a bind of the kind `name` that the caller gives. See
@@ -326,24 +410,68 @@ impl DynamicDeclaration {
     ///
     /// [`NotDynamic::Kind`] when the data has no such kind of bind.
     pub(crate) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
-        self.map_ciphertext(|data| data.with_given_bind(name, labelled))
+        self.map_components(|components| components.with_given_bind(name, labelled))
     }
 
-    /// Checks the values of a call, in `outer`, with no value to encrypt or
-    /// decrypt. `check` is the check of a ciphertext for that call. A
-    /// sequence uses it, because a sequence can have no element.
+    /// Checks the values of `call`, in `outer`, with no value to encrypt or
+    /// decrypt. A sequence uses it, because a sequence can have no element.
     ///
     /// # Errors
     ///
-    /// The refusal of `check`, or a [`GivenError`] for a value that a
-    /// passthrough does not take.
-    fn check_call(&self, outer: &OuterContext, check: CheckCall) -> Result<(), Error> {
+    /// - a [`GivenError`] when the values do not fit the data;
+    /// - `no_plaintext` when the call is typed and the data has no typed
+    ///   output.
+    fn check_call(&self, outer: &OuterContext, call: Call) -> Result<(), Error> {
         match self {
-            Self::Ciphertext(data) => check(data, outer),
+            Self::Ciphertext(data) => data.check_call(outer, call),
             Self::Passthrough(_) => given::with_no_component(outer.clone())
                 .map(drop)
                 .map_err(Error::from),
-            Self::Sequence(data) => data.check_call(outer, check),
+            Self::Sequence(data) => data.check_call(outer, call),
+            Self::Record(data) => data.check_call(outer, call),
+        }
+    }
+
+    /// Checks that a record with the field `self` has a typed output.
+    ///
+    /// # Errors
+    ///
+    /// `no_plaintext` when a ciphertext or a passthrough states no
+    /// plaintext.
+    fn has_a_typed_output_in_a_record(&self) -> Result<(), refusal::Error> {
+        match self {
+            Self::Ciphertext(data) => data.typed_plaintext().map(drop),
+            Self::Passthrough(data) => data.has_a_typed_output_in_a_record(),
+            Self::Sequence(data) => data.each().has_a_typed_output_in_a_record(),
+            Self::Record(data) => data.has_a_typed_output(),
+        }
+    }
+
+    /// Checks that this data can be a field of a record with the components
+    /// `record`. A sequence is a field when its element can be one.
+    ///
+    /// # Errors
+    ///
+    /// The [`FieldError`] of the rule that the field breaks.
+    fn check_in(&self, record: &Components) -> Result<(), FieldError> {
+        match self {
+            Self::Ciphertext(data) => data.components().check_in(record),
+            Self::Passthrough(_) => Ok(()),
+            Self::Sequence(data) => data.each().check_in(record),
+            Self::Record(_) => Err(FieldError::Record),
+        }
+    }
+
+    /// The context of this data as a field of a record, under `outer`. It is
+    /// the context that the same static field has.
+    fn field_context(&self, outer: OuterContext) -> Option<ContextPiece<'static>> {
+        match self {
+            Self::Ciphertext(data) => data.components().field_context(outer),
+            Self::Passthrough(_) => None,
+            Self::Sequence(data) => data.each().field_context(outer),
+            // A record is not a field: `check_in` refuses it when the data
+            // is read.
+            Self::Record(data) => data.components().field_context(outer),
         }
     }
 }
@@ -362,6 +490,7 @@ enum OperationData {
     Ciphertext(DynamicCiphertext),
     Passthrough(StrictMap<PassthroughData>),
     Sequence(DynamicSequence),
+    Record(DynamicRecord),
 }
 
 /// An operation that is a map of its name to its data, as serde writes it.
@@ -371,6 +500,7 @@ enum OperationRef<'a> {
     Ciphertext(&'a DynamicCiphertext),
     Passthrough(PassthroughData),
     Sequence(&'a DynamicSequence),
+    Record(&'a DynamicRecord),
 }
 
 /// Reads a declaration from the name of an operation, or from a map of the
@@ -382,7 +512,7 @@ impl<'de> Visitor<'de> for OperationVisitor {
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(
-            "`\"passthrough\"`, or a map with the one key `ciphertext`, `passthrough`, or `sequence`",
+            "`\"passthrough\"`, or a map with the one key `ciphertext`, `passthrough`, `sequence`, or `record`",
         )
     }
 
@@ -405,6 +535,7 @@ impl<'de> Visitor<'de> for OperationVisitor {
             OperationData::Ciphertext(data) => DynamicDeclaration::Ciphertext(data),
             OperationData::Passthrough(data) => DynamicDeclaration::Passthrough(data.into()),
             OperationData::Sequence(data) => DynamicDeclaration::Sequence(data),
+            OperationData::Record(data) => DynamicDeclaration::Record(data),
         };
         match map.next_key::<IgnoredAny>()? {
             None => Ok(declaration),
@@ -434,6 +565,7 @@ impl Serialize for DynamicDeclaration {
                 None => return OperationName::Passthrough.serialize(serializer),
             },
             Self::Sequence(data) => OperationRef::Sequence(data),
+            Self::Record(data) => OperationRef::Record(data),
         };
         data.serialize(serializer)
     }
@@ -448,7 +580,7 @@ impl Declaration for DynamicDeclaration {
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         match self {
             Self::Ciphertext(data) => data.to_dynamic(outer),
-            Self::Passthrough(_) | Self::Sequence(_) => Ok(self),
+            Self::Passthrough(_) | Self::Sequence(_) | Self::Record(_) => Ok(self),
         }
     }
 }
@@ -458,16 +590,18 @@ impl Declaration for DynamicDeclaration {
 /// The operation is known only when the program runs. So the staged value
 /// is the staged value of one operation or another. The sink is the sink of
 /// the operation that the data says.
+///
+/// A record has the typed route only, so its fold here is refused.
 impl EncryptFold for DynamicDeclaration {
     type StagedPlaintext = Either<
         <DynamicCiphertext as EncryptFold>::StagedPlaintext,
-        Either<Either<OwnedFrame, OwnedFrame>, StagedSequence>,
+        Either<Either<OwnedFrame, OwnedFrame>, Either<StagedSequence, StagedRecord>>,
     >;
     type Sink<'s> = Either<
         <DynamicCiphertext as EncryptFold>::Sink<'s>,
         Either<
             Either<OwnedFrameSink<WalkError>, PassthroughSink<OwnedFrame>>,
-            DynamicSequenceSink<'s>,
+            Either<DynamicSequenceSink<'s>, RecordSink<'s, DynamicRecord>>,
         >,
     >;
 
@@ -475,7 +609,8 @@ impl EncryptFold for DynamicDeclaration {
         match self {
             Self::Ciphertext(data) => Either::Left(data.sink()),
             Self::Passthrough(data) => Either::Right(Either::Left(data.sink())),
-            Self::Sequence(data) => Either::Right(Either::Right(data.sink())),
+            Self::Sequence(data) => Either::Right(Either::Right(Either::Left(data.sink()))),
+            Self::Record(data) => Either::Right(Either::Right(Either::Right(data.sink()))),
         }
     }
 
@@ -495,8 +630,11 @@ impl EncryptFold for DynamicDeclaration {
             (Self::Passthrough(data), Either::Right(Either::Left(staged))) => {
                 data.fold_encrypt(staged, cipher, outer)
             }
-            (Self::Sequence(data), Either::Right(Either::Right(staged))) => {
+            (Self::Sequence(data), Either::Right(Either::Right(Either::Left(staged)))) => {
                 data.fold_encrypt(staged, cipher, outer)
+            }
+            (Self::Record(_), Either::Right(Either::Right(Either::Right(_)))) => {
+                Pending::failed(cipher, no_tree_route())
             }
             // The sink of the same data stages the value, so the operation
             // of the data and of the staged value agree. A staged value of
@@ -507,7 +645,8 @@ impl EncryptFold for DynamicDeclaration {
     }
 }
 
-/// The step of the operation that the data says.
+/// The step of the operation that the data says. A record has the typed route
+/// only, so its fold here is refused.
 impl DecryptFold for DynamicDeclaration {
     type DecryptPartitions = ();
     type DecryptBinds = ();
@@ -525,6 +664,7 @@ impl DecryptFold for DynamicDeclaration {
             Self::Ciphertext(data) => data.fold_decrypt(encrypted, cipher, outer),
             Self::Passthrough(data) => data.fold_decrypt(encrypted, cipher, outer),
             Self::Sequence(data) => data.fold_decrypt(encrypted, cipher, outer),
+            Self::Record(_) => Pending::failed(cipher, no_tree_route()),
         }
     }
 }
@@ -533,9 +673,9 @@ impl DecryptFold for DynamicDeclaration {
 /// [`PathDeclaration`](crate::encrypt::PathDeclaration) refuses one.
 impl<Segment> PathLabelling<Segment> for DynamicDeclaration {}
 
-/// A ciphertext as data always has a path, and a passthrough needs no
-/// context. The declaration of an element is such data too. So the data can
-/// encrypt.
+/// A ciphertext and a record as data always have a path, and a passthrough
+/// needs no context. The declaration of an element is such data too. So the
+/// data can encrypt.
 impl EncryptionDeclaration for DynamicDeclaration {}
 
 /// The data can be the declaration of each element of a sequence.
@@ -548,20 +688,26 @@ impl DecryptionDeclaration for DynamicDeclaration {}
 /// takes a value of any shape. The operation checks the value when the
 /// code runs. A ciphertext in the data takes a scalar or a null, and
 /// refuses any other shape. A passthrough in the data takes every shape,
-/// or the scalar that it states. A sequence in the data takes a sequence.
+/// or the scalar that it states. A sequence in the data takes a sequence. A
+/// record in the data takes a map.
 ///
 /// The refusal of an element names it as its row, as the refusal of a
-/// static sequence does.
+/// static sequence does. A record checks its fields before the value is
+/// walked, as a static record does.
 impl<V> Encrypts<V> for DynamicDeclaration
 where
     V: Encrypt,
 {
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
-        let walked = value.visit(self.sink().checked());
-        walked.map_err(match self {
+        let of = match self {
+            Self::Record(data) => {
+                let staged = data.stage(value);
+                return staged.map(|staged| Either::Right(Either::Right(Either::Right(staged))));
+            }
             Self::Sequence(_) => StageError::of_batch,
             Self::Ciphertext(_) | Self::Passthrough(_) => StageError::of,
-        })
+        };
+        value.visit(self.sink().checked()).map_err(of)
     }
 }
 

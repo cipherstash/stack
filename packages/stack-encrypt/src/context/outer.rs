@@ -486,13 +486,49 @@ impl OuterContext {
     /// The label of a partition or a bind is its value, under its name.
     pub(crate) fn labels(&self) -> Vec<(&'static str, ContextPiece<'static>)> {
         let path = self.label_of_the_path();
-        let named = self.partitions.iter().rev().chain(self.binds.iter().rev());
-        let named = named.filter_map(|component| {
+        path.into_iter().chain(self.labels_after(0, 0)).collect()
+    }
+
+    /// Each label of a partition or a bind, and its value, without those of
+    /// the first `partitions` partitions and the first `binds` binds that
+    /// this outer context took.
+    fn labels_after(
+        &self,
+        partitions: usize,
+        binds: usize,
+    ) -> impl Iterator<Item = (&'static str, ContextPiece<'static>)> + '_ {
+        let partitions = self.partitions.iter().skip(partitions).rev();
+        let binds = self.binds.iter().skip(binds).rev();
+        partitions.chain(binds).filter_map(|component| {
             let key = component.label?;
             let value = component.value.as_ref()?;
             Some((key, named::value_of(key, value).unwrap_or(value).clone()))
-        });
-        path.into_iter().chain(named).collect()
+        })
+    }
+
+    /// Each label of a partition or a bind that this outer context has and
+    /// `enclosing` does not, and its value: each partition, then each bind.
+    ///
+    /// This outer context is `enclosing` with the components of one
+    /// declaration added. So these are the labels that the declaration
+    /// states itself. A typed output stores them with the value.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn labels_inside(
+        &self,
+        enclosing: &Self,
+    ) -> impl Iterator<Item = (&'static str, ContextPiece<'static>)> + '_ {
+        self.labels_after(enclosing.partitions.len(), enclosing.binds.len())
+    }
+
+    /// Whether a partition or a bind of this outer context is a label under
+    /// `key`. A record gives its partition and its bind to each field, so a
+    /// field finds the labels of its record here too.
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn has_a_label(&self, key: &str) -> bool {
+        self.partitions
+            .iter()
+            .chain(&self.binds)
+            .any(|component| component.label == Some(key))
     }
 
     /// The frame of the value of each label of this context, under its key,
@@ -933,6 +969,55 @@ mod tests {
                 Some(pair(pair(text("a"), text("b")), text("c"))),
                 "three paths should give `((a, b), c)`"
             );
+        }
+    }
+
+    #[cfg(feature = "dynamic")]
+    mod given_the_components_of_a_record_and_of_a_field {
+        use super::*;
+
+        /// The context that a record with a labelled tenant gives a field.
+        fn of_the_record() -> OuterContext {
+            OuterContext::empty().preceded_by_partition(
+                Some(pair(text("tenant_id"), ContextPiece::U64(42))),
+                Some("tenant_id"),
+            )
+        }
+
+        /// [`of_the_record`], with the labelled bind of a field.
+        fn of_the_field() -> OuterContext {
+            of_the_record().preceded_by_bind(
+                Some(pair(text("unique_id"), ContextPiece::U64(9))),
+                Some("unique_id"),
+            )
+        }
+
+        #[test]
+        fn separates_the_labels_of_the_field_from_those_of_the_record() {
+            let labels = |enclosing: OuterContext| {
+                of_the_field().labels_inside(&enclosing).collect::<Vec<_>>()
+            };
+            let tenant = ("tenant_id", ContextPiece::U64(42));
+            let row = || ("unique_id", ContextPiece::U64(9));
+
+            assert_eq!(
+                labels(OuterContext::empty()),
+                [tenant, row()],
+                "the partition should be before the bind"
+            );
+            assert_eq!(labels(of_the_record()), [row()], "the field states it");
+            assert_eq!(labels(of_the_field()), [], "nothing more is stated");
+        }
+
+        #[test]
+        fn has_a_label_with_a_value_or_without_one() {
+            let not_read = OuterContext::empty()
+                .at_decryption()
+                .preceded_by_bind(None, Some("unique_id"));
+
+            assert!(of_the_field().has_a_label("tenant_id"), "of the record");
+            assert!(not_read.has_a_label("unique_id"), "before it is read");
+            assert!(!not_read.has_a_label("tenant_id"), "it has no tenant");
         }
     }
 

@@ -39,7 +39,9 @@
 //!   a value of a Rust type.
 //! * [`term`](term()) — one index term for a value, derived at the one
 //!   scalar it is walked to.
-//! * [`record`] — the dynamic declaration of a record, *lowered* into the
+//! * [`DynamicDeclaration`] — a declaration that is read from data: a
+//!   ciphertext, a passthrough, a sequence, or a record.
+//! * [`record`] — a [`Plan`] for a record, *lowered* into the
 //!   combinators in [`target`](crate::target) and run by the engine. The
 //!   derive composes the same combinators. So a record written from any
 //!   language is the same bytes. The one step that stays dynamic is
@@ -134,8 +136,8 @@ pub(crate) use declaration::DynamicIndex;
 #[doc(hidden)]
 pub use declaration::LabelForm;
 pub use declaration::{
-    DynamicCiphertext, DynamicDeclaration, DynamicGivenValues, DynamicPassthrough, DynamicSequence,
-    DynamicValue, GivenError, NotDynamic, PathError,
+    DynamicCiphertext, DynamicDeclaration, DynamicGivenValues, DynamicPassthrough, DynamicRecord,
+    DynamicSequence, DynamicValue, GivenError, NotDynamic, PathError,
 };
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};

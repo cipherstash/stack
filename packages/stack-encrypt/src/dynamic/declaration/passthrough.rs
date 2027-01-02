@@ -14,6 +14,7 @@ use crate::decrypt::DecryptFold;
 use crate::dynamic::serde::StrictMap;
 use crate::encrypt::operations::{stated_plaintext_of, PassthroughSink};
 use crate::encrypt::{outputs, passthrough, EncryptFold, StatedPlaintext, WalkError};
+use crate::error::refusal::{self, Reason};
 use crate::{KeysetCipher, Pending, StackCipherText};
 
 /// A value that is kept in the clear, as data. It can state its plaintext.
@@ -106,6 +107,18 @@ impl DynamicPassthrough {
             .map(|plaintext| PassthroughData { plaintext })
     }
 
+    /// Checks that a record with this field has a typed output. A static
+    /// record has one only when its passthrough states a plaintext.
+    ///
+    /// # Errors
+    ///
+    /// `no_plaintext` when this data states no plaintext.
+    pub(super) fn has_a_typed_output_in_a_record(&self) -> Result<(), refusal::Error> {
+        self.plaintext
+            .map(drop)
+            .ok_or_else(|| refusal::Error::bad_plan(Reason::NoPlaintext))
+    }
+
     /// The sink of the static passthrough: of any value, or of the stated
     /// plaintext. Each returns the frame of the value.
     pub(super) fn sink(&self) -> Either<OwnedFrameSink<WalkError>, PassthroughSink<OwnedFrame>> {
@@ -165,7 +178,6 @@ mod tests {
     use crate::decrypt::DecryptionDeclaration as _;
     use crate::dynamic::{DynamicDeclaration, DynamicOutput};
     use crate::encrypt::EncryptionDeclaration as _;
-    use crate::error::refusal::Reason;
     use crate::kms::FakeDataKeySource;
     use crate::tests::cipher;
     use crate::{Encrypt, Error, StackCipher};
@@ -201,6 +213,25 @@ mod tests {
         let tree = data.clone().encrypt(value.clone(), &keyset).await;
         let typed = data.encrypt(value, &keyset).typed().await;
         (tree, typed)
+    }
+
+    mod given_a_record_with_the_field {
+        use super::*;
+
+        #[test]
+        fn has_a_typed_output_when_it_states_a_plaintext() {
+            let reason_of = |data: DynamicDeclaration| {
+                let refused = data.has_a_typed_output_in_a_record().err()?;
+                refused.reason()
+            };
+
+            assert_eq!(reason_of(of_a_u64(true)), None, "a stated plaintext");
+            assert_eq!(
+                reason_of(unstated()),
+                Some(Reason::NoPlaintext),
+                "a static record with no stated plaintext has no typed output"
+            );
+        }
     }
 
     mod given_a_value_of_the_stated_plaintext {

@@ -48,6 +48,11 @@ impl<P> MaybeLabelled<P> {
             Self::Plain(value)
         }
     }
+
+    /// Whether the value is a label.
+    pub(super) fn is_a_label(&self) -> bool {
+        matches!(self, Self::Label(_))
+    }
 }
 
 impl<P> PrivateTrait for MaybeLabelled<P> {}

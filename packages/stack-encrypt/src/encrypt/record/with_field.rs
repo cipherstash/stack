@@ -3,7 +3,9 @@
 use recipher_aead::decrypt::{Either, Nothing};
 use recipher_aead::plaintext::__private::discard_one;
 use recipher_aead::plaintext::{AnySink, IntoSlot, Location, Sink, Slot, Step, TakesMap};
-use recipher_aead::{Decrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable};
+use recipher_aead::{
+    Decrypt, Encrypt, EncryptError, EncryptMap, Node, Plaintext, Refusal, Unencryptable,
+};
 use zeroize::Zeroize;
 
 use crate::__private::PrivateTrait;
@@ -15,7 +17,7 @@ use crate::context::{
 use crate::decrypt::{
     DecryptFold, DecryptionDeclaration, Decrypts, ExpectsBind, ExpectsPartition, WalkOpened,
 };
-use crate::encrypt::child_sink::ChildSink;
+use crate::encrypt::child_sink::{ChildSink, ChildStep};
 use crate::encrypt::outputs::{StoredFields, StoredRecord};
 use crate::encrypt::record::field_declaration::FieldContext;
 use crate::encrypt::record::sink::RecordSink;
@@ -50,6 +52,18 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+
+    /// The context of the record goes to the record before the field. The
+    /// data of the field has only the components of its own.
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        let WithField(record, name, field) = self;
+        let field = field.to_dynamic(OuterContext::empty())?;
+        record.to_dynamic(outer)?.with_field(name, field)
+    }
 }
 
 /// A record with a field takes no path. So only
@@ -83,7 +97,7 @@ pub struct FoldedFields<'a, T, K> {
     /// the record.
     pub(crate) outer: OuterContext,
     /// The name of each folded field, in the order of the declaration.
-    names: Vec<&'static str>,
+    names: Vec<String>,
     /// What is pending for each folded field, in the same order.
     pending: Vec<Pending<'a, T, K>>,
 }
@@ -99,8 +113,8 @@ impl<'a, T, K> FoldedFields<'a, T, K> {
     }
 
     /// These fields and one more, after the others.
-    pub(crate) fn with_field(mut self, name: &'static str, pending: Pending<'a, T, K>) -> Self {
-        self.names.push(name);
+    pub(crate) fn with_field(mut self, name: &str, pending: Pending<'a, T, K>) -> Self {
+        self.names.push(name.to_owned());
         self.pending.push(pending);
         self
     }
@@ -160,7 +174,7 @@ pub trait RecordEncryptFold: Declaration {
     /// # Errors
     ///
     /// [`FieldNotStaged`] for the first field with nothing staged.
-    fn staged(&self, slots: Self::Slots) -> Result<Self::Staged, FieldNotStaged>;
+    fn staged(&self, slots: Self::Slots) -> Result<Self::Staged, FieldNotStaged<'_>>;
 
     /// Fold each field, in the order of the declaration. `fields` has the
     /// staged value of each field after this record, for a partition or a
@@ -200,7 +214,7 @@ where
         Err(Unencryptable::UnknownKey)
     }
 
-    fn staged(&self, (): ()) -> Result<(), FieldNotStaged> {
+    fn staged(&self, (): ()) -> Result<(), FieldNotStaged<'_>> {
         Ok(())
     }
 
@@ -223,9 +237,9 @@ where
 /// walk gave no entry for it, or the source dropped the sink of its entry
 /// before the sink finished.
 #[derive(Debug, PartialEq, Eq)]
-pub struct FieldNotStaged(&'static str);
+pub struct FieldNotStaged<'n>(&'n str);
 
-impl FieldNotStaged {
+impl FieldNotStaged<'_> {
     /// The refusal of the walk: `MissingKey`, with the name of the field
     /// as its location.
     pub(crate) fn into_walk_error(self) -> WalkError {
@@ -248,6 +262,62 @@ pub enum FieldSlot<S> {
     Staged(S),
 }
 
+/// The sink of the entry of one field. It writes what it stages into the
+/// place of the field. A source drops what the sink of an entry returns, so
+/// the place takes it.
+pub(crate) type FieldSink<'s, FIELD> = ChildSink<
+    IntoSlot<
+        <<FIELD as EncryptFold>::Sink<'s> as Sink>::Checked,
+        &'s mut FieldSlot<<FIELD as EncryptFold>::StagedPlaintext>,
+    >,
+    ChildStep<'s>,
+>;
+
+impl<S> FieldSlot<S> {
+    /// The sink of an entry of the field `name`, which `field` declares.
+    /// This is the place of that field.
+    ///
+    /// The compiler does not check the shape of a field's value. So the
+    /// field's declaration checks the value when the code runs. A
+    /// ciphertext field refuses a value that is not a scalar or a null. A
+    /// passthrough field takes every shape. [`ChildSink`] puts the location
+    /// of each refusal from the value under the step to the field.
+    ///
+    /// # Errors
+    ///
+    /// `DuplicateKey` when the walk gave an entry for the field already.
+    pub(crate) fn entry<'s, FIELD>(
+        &'s mut self,
+        name: &'s str,
+        field: &'s FIELD,
+    ) -> Result<FieldSink<'s, FIELD>, Unencryptable>
+    where
+        FIELD: EncryptFold<StagedPlaintext = S>,
+    {
+        if !matches!(self, Self::Empty) {
+            return Err(Unencryptable::DuplicateKey);
+        }
+        *self = Self::Entered;
+        Ok(ChildSink::of_field(
+            name,
+            IntoSlot::new(field.sink().checked(), self),
+        ))
+    }
+
+    /// What the walk staged for the field `name`. This is the place of that
+    /// field.
+    ///
+    /// # Errors
+    ///
+    /// [`FieldNotStaged`] when nothing is staged.
+    pub(crate) fn staged(self, name: &str) -> Result<S, FieldNotStaged<'_>> {
+        match self {
+            Self::Staged(staged) => Ok(staged),
+            Self::Empty | Self::Entered => Err(FieldNotStaged(name)),
+        }
+    }
+}
+
 /// The sink of an entry writes what it staged into the place of its field.
 impl<S> Slot<S> for &mut FieldSlot<S> {
     type Ok = ();
@@ -264,13 +334,8 @@ where
 {
     type Slots = (A::Slots, FieldSlot<D::StagedPlaintext>);
     type Staged = (A::Staged, D::StagedPlaintext);
-    /// The sink of the field writes into the field's place. A source drops
-    /// what the sink of an entry returns, so the place takes it.
     type Entry<'s>
-        = Either<
-        A::Entry<'s>,
-        ChildSink<IntoSlot<<D::Sink<'s> as Sink>::Checked, &'s mut FieldSlot<D::StagedPlaintext>>>,
-    >
+        = Either<A::Entry<'s>, FieldSink<'s, D>>
     where
         Self: 's;
 
@@ -283,29 +348,13 @@ where
         if key != self.1 {
             return self.0.entry(before, key).map(Either::Left);
         }
-        if !matches!(field, FieldSlot::Empty) {
-            return Err(Unencryptable::DuplicateKey);
-        }
-        *field = FieldSlot::Entered;
-        // The compiler does not check the shape of a field's value. So the
-        // field's declaration checks the value when the code runs. A
-        // ciphertext field refuses a value that is not a scalar or a null.
-        // A passthrough field takes every shape. `ChildSink` puts the
-        // field's name in front of the location of each refusal from the
-        // field's value.
-        Ok(Either::Right(ChildSink::of_field(
-            self.1,
-            IntoSlot::new(self.2.sink().checked(), field),
-        )))
+        field.entry(self.1, &self.2).map(Either::Right)
     }
 
-    fn staged(&self, slots: Self::Slots) -> Result<Self::Staged, FieldNotStaged> {
+    fn staged(&self, slots: Self::Slots) -> Result<Self::Staged, FieldNotStaged<'_>> {
         let (before, field) = slots;
         let before = self.0.staged(before)?;
-        match field {
-            FieldSlot::Staged(staged) => Ok((before, staged)),
-            FieldSlot::Empty | FieldSlot::Entered => Err(FieldNotStaged(self.1)),
-        }
+        field.staged(self.1).map(|staged| (before, staged))
     }
 
     fn fold_encrypt_fields<'a, K>(
@@ -478,13 +527,40 @@ where
     }
 }
 
+/// What the walk of `value` stages for `record`. `walk` walks the value
+/// into the sink of the record.
+///
+/// The fields of the record are checked first. A value that is not staged
+/// is walked into a sink that keeps nothing, so that it is wiped.
+///
+/// # Errors
+///
+/// - The refusal of [`DeclaredRecord::check_fields`];
+/// - the refusal of `walk`.
+pub(crate) fn stage_record<'s, RECORD, V>(
+    record: &'s RECORD,
+    value: V,
+    walk: impl FnOnce(V, RecordSink<'s, RECORD>) -> Result<RECORD::Staged, WalkError>,
+) -> Result<RECORD::Staged, StageError>
+where
+    RECORD: RecordEncryptFold + RecordFields,
+    V: Encrypt,
+{
+    match record.declared().check_fields() {
+        Err(refused) => {
+            discard_one(value);
+            Err(StageError::of_declaration(refused))
+        }
+        Ok(()) => walk(value, RecordSink::new(record)).map_err(StageError::of),
+    }
+}
+
 /// A map of each node under the name of its field.
 fn map_of<L>(
-    names: Vec<&'static str>,
+    names: Vec<String>,
     nodes: Vec<CipherText<L, crate::PassthroughFrame>>,
 ) -> CipherText<L, crate::PassthroughFrame> {
-    let entries = names.into_iter().map(str::to_owned).zip(nodes);
-    CipherText::Map(entries.collect())
+    CipherText::Map(names.into_iter().zip(nodes).collect())
 }
 
 /// The opened map of a record: each opened field under its name.
@@ -493,7 +569,7 @@ fn map_of<L>(
 /// opened map is then the empty map, in the form that the walk of an
 /// opened value takes: [`CipherText::EmptyMap`], with an empty marker. The
 /// type that the caller names decides what an empty map means.
-fn opened_map_of(names: Vec<&'static str>, opened: Vec<Node<Plaintext>>) -> Node<Plaintext> {
+fn opened_map_of(names: Vec<String>, opened: Vec<Node<Plaintext>>) -> Node<Plaintext> {
     if opened.is_empty() {
         CipherText::EmptyMap(Plaintext::new(Vec::new()))
     } else {
@@ -569,13 +645,7 @@ where
     /// walked into a sink that keeps nothing instead, so that it is wiped
     /// as a walk wipes it.
     fn stage(&self, value: V) -> Result<Self::StagedPlaintext, StageError> {
-        match self.declared().check_fields() {
-            Err(refused) => {
-                discard_one(value);
-                Err(StageError::of_declaration(refused))
-            }
-            Ok(()) => value.visit_map(self.sink()).map_err(StageError::of),
-        }
+        stage_record(self, value, V::visit_map)
     }
 }
 
@@ -1782,6 +1852,71 @@ mod tests {
                     Some(first_tag())
                 )),
                 "the second row dropped its first tag"
+            );
+        }
+    }
+
+    /// The place of a field whose name the program made.
+    mod given_the_place_of_a_field {
+        use super::*;
+        use crate::encrypt::Ciphertext;
+
+        fn name() -> String {
+            ["e", "mail"].concat()
+        }
+
+        type CiphertextSlot = FieldSlot<<Ciphertext as EncryptFold>::StagedPlaintext>;
+
+        #[test]
+        fn takes_one_entry() {
+            let (name, field) = (name(), ciphertext());
+            let mut place = CiphertextSlot::Empty;
+
+            let first = place
+                .entry(&name, &field)
+                .map(|entry| "ada@example.com".visit(entry).is_ok());
+            let second = place.entry(&name, &field).err();
+
+            assert_eq!(first, Ok(true), "the first entry should be taken");
+            assert_eq!(
+                second,
+                Some(Unencryptable::DuplicateKey),
+                "the second entry should be refused"
+            );
+            assert!(
+                place.staged(&name).is_ok(),
+                "the place should keep what the first entry staged"
+            );
+        }
+
+        #[test]
+        fn names_the_field_in_a_refusal_of_its_value() {
+            let (name, field) = (name(), ciphertext());
+            let mut place = CiphertextSlot::Empty;
+
+            let refused =
+                place
+                    .entry(&name, &field)
+                    .map(|entry| match vec!["a list"].visit(entry) {
+                        Err(EncryptError::Shape(refusal)) => refusal.location().steps().to_vec(),
+                        _ => Vec::new(),
+                    });
+
+            assert_eq!(
+                refused,
+                Ok(vec![Step::Key(name.clone())]),
+                "the location should be the name of the field"
+            );
+        }
+
+        #[test]
+        fn names_the_field_that_has_nothing_staged() {
+            let name = name();
+
+            assert_eq!(
+                CiphertextSlot::Empty.staged(&name).err(),
+                Some(FieldNotStaged("email")),
+                "a place with no entry should name its field"
             );
         }
     }

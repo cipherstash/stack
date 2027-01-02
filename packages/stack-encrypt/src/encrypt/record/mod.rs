@@ -28,7 +28,11 @@ pub use only_field::OnlyField;
 pub(crate) use declared::DeclaredRecord;
 pub(crate) use field_declaration::{FieldContext, UnderAFieldPath};
 pub use field_declaration::{FieldDeclaration, TakesTheBind, TakesThePartition};
-pub(crate) use with_field::{FoldedFields, RecordDecryptFold, RecordEncryptFold, RecordFields};
+#[cfg(feature = "dynamic")]
+pub(crate) use sink::RecordSink;
+#[cfg(feature = "dynamic")]
+pub(crate) use with_field::{stage_record, FieldNotStaged, FieldSlot};
+pub(crate) use with_field::{FoldedFields, RecordEncryptFold, RecordFields};
 pub use with_field::{WithField, WithPassthrough};
 
 use crate::__private::PrivateTrait;
@@ -297,6 +301,16 @@ impl PrivateTrait for Record {}
 impl Declaration for Record {
     type GivenPartitions = ();
     type GivenBinds = ();
+
+    /// The data of a record with no field. Each field adds itself to it.
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        crate::dynamic::DynamicRecord::with_no_field(&outer)
+            .map(crate::dynamic::DynamicDeclaration::Record)
+    }
 }
 
 /// A record takes a path.

@@ -10,7 +10,7 @@ use serde::{Serialize, Serializer};
 
 use super::{DynamicDeclaration, PathError};
 use crate::context::OuterContext;
-use crate::encrypt::{Bind, Declaration, Each, Partition, Passthrough, Path};
+use crate::encrypt::{Bind, Declaration, Each, Partition, Passthrough, Path, WithField};
 
 /// Why a static declaration has no form as a dynamic declaration.
 ///
@@ -46,7 +46,9 @@ impl DynamicDeclaration {
     where
         D: Declaration,
     {
-        declaration.to_dynamic(OuterContext::empty())
+        declaration
+            .to_dynamic(OuterContext::empty())?
+            .with_a_field_in_each_record()
     }
 }
 
@@ -71,6 +73,20 @@ impl<T> Serialize for Passthrough<T> {
 }
 
 impl<D> Serialize for Each<D>
+where
+    Self: Declaration + Clone,
+{
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serialize_as_data(self, serializer)
+    }
+}
+
+/// A record with two fields of one name, or of one context, is not written:
+/// its data would not read back.
+impl<A, D> Serialize for WithField<A, D>
 where
     Self: Declaration + Clone,
 {
@@ -123,10 +139,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::context::{given, label, SegmentError, TenantId, UniqueId};
+    use crate::context::{from_field, given, label, SegmentError, TenantId, UniqueId};
     use crate::encrypt::{
         ciphertext, downcase, equality, json_tree, matching, ope, ore, ore_block, passthrough,
-        sequence,
+        record, sequence, RecordDeclaration as _,
     };
     use crate::{segment, ContextPiece, NonEmpty};
 
@@ -275,6 +291,78 @@ mod tests {
         }
 
         #[test]
+        fn is_written_as_a_record_with_the_data_of_each_field() {
+            let users = record()
+                .path(segment!("app"))
+                .path(segment!("users"))
+                .partition(label(given::<TenantId<u64>>()))
+                .bind(UniqueId(9u64))
+                .passthrough("any")
+                .field("id", passthrough().of::<u64>())
+                .field(
+                    "email",
+                    ciphertext()
+                        .of::<String>()
+                        .index(equality())
+                        .path(segment!("email")),
+                );
+
+            assert_eq!(
+                serde_json::to_value(users).ok(),
+                Some(json!({ "record": {
+                    "path": ["app", "users"],
+                    "partition": { "label": { "given": "tenant_id" } },
+                    "bind": { "unique_id": 9 },
+                    "fields": [
+                        { "name": "any", "declaration": "passthrough" },
+                        { "name": "id", "declaration": {
+                            "passthrough": { "plaintext": { "kind": "uint64" } },
+                        } },
+                        { "name": "email", "declaration": { "ciphertext": {
+                            "path": ["email"],
+                            "plaintext": { "kind": "string" },
+                            "index": ["equality"],
+                        } } },
+                    ],
+                } })),
+                "the fields should be in the order of the calls"
+            );
+            assert_written_and_read_back(users);
+            assert_written_and_read_back(sequence().each(users));
+        }
+
+        #[test]
+        fn is_written_with_the_components_that_a_field_states() {
+            let users = record()
+                .path(label(segment!("users")))
+                .bind(label(UniqueId(9u64)))
+                .field(
+                    "tags",
+                    sequence().each(
+                        ciphertext()
+                            .path(label(segment!("tags")))
+                            .partition(label(TenantId(42u64))),
+                    ),
+                );
+
+            assert_eq!(
+                serde_json::to_value(users).ok(),
+                Some(json!({ "record": {
+                    "path": { "label": ["users"] },
+                    "bind": { "label": { "unique_id": 9 } },
+                    "fields": [{ "name": "tags", "declaration": { "sequence": { "each": {
+                        "ciphertext": {
+                            "path": { "label": ["tags"] },
+                            "partition": { "label": { "tenant_id": 42 } },
+                        },
+                    } } } }],
+                } })),
+                "the components of the record should not be on the field"
+            );
+            assert_written_and_read_back(users);
+        }
+
+        #[test]
         fn is_written_and_read_back_with_a_sequence_in_a_sequence() {
             assert_written_and_read_back(
                 sequence().each(sequence().each(passthrough().of::<u64>())),
@@ -409,6 +497,80 @@ mod tests {
             assert!(
                 matches!(refused, Some(NotDynamic::Kind)),
                 "expected `NotDynamic::Kind`, got: {refused:?}"
+            );
+        }
+
+        #[test]
+        fn says_that_a_record_with_no_data_has_none() {
+            let users = || record().path(segment!("users"));
+            let refusals = [
+                (
+                    "no path",
+                    NotDynamic::Path(PathError::NoSegment),
+                    DynamicDeclaration::from_declaration(record()),
+                ),
+                (
+                    "no field",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(users()),
+                ),
+                (
+                    "a batch of records with no field",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(sequence().each(users())),
+                ),
+                (
+                    "a field with no data",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(
+                        users().field("profile", json_tree().path(segment!("profile"))),
+                    ),
+                ),
+                (
+                    "a bind that is read from a field",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(
+                        users()
+                            .bind(from_field::<UniqueId<u64>>("id"))
+                            .field("id", passthrough().of::<u64>()),
+                    ),
+                ),
+                (
+                    "a labelled partition that is read from a field",
+                    NotDynamic::Kind,
+                    DynamicDeclaration::from_declaration(
+                        users()
+                            .partition(label(from_field::<TenantId<u64>>("id")))
+                            .field("id", passthrough().of::<u64>()),
+                    ),
+                ),
+            ];
+
+            for (case, why, refused) in refusals {
+                assert_eq!(
+                    refused.err().map(|refused| refused.to_string()),
+                    Some(why.to_string()),
+                    "{case} should be refused with its own reason"
+                );
+            }
+        }
+
+        #[test]
+        fn is_not_written_when_two_fields_have_one_context() {
+            let users = record()
+                .path(segment!("users"))
+                .field("email", ciphertext().path(segment!("email")))
+                .field("backup", ciphertext().path(segment!("email")));
+
+            let refused = serde_json::to_string(&users).err().map(|e| e.to_string());
+
+            assert!(
+                refused.as_deref().is_some_and(|why| why.contains("backup")),
+                "the second field should be named, got: {refused:?}"
+            );
+            assert!(
+                recipher_frame::serde::to_vec(&users).is_err(),
+                "a frame should not be written"
             );
         }
 

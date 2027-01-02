@@ -37,11 +37,11 @@
 
 mod kinds;
 
-use recipher_aead::output::{CiphertextOfKind, Encrypted, Tree};
+use recipher_aead::output::{CiphertextOfKind, Encrypted, Path, PathSegment, Tree};
 
 pub use kinds::{DynamicLabel, DynamicTerm, OrderTerms};
 
-use crate::encrypt::LabelContexts;
+use crate::encrypt::{IntoStoredPath, LabelContexts};
 use crate::{ContextPiece, SealedValue};
 
 /// One value of the dynamic output: its sealed value with its kind, its
@@ -73,5 +73,13 @@ pub type DynamicOutput = Tree<CiphertextOfKind<SealedValue>, Vec<DynamicTerm>, V
 impl LabelContexts for Vec<DynamicLabel> {
     fn into_contexts(self) -> Vec<(&'static str, ContextPiece<'static>)> {
         self.into_iter().map(DynamicLabel::into_context).collect()
+    }
+}
+
+/// The labelled path of a record in the data. It is a [`Path`] already: the
+/// reader checked each segment.
+impl IntoStoredPath for Path {
+    fn into_stored_segments(self) -> Vec<PathSegment> {
+        self.into_segments()
     }
 }

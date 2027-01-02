@@ -17,7 +17,7 @@ use super::index::StagedIndexes;
 use super::plaintext::DynamicPlaintext;
 use super::{DynamicCiphertext, DynamicDeclaration};
 use crate::cipher::CipherRef;
-use crate::context::{OuterContext, PATH};
+use crate::context::OuterContext;
 use crate::dynamic::{DynamicEncrypted, DynamicLabel, DynamicOutput};
 use crate::encrypt::operations::CiphertextStaged;
 use crate::encrypt::{
@@ -47,6 +47,11 @@ impl DeclaredOutput<HNil, HNil> for DynamicDeclaration {
 /// A sequence is a [`Tree::Sequence`] of the output of each element, in the
 /// order of the elements.
 ///
+/// A record is a [`Tree::UnderContext`] over a [`Tree::Map`]. The map has the
+/// output of each field under its name, in the order of the declaration. The
+/// `UnderContext` has the labelled path and the labels of the record, once. A
+/// field stores only what it states itself.
+///
 /// # Errors
 ///
 /// Each of these is refused before any key request:
@@ -55,7 +60,10 @@ impl DeclaredOutput<HNil, HNil> for DynamicDeclaration {
 /// - a [`GivenError`](super::GivenError) when the values of the call do not
 ///   fit the data.
 ///
-/// A sequence with no element is refused for the same reasons.
+/// A sequence with no element is refused for the same reasons. A record is
+/// refused with `no_plaintext` when one of its fields states no plaintext, a
+/// passthrough field included. A static record with such a field has no typed
+/// output.
 impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
     fn fold_encrypt_output<'a, K>(
         self,
@@ -74,11 +82,14 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
             (Self::Passthrough(data), Either::Right(Either::Left(staged))) => data
                 .fold_encrypt(staged, cipher, enclosing.context)
                 .try_map(|stored| outputs::into_passthrough(stored).map(Tree::Passthrough)),
-            (Self::Sequence(data), Either::Right(Either::Right(staged))) => data
+            (Self::Sequence(data), Either::Right(Either::Right(Either::Left(staged)))) => data
                 .fold_encrypt_output(staged, cipher, enclosing)
                 .map(Tree::Sequence),
+            (Self::Record(data), Either::Right(Either::Right(Either::Right(staged)))) => data
+                .fold_encrypt_output(staged, cipher, enclosing)
+                .map(Tree::UnderContext),
             // The sink of the same data stages the value. A staged value of
-            // the other operation is a bug of this crate.
+            // another operation is a bug of this crate.
             _ => Pending::failed(cipher, refusal::Error::Internal.into()),
         }
     }
@@ -98,18 +109,24 @@ impl EncryptOutputFold<HNil, HNil, ((), ())> for DynamicDeclaration {
 ///
 /// A sequence opens the output of each element, as a static sequence does.
 ///
+/// A record opens one `Tree::UnderContext` over a [`Tree::Map`]. The map has
+/// one entry for each field of the data, in any order.
+///
 /// # Errors
 ///
 /// Each of these is refused before any key request:
 ///
-/// - `no_plaintext` when the ciphertext states no plaintext;
+/// - `no_plaintext` when the ciphertext states no plaintext, or when a field
+///   of a record states none;
 /// - a [`GivenError`](super::GivenError) when the values of the call do not
 ///   fit the data, or when the call does not expect a `given` label;
+/// - [`Error::OpenedType`] when the map of a record lacks a field of the
+///   data, has an entry that no field names, or has a name twice;
 /// - `field_type` when the value is of another kind than the stated
 ///   plaintext, or is null or not as the plaintext is not;
-/// - `no_ciphertext_node`, `not_passthrough`, or `not_an_array` when the
-///   tree has another shape than the data, a `Tree::UnderContext` over a
-///   passthrough or a sequence included;
+/// - `no_ciphertext_node`, `not_passthrough`, `not_an_array`, or
+///   `not_an_object` when the tree has another shape than the data, a
+///   `Tree::UnderContext` over a passthrough or a sequence included;
 /// - [`Error::ContextMismatch`] when a label
 ///   or the labelled path differs from the data.
 ///
@@ -149,6 +166,9 @@ impl DecryptOutputFold<HNil, HNil> for DynamicDeclaration {
             (Self::Sequence(data), Tree::Sequence(elements)) => {
                 data.fold_decrypt_output(elements, cipher, outer)
             }
+            (Self::Record(data), Tree::UnderContext(under)) => {
+                data.fold_decrypt_output(under, cipher, outer)
+            }
             // A tree of another shape is refused as the tree route refuses
             // a stored value of another shape. Nothing is opened.
             (Self::Ciphertext(_), _) => Pending::failed(
@@ -163,8 +183,36 @@ impl DecryptOutputFold<HNil, HNil> for DynamicDeclaration {
                 cipher,
                 refusal::Error::bad_record(Reason::NotAnArray).into(),
             ),
+            (Self::Record(_), _) => Pending::failed(
+                cipher,
+                refusal::Error::bad_record(Reason::NotAnObject).into(),
+            ),
         }
     }
+}
+
+/// The labels that a typed output stores for one declaration: the labels
+/// that `outer` has and `enclosing` does not. `outer` is `enclosing` with
+/// the components of the declaration added. The label of a path is not
+/// here: an output stores its path apart from its labels.
+///
+/// The labels are read from the context, where the adapters of a static
+/// declaration put them. So a label has the value that the caller gave, or
+/// the value in the data.
+///
+/// # Errors
+///
+/// An internal error for a label of a kind that the output does not have.
+pub(super) fn labels_to_store(
+    outer: &OuterContext,
+    enclosing: &OuterContext,
+) -> Result<Vec<DynamicLabel>, Error> {
+    outer
+        .labels_inside(enclosing)
+        .map(|(key, value)| {
+            DynamicLabel::from_context(key, &value).ok_or_else(|| refusal::Error::Internal.into())
+        })
+        .collect()
 }
 
 /// What the typed output of a [`DynamicCiphertext`] is made from.
@@ -184,11 +232,8 @@ struct OutputParts {
 impl DynamicCiphertext {
     /// The parts of the typed output of this data inside `outer`.
     ///
-    /// The labels are read from the context, where the adapters of a static
-    /// declaration put them. So a label has the value that the caller gave,
-    /// or the value in the data. `outer` has no label of its own: only a
-    /// call or a sequence is outside a dynamic declaration. Neither has a
-    /// label.
+    /// The labels are the ones that this data states. `outer` can have the
+    /// labels of a record. The record stores those once, around its fields.
     ///
     /// # Errors
     ///
@@ -197,17 +242,10 @@ impl DynamicCiphertext {
     ///   not fit this data.
     fn output_parts(self, outer: OuterContext) -> Result<OutputParts, Error> {
         let plaintext = self.typed_plaintext()?;
-        let path = self.output_path()?;
+        let path = self.components().output_path()?;
+        let enclosing = outer.clone();
         let (ciphertext, outer) = self.inside(outer)?;
-        let labels = outer
-            .labels()
-            .into_iter()
-            .filter(|(key, _)| *key != PATH)
-            .map(|(key, value)| {
-                DynamicLabel::from_context(key, &value)
-                    .ok_or_else(|| refusal::Error::Internal.into())
-            })
-            .collect::<Result<_, Error>>()?;
+        let labels = labels_to_store(&outer, &enclosing)?;
         Ok(OutputParts {
             plaintext,
             path,
@@ -215,16 +253,6 @@ impl DynamicCiphertext {
             ciphertext,
             outer,
         })
-    }
-
-    /// Checks that this data has a typed output, and that the values of the
-    /// call fit it, with no value to encrypt.
-    ///
-    /// # Errors
-    ///
-    /// The errors of [`output_parts`](Self::output_parts).
-    pub(super) fn check_typed_encryption(&self, outer: &OuterContext) -> Result<(), Error> {
-        self.clone().output_parts(outer.clone()).map(drop)
     }
 
     /// The plaintext of a typed output of this data, when the call expects
@@ -235,23 +263,13 @@ impl DynamicCiphertext {
     /// - `no_plaintext` when this data states no plaintext;
     /// - a [`GivenError`](super::GivenError) for a `given` label with no
     ///   `expect`.
-    fn typed_plaintext_to_open(&self, outer: &OuterContext) -> Result<DynamicPlaintext, Error> {
+    pub(super) fn typed_plaintext_to_open(
+        &self,
+        outer: &OuterContext,
+    ) -> Result<DynamicPlaintext, Error> {
         let plaintext = self.typed_plaintext()?;
-        self.expects_each_given_label(outer)?;
+        self.components().expects_each_given_label(outer)?;
         Ok(plaintext)
-    }
-
-    /// Checks that this data has a typed output, and that the values of the
-    /// call fit it, with no value to decrypt.
-    ///
-    /// # Errors
-    ///
-    /// - `no_plaintext` when this data states no plaintext;
-    /// - a [`GivenError`](super::GivenError) when the values of the call do
-    ///   not fit this data.
-    pub(super) fn check_typed_decryption(&self, outer: &OuterContext) -> Result<(), Error> {
-        self.typed_plaintext_to_open(outer)
-            .and_then(|_| self.check_values(outer))
     }
 
     /// The typed output of `staged`, sealed under the context of this data

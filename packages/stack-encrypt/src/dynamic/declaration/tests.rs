@@ -1309,7 +1309,7 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
 
     /// Each documented form: every key, alone and as a label, and the least
     /// data that is a declaration.
-    fn documented() -> [Json; 16] {
+    fn documented() -> [Json; 20] {
         [
             json!("passthrough"),
             json!({ "passthrough": { "plaintext": { "kind": "uint64" } } }),
@@ -1324,6 +1324,44 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
             json!({ "sequence": { "each": { "sequence": { "each": {
                 "passthrough": { "plaintext": { "kind": "uint64" } },
             } } } } }),
+            json!({ "record": {
+                "path": ["users"],
+                "fields": [{ "name": "id", "declaration": "passthrough" }],
+            } }),
+            json!({ "record": {
+                "path": ["users"],
+                "partition": { "label": { "given": "tenant_id" } },
+                "bind": { "unique_id": 9 },
+                "fields": [
+                    { "name": "id", "declaration": { "passthrough": {
+                        "plaintext": { "kind": "uint64" },
+                    } } },
+                    { "name": "email", "declaration": { "ciphertext": {
+                        "path": ["email"],
+                        "plaintext": { "kind": "string" },
+                        "index": ["equality"],
+                    } } },
+                    { "name": "tags", "declaration": { "sequence": { "each": {
+                        "ciphertext": { "path": ["tags"] },
+                    } } } },
+                ],
+            } }),
+            json!({ "record": {
+                "path": { "label": ["app", "users"] },
+                "partition": { "given": "tenant_id" },
+                "bind": { "label": { "given": "unique_id" } },
+                "fields": [{ "name": "email", "declaration": { "ciphertext": {
+                    "path": { "label": ["email"] },
+                } } }],
+            } }),
+            json!({ "sequence": { "each": { "record": {
+                "path": ["users"],
+                "bind": { "label": { "unique_id": 9 } },
+                "fields": [{ "name": "email", "declaration": { "ciphertext": {
+                    "path": ["email"],
+                    "partition": { "tenant_id": 42 },
+                } } }],
+            } } } }),
             json!({ "ciphertext": { "path": ["users"] } }),
             json!({ "ciphertext": {
                 "path": ["users", "email"],
@@ -1589,6 +1627,48 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
                 "unknown field `path`, expected `each`",
             ),
             (
+                json!({ "record": null }),
+                "invalid type: null, expected a map with the keys `path` and `fields`",
+            ),
+            (
+                json!({ "record": [["users"], []] }),
+                "invalid type: sequence, expected a map with the keys `path` and `fields`",
+            ),
+            (
+                json!({ "record": { "fields": [] } }),
+                "missing field `path`",
+            ),
+            (
+                json!({ "record": { "path": ["users"] } }),
+                "missing field `fields`",
+            ),
+            (
+                json!({ "record": { "path": "users", "fields": [] } }),
+                "invalid type: string \"users\", expected a value of a context",
+            ),
+            (
+                json!({ "record": { "path": ["users"], "fields": null } }),
+                "invalid type: null, expected a sequence",
+            ),
+            (
+                json!({ "record": { "path": ["users"], "fields": [["id", "passthrough"]] } }),
+                "invalid type: sequence, expected a map with the keys `name` and `declaration`",
+            ),
+            (
+                json!({ "record": { "path": ["users"], "partition": null, "fields": [] } }),
+                "invalid type: null, expected a value of a context, or a map with the one key",
+            ),
+            (
+                json!({ "record": { "path": ["users"], "index": [], "fields": [] } }),
+                "unknown field `index`, expected one of `path`, `partition`, `bind`, `fields`",
+            ),
+            (
+                json!({ "record": {
+                    "path": ["users"], "bind": { "field": "id" }, "fields": [],
+                } }),
+                "unknown key `field`, expected `unique_id`",
+            ),
+            (
                 json!(null),
                 "invalid type: null, expected `\"passthrough\"`, or a map with the one key",
             ),
@@ -1620,6 +1700,7 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
     fn refuses_a_ciphertext_or_a_sequence_with_no_data() {
         assert_refused(&json!("ciphertext"));
         assert_refused(&json!("sequence"));
+        assert_refused(&json!("record"));
     }
 
     /// The cases of `says_which_form_it_expected`. A frame starts the message
@@ -1685,6 +1766,18 @@ mod given_data_with_a_null_or_a_list_in_place_of_a_value {
             (
                 json!({ "sequence": { "each": { "ciphertext": null } } }),
                 "{0}.each{0}: expected a map with the key `path`",
+            ),
+            (
+                json!({ "record": [["users"], []] }),
+                "{0}: expected a map with the keys `path` and `fields`",
+            ),
+            (
+                json!({ "record": { "path": "users", "fields": [] } }),
+                "{0}.path: expected a value of a context",
+            ),
+            (
+                json!({ "record": { "path": ["users"], "fields": [["id", "passthrough"]] } }),
+                "{0}.fields[0]: expected a map with the keys `name` and `declaration`",
             ),
         ] {
             let refused = read_frame(&data).err();
@@ -1762,5 +1855,83 @@ mod given_a_sequence_inside_many_sequences {
 
     fn read_text(json: &str) -> Result<DynamicDeclaration, String> {
         serde_json::from_str(json).map_err(|refused| refused.to_string())
+    }
+}
+
+mod given_an_operation_that_is_not_a_record {
+    use super::*;
+
+    #[test]
+    fn takes_no_field() {
+        for data in [
+            json!("passthrough"),
+            json!({ "ciphertext": { "path": ["users"] } }),
+            json!({ "sequence": { "each": "passthrough" } }),
+        ] {
+            let refused = read(data.clone())
+                .expect("the data is read")
+                .with_field("id", in_the_clear());
+
+            assert!(
+                matches!(refused, Err(NotDynamic::Kind)),
+                "{data} should take no field, got: {refused:?}"
+            );
+        }
+    }
+}
+
+mod given_a_field_of_a_record {
+    use super::*;
+    use crate::encrypt::{equality, sequence};
+
+    /// Checks that the data of `in_rust` says of a field what `in_rust` says.
+    fn assert_one_field<D>(in_rust: D)
+    where
+        D: Declaration + FieldContext + Clone,
+    {
+        let data = DynamicDeclaration::from_declaration(in_rust.clone()).expect("it has data");
+        let outer = OuterContext::empty;
+
+        assert_eq!(
+            data.field_context(outer()),
+            in_rust.field_context(outer()),
+            "the context of the field should agree: {data:?}"
+        );
+    }
+
+    #[test]
+    fn has_the_context_of_the_static_field() {
+        let email = || ciphertext().path(segment!("users")).path(segment!("email"));
+
+        assert_one_field(passthrough());
+        assert_one_field(passthrough().of::<u64>());
+        assert_one_field(email());
+        assert_one_field(ciphertext().index(equality()).path(segment!("email")));
+        assert_one_field(ciphertext().path(label(segment!("email"))));
+        assert_one_field(email().partition(TenantId(42u64)));
+        assert_one_field(email().bind(label(UniqueId(9u64))));
+        assert_one_field(
+            email()
+                .partition(label(TenantId(42u64)))
+                .bind(UniqueId(9u64)),
+        );
+        assert_one_field(sequence().each(email().bind(UniqueId(9u64))));
+        assert_one_field(sequence().each(passthrough()));
+    }
+
+    #[test]
+    fn has_a_context_when_it_is_a_record() {
+        // The reader refuses a record as a field. If it did not, `None` would
+        // say that the record is in the clear.
+        let record = read(json!({ "record": {
+            "path": ["users"],
+            "fields": [{ "name": "id", "declaration": "passthrough" }],
+        } }))
+        .expect("the data is read");
+
+        assert!(
+            record.field_context(OuterContext::empty()).is_some(),
+            "a record has a context"
+        );
     }
 }

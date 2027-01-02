@@ -1253,9 +1253,9 @@ Not decided:
 the frame is free, as long as the frame can represent every declaration.
 The language adapters build the frame, so they change with it.
 
-Three declarations have a form as data: a ciphertext with its context, a
-passthrough, and a sequence. The variants of `DynamicDeclaration` for them
-are `Ciphertext`, `Passthrough`, and `Sequence`.
+Four declarations have a form as data: a ciphertext with its context, a
+passthrough, a sequence, and a record. The variants of `DynamicDeclaration`
+for them are `Ciphertext`, `Passthrough`, `Sequence`, and `Record`.
 
 A ciphertext has its context:
 
@@ -1286,17 +1286,84 @@ A sequence has the declaration of each element:
 { "sequence": { "each": { "ciphertext": { "path": ["users", "tags"] } } } }
 ```
 
-The declaration under `each` can be a sequence too.
+The declaration under `each` can be a sequence or a record too.
+
+A record has a path, and a list of its fields:
+
+```json
+{
+  "record": {
+    "path": ["users"],
+    "partition": { "tenant_id": 42 },
+    "bind": { "unique_id": 9 },
+    "fields": [
+      { "name": "id", "declaration": "passthrough" },
+      { "name": "email", "declaration": { "ciphertext": { "path": ["email"] } } }
+    ]
+  }
+}
+```
+
+The partition and the bind are optional. Each has the form that it has in a
+ciphertext.
+
+The data has the rules of a record in Rust. The reader checks each one:
+
+- A record has at least one field.
+- Two fields do not have the same name.
+- Two fields do not have the same context: the same path, partition, and
+  bind. A passthrough field has no context, so this rule does not apply to
+  it.
+- A field takes the partition and the bind of the record, as the table in
+  "A record" above says. The rule for a labelled path is there too.
+- A record is not a field of a record, also when it is inside a sequence. A
+  record in a record needs `under(..)`. That call has no form as data.
+
+A record as data has the typed route only: `.encrypt(..).typed()` and
+`.decrypt_typed(..)`. A call on the other route is refused before any key is
+requested. So is such a call for a sequence of records.
 
 The data calls the same adapters as a declaration in Rust. So the two give
 the same context, the same outputs, and the same errors.
 
-Not decided:
+The caller can give the value of a partition or of a bind. The data then
+has `given` and the name of the kind, in place of the value:
 
-- a record as data;
-- `given` as data. The values of the caller are not in the frame. The
-  caller gives them with the call, and the data checks their number and
-  their types before any key is requested.
+```json
+{
+  "ciphertext": {
+    "path": ["users"],
+    "partition": { "given": "tenant_id" },
+    "bind": { "label": { "given": "unique_id" } }
+  }
+}
+```
+
+So the data has the form of `given::<T>()`. The value is not in the frame of
+the declaration. The caller gives the value on the call, with
+`.with_given(..)`. That method takes the values as data too:
+
+```json
+{ "partition": { "tenant_id": 42 }, "bind": { "unique_id": 9 } }
+```
+
+The values serve the whole declaration. Every element of a sequence has
+them, and every field of a record that has a context. The reader refuses a
+`given` partition or bind in a field of a record. The record has it instead.
+
+At decryption, a `given` label takes no value from `.with_given(..)`. The
+encrypted value has the label. The caller can say the value that it expects,
+with `.expect(..)`. A typed decrypt call must say it for each `given` label.
+
+A static call with the wrong values does not compile. The data is checked
+when the call runs. Two mistakes are refused before any key is requested:
+
+- a `given` component has no value;
+- the call gives a value that no `given` component takes.
+
+The declaration does not state the type of a `given` value. The type of an
+integer is in the context, so the type must be the same on each call. A value
+does not decrypt under an integer of another type.
 
 A declaration as data takes an integer of every width, as Rust does. The
 older plan, in `dynamic/record/`, stores a field whose value is a list or a
@@ -2087,8 +2154,7 @@ These parts of a declaration are not built:
 
 - `under(..)`, and a record in a record;
 - `identity("sub")`;
-- a query of a field of a record;
-- a record as data.
+- a query of a field of a record.
 
 `field(..)` as the giver of a context component is parked.
 
