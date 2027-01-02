@@ -890,7 +890,9 @@ pub use stated_plaintext::Unstated;
 #[doc(hidden)]
 pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};
 pub use stored_call::StoredEncryptCall;
-pub use traits::{Declaration, EncryptFold, EncryptionDeclaration, Encrypts, Queries, WalkError};
+pub use traits::{
+    Declaration, EncryptFold, EncryptionDeclaration, Encrypts, IntoDeclaration, Queries, WalkError,
+};
 #[doc(hidden)]
 pub use typed::{
     DeclaredOutput, DecryptOutputFold, EnclosingContext, EncryptOutputFold, FoldedEntries,

@@ -101,10 +101,9 @@ pub mod record {
 pub mod query {
     pub use crate::encrypt::{Declaration, DeclaredOutput, Encrypts, Queries};
     pub use crate::index::RangeQuery;
-    pub use crate::output::stored::{
-        check_query_field, DeclaredQuery, QueryTermList, Satisfies, TermKind, TranscodeError,
-    };
+    pub use crate::output::stored::{TermKind, TranscodeError};
     pub use crate::output::{EncryptedQuery, HCons, HNil, NoCiphertext};
+    pub use crate::query::{check_query_field, DeclaredQuery, QueryTermList, Satisfies};
 }
 
 pub(crate) use only_this_crate::PrivateTrait;

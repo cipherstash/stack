@@ -13,10 +13,10 @@ use crate::decrypt::{
     DecryptionDeclaration, Decrypts, Expectation, ExpectedOf, NothingToExpect, TypedDecryptCall,
     Without,
 };
-use crate::encrypt::DecryptOutputFold;
+use crate::encrypt::{DecryptOutputFold, IntoDeclaration};
 use crate::output::stored::{
-    Declared, DeclaredOutputOf, DecryptBindsOf, DecryptPartitionsOf, IntoDeclaration,
-    IntoOutputErrorOf, StoredDeclarationOf, StoredExpectedOf, TypedOutputOf,
+    Declared, DeclaredOutputOf, DecryptBindsOf, DecryptPartitionsOf, IntoOutputErrorOf,
+    StoredDeclarationOf, StoredExpectedOf, TypedOutputOf,
 };
 use crate::output::IntoOutput;
 use crate::{KeysetCipher, Pending, SealedValue, StackCipher};

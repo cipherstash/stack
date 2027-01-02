@@ -9,11 +9,11 @@ use recipher_aead::output::HNil;
 use crate::context::{NothingGiven, OnceInferred, TakesBinds, TakesPartitions};
 use crate::encrypt::{
     Declaration, DeclaredOutput, EncryptFold, EncryptOutputFold, EncryptionDeclaration, Encrypts,
-    TypedEncryptCall,
+    IntoDeclaration, TypedEncryptCall,
 };
 use crate::kms::MaybeSend;
 use crate::output::stored::{
-    Declared, DeclaredOutputOf, IntoDeclaration, StoredDeclarationOf, TypedOutputOf, VisitorErrorOf,
+    Declared, DeclaredOutputOf, StoredDeclarationOf, TypedOutputOf, VisitorErrorOf,
 };
 use crate::output::{Reader, Transcode};
 use crate::{Error, KeysetCipher, Pending, SealedValue};
@@ -227,7 +227,7 @@ impl<K> KeysetCipher<'_, K> {
     ///   one field of the record alone, with the context that the field has
     ///   in the whole record;
     /// - the query of a field reference,
-    ///   [`FieldQuery`](crate::output::stored::FieldQuery), such as
+    ///   [`FieldQuery`](crate::query::FieldQuery), such as
     ///   `EncryptedUser::EMAIL.query::<op::Eq>()`.
     ///
     /// The declaration is one that can encrypt, as for
@@ -244,10 +244,10 @@ impl<K> KeysetCipher<'_, K> {
     ///
     /// For the query of a field, the stored type is a query struct. The
     /// stored type of the field names it, with its impl of
-    /// [`Satisfies`](crate::output::stored::Satisfies) for the operator. So
+    /// [`Satisfies`](crate::query::Satisfies) for the operator. So
     /// the `let` needs no type. The query struct states the plaintext of its
     /// query, and the declaration of its query
-    /// ([`DeclaredQuery`](crate::output::stored::DeclaredQuery)). The value
+    /// ([`DeclaredQuery`](crate::query::DeclaredQuery)). The value
     /// given picks the impl. A value of a plaintext that the query struct
     /// does not state does not compile.
     ///
@@ -384,7 +384,7 @@ impl<K> KeysetCipher<'_, K> {
 /// `STORED` is the stored type, such as a stored struct or a `Vec` of them.
 /// The `let` names it. For the query of a field, `STORED` is the query
 /// struct that the stored type of the field names
-/// ([`Satisfies`](crate::output::stored::Satisfies)). So the `let` needs
+/// ([`Satisfies`](crate::query::Satisfies)). So the `let` needs
 /// no type there. `DECLARATION` is the declaration that the call encrypts
 /// under. The call walks the plaintext into the
 /// declaration when the call is made, as a typed call does. Nothing is sent

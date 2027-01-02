@@ -19,7 +19,7 @@ help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`
    |   order_terms_store_themselves!(OreTerm, OpeTerm, OreBlockTerm);
    |   ------------------------------------------------------------- in this macro invocation
    |
-  ::: src/output/stored/query.rs
+  ::: src/query/field_types.rs
    |
    | /         impl<T> EncryptedFrom<(T, T)> for $term<T>
    | |         where
@@ -51,7 +51,7 @@ help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`
    |   order_terms_store_themselves!(OreTerm, OpeTerm, OreBlockTerm);
    |   ------------------------------------------------------------- in this macro invocation
    |
-  ::: src/output/stored/query.rs
+  ::: src/query/field_types.rs
    |
    | /         impl<T> EncryptedFrom<(T, T)> for $term<T>
    | |         where
@@ -83,7 +83,7 @@ help: the following other types implement trait `EncryptedFrom<PLAINTEXT>`
    |   order_terms_store_themselves!(OreTerm, OpeTerm, OreBlockTerm);
    |   ------------------------------------------------------------- in this macro invocation
    |
-  ::: src/output/stored/query.rs
+  ::: src/query/field_types.rs
    |
    | /         impl<T> EncryptedFrom<(T, T)> for $term<T>
    | |         where

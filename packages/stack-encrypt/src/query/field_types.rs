@@ -21,8 +21,9 @@ use crate::index::{OpeTerm, OreBlockTerm, OreTerm, RangeQuery};
 use crate::output::{HCons, HNil};
 use crate::Orderable;
 
-use super::components::{ComponentsSoFar, FromStored, KindOf, NothingKind, PathKind, TermKind};
-use super::EncryptedFrom;
+use crate::output::stored::{
+    ComponentsSoFar, EncryptedFrom, FromStored, KindOf, NothingKind, PathKind, TermKind,
+};
 
 macro_rules! order_terms_store_a_range {
     ($($term:ident),*) => {$(

@@ -750,6 +750,7 @@ mod non_empty;
 pub mod op;
 pub mod output;
 pub mod plan;
+pub mod query;
 pub mod target;
 #[cfg(test)]
 mod tests;

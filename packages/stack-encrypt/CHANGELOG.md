@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A field alone takes from the caller each value that its record reads
     from a field, such as the ID of `bind(UniqueId<u64> = field(id))`.
   - `encrypt_with` and `decrypt_with` take any declaration with a typed
-    output, through the trait `output::stored::IntoDeclaration`. The
+    output, through the trait `encrypt::IntoDeclaration`. The
     declaration can encrypt, or decrypt, as for `encrypt` and `decrypt`:
     a ciphertext with no path does not compile.
     `encrypt_stored` and `decrypt_stored` are these calls, with the
@@ -60,12 +60,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a query, such as the value that SQL compares a column with. It stores
   the terms of the query, and may store its path. It has no sealed value
   and no label.
+  - The new module `stack_encrypt::query` contains the query of a field
+    and the traits of a query struct.
   - `keyset.encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), email)`
     encrypts the query of a field into its query struct. The `let` names
     no type. The stored type of the field names the query struct, through
-    the new marker trait `output::stored::Satisfies<OP, OPERAND>`: the
+    the new marker trait `query::Satisfies<OP, OPERAND>`: the
     line `impl Satisfies<op::Eq, EmailQuery> for Email {}`.
-  - `output::stored::DeclaredQuery<FIELD, OP, PLAINTEXT>` gives the
+  - `query::DeclaredQuery<FIELD, OP, PLAINTEXT>` gives the
     declaration of the query struct from the declaration of the field. A
     query struct states the plaintext of its query, with one impl for each
     plaintext. An email query takes a `String`. A range takes a pair, such
@@ -73,7 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     borrow picks the impl of its owned type, so a `&str` picks `String`.
     A value of a plaintext that the query struct does not state does not
     compile.
-  - `output::stored::IntoDeclaration` takes the stored type and the
+  - `encrypt::IntoDeclaration` takes the stored type and the
     plaintext as parameters: `IntoDeclaration<STORED, PLAINTEXT>`. A
     declaration with a typed output and a field reference implement it for
     any stored type and plaintext. The query of a field implements it for
@@ -83,9 +85,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `field_reference::QueryInput` takes a pair of two values, such as the
     two bounds of a range.
   - `FieldReference` has a second type parameter, the stored type of the
-    field. `FieldReference::query` returns an
-    `output::stored::FieldQuery`. Its `encrypt(value, &keyset)` is the
-    tree route of the query, as before.
+    field. `FieldReference::query` returns a `query::FieldQuery`. Its
+    `encrypt(value, &keyset)` is the tree route of the query, as before.
+    The root `stack_encrypt::FieldQuery` is the field query of the older
+    interface, another type.
   - `IndexQuery` has a typed output. `.typed()` on its call gives an
     `output::EncryptedQuery`: the path of the query, with its one term. The
     term of a pair of bounds, such as the query of `op::Between`, is a

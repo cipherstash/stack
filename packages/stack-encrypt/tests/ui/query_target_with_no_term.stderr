@@ -8,7 +8,7 @@ error[E0277]: a query struct stores the term of its query, and may store the pat
    = note: the type of each field says what it stores: a term such as `EqualityTerm` the term, and `Path` the path
    = note: a query of one operator derives one term. A range query marks its two term fields `#[stash(low)]` and `#[stash(high)]`, and no other field stores a term
 help: the following other types implement trait `QueryTermList<RANGE>`
-  --> src/output/stored/query.rs
+  --> src/query/field_types.rs
    |
    | / impl<CIPHERTEXT, PATH, TERM, LABELS> QueryTermList<()>
    | |     for ComponentsSoFar<CIPHERTEXT, PATH, HCons<TERM, HNil>, LABELS>
@@ -29,7 +29,7 @@ error[E0277]: a query struct stores the term of its query, and may store the pat
    = note: the type of each field says what it stores: a term such as `EqualityTerm` the term, and `Path` the path
    = note: a query of one operator derives one term. A range query marks its two term fields `#[stash(low)]` and `#[stash(high)]`, and no other field stores a term
 help: the following other types implement trait `QueryTermList<RANGE>`
-  --> src/output/stored/query.rs
+  --> src/query/field_types.rs
    |
    | / impl<CIPHERTEXT, PATH, TERM, LABELS> QueryTermList<()>
    | |     for ComponentsSoFar<CIPHERTEXT, PATH, HCons<TERM, HNil>, LABELS>

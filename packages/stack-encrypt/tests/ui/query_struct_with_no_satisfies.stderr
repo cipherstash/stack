@@ -6,11 +6,11 @@ error[E0277]: the first argument of this call has no declaration for the plainte
    |          |
    |          required by a bound introduced by this call
    |
-   = help: the trait `IntoDeclaration<_, _>` is not implemented for `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>`
+   = help: the trait `IntoDeclaration<_, _>` is not implemented for `stack_encrypt::query::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>`
    = note: the stored type of a field names the query struct of an operator, with an impl of `Satisfies`
    = note: a query struct states each plaintext of its query, with an impl of `DeclaredQuery`: a borrow, such as a `&str`, takes the impl of its owned type
-help: the trait `IntoDeclaration<OUT, V>` is implemented for `stack_encrypt::output::stored::FieldQuery<DECLARATION, STORED, OP>`
-  --> src/output/stored/field_reference.rs
+help: the trait `IntoDeclaration<OUT, V>` is implemented for `stack_encrypt::query::FieldQuery<DECLARATION, STORED, OP>`
+  --> src/query/field_query.rs
    |
    | / impl<DECLARATION, STORED, OP, OUT, V> IntoDeclaration<OUT, V>
    | |     for FieldQuery<DECLARATION, STORED, OP>

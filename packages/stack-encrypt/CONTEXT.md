@@ -328,6 +328,9 @@ struct. The two bounds of a range are marked `#[stash(low)]` and
 
 A query struct is optional. Most programs take the `EncryptedQuery` that
 `.typed()` returns.
+
+The module `stack_encrypt::query` contains `Satisfies`,
+`DeclaredQuery`, and `FieldQuery`, the query of a field.
 _Avoid_: query term (that is one term of a query struct), operand type
 
 **Reader**:

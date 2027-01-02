@@ -6,7 +6,7 @@ error[E0271]: type mismatch resolving `<u32 as QueryInput>::Value == String`
    |          |
    |          required by a bound introduced by this call
    |
-   = note: required for `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, stack_encrypt::op::Eq>` to implement `IntoDeclaration<EmailQuery, u32>`
+   = note: required for `stack_encrypt::query::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<std::string::String>, stack_encrypt::Equality>, Labelled<stack_encrypt::context::PathSegment>>>, Email, stack_encrypt::op::Eq>` to implement `IntoDeclaration<EmailQuery, u32>`
 note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
   --> src/encrypt/stored_call.rs
    |
