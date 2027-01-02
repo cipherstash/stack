@@ -533,6 +533,11 @@ where
     fn given_name(&self) -> Option<&'static str> {
         self.0.given_name()
     }
+
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
+    fn field_to_read(&self) -> Option<(&'static str, core::any::TypeId)> {
+        self.0.field_to_read()
+    }
 }
 
 /// A labelled bind is the same bind. It is also a label.
@@ -560,6 +565,11 @@ where
     #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn given_name(&self) -> Option<&'static str> {
         self.0.given_name()
+    }
+
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
+    fn field_to_read(&self) -> Option<(&'static str, core::any::TypeId)> {
+        self.0.field_to_read()
     }
 }
 

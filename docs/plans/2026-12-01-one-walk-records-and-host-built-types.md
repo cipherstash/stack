@@ -317,6 +317,9 @@ Decisions by Dan Draper:
 - A typed value in Rust is built from the tree by a visitor, as in every
   other language. There is no `convert_into` and no `convert_from`. Decided
   on 15 December 2026.
+- A partition or a bind of a record can be read from a passthrough field of
+  the record, with `from_field::<K>(..)`. As data, it is `{ "field": "id" }`.
+  Decided on 1 January 2027.
 - The name of a field becomes a type. Agreed on 14 December 2026.
 - **A plan field whose value is a list or a map is not handled.** Decided
   on 17 December 2026. The older plan stores the whole value as one tree
@@ -726,7 +729,7 @@ For `.path(users).path(email).partition(TenantId(t)).bind(UniqueId(u))`:
 | Argument | Who gives the value | Allowed in |
 |---|---|---|
 | A value, such as `segment!("users")` or `TenantId(42u64)` | The declaration, statically | `path`, `partition`, `bind` |
-| `field(..)` | The declaration, by naming a field of the input | `path`, `partition`, `bind` |
+| `from_field::<T>("id")` | A passthrough field of the record, for each record | `partition`, `bind` of a record |
 | `given::<T>()` | The caller, on each call | `partition`, `bind` |
 | `identity("sub")` | A claim of the token that the key request is made with | `bind` only |
 
@@ -741,12 +744,9 @@ ZeroKMS reads the value of a claim from the token. The client does not
 give it. So only ZeroKMS, or a fake key source that mocks it, can serve a
 component from an identity.
 
-Two things about `field(..)` as a giver are not decided:
-
-- how `field(..)` says its kind. A bind is a `UniqueId`, so `field("id")`
-  needs a way to say that the field is a unique ID;
-- which fields it can name. At decryption, the value has to be read before
-  any key is requested.
+With `from_field::<T>("id")`, `T` says the kind: a bind is a `UniqueId`. The
+field is a passthrough field of the record. So decryption reads the value
+before any key is requested. A path does not come from a field.
 
 **A label.** A label is not a fourth kind. It is a path, a partition, or a
 bind that is also written to the stack ciphertext.
@@ -917,14 +917,16 @@ let email = ciphertext().index(equality()).path(segment!("email"));
 let user = record()
     .path(segment!("users"))
     .partition(given::<TenantId<u64>>())
-    .bind(label(field("id")))
+    .bind(label(from_field::<UniqueId<u64>>("id")))
     .field("email", email)
-    .passthrough("id");
+    .field("id", passthrough().of::<u64>());
 ```
 
 A partition or a bind on a record is a short form. It is the partition or
 the bind of every field. When it is a label, the output of the record states
 it once. See "A label" above.
+
+This example reads the bind from a field. See "Who gives a value" above.
 
 One more trait is beside `PathDeclaration`, `PartitionDeclaration`, and
 `BindDeclaration`:
@@ -1298,7 +1300,26 @@ A record has a path, and a list of its fields:
 ```
 
 The partition and the bind are optional. Each has the form that it has in a
-ciphertext.
+ciphertext, or the name of a field of the record:
+
+```json
+{
+  "record": {
+    "path": ["users"],
+    "partition": { "label": { "field": "tenant" } },
+    "bind": { "field": "id" },
+    "fields": [
+      { "name": "tenant", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+      { "name": "id", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+      { "name": "email", "declaration": { "ciphertext": { "path": ["email"] } } }
+    ]
+  }
+}
+```
+
+So the data has the form of `from_field::<K>("id")`. The data does not name
+`K`. A partition is a `TenantId`. A bind is a `UniqueId`. The stated kind of
+the passthrough field gives the type of the value.
 
 The data has these rules of a record in Rust. The reader checks each one:
 
@@ -1309,6 +1330,8 @@ The data has these rules of a record in Rust. The reader checks each one:
   it.
 - A field takes the partition and the bind of the record, as the table in
   "A record" above says. The rule for a labelled path is there too.
+- A value from a field names a passthrough field of the record. The field
+  states its kind. The kind is an integer that is never null.
 
 The data form also has a limit that a record in Rust does not have. In Rust,
 a record can be a field of a record, with `under(..)`. That call has no form
@@ -1350,6 +1373,18 @@ them, and every field of a record that has a context. The reader refuses a
 At decryption, a `given` label takes no value from `.with_given(..)`. The
 encrypted value has the label. The caller can say the value that it expects,
 with `.expect(..)`. A typed decrypt call must say it for each `given` label.
+
+A value from a field takes no value from the caller. Encryption reads it from
+the plaintext. Decryption reads it from the typed output.
+
+At decryption, a partition from a field needs `.expect(..)`, with a label or
+without one. A call without it is refused, as it is for a `given` label. That
+check runs once for each call, before any key is requested. So a call for an
+empty sequence is refused too.
+
+A record of another tenant than the expected one is refused as a label that
+differs is. A bind from a field takes no `.expect(..)`, because each record has
+its own.
 
 A static call with the wrong values does not compile. The data is checked
 when the call runs. Two mistakes are refused before any key is requested:

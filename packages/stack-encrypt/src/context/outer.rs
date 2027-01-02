@@ -603,6 +603,21 @@ impl OuterContext {
         !self.given_binds.is_empty()
     }
 
+    /// This outer context with no value that the caller expects under `key`.
+    ///
+    /// A record compares a partition that it reads from a field with what the
+    /// caller expects ([`with_partition_from_a_field`]). A partition that is
+    /// not a label then has nothing more to compare. So the fields of a record
+    /// in the data do not take the expected value as one that is left over.
+    ///
+    /// [`with_partition_from_a_field`]: Self::with_partition_from_a_field
+    #[cfg(feature = "dynamic")]
+    pub(crate) fn without_expected(mut self, key: &str) -> Self {
+        self.expected
+            .retain(|expected| named::value_of(key, expected).is_none());
+        self
+    }
+
     /// Whether the caller expects the label under `key` to have a value.
     #[cfg(feature = "dynamic")]
     pub(crate) fn expects(&self, key: &str) -> bool {
@@ -884,6 +899,20 @@ mod tests {
     use crate::context::frame_of;
     use crate::tests::{pair, text, with_paths};
     use crate::CipherText;
+
+    #[cfg(feature = "dynamic")]
+    #[test]
+    fn without_an_expected_value_keeps_the_others() {
+        let row = || pair(text("unique_id"), text("record-7"));
+        let outer = OuterContext::empty()
+            .expecting(tenant("acme"))
+            .expecting(row())
+            .expecting(tenant("other"))
+            .without_expected("tenant_id");
+
+        assert!(!outer.expects("tenant_id"), "no tenant should be left");
+        assert!(outer.expects("unique_id"), "the unique ID should stay");
+    }
 
     /// The values `values`, as the caller gives them: in the order of the
     /// declaration.

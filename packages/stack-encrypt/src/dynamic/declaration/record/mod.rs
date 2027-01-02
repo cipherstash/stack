@@ -12,9 +12,10 @@ pub(super) mod field_declaration;
 
 use std::collections::{BTreeMap, HashMap};
 
+use recipher_aead::decrypt::Either;
 use recipher_aead::output::{HNil, Tree, UnderContext};
 use recipher_aead::plaintext::Sink as _;
-use recipher_aead::{Encrypt, Node, Plaintext, Unencryptable};
+use recipher_aead::{Encrypt, Node, OwnedFrame, Plaintext, Unencryptable};
 #[cfg(feature = "test-support")]
 use serde::ser::Error as _;
 use serde::Deserialize;
@@ -24,17 +25,21 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
-use crate::context::{FieldValues, OuterContext};
+use crate::context::{
+    passthrough_field, FieldValue, FieldValues, OuterContext, TenantId, UniqueId,
+};
 use crate::dynamic::declaration::adapters::path::Paths;
 use crate::dynamic::declaration::adapters::Components;
 use crate::dynamic::declaration::child_sink::{DynamicChild, Staged, StagedRecord};
+use crate::dynamic::declaration::context::from_field::{DynamicFromField, MaybeFromField};
+#[cfg(feature = "test-support")]
 use crate::dynamic::declaration::context::given::{Bind, Partition};
 use crate::dynamic::declaration::context::label::MaybeLabelled;
 #[cfg(feature = "test-support")]
 use crate::dynamic::declaration::NotDynamic;
 use crate::dynamic::declaration::{Call, DynamicDeclaration};
 use crate::dynamic::serde::{not_null, StrictMap};
-use crate::dynamic::{DynamicLabel, DynamicOutput};
+use crate::dynamic::{DynamicLabel, DynamicOutput, DynamicPassthrough, DynamicValue};
 use crate::encrypt::child_sink::ChildStep;
 use crate::encrypt::record::{
     stage_record, DeclaredRecord, FieldNotStaged, FieldSlot, FoldedFields, RecordEncryptFold,
@@ -70,8 +75,8 @@ use field_declaration::FieldError;
 /// | Key | Needed | What it is |
 /// |---|---|---|
 /// | `path` | Yes | The path of the record, as a list of segments. It goes before the path of each field |
-/// | `partition` | No | The partition of every field |
-/// | `bind` | No | The bind of every field |
+/// | `partition` | No | The partition of every field: its value, `given`, or the name of a field |
+/// | `bind` | No | The bind of every field: its value, `given`, or the name of a field |
 /// | `fields` | Yes | A list of one or more fields, in the order of the [`field`](crate::encrypt::RecordDeclaration::field) calls of a static record |
 ///
 /// Each field is a map with two keys, and both are needed:
@@ -89,6 +94,62 @@ use field_declaration::FieldError;
 /// once, for every field: see
 /// [`DynamicGivenValues`](crate::dynamic::DynamicGivenValues).
 ///
+/// # A value that the record reads from a field
+///
+/// The partition and the bind can each be the value of a passthrough field of
+/// the record. The data then has the name of the field:
+///
+/// ```json
+/// { "record": {
+///     "path": ["users"],
+///     "partition": { "label": { "field": "tenant" } },
+///     "bind": { "field": "id" },
+///     "fields": [
+///       { "name": "tenant", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+///       { "name": "id", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+///       { "name": "email", "declaration": { "ciphertext": {
+///           "path": ["email"], "plaintext": { "kind": "string" }
+///       } } }
+///     ]
+/// } }
+/// ```
+///
+/// | The data | In a static declaration |
+/// |---|---|
+/// | `"partition": { "field": "tenant" }` | `.partition(from_field::<TenantId<u64>>("tenant"))` |
+/// | `"partition": { "label": { "field": "tenant" } }` | `.partition(label(from_field::<TenantId<u64>>("tenant")))` |
+/// | `"bind": { "field": "id" }` | `.bind(from_field::<UniqueId<u64>>("id"))` |
+/// | `"bind": { "label": { "field": "id" } }` | `.bind(label(from_field::<UniqueId<u64>>("id")))` |
+///
+/// A partition is a tenant ID. A bind is a unique ID. The plaintext of the
+/// field gives the type of the value: a field of a `uint32` gives a
+/// `UniqueId<u32>`. Each record of a sequence reads its own fields.
+///
+/// The value comes from the plaintext at encryption, and from the typed output
+/// at decryption. So `with_given` takes no value for it.
+///
+/// At decryption, the tenant comes from the typed output, and not from the
+/// caller. So the caller must say the tenant that it expects, with
+/// [`expect`](crate::decrypt::TypedDecryptCall::expect). Without it, a call
+/// would open a record of any tenant. A partition needs the `expect` with a
+/// label and without one.
+///
+/// Two calls are refused before any key request:
+///
+/// - A call with no `expect` is refused with
+///   [`GivenError::NoValue`](crate::dynamic::GivenError::NoValue), returned as
+///   [`Error::Other`]. So is such a call for a sequence of records, when the
+///   sequence is empty too.
+/// - A call that expects another tenant than the record has is refused with
+///   [`Error::ContextMismatch`].
+///
+/// A bind takes no `expect`. Each record has its own value, so there is no one
+/// value to expect.
+///
+/// A passthrough field is not encrypted and not authenticated.
+/// [`from_field`](crate::context::from_field()) says what a value that is read
+/// from one protects.
+///
 /// # The fields that a record takes
 ///
 /// The rules are the rules of a static record. serde refuses data that breaks
@@ -105,7 +166,11 @@ use field_declaration::FieldError;
 ///   the `given` ones;
 /// - a field has no partition and no bind of its own when the record has a
 ///   partition;
-/// - a field has no bind of its own when the record has a bind.
+/// - a field has no bind of its own when the record has a bind;
+/// - a partition or a bind reads its value from a field of the record. That
+///   field is a passthrough that states its plaintext. The plaintext is an
+///   integer that is never null. A field of a record reads no value from a
+///   field.
 ///
 /// A passthrough field has no context. So it goes into any record.
 ///
@@ -189,6 +254,61 @@ use field_declaration::FieldError;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// # }).unwrap();
 /// ```
+///
+/// Bind each row of a batch to its own ID:
+///
+/// ```
+/// use stack_encrypt::decrypt::DecryptionDeclaration as _;
+/// use stack_encrypt::dynamic::DynamicDeclaration;
+/// use stack_encrypt::encrypt::EncryptionDeclaration as _;
+/// use stack_encrypt::{Decrypt, Encrypt, StackCipher};
+/// use vitaminc_protected::OpaqueDebug;
+/// use zeroize::Zeroize;
+///
+/// #[derive(Encrypt, Decrypt, Zeroize, OpaqueDebug)]
+/// struct User {
+///     id: u64,
+///     email: String,
+/// }
+///
+/// # tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+/// // `with_detected_credentials` reads the credentials from the environment,
+/// // or from the profile that `npx stash auth login` writes.
+/// # #[cfg(feature = "http")]
+/// # async fn with_zerokms() -> Result<(), stack_encrypt::Error> {
+/// let cipher = StackCipher::with_detected_credentials().await?;
+/// # drop(cipher); Ok(()) }
+/// # let cipher = StackCipher::builder().kms(stack_encrypt::kms::FakeDataKeySource::new()).init().await?;
+/// let users: DynamicDeclaration = serde_json::from_str(
+///     r#"{ "sequence": { "each": { "record": {
+///         "path": ["users"],
+///         "bind": { "field": "id" },
+///         "fields": [
+///             { "name": "id", "declaration": { "passthrough": {
+///                 "plaintext": { "kind": "uint64" }
+///             } } },
+///             { "name": "email", "declaration": { "ciphertext": {
+///                 "path": ["email"], "plaintext": { "kind": "string" }
+///             } } }
+///         ]
+///     } } } }"#,
+/// )?;
+/// let rows = vec![
+///     User { id: 7, email: "ada@example.com".into() },
+///     User { id: 8, email: "grace@example.com".into() },
+/// ];
+///
+/// let encrypted = users
+///     .clone()
+///     .encrypt(rows, &cipher.default_keyset())
+///     .typed()
+///     .await?;
+/// let opened: Vec<User> = users.decrypt_typed(encrypted, &cipher).await?;
+///
+/// assert_eq!(opened[1].email, "grace@example.com");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # }).unwrap();
+/// ```
 #[derive(Clone, PartialEq, Eq, OpaqueDebug, Deserialize)]
 #[serde(try_from = "StrictMap<RecordData>")]
 pub struct DynamicRecord {
@@ -227,9 +347,43 @@ impl From<StrictMap<FieldData>> for DynamicField {
     }
 }
 
+impl DynamicField {
+    /// The passthrough of this field, or `None` when the field is not one.
+    fn passthrough(&self) -> Option<&DynamicPassthrough> {
+        match &self.declaration {
+            DynamicDeclaration::Passthrough(data) => Some(data),
+            DynamicDeclaration::Ciphertext(_)
+            | DynamicDeclaration::Sequence(_)
+            | DynamicDeclaration::Record(_) => None,
+        }
+    }
+}
+
+/// The value of the passthrough field `name` of `fields`, for a partition or a
+/// bind that reads it. The plaintext that the field states gives the type of
+/// the value.
+///
+/// # Errors
+///
+/// - `field_missing` and `not_passthrough`, as a static record is refused for
+///   them ([`passthrough_field`]);
+/// - [`RecordError::NoType`] when the field states no plaintext. A static
+///   field always has a type;
+/// - [`RecordError::NotAnId`] when a tenant ID or a unique ID cannot have that
+///   plaintext.
+fn value_from(fields: &[DynamicField], name: String) -> Result<DynamicFromField, RecordError> {
+    let passthroughs = fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.passthrough()));
+    let Some(plaintext) = passthrough_field(&name, passthroughs)?.stated_plaintext() else {
+        return Err(RecordError::NoType(name));
+    };
+    DynamicFromField::of(name.clone(), plaintext).ok_or(RecordError::NotAnId(name))
+}
+
 /// The data of a [`DynamicRecord`] as it is read. Each field is checked
 /// alone. The fields are not checked against each other or against the
-/// record.
+/// record. A value that is read from a field has the name of the field only.
 #[derive(Deserialize)]
 #[serde(
     deny_unknown_fields,
@@ -238,9 +392,9 @@ impl From<StrictMap<FieldData>> for DynamicField {
 struct RecordData {
     path: MaybeLabelled<Paths>,
     #[serde(default, deserialize_with = "not_null")]
-    partition: Option<Partition>,
+    partition: Option<MaybeLabelled<MaybeFromField<TenantId<DynamicValue>>>>,
     #[serde(default, deserialize_with = "not_null")]
-    bind: Option<Bind>,
+    bind: Option<MaybeLabelled<MaybeFromField<UniqueId<DynamicValue>>>>,
     fields: Vec<DynamicField>,
 }
 
@@ -271,8 +425,23 @@ pub enum RecordError {
         #[source]
         why: FieldError,
     },
-    /// Two fields have one name or one context. It is the refusal that a
-    /// static record gives when it runs.
+    /// The record reads a partition or a bind from a field that states no
+    /// plaintext.
+    #[error(
+        "the field `{0}` states no plaintext, so the record cannot read a partition or a bind \
+         from it"
+    )]
+    NoType(String),
+    /// The record reads a partition or a bind from a field of another
+    /// plaintext than an ID has.
+    #[error(
+        "the record cannot read a partition or a bind from the field `{0}`: the value is an \
+         integer that is never null"
+    )]
+    NotAnId(String),
+    /// Two fields have one name or one context, or the record reads a value
+    /// from a field that is not there or is not a passthrough. It is the
+    /// refusal that a static record gives when it runs.
     #[error(transparent)]
     Fields(#[from] refusal::Error),
 }
@@ -288,6 +457,16 @@ impl TryFrom<StrictMap<RecordData>> for DynamicRecord {
             bind,
             fields,
         } = data;
+        if fields.is_empty() {
+            return Err(RecordError::NoField);
+        }
+        let typed = |name| value_from(&fields, name);
+        let partition = partition
+            .map(|partition| partition.try_map(|value| value.with_its_type(typed)))
+            .transpose()?;
+        let bind = bind
+            .map(|bind| bind.try_map(|value| value.with_its_type(typed)))
+            .transpose()?;
         let record = Self {
             components: Components {
                 path,
@@ -296,9 +475,6 @@ impl TryFrom<StrictMap<RecordData>> for DynamicRecord {
             },
             fields,
         };
-        if !record.has_a_field() {
-            return Err(RecordError::NoField);
-        }
         record.fields.iter().try_for_each(|field| {
             field
                 .declaration
@@ -370,14 +546,28 @@ impl DynamicRecord {
             ..self
         })
     }
-}
 
-impl DynamicRecord {
     /// Whether this data has a field.
     pub(super) fn has_a_field(&self) -> bool {
         !self.fields.is_empty()
     }
 
+    /// Whether each value that this record reads from a field is the value
+    /// that the reader of the data gives for that field.
+    pub(super) fn has_each_field_that_it_reads(&self) -> bool {
+        let Components {
+            partition, bind, ..
+        } = &self.components;
+        let partition = partition.as_ref().and_then(MaybeLabelled::read_field);
+        let bind = bind.as_ref().and_then(MaybeLabelled::read_field);
+        partition.into_iter().chain(bind).all(|value| {
+            let read = value_from(&self.fields, value.name().to_owned());
+            read.is_ok_and(|read| read == *value)
+        })
+    }
+}
+
+impl DynamicRecord {
     /// The components of the context of this data.
     pub(super) fn components(&self) -> &Components {
         &self.components
@@ -407,16 +597,22 @@ impl DynamicRecord {
     ///
     /// - the refusal of [`no_tree_route`] when the call is not typed;
     /// - a [`GivenError`](crate::dynamic::GivenError) when the values do not fit this
-    ///   data, or when a typed decrypt call does not expect a `given` label;
+    ///   data;
+    /// - a [`GivenError`](crate::dynamic::GivenError) when a typed decrypt call has
+    ///   no `expect` for a `given` label, or for a partition that is read from
+    ///   a field;
     /// - `no_plaintext` when the call is typed and a field states no
     ///   plaintext.
+    ///
+    /// The value that the record reads from a field is not compared here. The
+    /// fold has the fields, and compares it there.
     pub(super) fn check_call(&self, outer: &OuterContext, call: Call) -> Result<(), Error> {
         match call {
             Call::Tree => return Err(no_tree_route()),
             Call::TypedEncryption => self.has_a_typed_output()?,
             Call::TypedDecryption => {
                 self.has_a_typed_output()?;
-                self.components.expects_each_given_label(outer)?;
+                self.components.expects_each_needed_value(outer)?;
             }
         }
         Ok(self.components.check_values(outer)?)
@@ -610,6 +806,30 @@ impl RecordEncryptFold for DynamicRecord {
     }
 }
 
+/// The staged value of a field, when it is a passthrough field. A record reads
+/// a partition or a bind from it.
+fn staged_in_the_clear(staged: &Staged) -> Option<FieldValue<'_>> {
+    let Either::Right(Either::Left(Either::Left(frame) | Either::Right(frame))) = staged else {
+        return None;
+    };
+    let frame: &OwnedFrame = frame;
+    Some(FieldValue::Staged(frame))
+}
+
+/// The value of `field` in its typed output, when it is a passthrough field. A
+/// record reads a partition or a bind from it. The output can have another
+/// shape than the field declares. It then has no frame.
+fn output_in_the_clear<'r>(
+    field: &DynamicField,
+    output: &'r DynamicOutput,
+) -> Option<FieldValue<'r>> {
+    let frame = match output {
+        Tree::Passthrough(frame) => Some(frame),
+        _ => None,
+    };
+    field.passthrough().map(|_| FieldValue::Frame(frame))
+}
+
 /// The typed output of a record in the data, as lists.
 impl RecordOutput for DynamicRecord {
     type Path = StoredPath;
@@ -624,12 +844,19 @@ impl RecordEncryptOutputFold<((), ())> for DynamicRecord {
         StagedRecord(staged): StagedRecord,
         cipher: &'a KeysetCipher<'_, SOURCE>,
         enclosing: EnclosingContext<HNil, HNil, ((), ())>,
-        _: FieldValues<'_>,
+        fields: FieldValues<'_>,
     ) -> Result<FoldedEntries<'a, Self::Path, Self::Labels, Self::Entries, SOURCE>, Error>
     where
         SOURCE: 'static,
     {
-        let stated = self.components.enclosing_of_a_field(enclosing)?;
+        let values = self
+            .fields
+            .iter()
+            .zip(&staged)
+            .fold(fields, |values, (field, staged)| {
+                values.with_field(&field.name, staged_in_the_clear(staged))
+            });
+        let stated = self.components.enclosing_of_a_field(enclosing, &values)?;
         let start = FoldedEntries::starting_with(stated, Vec::new(), cipher);
         let fields = self.fields.into_iter().zip(staged);
         Ok(fields.fold(start, |folded, (field, staged)| {
@@ -646,7 +873,7 @@ impl RecordEncryptOutputFold<((), ())> for DynamicRecord {
 /// The typed step of decryption of a static record, for a list of fields.
 impl RecordDecryptOutputFold for DynamicRecord {
     /// The data says which labels are `given` only when the code runs. So the
-    /// fold checks that the call expects each one.
+    /// fold checks that the call has an `expect` for each one.
     type Expected = HNil;
 
     fn fold_decrypt_entries<'a, SOURCE>(
@@ -660,7 +887,14 @@ impl RecordDecryptOutputFold for DynamicRecord {
         SOURCE: 'a,
     {
         let outputs = self.output_of_each_field(entries)?;
-        let start = no_field_under(self.components, outer, &fields)?;
+        let values = self
+            .fields
+            .iter()
+            .zip(&outputs)
+            .fold(fields, |values, (field, output)| {
+                values.with_field(&field.name, output_in_the_clear(field, output))
+            });
+        let start = no_field_under(self.components, outer, &values)?;
         let fields = self.fields.into_iter().zip(outputs);
         Ok(fields.fold(start, |folded, (field, output)| {
             let outer = folded.outer.clone();
@@ -875,6 +1109,134 @@ mod tests {
             assert_refused(bind(), email(bind()), of_a_bind);
         }
 
+        /// The fields `tenant`, `id`, and `email`, with the declaration
+        /// `id` for the second.
+        fn with_an_id(id: serde_json::Value) -> serde_json::Value {
+            json!([
+                { "name": "tenant", "declaration": { "passthrough": {
+                    "plaintext": { "kind": "uint64" },
+                } } },
+                { "name": "id", "declaration": id },
+                ciphertext_field("email"),
+            ])
+        }
+
+        /// Checks that each reader refuses a partition and a bind that read
+        /// the field `name` of `fields`, each with a label and without one.
+        fn assert_not_read(name: &str, fields: serde_json::Value, why: &str) {
+            let value = json!({ "field": name });
+            for more in [
+                json!({ "partition": value }),
+                json!({ "partition": { "label": value } }),
+                json!({ "bind": value }),
+                json!({ "bind": { "label": value } }),
+            ] {
+                assert_refused(more, fields.clone(), why);
+            }
+        }
+
+        #[test]
+        fn refuses_a_value_from_a_field_that_is_missing() {
+            assert_not_read(
+                "row",
+                with_an_id(json!("passthrough")),
+                "a field the plan names is missing (field \"row\")",
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_from_a_field_that_is_not_a_passthrough() {
+            let clear = json!({ "passthrough": { "plaintext": { "kind": "uint64" } } });
+            for id in [
+                json!({ "ciphertext": { "path": ["id"], "plaintext": { "kind": "uint64" } } }),
+                json!({ "sequence": { "each": clear } }),
+            ] {
+                assert_not_read("id", with_an_id(id), "(field \"id\")");
+            }
+        }
+
+        #[test]
+        fn refuses_a_value_from_a_field_that_is_a_record() {
+            let inside = json!({ "record": {
+                "path": ["id"],
+                "fields": [ciphertext_field("city")],
+            } });
+
+            assert_not_read("id", with_an_id(inside), "(field \"id\")");
+        }
+
+        #[test]
+        fn refuses_a_value_from_a_field_that_states_no_plaintext() {
+            assert_not_read(
+                "id",
+                with_an_id(json!("passthrough")),
+                "the field `id` states no plaintext",
+            );
+        }
+
+        #[test]
+        fn refuses_a_value_from_a_field_of_a_plaintext_that_is_no_id() {
+            for plaintext in [
+                json!({ "kind": "string" }),
+                json!({ "kind": "bytes" }),
+                json!({ "kind": "bool" }),
+                json!({ "kind": "float64" }),
+                json!({ "kind": "uuid" }),
+                json!({ "kind": "uint64", "nullable": true }),
+            ] {
+                assert_not_read(
+                    "id",
+                    with_an_id(json!({ "passthrough": { "plaintext": plaintext } })),
+                    "the value is an integer that is never null",
+                );
+            }
+        }
+
+        #[test]
+        fn refuses_a_field_that_reads_a_value_from_a_field() {
+            for more in [
+                json!({ "partition": { "field": "id" } }),
+                json!({ "bind": { "label": { "field": "id" } } }),
+            ] {
+                assert_refused(json!({}), email(more), "unknown key `field`");
+            }
+        }
+
+        #[test]
+        fn refuses_a_component_of_a_field_beside_one_that_is_read() {
+            let id = json!({ "passthrough": { "plaintext": { "kind": "uint64" } } });
+            let mut fields = with_an_id(id);
+            fields[2] = email(json!({ "bind": { "unique_id": 9 } }))[0].take();
+
+            assert_refused(
+                json!({ "bind": { "field": "id" } }),
+                fields,
+                "the field does not take the bind of its record",
+            );
+        }
+
+        #[test]
+        fn takes_a_value_from_a_field_in_any_order_of_the_fields() {
+            let id = || json!({ "passthrough": { "plaintext": { "kind": "uint32" } } });
+            let fields = with_an_id(id());
+            let mut reversed = fields.as_array().expect("a list").clone();
+            reversed.reverse();
+
+            for fields in [fields, json!(reversed)] {
+                let read = read(json!({
+                    "path": ["users"],
+                    "partition": { "label": { "field": "tenant" } },
+                    "bind": { "field": "id" },
+                    "fields": fields,
+                }));
+
+                assert!(
+                    read.iter().all(Result::is_ok),
+                    "the record should find each field, got: {read:?}"
+                );
+            }
+        }
+
         #[test]
         fn names_the_field() {
             assert_refused(
@@ -972,6 +1334,33 @@ mod tests {
                 ),
                 "the ciphertext is the first field of the data"
             );
+        }
+    }
+
+    mod given_a_value_of_each_field {
+        use super::*;
+
+        #[test]
+        fn finds_the_values_in_the_clear() {
+            let users = users();
+            let value = std::collections::BTreeMap::from([
+                ("email", OwnedFrame::of("ada@example.com").expect("a frame")),
+                ("id", OwnedFrame::of(7u64).expect("a frame")),
+            ]);
+
+            let Ok(StagedRecord(staged)) = users.stage(value) else {
+                panic!("the record takes the value");
+            };
+            let clear: Vec<_> = staged
+                .iter()
+                .map(|staged| {
+                    let value = staged_in_the_clear(staged);
+                    let fields = FieldValues::none().with_field("id", value);
+                    fields.value_of::<u64>("id").ok()
+                })
+                .collect();
+
+            assert_eq!(clear, [None, Some(7)], "only `id` is in the clear");
         }
     }
 

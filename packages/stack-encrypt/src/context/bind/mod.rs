@@ -117,4 +117,14 @@ pub trait IntoBind: PrivateTrait + Sized {
     fn given_name(&self) -> Option<&'static str> {
         None
     }
+
+    /// The field that a record reads this bind from, and the Rust type of the
+    /// value. It is `None` when the value is not read from a field. A
+    /// declaration written as data has the name of the field in the place of
+    /// the value.
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
+    #[doc(hidden)]
+    fn field_to_read(&self) -> Option<(&'static str, core::any::TypeId)> {
+        None
+    }
 }

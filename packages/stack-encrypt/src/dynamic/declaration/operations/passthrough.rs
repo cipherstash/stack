@@ -108,6 +108,11 @@ impl DynamicPassthrough {
         }
     }
 
+    /// The plaintext that this data states. `None` when it states none.
+    pub(in crate::dynamic::declaration) fn stated_plaintext(&self) -> Option<StatedPlaintext> {
+        self.plaintext.map(DynamicPlaintext::stated)
+    }
+
     /// Checks that a record with this field has a typed output. A static
     /// record has one only when its passthrough states a plaintext.
     ///
@@ -236,6 +241,25 @@ mod tests {
                 Some(Reason::NoPlaintext),
                 "a static record with no stated plaintext has no typed output"
             );
+        }
+    }
+
+    mod given_a_record_that_reads_the_field {
+        use super::*;
+
+        #[test]
+        fn says_the_plaintext_that_it_states() {
+            let stated = |data| match data {
+                DynamicDeclaration::Passthrough(data) => data.stated_plaintext(),
+                _ => None,
+            };
+
+            assert_eq!(
+                stated(of_a_u64(true)),
+                Some(StatedPlaintext::of::<Option<u64>>()),
+                "the kind, and whether it can be null"
+            );
+            assert_eq!(stated(unstated()), None, "no plaintext is stated");
         }
     }
 

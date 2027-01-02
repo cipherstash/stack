@@ -13,10 +13,11 @@ use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
 use crate::context::{
-    named, IntoBind, IntoPartition, IntoPath, Labelled, NotReadFromAField, OuterContext, LABEL,
+    named, FieldValues, IntoBind, IntoPartition, IntoPath, Labelled, NotReadFromAField,
+    OuterContext, LABEL,
 };
 use crate::dynamic::declaration::adapters::path::Paths;
-use crate::ContextPiece;
+use crate::{ContextPiece, Error};
 
 /// A value of a context as data: the value alone, or the value as a
 /// label.
@@ -52,6 +53,23 @@ impl<P> MaybeLabelled<P> {
         }
     }
 
+    /// This value with `change` made to it. It is a label when it was one.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of `change`.
+    pub(in crate::dynamic::declaration) fn try_map<Q, E>(
+        self,
+        change: impl FnOnce(P) -> Result<Q, E>,
+    ) -> Result<MaybeLabelled<Q>, E> {
+        match self {
+            Self::Plain(value) => change(value).map(MaybeLabelled::Plain),
+            Self::Label(Labelled(value)) => {
+                change(value).map(|value| MaybeLabelled::Label(Labelled(value)))
+            }
+        }
+    }
+
     /// Whether the value is a label.
     pub(in crate::dynamic::declaration) fn is_a_label(&self) -> bool {
         matches!(self, Self::Label(_))
@@ -72,8 +90,10 @@ impl IntoPath for MaybeLabelled<Paths> {
 }
 
 /// The partition that the data chose: the tenant ID, or the tenant ID as
-/// a label. The type says only when the code runs whether the caller gives
-/// the value. So the lists of the given types stay as they are.
+/// a label. The data says only when the code runs who gives the value: the
+/// caller, or a field of the record. So the lists of the given types stay as
+/// they are. [`read_from`](IntoPartition::read_from) says whether a field
+/// gives it.
 impl<P> IntoPartition for MaybeLabelled<P>
 where
     P: IntoPartition,
@@ -96,11 +116,17 @@ where
             Self::Label(partition) => partition.label(),
         }
     }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        match self {
+            Self::Plain(partition) => partition.read_from(fields),
+            Self::Label(partition) => partition.read_from(fields),
+        }
+    }
 }
 
 /// The bind that the data chose: the unique ID, or the unique ID as
-/// a label. The type says only when the code runs whether the caller gives
-/// the value. So the lists of the given types stay as they are.
+/// a label. See the impl for the partition.
 impl<P> IntoBind for MaybeLabelled<P>
 where
     P: IntoBind,
@@ -121,6 +147,13 @@ where
         match self {
             Self::Plain(bind) => bind.label(),
             Self::Label(bind) => bind.label(),
+        }
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        match self {
+            Self::Plain(bind) => bind.read_from(fields),
+            Self::Label(bind) => bind.read_from(fields),
         }
     }
 }
@@ -269,6 +302,56 @@ mod tests {
         T: Serialize,
     {
         serde_json::to_value(value).ok()
+    }
+
+    mod given_a_change_to_the_value {
+        use super::*;
+
+        #[test]
+        fn is_a_label_when_it_was_one() {
+            for labelled in [false, true] {
+                let changed = MaybeLabelled::new(7u32, labelled)
+                    .try_map(|value| Ok::<_, &str>(u64::from(value)));
+
+                assert_eq!(
+                    changed,
+                    Ok(MaybeLabelled::new(7u64, labelled)),
+                    "only the value should change"
+                );
+            }
+        }
+
+        #[test]
+        fn gives_the_refusal_of_the_change() {
+            let refused = MaybeLabelled::new(7u32, true).try_map(|_| Err::<u64, _>("refused"));
+
+            assert_eq!(refused, Err("refused"), "the change should be refused");
+        }
+    }
+
+    mod given_a_value_that_is_read_from_a_field {
+        use super::*;
+        use crate::context::{from_field, FieldValue};
+
+        #[test]
+        fn is_the_value_of_the_field_with_or_without_a_label() {
+            let fields = FieldValues::none().with_field("id", FieldValue::staged(true, &7u64));
+            let tenant = from_field::<TenantId<u64>>("id");
+            let id = from_field::<UniqueId<u64>>("id");
+
+            for labelled in [false, true] {
+                assert_eq!(
+                    MaybeLabelled::new(tenant, labelled).read_from(&fields).ok(),
+                    Some(Some(pair(text("tenant_id"), ContextPiece::U64(7)))),
+                    "the partition should read the field"
+                );
+                assert_eq!(
+                    MaybeLabelled::new(id, labelled).read_from(&fields).ok(),
+                    Some(Some(pair(text("unique_id"), ContextPiece::U64(7)))),
+                    "the bind should read the field"
+                );
+            }
+        }
     }
 
     mod given_the_data_of_a_value_alone {

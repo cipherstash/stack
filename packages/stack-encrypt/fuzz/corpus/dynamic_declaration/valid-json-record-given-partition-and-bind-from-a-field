@@ -1,0 +1,1 @@
+0{"record":{"bind":{"field":"id"},"fields":[{"declaration":{"passthrough":{"plaintext":{"kind":"uint64"}}},"name":"tenant"},{"declaration":{"passthrough":{"plaintext":{"kind":"uint32"}}},"name":"id"},{"declaration":{"ciphertext":{"path":["email"],"plaintext":{"kind":"string"}}},"name":"email"}],"partition":{"given":"tenant_id"},"path":["users"]}}

@@ -50,6 +50,13 @@ where
             let labelled = self.1.label().is_some();
             return self.0.to_dynamic(outer)?.with_given_bind(name, labelled);
         }
+        if let Some(field) = self.1.field_to_read() {
+            let labelled = self.1.label().is_some();
+            return self
+                .0
+                .to_dynamic(outer)?
+                .with_bind_from_a_field(field, labelled);
+        }
         let (inside, outer) = self.inside(outer);
         inside.to_dynamic(outer)
     }

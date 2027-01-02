@@ -12,28 +12,33 @@ use serde::{Deserialize, Deserializer};
 use serde::{Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
+use super::from_field::DynamicFromField;
 use super::label::{FromFirstKey, MaybeLabelled};
 use crate::__private::PrivateTrait;
 use crate::context::{
-    given, named, GivenValues, IntoBind, IntoPartition, Label, Labelled, NotReadFromAField,
-    OuterContext, TenantId, UniqueId,
+    given, named, FieldValues, GivenValues, IntoBind, IntoPartition, Label, Labelled,
+    NotReadFromAField, OuterContext, TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptCall, ExpectsBind, ExpectsPartition, TypedDecryptCall};
 use crate::dynamic::declaration::{DynamicDeclaration, DynamicValue};
 use crate::dynamic::serde::{not_null, StrictMap};
 use crate::encrypt::{self as adapters, EncryptCall, TypedEncryptCall};
-use crate::{ContextPiece, Error};
+use crate::{ContextPiece, Error, IntoContext as _};
 
 /// The key of a component that the caller gives, as data.
 const GIVEN: &str = "given";
 
-/// A partition or a bind as data: its value, or the name of its kind when
-/// the caller gives the value.
+/// A partition or a bind as data. The data has its value, the name of its kind
+/// when the caller gives the value, or the name of a field of the record.
 ///
 /// | The data | In a static declaration |
 /// |---|---|
 /// | `{ "tenant_id": 42 }` | `TenantId(42u64)` |
 /// | `{ "given": "tenant_id" }` | `given::<TenantId<_>>()` |
+/// | `{ "field": "tenant" }`, on a record | `from_field::<TenantId<_>>("tenant")` |
+///
+/// The reader of this type takes the first two. Only the reader of a record
+/// makes the third: see [`MaybeFromField`](super::from_field::MaybeFromField).
 ///
 /// `P` is the kind, such as a `TenantId<DynamicValue>`. The data names the
 /// kind, so a partition that names the kind of a bind is refused when the
@@ -44,6 +49,8 @@ pub(in crate::dynamic::declaration) enum MaybeGiven<P> {
     Stated(#[non_sensitive] P),
     /// The caller gives the value.
     Given,
+    /// The record reads the value from one of its fields.
+    FromField(#[non_sensitive] DynamicFromField),
 }
 
 impl<P> MaybeGiven<P>
@@ -54,6 +61,16 @@ where
     /// `P` is another kind.
     pub(in crate::dynamic::declaration) fn of_kind(name: &str) -> Option<Self> {
         (name == <Labelled<P> as Label>::KEY).then_some(Self::Given)
+    }
+}
+
+impl<P> MaybeGiven<P> {
+    /// The field that the record reads the value from, if it reads one.
+    fn read_field(&self) -> Option<&DynamicFromField> {
+        match self {
+            Self::FromField(field) => Some(field),
+            Self::Stated(_) | Self::Given => None,
+        }
     }
 }
 
@@ -69,8 +86,8 @@ impl Label for Labelled<MaybeGiven<UniqueId<DynamicValue>>> {
     const KEY: &'static str = <Labelled<UniqueId<DynamicValue>> as Label>::KEY;
 }
 
-/// The partition that the data chose: the value in the data, or the
-/// [`given`](crate::context::given()) one of the same kind.
+/// The partition that the data chose: the value in the data, the value of the
+/// caller, or the value of a field.
 impl IntoPartition for MaybeGiven<TenantId<DynamicValue>> {
     type Given<Inner> = Inner;
     type Source = NotReadFromAField;
@@ -80,12 +97,20 @@ impl IntoPartition for MaybeGiven<TenantId<DynamicValue>> {
         match self {
             Self::Stated(value) => value.into_declared(),
             Self::Given => given::<TenantId<DynamicValue>>().into_declared(),
+            Self::FromField(_) => None,
         }
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        self.read_field()
+            .map(|field| field.read(fields))
+            .transpose()
+            .map(|value| value.map(|value| TenantId(value).into_context()))
     }
 }
 
-/// The bind that the data chose: the value in the data, or the
-/// [`given`](crate::context::given()) one of the same kind.
+/// The bind that the data chose: the value in the data, the value of the
+/// caller, or the value of a field.
 impl IntoBind for MaybeGiven<UniqueId<DynamicValue>> {
     type Given<Inner> = Inner;
     type Source = NotReadFromAField;
@@ -95,7 +120,15 @@ impl IntoBind for MaybeGiven<UniqueId<DynamicValue>> {
         match self {
             Self::Stated(value) => value.into_declared(),
             Self::Given => given::<UniqueId<DynamicValue>>().into_declared(),
+            Self::FromField(_) => None,
         }
+    }
+
+    fn read_from(&self, fields: &FieldValues<'_>) -> Result<Option<ContextPiece<'static>>, Error> {
+        self.read_field()
+            .map(|field| field.read(fields))
+            .transpose()
+            .map(|value| value.map(|value| UniqueId(value).into_context()))
     }
 }
 
@@ -115,6 +148,20 @@ where
             self,
             Self::Plain(MaybeGiven::Given) | Self::Label(Labelled(MaybeGiven::Given))
         )
+    }
+}
+
+impl<P> MaybeLabelled<MaybeGiven<P>> {
+    /// The field that the record reads this component from, if it reads one.
+    pub(in crate::dynamic::declaration) fn read_field(&self) -> Option<&DynamicFromField> {
+        match self {
+            Self::Plain(component) | Self::Label(Labelled(component)) => component.read_field(),
+        }
+    }
+
+    /// Whether the record reads this component from a field.
+    pub(in crate::dynamic::declaration) fn reads_a_field(&self) -> bool {
+        self.read_field().is_some()
     }
 }
 
@@ -219,6 +266,7 @@ where
         match self {
             Self::Stated(value) => value.serialize(serializer),
             Self::Given => named::serialize(GIVEN, &<Labelled<P> as Label>::KEY, serializer),
+            Self::FromField(field) => field.serialize(serializer),
         }
     }
 }
@@ -313,7 +361,8 @@ where
 /// too. The caller gives them once, and every element has them. An empty
 /// sequence is refused when a value is missing, as a sequence with an
 /// element is. A [`DynamicRecord`](crate::dynamic::DynamicRecord) takes the values for
-/// every field. A field of a record has no `given` component of its own.
+/// every field. A field of a record has no `given` component of its own. A
+/// record takes no value for a component that it reads from a field.
 ///
 /// Two calls have no `with_given`: a call of a
 /// [`DynamicCiphertext`](crate::dynamic::DynamicCiphertext) alone, and a call of a
@@ -359,10 +408,18 @@ where
 /// # }).unwrap();
 /// ```
 ///
-/// At decryption, a `given` label takes no value. The encrypted value has
-/// the label. Say what the label must be with
-/// [`expect`](crate::decrypt::DecryptCall::expect), as for a static
-/// declaration. A typed call must expect each `given` label.
+/// # The values that a decrypt call expects
+///
+/// A label is written in the clear, beside the encrypted value. At
+/// decryption, the value of a `given` label is read from there. So
+/// `with_given` takes no value for it. Say the value that the label must have
+/// with [`expect`](crate::decrypt::DecryptCall::expect), as for a static
+/// declaration. The call compares the two, and refuses a label that differs.
+///
+/// A typed decrypt call needs an `expect` for each `given` label. Without one,
+/// the call would decrypt under whatever value the label states. A partition
+/// that a record reads from a field needs one for the same reason: see
+/// [`DynamicRecord`](crate::dynamic::DynamicRecord).
 ///
 /// ```
 /// use stack_encrypt::context::TenantId;
@@ -504,13 +561,17 @@ impl<T> ExpectsBind<UniqueId<T>> for DynamicDeclaration {
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum GivenError {
-    /// The declaration takes a value of this kind from the caller, and the
-    /// call gives none.
+    /// The call needs a value of this kind from the caller, and has none.
     ///
-    /// Give the value with `with_given`, on a call of a
-    /// [`DynamicDeclaration`]. In a typed decrypt call, a `given` label is
-    /// refused so when the call has no
-    /// [`expect`](crate::decrypt::TypedDecryptCall::expect) for it.
+    /// The method that takes the value depends on the component:
+    ///
+    /// | The component | To encrypt | To decrypt, in a typed call |
+    /// |---|---|---|
+    /// | `given`, and not a label | `with_given` | `with_given` |
+    /// | A `given` label | `with_given` | [`expect`](crate::decrypt::TypedDecryptCall::expect) |
+    /// | A partition that a record reads from a field | Nothing: the record has the value | [`expect`](crate::decrypt::TypedDecryptCall::expect) |
+    ///
+    /// [`DynamicGivenValues`] says why a decrypt call needs an `expect`.
     ///
     /// A [`DynamicSequence`](crate::dynamic::DynamicSequence) in the data is refused
     /// so when it has no element too.
@@ -520,7 +581,10 @@ pub enum GivenError {
     /// error when its data has a `given` component. A call of a static
     /// `sequence().each(..)` over a [`DynamicDeclaration`] returns it for the
     /// first element. With no element, that call is not refused.
-    #[error("the declaration takes its `{0}` from the caller, and the call gives none")]
+    #[error(
+        "the call has no value for `{0}`: give one with `with_given`. To decrypt with a label, or \
+         with a partition that is read from a field, give the expected value with `expect`"
+    )]
     NoValue(&'static str),
     /// The call gives a value of this kind, and no component of the
     /// declaration takes it.
@@ -530,6 +594,11 @@ pub enum GivenError {
     /// encrypted value has it. Use
     /// [`expect`](crate::decrypt::DecryptCall::expect) for a label. An
     /// `expect` for a component that is not a label is refused so too.
+    ///
+    /// A record can read a component from one of its fields. That component
+    /// takes no value from `with_given`. A partition that is read so takes an
+    /// `expect`, with a label or without one. A bind that is read so takes
+    /// none. See [`DynamicRecord`](crate::dynamic::DynamicRecord).
     #[error("the call gives a `{0}`, and no component of the declaration takes it")]
     ExtraValue(&'static str),
 }
@@ -729,6 +798,71 @@ mod tests {
                         "{data} should be refused with `{expected}`, got: {refused:?}"
                     );
                 }
+            }
+        }
+    }
+
+    mod given_a_component_that_a_record_reads_from_a_field {
+        use super::*;
+        use crate::context::FieldValue;
+        use crate::encrypt::StatedPlaintext;
+        use crate::tests::{pair, text};
+
+        fn of_a_field<P>() -> MaybeGiven<P> {
+            DynamicFromField::of("id".to_owned(), StatedPlaintext::of::<u32>())
+                .map(MaybeGiven::FromField)
+                .expect("an ID can be a `u32`")
+        }
+
+        #[test]
+        fn is_the_value_of_the_field_under_the_name_of_its_kind() {
+            let fields = FieldValues::none().with_field("id", FieldValue::staged(true, &7u32));
+            let (partition, bind): (Partition, Bind) = (of_a_field(), of_a_field());
+
+            assert_eq!(
+                partition.read_from(&fields).ok(),
+                Some(Some(pair(text("tenant_id"), ContextPiece::U32(7)))),
+                "the partition should be a tenant ID"
+            );
+            assert_eq!(
+                bind.read_from(&fields).ok(),
+                Some(Some(pair(text("unique_id"), ContextPiece::U32(7)))),
+                "the bind should be a unique ID"
+            );
+            assert_eq!(partition.into_declared(), None, "the data has no value");
+            assert_eq!(bind.into_declared(), None, "the data has no value");
+        }
+
+        #[test]
+        fn is_not_given_and_any_other_component_reads_no_field() {
+            let from_a_field: super::super::Partition = MaybeLabelled::new(of_a_field(), true);
+
+            assert!(from_a_field.reads_a_field(), "it reads a field");
+            assert!(!from_a_field.is_given(), "the caller gives no value");
+            assert_eq!(
+                from_a_field.given_label(),
+                None,
+                "the caller gives no label"
+            );
+            for other in [Partition::Given, Partition::Stated(tenant())] {
+                assert_eq!(
+                    other.read_from(&FieldValues::none()).ok(),
+                    Some(None),
+                    "{other:?} should read no field"
+                );
+            }
+        }
+
+        #[test]
+        fn is_not_read_by_the_reader_of_a_ciphertext() {
+            for refused in [
+                read::<Partition>(json!({ "field": "id" })),
+                read_frame(&json!({ "field": "id" })),
+            ] {
+                assert!(
+                    refused.is_err(),
+                    "only a record has fields, got: {refused:?}"
+                );
             }
         }
     }
@@ -993,6 +1127,16 @@ mod tests {
                 refused.to_string(),
                 GivenError::NoValue("tenant_id").to_string(),
                 "the message should be the message of the refusal"
+            );
+        }
+
+        #[test]
+        fn names_each_method_that_takes_a_missing_value() {
+            assert_eq!(
+                GivenError::NoValue("tenant_id").to_string(),
+                "the call has no value for `tenant_id`: give one with `with_given`. To decrypt \
+                 with a label, or with a partition that is read from a field, give the expected \
+                 value with `expect`",
             );
         }
     }
