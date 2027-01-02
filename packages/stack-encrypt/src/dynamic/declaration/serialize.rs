@@ -1,5 +1,9 @@
 //! A static declaration, written as a dynamic declaration.
 //!
+//! This module needs the `test-support` feature. Tests use it to
+//! compare a static declaration with the data that a language adapter sends.
+//! An application only reads the data.
+//!
 //! Each adapter adds its own to an `OuterContext` and asks the declaration
 //! inside it, as the adapters do for encryption. A `ciphertext()` then
 //! reads the context back. Text is a path. A pair is a partition or a
@@ -8,11 +12,25 @@
 use serde::ser::Error as _;
 use serde::{Serialize, Serializer};
 
-use super::{DynamicDeclaration, PathError};
-use crate::context::OuterContext;
+use super::adapters::index::DynamicIndex;
+use super::adapters::path::Paths;
+use super::adapters::Components;
+use super::context::given::MaybeGiven;
+use super::context::label::MaybeLabelled;
+use super::operations::ciphertext::DynamicCiphertext;
+use super::operations::passthrough::PassthroughData;
+use super::operations::sequence::DynamicSequence;
+use super::record::DynamicRecord;
+use super::{DynamicDeclaration, DynamicValue, OperationName, PathError};
+use crate::context::bind::unique_id_value;
+use crate::context::partition::tenant_id_value;
+use crate::context::{Label, Labelled, OuterContext, TenantId, UniqueId};
 use crate::encrypt::{Bind, Declaration, Each, Partition, Passthrough, Path, WithField};
+use crate::ContextPiece;
 
 /// Why a static declaration has no form as a dynamic declaration.
+///
+/// This error needs the `test-support` feature, and is for tests.
 ///
 /// No variant is for the value of a partition or a bind. The data takes
 /// an integer of each width, text, bytes, and a list of those. A value
@@ -37,11 +55,38 @@ impl DynamicDeclaration {
     /// The data for `declaration`. Each `given` partition or bind of it is
     /// `given` in the data.
     ///
+    /// This function needs the `test-support` feature, and is for tests. The
+    /// `Serialize` of a declaration needs that feature too.
+    ///
     /// # Errors
     ///
     /// A [`NotDynamic`] when the declaration has no form as data. The
     /// value of a partition or a bind is not checked here. Writing the
     /// data checks it.
+    ///
+    /// # Examples
+    ///
+    /// A static declaration is written as the data that
+    /// [`DynamicDeclaration`] is read from:
+    ///
+    /// ```
+    /// use stack_encrypt::context::TenantId;
+    /// use stack_encrypt::dynamic::DynamicDeclaration;
+    /// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
+    /// use stack_encrypt::segment;
+    ///
+    /// let email = ciphertext()
+    ///     .path(segment!("users"))
+    ///     .path(segment!("email"))
+    ///     .partition(TenantId(42u64));
+    /// let data = DynamicDeclaration::from_declaration(email)?;
+    ///
+    /// assert_eq!(
+    ///     serde_json::to_string(&data)?,
+    ///     r#"{"ciphertext":{"path":["users","email"],"partition":{"tenant_id":42}}}"#,
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn from_declaration<D>(declaration: D) -> Result<Self, NotDynamic>
     where
         D: Declaration,
@@ -49,6 +94,212 @@ impl DynamicDeclaration {
         declaration
             .to_dynamic(OuterContext::empty())?
             .with_a_field_in_each_record()
+    }
+}
+
+/// The steps of the writer.
+impl DynamicDeclaration {
+    /// This data, with `change` made to the components of its context.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of `change`, and [`NotDynamic::Kind`] for a passthrough or
+    /// a sequence.
+    fn map_components(
+        self,
+        change: impl FnOnce(Components) -> Result<Components, NotDynamic>,
+    ) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Ciphertext(data) => data.with_components(change).map(Self::Ciphertext),
+            Self::Record(data) => data.with_components(change).map(Self::Record),
+            Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
+        }
+    }
+
+    /// This record with the field `name`, after its other fields. A static
+    /// record with a field is written so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when this data is not a record.
+    pub(crate) fn with_field(self, name: &str, field: Self) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Record(data) => Ok(Self::Record(data.with_field(name.to_owned(), field))),
+            Self::Ciphertext(_) | Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
+        }
+    }
+
+    /// This data, when each record in it has a field. A static record with no
+    /// field encrypts nothing, so it has no data.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when a record has no field.
+    fn with_a_field_in_each_record(self) -> Result<Self, NotDynamic> {
+        match self.has_a_field_in_each_record() {
+            true => Ok(self),
+            false => Err(NotDynamic::Kind),
+        }
+    }
+
+    fn has_a_field_in_each_record(&self) -> bool {
+        match self {
+            Self::Ciphertext(_) | Self::Passthrough(_) => true,
+            Self::Sequence(data) => data.each().has_a_field_in_each_record(),
+            Self::Record(data) => data.has_a_field(),
+        }
+    }
+
+    /// This data with `index` after its other indexes. A static declaration
+    /// with an index is written so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data takes no such index. Only a
+    /// ciphertext takes one. The compiler checks the rules of the indexes on
+    /// a static declaration, so its ciphertext takes each one.
+    pub(crate) fn with_index(self, index: DynamicIndex) -> Result<Self, NotDynamic> {
+        match self {
+            Self::Ciphertext(data) => data
+                .with_index(index)
+                .map(Self::Ciphertext)
+                .map_err(|_| NotDynamic::Kind),
+            Self::Passthrough(_) | Self::Sequence(_) | Self::Record(_) => Err(NotDynamic::Kind),
+        }
+    }
+
+    /// This data with a partition of the kind `name` that the caller gives.
+    /// It is a label when `labelled`. A static declaration with a `given`
+    /// partition is written so.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data has no such kind of partition.
+    pub(crate) fn with_given_partition(
+        self,
+        name: &str,
+        labelled: bool,
+    ) -> Result<Self, NotDynamic> {
+        self.map_components(|components| components.with_given_partition(name, labelled))
+    }
+
+    /// This data with a bind of the kind `name` that the caller gives. See
+    /// [`with_given_partition`](Self::with_given_partition).
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data has no such kind of bind.
+    pub(crate) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
+        self.map_components(|components| components.with_given_bind(name, labelled))
+    }
+}
+
+/// The components of a static declaration, as data.
+impl Components {
+    /// The data of the components in `outer`: what the adapters of a
+    /// declaration added. A path is text. A partition or a bind is read by
+    /// the file of its kind. Each of them is a label when `outer` has a
+    /// label under its key.
+    pub(super) fn from_outer(outer: &OuterContext) -> Result<Self, NotDynamic> {
+        let labels = outer.labels();
+        let is_a_label = |key: &str| labels.iter().any(|(found, _)| *found == key);
+        let mut segments = Vec::new();
+        let mut partition = None;
+        let mut bind = None;
+        for piece in outer.declared() {
+            if let ContextPiece::Text(segment) = piece {
+                segments.push(segment.to_string());
+            } else if let Some(value) = tenant_id_value(piece) {
+                partition = Some(TenantId(value_of(value)?));
+            } else if let Some(value) = unique_id_value(piece) {
+                bind = Some(UniqueId(value_of(value)?));
+            } else {
+                return Err(NotDynamic::Kind);
+            }
+        }
+        // Each segment comes from a `PathSegment` or from the data, and
+        // both follow the rule of a segment. Only a segment made without
+        // `segment!` can break it. Its data would not read back.
+        let path = Paths::try_from(segments).map_err(NotDynamic::Path)?;
+        Ok(Self {
+            path: MaybeLabelled::new(path, is_a_label(<Labelled<Paths> as Label>::KEY)),
+            partition: partition.map(|partition| {
+                MaybeLabelled::new(
+                    MaybeGiven::Stated(partition),
+                    is_a_label(<Labelled<TenantId<DynamicValue>> as Label>::KEY),
+                )
+            }),
+            bind: bind.map(|bind| {
+                MaybeLabelled::new(
+                    MaybeGiven::Stated(bind),
+                    is_a_label(<Labelled<UniqueId<DynamicValue>> as Label>::KEY),
+                )
+            }),
+        })
+    }
+
+    /// These components with a partition of the kind `name` that the caller
+    /// gives. It is a label when `labelled`.
+    ///
+    /// # Errors
+    ///
+    /// [`NotDynamic::Kind`] when the data has no such kind of partition.
+    pub(super) fn with_given_partition(
+        self,
+        name: &str,
+        labelled: bool,
+    ) -> Result<Self, NotDynamic> {
+        let given = MaybeGiven::of_kind(name).ok_or(NotDynamic::Kind)?;
+        let partition = Some(MaybeLabelled::new(given, labelled));
+        Ok(Self { partition, ..self })
+    }
+
+    /// These components with a bind of the kind `name` that the caller
+    /// gives. See [`with_given_partition`](Self::with_given_partition).
+    pub(super) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
+        let given = MaybeGiven::of_kind(name).ok_or(NotDynamic::Kind)?;
+        let bind = Some(MaybeLabelled::new(given, labelled));
+        Ok(Self { bind, ..self })
+    }
+}
+
+/// The value of a partition or a bind, as data.
+///
+/// A value with no form as data, such as a tuple with the unit context in
+/// it, is taken here. Writing it is refused: see [`DynamicValue`].
+///
+/// # Errors
+///
+/// [`NotDynamic::Kind`] when `piece` is empty.
+fn value_of(piece: &ContextPiece<'static>) -> Result<DynamicValue, NotDynamic> {
+    DynamicValue::new(piece).ok_or(NotDynamic::Kind)
+}
+
+/// An operation that is a map of its name to its data, as serde writes it.
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum OperationRef<'a> {
+    Ciphertext(&'a DynamicCiphertext),
+    Passthrough(PassthroughData),
+    Sequence(&'a DynamicSequence),
+    Record(&'a DynamicRecord),
+}
+
+impl Serialize for DynamicDeclaration {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let data = match self {
+            Self::Ciphertext(data) => OperationRef::Ciphertext(data),
+            Self::Passthrough(data) => match data.data() {
+                Some(data) => OperationRef::Passthrough(data),
+                None => return OperationName::Passthrough.serialize(serializer),
+            },
+            Self::Sequence(data) => OperationRef::Sequence(data),
+            Self::Record(data) => OperationRef::Record(data),
+        };
+        data.serialize(serializer)
     }
 }
 

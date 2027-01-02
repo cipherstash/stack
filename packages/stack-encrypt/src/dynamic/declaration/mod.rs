@@ -18,13 +18,14 @@
 //! | `child_sink` | The sinks of a sequence and a record |
 //! | `stated_plaintext` | The plaintext that a ciphertext states, as data |
 //! | `typed` | The typed route of a declaration |
-//! | `serialize` | A static declaration, written as a dynamic declaration |
+//! | `serialize` | A static declaration, written as a dynamic declaration. It is for tests, and needs the `test-support` feature |
 
 mod adapters;
 mod child_sink;
 mod context;
 mod operations;
 mod record;
+#[cfg(feature = "test-support")]
 mod serialize;
 mod stated_plaintext;
 mod typed;
@@ -37,10 +38,11 @@ use recipher_aead::plaintext::Sink as _;
 use recipher_aead::{Decrypt, Encrypt, Node, OwnedFrame, Plaintext};
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error as _, IgnoredAny, IntoDeserializer as _, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
+#[cfg(feature = "test-support")]
 pub(crate) use adapters::index::DynamicIndex;
 pub use adapters::path::PathError;
 use adapters::Components;
@@ -56,6 +58,7 @@ pub use operations::sequence::DynamicSequence;
 use record::field_declaration::FieldError;
 use record::no_tree_route;
 pub use record::DynamicRecord;
+#[cfg(feature = "test-support")]
 pub use serialize::NotDynamic;
 
 use crate::__private::PrivateTrait;
@@ -127,8 +130,8 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// | The walk stages the value for the one operation | The walk stages the value for the operation that the data says. The fold checks that the staged value is of that operation | The data says its operation only when the program runs |
 /// | A call gives a `given` value with `with_partition` or `with_bind`, on a declaration and on `sequence().each(..)` of one | `with_given` gives it on the data, a sequence in the data included. The values are checked once for a sequence, and again for each element | An empty sequence has no element to check them with |
 /// | The type that a passthrough with a stated plaintext decrypts into is checked when the program compiles | The value is checked when it is read back | The data decrypts into any type |
-/// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the type of an integer: its width of 8, 16, 32, 64 or 128 bits, and whether it has a sign. JSON has no integer types, so a JSON number is read as a `u64`, or as an `i64` when it is negative. A value is written only in a form that reads back as the same value: see [`DynamicValue`] | The data has no Rust type |
-/// | A partition or a bind that is not a label takes a type of the caller's own | The data takes text, bytes, an integer, or a list of those. A declaration whose value has a part with no form as data, such as the unit context `()` in a tuple, is refused when it is written | A frame and JSON have no form for such a part |
+/// | A value has a type, and the type gives its form in a context | serde reads the value. A frame keeps the type of an integer: its width of 8, 16, 32, 64 or 128 bits, and whether it has a sign. JSON has no integer types, so a JSON number is read as a `u64`, or as an `i64` when it is negative. See [`DynamicValue`] | The data has no Rust type |
+/// | A partition or a bind that is not a label takes a type of the caller's own | The data takes text, bytes, an integer, or a list of those. A value with another part, such as the unit context `()` in a tuple, has no form as data | A frame and JSON have no form for such a part |
 ///
 /// # The form of the data
 ///
@@ -268,25 +271,6 @@ use crate::{ContextPiece, Error, KeysetCipher, Pending, StackCipherText};
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
 /// ```
-///
-/// A static declaration is written as the same data:
-///
-/// ```
-/// use stack_encrypt::context::TenantId;
-/// use stack_encrypt::encrypt::{ciphertext, Declaration as _};
-/// use stack_encrypt::segment;
-///
-/// let email = ciphertext()
-///     .path(segment!("users"))
-///     .path(segment!("email"))
-///     .partition(TenantId(42u64));
-///
-/// assert_eq!(
-///     serde_json::to_string(&email)?,
-///     r#"{"ciphertext":{"path":["users","email"],"partition":{"tenant_id":42}}}"#,
-/// );
-/// # Ok::<(), serde_json::Error>(())
-/// ```
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub enum DynamicDeclaration {
     /// The value is encrypted, under the context in the data.
@@ -316,100 +300,6 @@ enum Call {
 impl PrivateTrait for DynamicDeclaration {}
 
 impl DynamicDeclaration {
-    /// This data, with `change` made to the components of its context.
-    ///
-    /// # Errors
-    ///
-    /// The refusal of `change`, and [`NotDynamic::Kind`] for a passthrough or
-    /// a sequence.
-    fn map_components(
-        self,
-        change: impl FnOnce(Components) -> Result<Components, NotDynamic>,
-    ) -> Result<Self, NotDynamic> {
-        match self {
-            Self::Ciphertext(data) => data.with_components(change).map(Self::Ciphertext),
-            Self::Record(data) => data.with_components(change).map(Self::Record),
-            Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
-        }
-    }
-
-    /// This record with the field `name`, after its other fields. A static
-    /// record with a field is written so.
-    ///
-    /// # Errors
-    ///
-    /// [`NotDynamic::Kind`] when this data is not a record.
-    pub(crate) fn with_field(self, name: &str, field: Self) -> Result<Self, NotDynamic> {
-        match self {
-            Self::Record(data) => Ok(Self::Record(data.with_field(name.to_owned(), field))),
-            Self::Ciphertext(_) | Self::Passthrough(_) | Self::Sequence(_) => Err(NotDynamic::Kind),
-        }
-    }
-
-    /// This data, when each record in it has a field. A static record with no
-    /// field encrypts nothing, so it has no data.
-    ///
-    /// # Errors
-    ///
-    /// [`NotDynamic::Kind`] when a record has no field.
-    fn with_a_field_in_each_record(self) -> Result<Self, NotDynamic> {
-        match self.has_a_field_in_each_record() {
-            true => Ok(self),
-            false => Err(NotDynamic::Kind),
-        }
-    }
-
-    fn has_a_field_in_each_record(&self) -> bool {
-        match self {
-            Self::Ciphertext(_) | Self::Passthrough(_) => true,
-            Self::Sequence(data) => data.each().has_a_field_in_each_record(),
-            Self::Record(data) => data.has_a_field(),
-        }
-    }
-
-    /// This data with `index` after its other indexes. A static declaration
-    /// with an index is written so.
-    ///
-    /// # Errors
-    ///
-    /// [`NotDynamic::Kind`] when the data takes no such index. Only a
-    /// ciphertext takes one. The compiler checks the rules of the indexes on
-    /// a static declaration, so its ciphertext takes each one.
-    pub(crate) fn with_index(self, index: DynamicIndex) -> Result<Self, NotDynamic> {
-        match self {
-            Self::Ciphertext(data) => data
-                .with_index(index)
-                .map(Self::Ciphertext)
-                .map_err(|_| NotDynamic::Kind),
-            Self::Passthrough(_) | Self::Sequence(_) | Self::Record(_) => Err(NotDynamic::Kind),
-        }
-    }
-
-    /// This data with a partition of the kind `name` that the caller gives.
-    /// It is a label when `labelled`. A static declaration with a `given`
-    /// partition is written so.
-    ///
-    /// # Errors
-    ///
-    /// [`NotDynamic::Kind`] when the data has no such kind of partition.
-    pub(crate) fn with_given_partition(
-        self,
-        name: &str,
-        labelled: bool,
-    ) -> Result<Self, NotDynamic> {
-        self.map_components(|components| components.with_given_partition(name, labelled))
-    }
-
-    /// This data with a bind of the kind `name` that the caller gives. See
-    /// [`with_given_partition`](Self::with_given_partition).
-    ///
-    /// # Errors
-    ///
-    /// [`NotDynamic::Kind`] when the data has no such kind of bind.
-    pub(crate) fn with_given_bind(self, name: &str, labelled: bool) -> Result<Self, NotDynamic> {
-        self.map_components(|components| components.with_given_bind(name, labelled))
-    }
-
     /// Checks the values of `call`, in `outer`, with no value to encrypt or
     /// decrypt. A sequence uses it, because a sequence can have no element.
     ///
@@ -474,7 +364,8 @@ impl DynamicDeclaration {
 }
 
 /// An operation that is written as text, with no data.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
+#[cfg_attr(feature = "test-support", derive(serde::Serialize))]
 #[serde(rename_all = "snake_case")]
 enum OperationName {
     Passthrough,
@@ -488,16 +379,6 @@ enum OperationData {
     Passthrough(StrictMap<PassthroughData>),
     Sequence(DynamicSequence),
     Record(DynamicRecord),
-}
-
-/// An operation that is a map of its name to its data, as serde writes it.
-#[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-enum OperationRef<'a> {
-    Ciphertext(&'a DynamicCiphertext),
-    Passthrough(PassthroughData),
-    Sequence(&'a DynamicSequence),
-    Record(&'a DynamicRecord),
 }
 
 /// Reads a declaration from the name of an operation, or from a map of the
@@ -550,30 +431,13 @@ impl<'de> Deserialize<'de> for DynamicDeclaration {
     }
 }
 
-impl Serialize for DynamicDeclaration {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        let data = match self {
-            Self::Ciphertext(data) => OperationRef::Ciphertext(data),
-            Self::Passthrough(data) => match data.data() {
-                Some(data) => OperationRef::Passthrough(data),
-                None => return OperationName::Passthrough.serialize(serializer),
-            },
-            Self::Sequence(data) => OperationRef::Sequence(data),
-            Self::Record(data) => OperationRef::Record(data),
-        };
-        data.serialize(serializer)
-    }
-}
-
 /// The data says which components the caller gives only when the code runs.
 /// So the lists of the given types are empty.
 impl Declaration for DynamicDeclaration {
     type GivenPartitions = ();
     type GivenBinds = ();
 
+    #[cfg(feature = "test-support")]
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         match self {
             Self::Ciphertext(data) => data.to_dynamic(outer),

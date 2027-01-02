@@ -5,7 +5,7 @@
 
 use recipher_aead::output::HNil;
 use recipher_aead::{Node, Plaintext};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::cipher::CipherRef;
@@ -78,7 +78,8 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// # Ok::<(), stack_encrypt::Error>(())
 /// # }).unwrap();
 /// ```
-#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, OpaqueDebug, Deserialize)]
+#[cfg_attr(feature = "test-support", derive(serde::Serialize))]
 #[serde(from = "StrictMap<SequenceData>")]
 pub struct DynamicSequence {
     #[non_sensitive]

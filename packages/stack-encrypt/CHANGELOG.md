@@ -454,8 +454,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     field, with the reason `field_missing`. No released version had that
     rule.
   - With the `dynamic` feature, `dynamic::DynamicDeclaration` reads a
-    declaration from data, and a declaration in Rust is written as the
-    same data. A declaration with no lossless form as data is refused.
+    declaration from data. With the `test-support` feature, a declaration
+    in Rust is written as the same data. A declaration with no lossless
+    form as data is refused.
     `DynamicDeclaration::from_declaration` refuses some with
     `dynamic::NotDynamic`. The writer of the data refuses the others.
 - **`sequence().each(declaration)` encrypts many values in one call.** Use
@@ -821,9 +822,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It takes a path, a partition, and a bind. It can be a field of a
     record, and the declaration of each element of a sequence. It takes no
     index, and has no query of `op::Eq` or `op::Matches`.
-  - A declaration with a JSON tree has no form as data yet:
-    `DynamicDeclaration::from_declaration` refuses it with
-    `NotDynamic::Kind`.
+  - A declaration with a JSON tree has no form as data yet. With
+    the `test-support` feature, `DynamicDeclaration::from_declaration`
+    refuses it with `NotDynamic::Kind`.
   - `decrypt` no longer names the bound `T: Decrypt + Zeroize` itself.
     The declaration's `Decrypts<T>` has it. The types that each other
     declaration decrypts into do not change.
@@ -967,7 +968,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `"plaintext": { "kind": "uint32", "nullable": true }` is
     `of::<Option<u32>>()`. The key is optional: with no `plaintext`, the
     data takes a scalar of any kind, as `ciphertext()` does.
-    - `DynamicDeclaration::from_declaration` writes the key for a
+    - With the `test-support` feature,
+      `DynamicDeclaration::from_declaration` writes the key for a
       ciphertext that states its plaintext. It refused such a declaration
       with `NotDynamic::Kind` before.
     - The name of the kind is read with `ValueKind`'s `FromStr`. A kind
@@ -983,9 +985,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       a value of another kind, such as an `i32` for the data of a `uint32`.
       It refuses a null for a plaintext that is never null too. A static
       declaration refuses them when it compiles, by the type it opens into.
-    - A static declaration written as a dynamic declaration and read back
-      takes and refuses the same values. The data of the data states the
-      same plaintext.
+    - With the `test-support` feature, a static declaration can be written
+      as a dynamic declaration. The declaration that is read back takes and
+      refuses the same values. The data of the data states the same
+      plaintext.
 
 - **The typed output of a declaration (#2207).** A declaration of one
   value returns an output whose type lists its labels.
@@ -1195,15 +1198,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `decrypt_typed` takes the entries of the map in any order. It refuses a
     map that lacks a field, has an unknown entry, or has a name twice. The
     error is `Error::OpenedType`, before any key request.
-  - `DynamicDeclaration::from_declaration` and serde write a static record.
-    A record with a `from_field` partition or bind has no form as data.
-    Neither has a record with a `json_tree()` field. serde does not write a
-    record with two fields of one name or of one context.
+  - With the `test-support` feature, `DynamicDeclaration::from_declaration`
+    and serde write a static record. A record with a `from_field` partition
+    or bind has no form as data. Neither has a record with a `json_tree()`
+    field. serde does not write a record with two fields of one name or of
+    one context.
   - **Breaking:** `DynamicDeclaration` has a new variant, `Record`, with a
     `dynamic::DynamicRecord` in it. A `match` with an arm for each variant
     needs an arm for it.
-  - **Breaking:** `DynamicDeclaration::from_declaration` of a static record
-    returns the data. Before, it returned `NotDynamic::Kind`.
+  - **Breaking:** with the `test-support` feature,
+    `DynamicDeclaration::from_declaration` of a static record returns the
+    data. Before, it returned `NotDynamic::Kind`.
 
 - **A sequence, and the kind of a passthrough, as data (#2264).** These
   items are in the `dynamic` feature.
@@ -1224,11 +1229,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     kind, and a null for a plaintext that is never null. Decryption refuses
     a value of another kind with `Error::OpenedType`. The value is not
     authenticated, with a plaintext or without one.
-  - `DynamicDeclaration::from_declaration` and serde write a static
-    `sequence().each(..)`, and the plaintext of a static `passthrough()`.
+  - With the `test-support` feature, `DynamicDeclaration::from_declaration`
+    and serde write a static `sequence().each(..)`, and the plaintext of a
+    static `passthrough()`.
   - **Breaking:** the variant `DynamicDeclaration::Passthrough` has a
     `dynamic::DynamicPassthrough` in it. Match `Passthrough(_)`. To make
-    one, call `DynamicDeclaration::from_declaration(passthrough())`.
+    one, read the data `"passthrough"`.
   - **Breaking:** `DynamicDeclaration` has a new variant, `Sequence`, with
     a `dynamic::DynamicSequence` in it. A `match` with an arm for each
     variant needs an arm for it.
@@ -1262,8 +1268,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     JSON reads a number as a `u64`, or as an `i64` when it is negative. A
     caller that needs another type sends a frame. An `i64` that is not
     negative needs one too.
-  - `DynamicDeclaration::from_declaration` writes a static declaration
-    with a `given` value, and so does serde.
+  - With the `test-support` feature, `DynamicDeclaration::from_declaration`
+    writes a static declaration with a `given` value, and so does serde.
   - **Breaking:** `dynamic::NotDynamic::GivenValue` is removed. Nothing
     returns it.
 
@@ -1278,10 +1284,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     have the names of the methods:
     `{ "matching": { "tokenizer": { "ngram": 4 }, "filters": ["downcase", "short_words"], "bloom_filter": { "k": 6, "m": 2048 }, "expected_tokens": 20 } }`.
   - `MatchIndex` implements `Serialize` with those keys in every state,
-    with the `dynamic` feature. `MatchIndex` implements `Deserialize` only
+    with the `dynamic` and `test-support` features. `MatchIndex` implements
+    `Deserialize` only
     in the state in which every option is set:
     `MatchIndex<WithTokenizer, WithFilter, WithBloomFilter, WithExpectedTokens>`.
-    `MatchIndex` implements `PartialEq` and `Eq` without that feature too.
+    `MatchIndex` implements `PartialEq` and `Eq` without those features too.
     Two indexes in any states are equal when they have the same options
     and the same prior. The order of the token filters does not count.
   - Each term is the term of the static declaration with that index. A
@@ -1292,9 +1299,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     when the data is read. Two indexes that answer one operator, an order
     index over a kind such as `bool`, and an index that does not take the
     stated plaintext are refused.
-  - `DynamicDeclaration::from_declaration` writes the indexes of a static
-    ciphertext. It refused such a declaration with `NotDynamic::Kind`
-    before.
+  - With the `test-support` feature, `DynamicDeclaration::from_declaration`
+    writes the indexes of a static ciphertext. It refused such a
+    declaration with `NotDynamic::Kind` before.
 
 - **A dynamic declaration returns the typed output (#2210).** These items
   are in the `dynamic` feature.
@@ -1357,6 +1364,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   index with other options. The compiler names the two types of options.
 
 ### Changed
+
+- **Breaking: the writer of a dynamic declaration needs the `test-support`
+  feature.** The writer turns a declaration in Rust into its data. Only
+  tests need it. An application only reads the data. A program that used the
+  writer turns on `test-support` beside `dynamic`. These items need the feature:
+  - `dynamic::DynamicDeclaration::from_declaration`, and its error
+    `dynamic::NotDynamic`;
+  - the `Serialize` of `DynamicDeclaration`, and of `DynamicCiphertext`,
+    `DynamicSequence`, `DynamicRecord`, and `DynamicValue`;
+  - the `Serialize` of a static declaration: `encrypt::Path`, `Partition`,
+    `Bind`, `Each`, `Passthrough`, and `WithField`;
+  - the `Serialize` of `context::TenantId`, `UniqueId`, and `Labelled`, and
+    of `encrypt::MatchIndex`.
+
+  The `Deserialize` of each type needs the `dynamic` feature alone. A label of
+  a typed output is written without `test-support`. No stored byte changes.
 
 - **Breaking: the length of an n-gram in a match index is at most 16**
   (#2241). Before, `Tokenizer::Ngram { length }` took any length of 1 or
@@ -1645,8 +1668,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A declaration no longer returns `PlanError::ContextLabel`. The older
     plan code still returns it.
   - **Breaking:** `dynamic::NotDynamic::NoPath` is removed.
-    `NotDynamic::Path` now has a `dynamic::PathError` in place of a
-    `LabelError`. Match `NotDynamic::Path(PathError::NoSegment)` where you
+    With the `test-support` feature, `NotDynamic::Path` now has a
+    `dynamic::PathError` in place of a `LabelError`. Match
+    `NotDynamic::Path(PathError::NoSegment)` where you
     matched `NotDynamic::NoPath`. `segment!` refuses a segment that breaks
     the rule when the program compiles, so only a segment made without
     the macro gets `PathError::Segment`.
@@ -1656,23 +1680,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   partition or a bind in Rust takes an integer of 8, 16, 32, 64, or 128
   bits. The data form of a declaration now takes each of them too. Before,
   the data form took 32 and 64 bits only.
-  - `DynamicDeclaration::from_declaration` no longer refuses a value of 8,
-    16, or 128 bits, such as `UniqueId(9u128)`. The declaration is written
-    to a frame. The frame is read back as the same declaration.
+  - With the `test-support` feature, `DynamicDeclaration::from_declaration`
+    no longer refuses a value of 8, 16, or 128 bits, such as
+    `UniqueId(9u128)`. The declaration is written to a frame. The frame is read
+    back as the same declaration.
   - A frame keeps the width of an integer. So a `u8` and a `u64` with the
     same number are still two values, and two contexts.
-  - `dynamic::NotDynamic::Value` is removed. `from_declaration` no longer
-    checks the value of a partition or a bind. A value whose context has a
-    part with no form as data is refused when the data is written, to a
-    frame or to JSON. The unit context `()` in a tuple is such a part.
-    Before, `from_declaration` refused that value with `NotDynamic::Value`.
-  - The JSON form does not change. JSON reads a number as a `u64`, or as
-    an `i64` when the number is negative. So a value is written to JSON
-    only when JSON reads it back as the same value. Such a value is text, a
-    `u64`, a negative `i64`, or a list of those. Every other value is refused, and
-    the error says to write it to a frame. A `u128` is never written to
-    JSON. A JSON number above `u64::MAX` or below `i64::MIN` is refused
-    when the JSON is read.
+  - `dynamic::NotDynamic::Value` is removed. With the `test-support`
+    feature, `from_declaration` no longer checks the value of a partition or
+    a bind. A value whose context has a part with no form as data is refused
+    when the data is written, to a frame or to JSON. The unit context `()`
+    in a tuple is such a part. Before, `from_declaration` refused that value
+    with `NotDynamic::Value`.
+  - The JSON form does not change. JSON reads a number as a `u64`, or as an
+    `i64` when the number is negative. So, with the `test-support` feature,
+    a value is written to JSON only when JSON reads it back as the same
+    value. Such a value is text, a `u64`, a negative `i64`, or a list of
+    those. Every other value is refused, and the error says to write it to a
+    frame. A `u128` is never written to JSON. A JSON number above `u64::MAX`
+    or below `i64::MIN` is refused when the JSON is read.
   - The context of a dynamic call, `dynamic::context`, and the older plan
     still read an integer of 32 or 64 bits only. No conformance case
     changes.

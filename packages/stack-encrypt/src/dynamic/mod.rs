@@ -40,7 +40,8 @@
 //! * [`term`](term()) — one index term for a value, derived at the one
 //!   scalar it is walked to.
 //! * [`DynamicDeclaration`] — a declaration that is read from data: a
-//!   ciphertext, a passthrough, a sequence, or a record.
+//!   ciphertext, a passthrough, a sequence, or a record. A test can write a
+//!   static declaration as this data, with the `test-support` feature.
 //! * [`record`] — a [`Plan`] for a record, *lowered* into the
 //!   combinators in [`target`](crate::target) and run by the engine. The
 //!   derive composes the same combinators. So a record written from any
@@ -132,12 +133,15 @@ pub mod value;
 /// the engine through this module.
 pub use crate::index::json::JsonPlaintext;
 pub use context::{borrowed, context};
+#[cfg(feature = "test-support")]
 pub(crate) use declaration::DynamicIndex;
 #[doc(hidden)]
 pub use declaration::LabelForm;
+#[cfg(feature = "test-support")]
+pub use declaration::NotDynamic;
 pub use declaration::{
     DynamicCiphertext, DynamicDeclaration, DynamicGivenValues, DynamicPassthrough, DynamicRecord,
-    DynamicSequence, DynamicValue, GivenError, NotDynamic, PathError,
+    DynamicSequence, DynamicValue, GivenError, PathError,
 };
 pub use json::{json_frame, read_json, JsonValueError};
 pub use kind::{admits, not_admitted, read};

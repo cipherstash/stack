@@ -15,8 +15,11 @@ use std::collections::{BTreeMap, HashMap};
 use recipher_aead::output::{HNil, Tree, UnderContext};
 use recipher_aead::plaintext::Sink as _;
 use recipher_aead::{Encrypt, Node, Plaintext, Unencryptable};
+#[cfg(feature = "test-support")]
 use serde::ser::Error as _;
-use serde::{Deserialize, Serialize, Serializer};
+use serde::Deserialize;
+#[cfg(feature = "test-support")]
+use serde::{Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
@@ -27,7 +30,9 @@ use crate::dynamic::declaration::adapters::Components;
 use crate::dynamic::declaration::child_sink::{DynamicChild, Staged, StagedRecord};
 use crate::dynamic::declaration::context::given::{Bind, Partition};
 use crate::dynamic::declaration::context::label::MaybeLabelled;
-use crate::dynamic::declaration::{Call, DynamicDeclaration, NotDynamic};
+#[cfg(feature = "test-support")]
+use crate::dynamic::declaration::NotDynamic;
+use crate::dynamic::declaration::{Call, DynamicDeclaration};
 use crate::dynamic::serde::{not_null, StrictMap};
 use crate::dynamic::{DynamicLabel, DynamicOutput};
 use crate::encrypt::child_sink::ChildStep;
@@ -195,7 +200,8 @@ pub struct DynamicRecord {
 }
 
 /// One field of a [`DynamicRecord`].
-#[derive(Clone, PartialEq, Eq, OpaqueDebug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, OpaqueDebug, Deserialize)]
+#[cfg_attr(feature = "test-support", derive(Serialize))]
 #[serde(from = "StrictMap<FieldData>")]
 struct DynamicField {
     #[non_sensitive]
@@ -239,6 +245,7 @@ struct RecordData {
 }
 
 /// The data of a [`DynamicRecord`] as it is written.
+#[cfg(feature = "test-support")]
 #[derive(Serialize)]
 struct RecordRef<'a> {
     path: &'a MaybeLabelled<Paths>,
@@ -309,6 +316,7 @@ impl TryFrom<StrictMap<RecordData>> for DynamicRecord {
 /// A static record can have two fields of one name or of one context. It is
 /// refused when it runs, and its data would not read back. So the data is not
 /// written.
+#[cfg(feature = "test-support")]
 impl Serialize for DynamicRecord {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -330,6 +338,8 @@ impl Serialize for DynamicRecord {
     }
 }
 
+/// What the writer of a static declaration calls.
+#[cfg(feature = "test-support")]
 impl DynamicRecord {
     /// The data of a record with the components in `outer`, and no field.
     /// [`with_field`](Self::with_field) adds each field.
@@ -346,11 +356,6 @@ impl DynamicRecord {
         self
     }
 
-    /// Whether this data has a field.
-    pub(super) fn has_a_field(&self) -> bool {
-        !self.fields.is_empty()
-    }
-
     /// This data with `change` made to its components.
     ///
     /// # Errors
@@ -364,6 +369,13 @@ impl DynamicRecord {
             components: change(self.components)?,
             ..self
         })
+    }
+}
+
+impl DynamicRecord {
+    /// Whether this data has a field.
+    pub(super) fn has_a_field(&self) -> bool {
+        !self.fields.is_empty()
     }
 
     /// The components of the context of this data.
@@ -523,6 +535,7 @@ impl Declaration for DynamicRecord {
     type GivenPartitions = ();
     type GivenBinds = ();
 
+    #[cfg(feature = "test-support")]
     fn to_dynamic(self, _: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         Ok(DynamicDeclaration::Record(self))
     }

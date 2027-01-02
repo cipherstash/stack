@@ -133,7 +133,7 @@ impl<T: StatedKind> Declaration for Ciphertext<T> {
     type GivenPartitions = ();
     type GivenBinds = ();
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic(
         self,
         outer: OuterContext,

@@ -6,7 +6,9 @@ use std::marker::PhantomData;
 
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{DeserializeSeed, IntoDeserializer as _, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
+#[cfg(feature = "test-support")]
+use serde::{Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
 use crate::__private::PrivateTrait;
@@ -41,6 +43,7 @@ pub(in crate::dynamic::declaration) enum MaybeLabelled<P> {
 
 impl<P> MaybeLabelled<P> {
     /// `value` as a label when `labelled`, and the value alone when not.
+    #[cfg(feature = "test-support")]
     pub(in crate::dynamic::declaration) fn new(value: P, labelled: bool) -> Self {
         if labelled {
             Self::Label(Labelled(value))
@@ -123,6 +126,7 @@ where
 }
 
 /// The data of the one that this value is.
+#[cfg(feature = "test-support")]
 impl<P> Serialize for MaybeLabelled<P>
 where
     P: Serialize,

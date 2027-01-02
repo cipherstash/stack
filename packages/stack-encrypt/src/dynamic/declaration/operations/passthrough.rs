@@ -3,7 +3,7 @@
 use recipher_aead::decrypt::Either;
 use recipher_aead::frame::OwnedFrameSink;
 use recipher_aead::{Node, OwnedFrame, Plaintext};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use vitaminc_protected::OpaqueDebug;
 
 use crate::cipher::CipherRef;
@@ -51,21 +51,17 @@ use crate::{KeysetCipher, Pending, StackCipherText};
 ///
 /// # Make one
 ///
-/// Read a [`DynamicDeclaration`](crate::dynamic::DynamicDeclaration) from data, or
-/// make one from a static declaration:
+/// Read a [`DynamicDeclaration`](crate::dynamic::DynamicDeclaration) from data:
 ///
 /// ```
 /// use stack_encrypt::dynamic::DynamicDeclaration;
-/// use stack_encrypt::encrypt::passthrough;
 ///
 /// let read: DynamicDeclaration = serde_json::from_str(
 ///     r#"{ "passthrough": { "plaintext": { "kind": "uint64" } } }"#,
 /// )?;
-/// let in_rust = DynamicDeclaration::from_declaration(passthrough().of::<u64>())?;
 ///
 /// assert!(matches!(read, DynamicDeclaration::Passthrough(_)));
-/// assert_eq!(read, in_rust);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # Ok::<(), serde_json::Error>(())
 /// ```
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub struct DynamicPassthrough {
@@ -75,7 +71,8 @@ pub struct DynamicPassthrough {
 
 /// The data of a passthrough that states its plaintext. A passthrough that
 /// states none is the text `"passthrough"`, and has no map.
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
+#[cfg_attr(feature = "test-support", derive(serde::Serialize))]
 #[serde(
     deny_unknown_fields,
     expecting = "the text `\"passthrough\"` alone, or a map with the key `plaintext`"
@@ -92,19 +89,23 @@ impl From<StrictMap<PassthroughData>> for DynamicPassthrough {
     }
 }
 
+/// What the writer of a static declaration calls.
+#[cfg(feature = "test-support")]
+impl DynamicPassthrough {
+    /// The map of this passthrough. `None` when it states no plaintext: it
+    /// is then written as the text `"passthrough"`.
+    pub(in crate::dynamic::declaration) fn data(&self) -> Option<PassthroughData> {
+        self.plaintext
+            .map(|plaintext| PassthroughData { plaintext })
+    }
+}
+
 impl DynamicPassthrough {
     /// The data of a passthrough of `plaintext`.
     pub(crate) fn of(plaintext: StatedPlaintext) -> Self {
         Self {
             plaintext: DynamicPlaintext::of(plaintext),
         }
-    }
-
-    /// The map of this passthrough. `None` when it states no plaintext: it
-    /// is then written as the text `"passthrough"`.
-    pub(in crate::dynamic::declaration) fn data(&self) -> Option<PassthroughData> {
-        self.plaintext
-            .map(|plaintext| PassthroughData { plaintext })
     }
 
     /// Checks that a record with this field has a typed output. A static

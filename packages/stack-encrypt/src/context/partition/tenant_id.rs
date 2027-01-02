@@ -91,7 +91,7 @@ where
 
 /// As data, a tenant ID is a map with the one key `tenant_id`:
 /// `{ "tenant_id": 42 }`.
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 impl<T> serde::Serialize for TenantId<T>
 where
     T: serde::Serialize,
@@ -186,7 +186,7 @@ where
         None
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn given_name(&self) -> Option<&'static str> {
         Some(TENANT_ID)
     }

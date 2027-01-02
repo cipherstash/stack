@@ -1,7 +1,7 @@
 //! The [`Declaration`] trait.
 
 use crate::__private::PrivateTrait;
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 use crate::context::OuterContext;
 use crate::context::{AtMostFour, IntoBind, IntoPartition, IntoPath, PartOf};
 use crate::encrypt::adapters::{
@@ -351,7 +351,7 @@ pub trait Declaration: Sized + PrivateTrait {
     /// it, as the folds do. A [`ciphertext()`](crate::encrypt::ciphertext)
     /// reads `outer`. A [`passthrough()`](crate::encrypt::passthrough) does
     /// not.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     #[doc(hidden)]
     fn to_dynamic(
         self,

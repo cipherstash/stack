@@ -19,7 +19,8 @@ use crate::{ContextPiece, IntoContext, IntoNonEmpty, NonEmpty};
 /// JSON has no width for an integer, so serde reads a JSON number as a
 /// `u64`, or as an `i64` when it is negative. JSON has no bytes either.
 ///
-/// So a value is written only in a form that reads back as the same
+/// The `Serialize` of a value is for tests, and needs the `test-support`
+/// feature. It writes a value only in a form that reads back as the same
 /// value:
 ///
 /// | The value | In a frame | In JSON |
@@ -48,7 +49,7 @@ use crate::{ContextPiece, IntoContext, IntoNonEmpty, NonEmpty};
 /// caller's own too.
 /// The context of that type can have a part with no form as data. The
 /// unit context `()` in a tuple is one. A declaration with such a value
-/// is refused when it is written, to a frame and to JSON.
+/// is refused when a test writes it, to a frame and to JSON.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
 pub struct DynamicValue(#[non_sensitive] LabelForm);
 
@@ -165,6 +166,7 @@ impl<'de> Deserialize<'de> for DynamicValue {
     }
 }
 
+#[cfg(feature = "test-support")]
 impl Serialize for DynamicValue {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -176,7 +178,7 @@ impl Serialize for DynamicValue {
 
 /// One piece of a context, as serde writes it, by a [`Rule`].
 ///
-/// By [`Rule::Data`], a piece is written only in a form that reads back as
+/// By `Rule::Data`, a piece is written only in a form that reads back as
 /// the same piece. A format that is human readable, such as JSON, is taken
 /// to have no width for an integer, and no bytes. Any other format, such
 /// as a frame, is taken to keep both. By [`Rule::Label`], each piece is
@@ -194,7 +196,8 @@ struct Piece<'a>(&'a ContextPiece<'static>, Rule);
 #[derive(Clone, Copy)]
 enum Rule {
     /// The value of a declaration: written only in a form that reads back
-    /// as the same value.
+    /// as the same value. Only the writer of a declaration has this rule.
+    #[cfg(feature = "test-support")]
     Data,
     /// The value of a label of an output: written as the value of the
     /// same label of a static declaration is, in every format.

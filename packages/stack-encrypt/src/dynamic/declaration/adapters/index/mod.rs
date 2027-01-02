@@ -17,8 +17,11 @@ use std::fmt;
 
 use recipher_aead::plaintext::ValueKind;
 use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
+#[cfg(feature = "test-support")]
 use serde::ser::SerializeMap as _;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Deserializer};
+#[cfg(feature = "test-support")]
+use serde::{Serialize, Serializer};
 
 pub(in crate::dynamic::declaration) use staged::{IndexSinks, StagedIndexes};
 
@@ -28,7 +31,9 @@ use crate::encrypt::{
     WithTokenizer,
 };
 use crate::op::{operators_answered_by, Op};
-use crate::target::{Equality, IndexSpec, Ope, Ore, OreBlock};
+#[cfg(feature = "test-support")]
+use crate::target::IndexSpec;
+use crate::target::{Equality, Ope, Ore, OreBlock};
 
 /// The names of the indexes. Each is the name of the function that makes
 /// the index in a static declaration.
@@ -52,6 +57,13 @@ const ORE_BLOCK: &str = "ore_block";
 /// An order index names its own kind, as `ore::<u32>()` does. The kind is
 /// not taken from the plaintext of the ciphertext.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(
+        unreachable_pub,
+        reason = "only the writer, in `IndexDeclaration::to_dynamic_index`, names it in a public trait"
+    )
+)]
 pub enum DynamicIndex {
     /// The index of [`equality()`](crate::encrypt::equality()).
     Equality,
@@ -72,6 +84,7 @@ impl DynamicIndex {
     /// The order index of the scheme `scheme` over `kind`. `None` when
     /// `scheme` is not the scheme of an order index, or when no order index
     /// is over `kind`.
+    #[cfg(feature = "test-support")]
     pub(crate) fn order(scheme: &IndexSpec, kind: ValueKind) -> Option<Self> {
         if !order::is_ordered(kind) {
             return None;
@@ -121,6 +134,7 @@ impl DynamicIndex {
 
 /// An index with nothing to state is its name. Any other index is a map of
 /// its name to what it states.
+#[cfg(feature = "test-support")]
 impl Serialize for DynamicIndex {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -324,6 +338,7 @@ impl DynamicIndexes {
     }
 
     /// Whether the list has no index.
+    #[cfg(feature = "test-support")]
     pub(in crate::dynamic::declaration) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -335,6 +350,7 @@ impl DynamicIndexes {
 }
 
 /// The list of the indexes, each as it is read.
+#[cfg(feature = "test-support")]
 impl Serialize for DynamicIndexes {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where

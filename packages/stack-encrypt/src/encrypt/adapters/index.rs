@@ -10,8 +10,12 @@ use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
 use crate::context::{IntoBind, IntoPartition, IntoPath, OuterContext};
 use crate::decrypt::{DecryptFold, Decrypts};
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
+use crate::dynamic::{DynamicDeclaration, DynamicIndex, NotDynamic};
 use crate::encrypt::record::{FieldContext, UnderAFieldPath};
 use crate::encrypt::traits::{stage_any_shape, StageError};
+#[cfg(feature = "dynamic")]
+use crate::encrypt::StatedPlaintext;
 use crate::encrypt::{
     outputs, Bind, BindDeclaration, Ciphertext, Declaration, EncryptFold, Encrypts, OrderIndex,
     Partition, PartitionDeclaration, Path, PathDeclaration, PathLabelling, StatedKind,
@@ -20,11 +24,6 @@ use crate::op::{
     AnswersEachOperator, Between, Eq, Gt, Gte, Lt, Lte, Matches, No, Operator, OperatorAnswer, Yes,
 };
 use crate::target::IndexSpec;
-#[cfg(feature = "dynamic")]
-use crate::{
-    dynamic::{DynamicDeclaration, DynamicIndex, NotDynamic},
-    encrypt::StatedPlaintext,
-};
 use crate::{ContextPiece, Equality, KeysetCipher, Pending, StackCipherText};
 
 /// A declaration with an index: the ciphertext of `A`, and the term of the
@@ -47,7 +46,7 @@ where
     type GivenBinds = A::GivenBinds;
 
     /// The data of `A`, with this index after the indexes of `A`.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn to_dynamic(self, outer: OuterContext) -> Result<DynamicDeclaration, NotDynamic> {
         let Self(inside, index) = self;
         let index = index.to_dynamic_index().ok_or(NotDynamic::Kind)?;
@@ -129,7 +128,7 @@ pub trait IndexDeclaration:
     /// This index as an index of a dynamic declaration, with every option of
     /// this index, and the kind of an order index. `None` when the data has
     /// no form for it.
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     #[doc(hidden)]
     fn to_dynamic_index(&self) -> Option<DynamicIndex>;
 

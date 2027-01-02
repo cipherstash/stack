@@ -17,7 +17,7 @@ fn named<'a>(value: ContextPiece<'a>) -> ContextPiece<'a> {
 
 /// The value of the [`UniqueId`] that `piece` is, or `None` when `piece` is
 /// not the pair that [`named()`] makes.
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 pub(crate) fn unique_id_value<'p, 'a>(piece: &'p ContextPiece<'a>) -> Option<&'p ContextPiece<'a>> {
     named::value_of(UNIQUE_ID, piece)
 }
@@ -88,7 +88,7 @@ where
 
 /// As data, a unique ID is a map with the one key `unique_id`:
 /// `{ "unique_id": 42 }`.
-#[cfg(feature = "dynamic")]
+#[cfg(all(feature = "dynamic", feature = "test-support"))]
 impl<T> serde::Serialize for UniqueId<T>
 where
     T: serde::Serialize,
@@ -183,7 +183,7 @@ where
         None
     }
 
-    #[cfg(feature = "dynamic")]
+    #[cfg(all(feature = "dynamic", feature = "test-support"))]
     fn given_name(&self) -> Option<&'static str> {
         Some(UNIQUE_ID)
     }

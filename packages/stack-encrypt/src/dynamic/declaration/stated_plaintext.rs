@@ -3,7 +3,7 @@
 
 use recipher_aead::output::{CiphertextOfKind, SealedLeaf};
 use recipher_aead::plaintext::ValueKind;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::dynamic::serde::StrictMap;
 use crate::encrypt::StatedPlaintext;
@@ -25,8 +25,13 @@ use crate::encrypt::StatedPlaintext;
 ///
 /// The data of `ciphertext().of::<Option<u32>>()` is the example above.
 /// The data of `of::<u32>()` is `{ "kind": "uint32" }`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(try_from = "StrictMap<PlaintextData>", into = "PlaintextData")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize)]
+#[cfg_attr(
+    feature = "test-support",
+    derive(serde::Serialize),
+    serde(into = "PlaintextData")
+)]
+#[serde(try_from = "StrictMap<PlaintextData>")]
 pub(super) struct DynamicPlaintext {
     kind: ValueKind,
     nullable: bool,
@@ -75,8 +80,9 @@ impl DynamicPlaintext {
     }
 }
 
-/// The data as it is written: the kind by its name.
-#[derive(Serialize, Deserialize)]
+/// The data as serde has it: the kind by its name.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "test-support", derive(serde::Serialize))]
 #[serde(
     deny_unknown_fields,
     expecting = "a map with the key `kind`, and the optional key `nullable`"
@@ -88,6 +94,7 @@ pub(super) struct PlaintextData {
 }
 
 /// Whether `nullable` is `false`, so that the data leaves it out.
+#[cfg(feature = "test-support")]
 #[allow(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde passes a reference"
@@ -125,6 +132,7 @@ impl TryFrom<StrictMap<PlaintextData>> for DynamicPlaintext {
     }
 }
 
+#[cfg(feature = "test-support")]
 impl From<DynamicPlaintext> for PlaintextData {
     fn from(plaintext: DynamicPlaintext) -> Self {
         Self {
