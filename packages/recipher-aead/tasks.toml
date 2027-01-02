@@ -26,7 +26,7 @@ run = [
 # test, so the step also checks that both ran. On a failure it prints the
 # test output before it exits.
 ["test:recipher-aead:features"]
-description = "Test each optional feature of recipher-aead alone. Also test recipher-frame with and without serde"
+description = "Test each optional feature of recipher-aead alone. Also test recipher-frame with no feature, and with serde and test-support alone"
 run = [
   "cargo test --locked -p recipher-aead",
   "cargo test --locked -p recipher-aead --features jiff",
@@ -42,9 +42,11 @@ run = [
   ''',
   "cargo test --locked -p recipher-aead --features rust_decimal",
   "cargo test --locked -p recipher-aead --features uuid",
+  "cargo test --locked -p recipher-aead --features test-support",
   "cargo test --locked -p recipher-frame",
   "cargo test --locked -p recipher-frame --features serde",
   "cargo test --locked -p recipher-frame --features serde --bench storage",
+  "cargo test --locked -p recipher-frame --features test-support",
 ]
 
 # The crate's tests on wasm32-wasip1, the target the Go guests build for, with

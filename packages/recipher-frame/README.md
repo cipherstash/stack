@@ -252,6 +252,7 @@ No optional features are enabled by default.
 | Feature | Effect |
 | --- | --- |
 | `serde` | Exposes `serde` transport conversion and the versioned `storage` profile; adds Serde and protected-buffer dependencies. |
+| `test-support` | Exposes the `frame!` macro for tests. The macro writes a frame from a literal. Adds no dependency. |
 
 ## Compatibility
 

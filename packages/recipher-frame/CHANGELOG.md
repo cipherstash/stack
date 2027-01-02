@@ -20,6 +20,14 @@
 - The ciphertext codec reads and writes a label node, `CT_LABEL` (`0x09`): a `u32` length and the frame of the label's value.
   The frame is checked as a passthrough's frame is: it has to be one value, with no bytes left over.
   `0x0a` is now the first byte that is not a kind.
+- `frame!` writes a frame from a literal, as `json!` writes a JSON value. The macro is for tests. The new `test-support` feature turns it on. (#2261)
+  - The macro can write what JSON cannot: the width of an integer, bytes, a logical type, and a passthrough.
+  - The result is an `OwnedFrame`.
+  - A number with no type, such as `42`, does not compile. Write `42u64`.
+    The same is true of the number in `Some(42)`, `vec![1, 2]`, and `&[1, 2]`.
+    In a `vec!` or an array, the macro checks only the first element.
+    These numbers are not checked: a variable, an argument of any other function, and a number after the start of an expression.
+    Rust gives such a number its type, and the type can be `i32`.
 - `OwnedFrame` is re-exported from `recipher-aead`, with the rest of the frame.
 - The ciphertext codec takes any leaf that implements the new `EncodeLeaf` trait.
   A leaf gives its length and writes its own bytes through a `LeafWriter`.

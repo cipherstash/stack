@@ -29,6 +29,8 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(clippy::unwrap_used, clippy::todo, unsafe_code, unused_imports)]
 #![doc = include_str!("../README.md")]
+#[cfg(feature = "test-support")]
+mod literal;
 pub mod transport;
 
 #[cfg(feature = "serde")]
@@ -56,3 +58,14 @@ pub use transport::{
     decode_ciphertext, decode_ciphertext_with, encode_ciphertext, encoded_ciphertext_len,
     CodecError, DecodeError, EncodeLeaf, LeafWriter,
 };
+
+/// What the expansion of `frame!` calls. Not an API: anything here may
+/// change in any release.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::literal::{
+        element, end_list, end_map, entry, finish, list, logical, map, null, number_has_its_type,
+        passthrough, undefined, value, writer, Buffer,
+    };
+}
