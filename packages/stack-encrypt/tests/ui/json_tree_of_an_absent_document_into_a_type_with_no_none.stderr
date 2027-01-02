@@ -1,0 +1,51 @@
+error[E0277]: a type that is never null does not take a value that can be null
+  --> tests/ui/json_tree_of_an_absent_document_into_a_type_with_no_none.rs:14:10
+   |
+14 |         .decrypt(stored, cipher)
+   |          ^^^^^^^ the value here can be null
+   |
+   = note: a declaration of an `Option` opens only into an `Option`
+   = note: a declaration of a value that is never null takes no `Option`
+help: the trait `TakesNullness<MaybeNull>` is not implemented for `NeverNull`
+      but trait `TakesNullness<NeverNull>` is implemented for it
+  --> src/encrypt/stated_plaintext.rs
+   |
+   | impl TakesNullness<NeverNull> for NeverNull {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `NeverNull`, found `MaybeNull`
+   = note: required for `JsonTree<Option<serde_json::Value>>` to implement `Decrypts<serde_json::Value>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree<Option<serde_json::Value>>, stack_encrypt::context::PathSegment>` to implement `Decrypts<serde_json::Value>`
+note: required by a bound in `stack_encrypt::decrypt::DecryptionDeclaration::decrypt`
+  --> src/decrypt/traits/decryption.rs
+   |
+   |     fn decrypt<'a, T, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Decrypts<T>,
+   |               ^^^^^^^^^^^ required by this bound in `DecryptionDeclaration::decrypt`
+
+error[E0277]: a type that is never null does not take a value that can be null
+  --> tests/ui/json_tree_of_an_absent_document_into_a_type_with_no_none.rs:15:10
+   |
+15 |         .await;
+   |          ^^^^^ the value here can be null
+   |
+   = note: a declaration of an `Option` opens only into an `Option`
+   = note: a declaration of a value that is never null takes no `Option`
+help: the trait `TakesNullness<MaybeNull>` is not implemented for `NeverNull`
+      but trait `TakesNullness<NeverNull>` is implemented for it
+  --> src/encrypt/stated_plaintext.rs
+   |
+   | impl TakesNullness<NeverNull> for NeverNull {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `NeverNull`, found `MaybeNull`
+   = note: required for `JsonTree<Option<serde_json::Value>>` to implement `Decrypts<serde_json::Value>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<JsonTree<Option<serde_json::Value>>, stack_encrypt::context::PathSegment>` to implement `Decrypts<serde_json::Value>`
+   = note: required for `DecryptCall<'_, stack_encrypt::encrypt::Path<JsonTree<Option<serde_json::Value>>, stack_encrypt::context::PathSegment>, serde_json::Value, FakeDataKeySource, (), ()>` to implement `IntoFuture`
+help: remove the `.await`
+   |
+15 -         .await;
+15 +         ;
+   |
