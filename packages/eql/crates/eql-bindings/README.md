@@ -808,6 +808,28 @@ fn stored(
 The docs of `eql_bindings::encryption` have the full example, and the
 checks that refuse an output of another plaintext.
 
+The stored document of a JSON column, `v4::json_tree::JsonTreeDocument`,
+is built from the typed output of `json_tree().of::<T>()`. Its visitor is
+written by hand, because the one term of the output, the stored tree,
+fills three keys: `h`, `sv`, and `q`. As for the scalar types, `i` is the
+labelled path. `l` has each other label. `stored.into_output()`
+gives the output back, for `decrypt_typed`.
+
+```rust
+use eql_bindings::encryption::OutputError;
+use eql_bindings::v4::json_tree::JsonTreeDocument;
+use stack_encrypt::context::TenantId;
+use stack_encrypt::index::json::JsonDocument;
+use stack_encrypt::output::{EncryptedTerms, HList, Reader as _};
+
+/// The document of a declaration of a JSON column with a tenant.
+fn stored(
+    output: EncryptedTerms<HList![JsonDocument], HList![TenantId<u64>]>,
+) -> Result<JsonTreeDocument, OutputError> {
+    output.transcode()
+}
+```
+
 ### Features
 
 - `stack-encrypt`: the EQL v4 types (`eql_bindings::v4`) with Stack
