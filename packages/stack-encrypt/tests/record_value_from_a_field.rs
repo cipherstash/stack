@@ -24,10 +24,13 @@ use stack_encrypt::encrypt::{
 use stack_encrypt::error::refusal::Reason;
 use stack_encrypt::index::EqualityTerm;
 use stack_encrypt::output::stored::{EncryptedFrom, StoredLabels, TranscodeError};
-use stack_encrypt::output::{DeserializeLabel, IntoOutput, Label, Reader as _};
+use stack_encrypt::output::{
+    self, DeserializeLabel, Entry, HCons, IntoOutput, Label, Map, Reader as _, UnderContext,
+};
 use stack_encrypt::target::EncryptTarget;
 use stack_encrypt::{
-    segment, CipherText, Decrypt, Encrypt, Error, SealedValue, StackCipher, StackCipherText,
+    segment, CipherText, Decrypt, Encrypt, Error, NonEmpty, SealedValue, StackCipher,
+    StackCipherText,
 };
 use zeroize::Zeroize;
 
@@ -1269,4 +1272,249 @@ mod given_a_record_written_by_hand_that_cannot_read_the_field {
             "the record should seal to a map"
         );
     }
+}
+
+/// The ID of a record is text or bytes. The field states a `NonEmpty`, so a
+/// row with an empty ID is refused.
+mod given_an_id_that_is_not_an_integer {
+    use super::*;
+
+    /// The reason and the field of a refusal of the input.
+    fn reason<T>(refused: Result<T, Error>) -> Option<(Reason, Option<String>)> {
+        match refused {
+            Err(Error::Input(refusal)) => {
+                Some((refusal.reason()?, refusal.field().map(str::to_owned)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The record of a row with an id of the type `$id`, and the components in
+    /// the list.
+    macro_rules! rows {
+        ($id:ty; $($component:ident($value:expr)),*) => {
+            record()
+                .path(segment!("rows"))
+                $(.$component($value))*
+                .field("id", passthrough().of::<$id>())
+                .field("email", ciphertext().of::<String>().path(segment!("email")))
+        };
+    }
+
+    /// The typed output `$output` of a row, with the id `$id` in the clear.
+    macro_rules! with_id {
+        ($output:expr, $id:expr) => {{
+            let (path, labels, map) = $output.into_parts();
+            let HCons(_, rest) = map.into_entries();
+            let id = Entry::new("id", output::Passthrough::new($id));
+            UnderContext::new(path, labels, Map::new(HCons(id, rest)))
+        }};
+    }
+
+    /// The tests for an ID of the type `NonEmpty<$inside>`. `$id` and
+    /// `$another` are two IDs.
+    macro_rules! tests_of_an_id {
+        ($module:ident, $inside:ty, $id:expr, $another:expr) => {
+            mod $module {
+                use super::*;
+
+                type Id = NonEmpty<$inside>;
+
+                /// A row. Its record keeps the id in the clear, so the id
+                /// needs no wipe.
+                #[derive(Debug, Clone, PartialEq, Encrypt, Decrypt, Zeroize)]
+                struct Row {
+                    #[zeroize(skip)]
+                    id: Id,
+                    email: String,
+                }
+
+                /// A row whose type does not say that the id is never empty.
+                #[derive(Debug, Clone, PartialEq, Encrypt, Decrypt, Zeroize)]
+                struct PlainRow {
+                    id: $inside,
+                    email: String,
+                }
+
+                /// A row as a stored record, bound to its own id.
+                #[derive(Debug, Clone, EncryptTarget)]
+                #[stash(record = Row, path = "rows", bind(UniqueId<Id> = field(id)))]
+                struct StoredRow {
+                    #[stash(passthrough)]
+                    id: Id,
+                    email: Token,
+                }
+
+                fn id() -> Id {
+                    NonEmpty::new($id).expect("the id is not empty")
+                }
+
+                fn another() -> Id {
+                    NonEmpty::new($another).expect("the id is not empty")
+                }
+
+                fn row() -> Row {
+                    Row {
+                        id: id(),
+                        email: "ada@example.com".to_owned(),
+                    }
+                }
+
+                #[tokio::test]
+                async fn a_bind_has_the_key_context_of_the_id_given_by_the_caller() {
+                    let (cipher, sent) = recording_cipher().await;
+                    let keyset = cipher.default_keyset();
+                    let bound = || rows!(Id; bind(from_field::<UniqueId<Id>>("id")));
+
+                    let output = bound()
+                        .encrypt(row(), &keyset)
+                        .typed()
+                        .await
+                        .expect("the record has its id");
+                    let (from_the_field, _) = take_descriptors(&sent);
+                    let given = rows!(Id; bind(given::<UniqueId<Id>>()))
+                        .encrypt(row(), &keyset)
+                        .typed()
+                        .with_bind(UniqueId(id()))
+                        .await
+                        .expect("the caller gives the id");
+                    let (from_the_caller, _) = take_descriptors(&sent);
+                    let opened: Result<Row, _> = bound().decrypt_typed(output, &cipher).await;
+                    let opened_given: Result<Row, _> =
+                        bound().decrypt_typed(given, &cipher).await;
+
+                    assert_eq!(from_the_field, from_the_caller, "one key context");
+                    assert_eq!(opened.ok(), Some(row()), "the record should open");
+                    assert_eq!(
+                        opened_given.ok(),
+                        Some(row()),
+                        "it should open the record with the id given by the caller"
+                    );
+                }
+
+                #[tokio::test]
+                async fn a_changed_id_does_not_open() {
+                    let (cipher, sent) = recording_cipher().await;
+                    let keyset = cipher.default_keyset();
+                    let bound = || rows!(Id; bind(from_field::<UniqueId<Id>>("id")));
+                    let labelled = || rows!(Id; bind(label(from_field::<UniqueId<Id>>("id"))));
+                    let output = bound().encrypt(row(), &keyset).typed().await;
+                    let with_a_label = labelled().encrypt(row(), &keyset).typed().await;
+                    let output = with_id!(output.expect("it encrypts"), another());
+                    let with_a_label = with_id!(with_a_label.expect("it encrypts"), another());
+                    take_descriptors(&sent);
+
+                    let refused: Result<Row, _> =
+                        labelled().decrypt_typed(with_a_label, &cipher).await;
+                    assert!(
+                        matches!(refused, Err(Error::ContextMismatch { .. })),
+                        "the label has the first id, got {refused:?}"
+                    );
+                    assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+
+                    let refused: Result<Row, _> = bound().decrypt_typed(output, &cipher).await;
+                    assert!(
+                        matches!(refused, Err(Error::Aead)),
+                        "the email is sealed for the first id, got {refused:?}"
+                    );
+                }
+
+                #[tokio::test]
+                async fn a_partition_opens_for_the_tenant_expected() {
+                    let (cipher, sent) = recording_cipher().await;
+                    let keyset = cipher.default_keyset();
+                    let plain = || rows!(Id; partition(from_field::<TenantId<Id>>("id")));
+                    let labelled =
+                        || rows!(Id; partition(label(from_field::<TenantId<Id>>("id"))));
+                    let of_plain = || plain().encrypt(row(), &keyset).typed();
+                    let of_labelled = || labelled().encrypt(row(), &keyset).typed();
+
+                    let opened: [Result<Row, _>; 2] = [
+                        plain()
+                            .decrypt_typed(of_plain().await.expect("it encrypts"), &cipher)
+                            .expect(TenantId(id()))
+                            .await,
+                        labelled()
+                            .decrypt_typed(of_labelled().await.expect("it encrypts"), &cipher)
+                            .expect(TenantId(id()))
+                            .await,
+                    ];
+                    for opened in opened {
+                        assert_eq!(opened.ok(), Some(row()), "the tenant is the expected one");
+                    }
+
+                    let of_plain = of_plain().await.expect("it encrypts");
+                    let of_labelled = of_labelled().await.expect("it encrypts");
+                    take_descriptors(&sent);
+                    let refused: [Result<Row, _>; 2] = [
+                        plain()
+                            .decrypt_typed(of_plain, &cipher)
+                            .expect(TenantId(another()))
+                            .await,
+                        labelled()
+                            .decrypt_typed(of_labelled, &cipher)
+                            .expect(TenantId(another()))
+                            .await,
+                    ];
+                    for refused in refused {
+                        assert!(
+                            matches!(refused, Err(Error::ContextMismatch { .. })),
+                            "the call expects another tenant, got {refused:?}"
+                        );
+                    }
+                    assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+                }
+
+                #[tokio::test]
+                async fn an_empty_id_is_refused_before_any_key_request() {
+                    let (cipher, sent) = recording_cipher().await;
+                    let keyset = cipher.default_keyset();
+                    let empty = || PlainRow {
+                        id: <$inside>::new(),
+                        email: "ada@example.com".to_owned(),
+                    };
+
+                    let bound = rows!(Id; bind(from_field::<UniqueId<Id>>("id")))
+                        .encrypt(empty(), &keyset)
+                        .typed()
+                        .await;
+                    let partitioned = rows!(Id; partition(from_field::<TenantId<Id>>("id")))
+                        .encrypt(empty(), &keyset)
+                        .typed()
+                        .await;
+
+                    let refused = Some((Reason::FieldType, Some("id".to_owned())));
+                    assert_eq!(reason(bound), refused, "a bind");
+                    assert_eq!(reason(partitioned), refused, "a partition");
+                    assert_eq!(key_requests(&sent), (0, 0), "with no key request");
+                }
+
+                #[tokio::test]
+                async fn the_stored_calls_seal_and_open_the_record() {
+                    let (cipher, _) = recording_cipher().await;
+                    let stored: StoredRow = cipher
+                        .default_keyset()
+                        .encrypt_stored(row())
+                        .await
+                        .expect("the call should seal the record");
+
+                    assert_eq!(stored.id, id(), "the record stores the id in the clear");
+                    let changed = StoredRow {
+                        id: another(),
+                        ..stored.clone()
+                    };
+                    let opened: Result<Row, _> = cipher.decrypt_stored(stored).await;
+                    let refused: Result<Row, _> = cipher.decrypt_stored(changed).await;
+                    assert_eq!(opened.ok(), Some(row()), "the record should open");
+                    assert!(
+                        matches!(refused, Err(Error::Aead)),
+                        "a changed id should not open, got {refused:?}"
+                    );
+                }
+            }
+        };
+    }
+
+    tests_of_an_id!(of_text, String, "ada".to_owned(), "grace".to_owned());
+    tests_of_an_id!(of_bytes, Vec<u8>, vec![0u8, 7], vec![0u8, 8]);
 }

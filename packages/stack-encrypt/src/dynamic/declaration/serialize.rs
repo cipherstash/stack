@@ -138,6 +138,16 @@ impl DynamicDeclaration {
     /// not state. Such a record is refused when it runs. Its data would not
     /// read back as the same record.
     ///
+    /// Two such records have data, because the data has one kind for both
+    /// types:
+    ///
+    /// - The field states a `String`, and the record reads a
+    ///   `NonEmpty<String>` from it. The kind is `string`.
+    /// - The field states a `Vec<u8>`, and the record reads a
+    ///   `NonEmpty<Vec<u8>>` from it. The kind is `bytes`.
+    ///
+    /// So each of these records runs as data.
+    ///
     /// # Errors
     ///
     /// [`NotDynamic::Kind`] when a record has no field, or does not have the

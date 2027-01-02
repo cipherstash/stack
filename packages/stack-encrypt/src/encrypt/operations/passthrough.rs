@@ -60,7 +60,9 @@ impl Passthrough {
     ///   value given to `encrypt` against `T`.
     /// - The value of a field of a record is checked when the code runs. A
     ///   value of another kind is refused with the reason `field_type`. So
-    ///   is a null for a `T` that is not an `Option`.
+    ///   is a null for a `T` that is not an `Option`. So is an empty value
+    ///   for a [`NonEmpty<String>`](crate::NonEmpty) or a
+    ///   `NonEmpty<Vec<u8>>`.
     /// - The declaration has a typed output: an
     ///   [`output::Passthrough<T>`](crate::output::Passthrough), the value
     ///   itself. A passthrough that states no plaintext has no typed
@@ -68,10 +70,29 @@ impl Passthrough {
     ///
     /// The data form of a passthrough has the stated plaintext:
     /// `{ "passthrough": { "plaintext": { "kind": "uint64" } } }`. A
-    /// declaration read back from that data takes the same values.
+    /// declaration read back from that data takes the same values. An empty
+    /// value is the one exception: the data of `of::<NonEmpty<String>>()` has
+    /// the kind `string`. That data does not say that an empty value is
+    /// refused.
     ///
     /// The value is not encrypted and not authenticated, as with
     /// [`passthrough()`].
+    ///
+    /// # A plaintext that is never empty
+    ///
+    /// An ID in the clear can be a `NonEmpty<String>`, in the declaration and
+    /// in the struct. A `NonEmpty` has no [`Zeroize`], with these results:
+    ///
+    /// - One value alone does not decrypt into a `NonEmpty<String>`. A call
+    ///   that does so does not compile. Decrypt it as a field of a struct.
+    /// - A struct that derives `Zeroize` needs `#[zeroize(skip)]` on a
+    ///   `NonEmpty` field. Then `zeroize()` leaves the value in memory. So
+    ///   do not use a `NonEmpty` field for a secret.
+    ///
+    /// The typed output has a `T`, so it is never empty. A decryption that is
+    /// not typed reads the stored frame. The declaration does not check there
+    /// that the value is not empty. A `NonEmpty<String>` field refuses an
+    /// empty value. A `String` field takes one.
     pub fn of<T>(self) -> Passthrough<T>
     where
         T: AsValueKind,
@@ -373,8 +394,10 @@ where
     type Opened = WalkOpened;
 }
 
-/// A passthrough of a stated type `T` decrypts into a `T`, or into an
-/// `Option` of its scalar type, and into nothing else ([`OpensInto`]).
+/// A passthrough of a stated type `T` decrypts into a type that is stored
+/// as `T`, or into an `Option` of one ([`OpensInto`]). The type must have
+/// [`Zeroize`]. So one value alone does not decrypt into a
+/// [`NonEmpty`](crate::NonEmpty).
 impl<T, X> Decrypts<X> for Passthrough<T>
 where
     T: AsValueKind,

@@ -122,8 +122,17 @@ use field_declaration::FieldError;
 /// | `"bind": { "label": { "field": "id" } }` | `.bind(label(from_field::<UniqueId<u64>>("id")))` |
 ///
 /// A partition is a tenant ID. A bind is a unique ID. The plaintext of the
-/// field gives the type of the value: a field of a `uint32` gives a
-/// `UniqueId<u32>`. Each record of a sequence reads its own fields.
+/// field gives the type of the value. Each record of a sequence reads its own
+/// fields.
+///
+/// | The plaintext of the field | The bind |
+/// |---|---|
+/// | An integer, such as `uint32` | `UniqueId<u32>` |
+/// | `string` | `UniqueId<NonEmpty<String>>` |
+/// | `bytes` | `UniqueId<NonEmpty<Vec<u8>>>` |
+///
+/// An ID is never empty. So a row with an empty text or empty bytes there is
+/// refused with the reason `field_type`, before any key request.
 ///
 /// The value comes from the plaintext at encryption, and from the typed output
 /// at decryption. So `with_given` takes no value for it.
@@ -169,8 +178,8 @@ use field_declaration::FieldError;
 /// - a field has no bind of its own when the record has a bind;
 /// - a partition or a bind reads its value from a field of the record. That
 ///   field is a passthrough that states its plaintext. The plaintext is an
-///   integer that is never null. A field of a record reads no value from a
-///   field.
+///   integer, text, or bytes. It is never null. A field of a record reads no
+///   value from a field.
 ///
 /// A passthrough field has no context. So it goes into any record.
 ///
@@ -436,7 +445,7 @@ pub enum RecordError {
     /// plaintext than an ID has.
     #[error(
         "the record cannot read a partition or a bind from the field `{0}`: the value is an \
-         integer that is never null"
+         integer, text, or bytes, and is never null"
     )]
     NotAnId(String),
     /// Two fields have one name or one context, or the record reads a value
@@ -1177,17 +1186,17 @@ mod tests {
         #[test]
         fn refuses_a_value_from_a_field_of_a_plaintext_that_is_no_id() {
             for plaintext in [
-                json!({ "kind": "string" }),
-                json!({ "kind": "bytes" }),
                 json!({ "kind": "bool" }),
                 json!({ "kind": "float64" }),
                 json!({ "kind": "uuid" }),
                 json!({ "kind": "uint64", "nullable": true }),
+                json!({ "kind": "string", "nullable": true }),
+                json!({ "kind": "bytes", "nullable": true }),
             ] {
                 assert_not_read(
                     "id",
                     with_an_id(json!({ "passthrough": { "plaintext": plaintext } })),
-                    "the value is an integer that is never null",
+                    "the value is an integer, text, or bytes, and is never null",
                 );
             }
         }

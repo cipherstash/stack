@@ -37,7 +37,9 @@ use stack_encrypt::output::{
     IntoLeaf as _, Label, Map, MapReader, OutputVisitor, OutputsReader, Path, PathSegment, Reader,
     SequenceReader, Term, Tree, UnderContext, UnsupportedShape, Visitor,
 };
-use stack_encrypt::{segment, CipherText, Decrypt, Encrypt, Error, SealedValue, StackCipher};
+use stack_encrypt::{
+    segment, CipherText, Decrypt, Encrypt, Error, NonEmpty, SealedValue, StackCipher,
+};
 use vitaminc_protected::Controlled as _;
 use zeroize::Zeroize;
 
@@ -1074,6 +1076,288 @@ mod given_a_value_from_a_field {
             );
         }
         assert_no_key_request(&sent);
+    }
+
+    /// The data says `string` or `bytes` for the field. An ID is never empty,
+    /// so the record refuses an empty one.
+    mod of_an_id_that_is_not_an_integer {
+        use super::*;
+
+        /// The record of a row with an id of the type `$id`, and the
+        /// components in the list.
+        macro_rules! rows {
+            ($id:ty; $($component:ident($value:expr)),*) => {
+                record()
+                    .path(segment!("rows"))
+                    $(.$component($value))*
+                    .field("id", passthrough().of::<$id>())
+                    .field("body", ciphertext().of::<String>().path(segment!("body")))
+            };
+        }
+
+        /// The typed output `$output` of a row in Rust, with the sealed value
+        /// `$sealed` for its body. Gives its own sealed body too.
+        macro_rules! with_body {
+            ($output:expr, $sealed:expr) => {{
+                let (path, labels, map) = $output.into_parts();
+                let HCons(id, HCons(body, HNil)) = map.into_entries();
+                let own = body.into_parts().1.into_parts().0.into_leaf();
+                let sealed: SealedValue = $sealed;
+                let body = Ciphertext::<String, _>::try_from_leaf(sealed).expect("it is text");
+                let body = Encrypted::from_parts(body, Path::default(), HNil, HNil);
+                let entries = HCons(id, HCons(Entry::new("body", body), HNil));
+                (own, UnderContext::new(path, labels, Map::new(entries)))
+            }};
+        }
+
+        /// The tests for an ID of the type `NonEmpty<$inside>`, whose kind is
+        /// `$kind`.
+        macro_rules! tests_of_an_id {
+            ($module:ident, $inside:ty, $kind:literal, $id:expr, $another:expr) => {
+                mod $module {
+                    use super::*;
+
+                    type Id = NonEmpty<$inside>;
+
+                    #[derive(Debug, Clone, PartialEq, Encrypt, Decrypt, Zeroize)]
+                    struct Row {
+                        id: $inside,
+                        body: String,
+                    }
+
+                    fn row(id: $inside) -> Row {
+                        Row {
+                            id,
+                            body: "the body".to_owned(),
+                        }
+                    }
+
+                    fn of(id: $inside) -> Id {
+                        NonEmpty::new(id).expect("the id is not empty")
+                    }
+
+                    fn bound() -> DynamicDeclaration {
+                        data(rows!(Id; bind(from_field::<UniqueId<Id>>("id"))))
+                    }
+
+                    #[test]
+                    fn is_the_data_of_the_static_record() {
+                        let written = serde_json::to_value(bound()).expect("it has a JSON form");
+
+                        assert_eq!(
+                            written,
+                            serde_json::json!({ "record": {
+                                "path": ["rows"],
+                                "bind": { "field": "id" },
+                                "fields": [
+                                    { "name": "id", "declaration": { "passthrough": {
+                                        "plaintext": { "kind": $kind },
+                                    } } },
+                                    { "name": "body", "declaration": { "ciphertext": {
+                                        "path": ["body"], "plaintext": { "kind": "string" },
+                                    } } },
+                                ],
+                            } }),
+                            "the data has the kind, and no word for `NonEmpty`"
+                        );
+                    }
+
+                    /// The static record reads another type than its field
+                    /// states, so it is refused. The data has one kind for
+                    /// both types, so the data runs.
+                    #[tokio::test]
+                    async fn is_the_data_of_a_record_whose_field_states_the_type_inside() {
+                        let (cipher, sent) = recording_cipher().await;
+                        let keyset = cipher.default_keyset();
+                        let in_rust = || rows!($inside; bind(from_field::<UniqueId<Id>>("id")));
+
+                        assert_eq!(data(in_rust()), bound(), "one kind, so one data");
+                        assert_eq!(
+                            reason(in_rust().encrypt(row($id), &keyset).typed().await),
+                            Some((Some(Reason::FieldType), Some("id".to_owned()))),
+                            "the static record should be refused"
+                        );
+                        assert_no_key_request(&sent);
+                        data(in_rust())
+                            .encrypt(row($id), &keyset)
+                            .typed()
+                            .await
+                            .expect("the record as data should encrypt");
+                    }
+
+                    /// Checks that the data and the static record `$in_rust`
+                    /// give one context and one output to a visitor.
+                    macro_rules! assert_one_output {
+                        ($in_rust:expr) => {{
+                            let (cipher, sent) = recording_cipher().await;
+                            let keyset = cipher.default_keyset();
+                            let of_rust = $in_rust
+                                .encrypt(row($id), &keyset)
+                                .typed()
+                                .await
+                                .expect("the static record should encrypt");
+                            let asked_by_rust = asked(&sent);
+                            let of_data = data($in_rust)
+                                .encrypt(frame_of(row($id)), &keyset)
+                                .typed()
+                                .await
+                                .expect("the data should encrypt");
+
+                            assert_eq!(asked(&sent), asked_by_rust, "one key context");
+                            assert_eq!(
+                                of_data.read(Lines),
+                                of_rust.read(Lines),
+                                "a visitor should be given the same values"
+                            );
+                        }};
+                    }
+
+                    #[tokio::test]
+                    async fn has_the_context_and_the_output_of_the_static_record() {
+                        assert_one_output!(rows!(Id; bind(from_field::<UniqueId<Id>>("id"))));
+                        assert_one_output!(
+                            rows!(Id; bind(label(from_field::<UniqueId<Id>>("id"))))
+                        );
+                        assert_one_output!(rows!(Id; partition(from_field::<TenantId<Id>>("id"))));
+                        assert_one_output!(
+                            rows!(Id; partition(label(from_field::<TenantId<Id>>("id"))))
+                        );
+                    }
+
+                    #[tokio::test]
+                    async fn each_opens_what_the_other_encrypted() {
+                        let (cipher, _) = recording_cipher().await;
+                        let keyset = cipher.default_keyset();
+                        let in_rust = || rows!(Id; bind(from_field::<UniqueId<Id>>("id")));
+                        let of_data = bound()
+                            .encrypt(row($id), &keyset)
+                            .typed()
+                            .await
+                            .expect("the data should encrypt");
+                        let of_rust = in_rust()
+                            .encrypt(row($id), &keyset)
+                            .typed()
+                            .await
+                            .expect("the static record should encrypt");
+
+                        let (body_of_rust, to_rust) =
+                            with_body!(of_rust, body_of_data(of_data.clone()));
+                        let to_data = in_data(of_data, body_of_rust);
+                        let by_rust: Result<Row, _> =
+                            in_rust().decrypt_typed(to_rust, &cipher).await;
+                        let by_data: Result<Row, _> =
+                            bound().decrypt_typed(to_data, &cipher).await;
+
+                        assert_eq!(by_rust.ok(), Some(row($id)), "Rust should open it");
+                        assert_eq!(by_data.ok(), Some(row($id)), "the data should open it");
+                    }
+
+                    #[tokio::test]
+                    async fn an_empty_id_is_refused_before_any_key_request() {
+                        let (cipher, sent) = recording_cipher().await;
+                        let stored = bound()
+                            .encrypt(row($id), &cipher.default_keyset())
+                            .typed()
+                            .await
+                            .expect("the row has its id");
+                        let stored = with_entry(stored, "id", |_| clear(<$inside>::new()));
+                        let _ = asked(&sent);
+
+                        let encrypted = bound()
+                            .encrypt(row(<$inside>::new()), &cipher.default_keyset())
+                            .typed()
+                            .await;
+                        let opened: Result<Row, _> =
+                            bound().decrypt_typed(stored, &cipher).await;
+
+                        let refused = Some((Some(Reason::FieldType), Some("id".to_owned())));
+                        assert_eq!(reason(encrypted), refused, "at encryption");
+                        assert_eq!(reason(opened), refused, "at decryption");
+                        assert_no_key_request(&sent);
+                    }
+
+                    #[tokio::test]
+                    async fn a_changed_id_does_not_open() {
+                        let (cipher, sent) = recording_cipher().await;
+                        let labelled =
+                            || data(rows!(Id; bind(label(from_field::<UniqueId<Id>>("id")))));
+                        let changed = |stored| with_entry(stored, "id", |_| clear($another));
+                        let plain = changed(sealed_row(&cipher, bound()).await);
+                        let with_a_label = changed(sealed_row(&cipher, labelled()).await);
+                        let _ = asked(&sent);
+
+                        let refused: Result<Row, _> =
+                            labelled().decrypt_typed(with_a_label, &cipher).await;
+                        assert!(
+                            matches!(refused, Err(Error::ContextMismatch { .. })),
+                            "the label has the first id, got: {refused:?}"
+                        );
+                        assert_no_key_request(&sent);
+
+                        let refused: Result<Row, _> = bound().decrypt_typed(plain, &cipher).await;
+                        assert!(
+                            matches!(refused, Err(Error::Aead)),
+                            "the body is sealed for the first id, got: {refused:?}"
+                        );
+                    }
+
+                    /// The typed output of the row with the first id.
+                    async fn sealed_row(
+                        cipher: &Cipher,
+                        rows: DynamicDeclaration,
+                    ) -> DynamicOutput {
+                        rows.encrypt(row($id), &cipher.default_keyset())
+                            .typed()
+                            .await
+                            .expect("the row has its id")
+                    }
+
+                    #[tokio::test]
+                    async fn a_partition_needs_the_tenant_of_the_record_at_decryption() {
+                        let (cipher, sent) = recording_cipher().await;
+                        for rows in [
+                            data(rows!(Id; partition(from_field::<TenantId<Id>>("id")))),
+                            data(rows!(Id; partition(label(from_field::<TenantId<Id>>("id"))))),
+                        ] {
+                            let stored = sealed_row(&cipher, rows.clone()).await;
+                            let _ = asked(&sent);
+                            let not_expected: Result<Row, _> =
+                                rows.clone().decrypt_typed(stored.clone(), &cipher).await;
+                            let another: Result<Row, _> = rows
+                                .clone()
+                                .decrypt_typed(stored.clone(), &cipher)
+                                .expect(TenantId(of($another)))
+                                .await;
+                            assert_eq!(
+                                given_error(not_expected),
+                                Some(GivenError::NoValue("tenant_id")),
+                                "a call with no `expect`"
+                            );
+                            assert!(
+                                matches!(another, Err(Error::ContextMismatch { .. })),
+                                "the call expects another tenant, got: {another:?}"
+                            );
+                            assert_no_key_request(&sent);
+
+                            let opened: Result<Row, _> = rows
+                                .decrypt_typed(stored, &cipher)
+                                .expect(TenantId(of($id)))
+                                .await;
+                            assert_eq!(opened.ok(), Some(row($id)), "the expected tenant");
+                        }
+                    }
+                }
+            };
+        }
+
+        tests_of_an_id!(
+            of_text,
+            String,
+            "string",
+            "ada".to_owned(),
+            "grace".to_owned()
+        );
+        tests_of_an_id!(of_bytes, Vec<u8>, "bytes", vec![0u8, 7], vec![0u8, 8]);
     }
 
     mod with_a_frame_of_another_type {

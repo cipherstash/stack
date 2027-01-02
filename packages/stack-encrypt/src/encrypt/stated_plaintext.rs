@@ -5,17 +5,15 @@
 //! `Option<i32>` for a plaintext that can be null. A ciphertext takes a
 //! value that is stored as the scalar type of that type ([`StoredAs`]).
 
+use recipher_aead::leaf::{read_leaf_item, Item};
 use recipher_aead::plaintext::{
     AsValueKind, FixedType, Logical, MaybeNull, NeverNull, Physical, SealedNull, StoredAs,
     ValueKind,
 };
-#[cfg(feature = "dynamic")]
-use {
-    crate::{CipherText, Error, Node},
-    recipher_aead::leaf::{read_leaf_item, Item},
-    recipher_aead::Plaintext,
-    vitaminc_protected::Controlled as _,
-};
+use recipher_aead::Plaintext;
+use vitaminc_protected::Controlled as _;
+
+use crate::{CipherText, Error, Node};
 
 /// The plaintext of a declaration that states no plaintext. A
 /// [`ciphertext()`](crate::encrypt::ciphertext) with no
@@ -44,19 +42,28 @@ pub trait StatedKind: seal::Stated + 'static {
     /// Whether the stated plaintext can be null: `true` for [`Unstated`]
     /// and for an `Option`.
     const NULLABLE: bool;
+
+    /// Whether an empty text, or empty bytes, is not a value of the stated
+    /// type: `true` for a [`NonEmpty`](crate::NonEmpty), and for an `Option`
+    /// of one.
+    const REFUSES_EMPTY: bool;
 }
 
 /// The plaintext that a declaration states, as a value: its kind, or none,
-/// and whether it can be null.
+/// whether it can be null, and whether it refuses an empty value.
 ///
 /// The ciphertext of a static declaration takes it from its type, through
 /// [`StatedKind`]: `of::<Option<u32>>()` states the kind `uint32`, and a
 /// null. The ciphertext of a dynamic declaration takes it from the data. The sink of either
 /// checks each value against it, with the same code.
+///
+/// The data of a declaration says the kind and the null only. So a plaintext
+/// that comes from the data takes an empty value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StatedPlaintext {
     kind: Option<ValueKind>,
     nullable: bool,
+    refuses_empty: bool,
 }
 
 impl StatedPlaintext {
@@ -68,6 +75,7 @@ impl StatedPlaintext {
         Self {
             kind: T::KIND,
             nullable: T::NULLABLE,
+            refuses_empty: T::REFUSES_EMPTY,
         }
     }
 
@@ -82,6 +90,17 @@ impl StatedPlaintext {
         Self {
             kind: Some(kind),
             nullable,
+            refuses_empty: false,
+        }
+    }
+
+    /// This plaintext, as the data of a declaration states it. The data does
+    /// not say that an empty value is refused.
+    #[cfg(feature = "dynamic")]
+    pub(crate) const fn in_data(self) -> Self {
+        Self {
+            refuses_empty: false,
+            ..self
         }
     }
 
@@ -137,9 +156,22 @@ impl StatedPlaintext {
 
     /// Whether a ciphertext of this plaintext takes the scalar `value`,
     /// with the logical type `ty`.
+    ///
+    /// The plaintext of a [`NonEmpty`](crate::NonEmpty) takes no empty text
+    /// and no empty bytes. The compiler checks that for a value given to
+    /// `encrypt`, and not for a field of a record or an element of a
+    /// sequence.
     pub(crate) fn takes(self, ty: Option<Logical>, value: &Physical<'_>) -> bool {
-        self.kind
-            .is_none_or(|kind| kind.holds(ValueKind::of(ty, value)))
+        !self.refuses_as_empty(value)
+            && self
+                .kind
+                .is_none_or(|kind| kind.holds(ValueKind::of(ty, value)))
+    }
+
+    /// Whether the scalar `value` is an empty text, or empty bytes, and this
+    /// plaintext refuses an empty value.
+    fn refuses_as_empty(self, value: &Physical<'_>) -> bool {
+        self.refuses_empty && matches!(value, Physical::Text("") | Physical::Bytes([]))
     }
 
     /// Whether a ciphertext of this plaintext takes a null that is sealed
@@ -172,10 +204,16 @@ impl StatedPlaintext {
     /// `opened`, when it is a value that a ciphertext of this plaintext
     /// takes: one scalar of the stated kind, or a null that it seals.
     ///
-    /// A static declaration opens into a type that the compiler checks
-    /// against the stated type. A dynamic declaration opens into any type. So its decryption checks the opened value here, after the
-    /// leaf is authenticated. The check reads the leaf in place and copies
-    /// no plaintext.
+    /// A dynamic declaration opens into any type. So its decryption checks
+    /// the opened value here, after the leaf is authenticated. The check
+    /// reads the leaf in place and copies no plaintext.
+    ///
+    /// A static declaration does not use this check. The compiler checks the
+    /// type that one value alone opens into. The compiler does not check the
+    /// type of a field of a record, or of an element of a sequence. That type
+    /// reads the opened value when the code runs, and refuses a value that it
+    /// cannot be built from. The typed output of a static declaration has one
+    /// more check, [`opened_not_empty`](Self::opened_not_empty).
     ///
     /// # Errors
     ///
@@ -192,10 +230,55 @@ impl StatedPlaintext {
         }
     }
 
+    /// `opened`, unless it is an empty value that this plaintext refuses.
+    ///
+    /// The stored bytes of a [`NonEmpty`](crate::NonEmpty) are the bytes of
+    /// the value inside. So a value that was sealed empty as a `String` opens
+    /// under a declaration of a `NonEmpty<String>`. The type that it opens
+    /// into can be a struct with a `String` field. Such a field takes an
+    /// empty value.
+    ///
+    /// So the typed output of a static declaration checks the value here,
+    /// after the leaf is authenticated. The check reads the leaf in place and
+    /// copies no plaintext.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::OpenedType`] for an empty text or empty bytes, when this
+    /// plaintext is never empty.
+    pub(crate) fn opened_not_empty(
+        self,
+        opened: Node<Plaintext>,
+    ) -> Result<Node<Plaintext>, Error> {
+        match self.refuses_opened_as_empty(&opened) {
+            true => Err(Error::OpenedType {
+                expected: self.name(),
+            }),
+            false => Ok(opened),
+        }
+    }
+
+    /// Whether `opened` is one leaf of an empty value that this plaintext
+    /// refuses.
+    fn refuses_opened_as_empty(self, opened: &Node<Plaintext>) -> bool {
+        match opened {
+            CipherText::Single(leaf) if self.refuses_empty => {
+                matches!(
+                    read_leaf_item(leaf.risky_ref()),
+                    Ok(Item::Scalar(_, value)) if self.refuses_as_empty(&value)
+                )
+            }
+            _ => false,
+        }
+    }
+
     /// What a value of this plaintext is, for the text of a refusal.
-    #[cfg(feature = "dynamic")]
     pub(crate) fn name(self) -> &'static str {
-        self.kind.map_or("a scalar or a null", ValueKind::name)
+        match self.kind {
+            Some(ValueKind::String) if self.refuses_empty => "non-empty string",
+            Some(ValueKind::Bytes) if self.refuses_empty => "non-empty bytes",
+            kind => kind.map_or("a scalar or a null", ValueKind::name),
+        }
     }
 
     /// Whether `opened` is one leaf of a value that this plaintext takes.
@@ -216,11 +299,13 @@ impl StatedPlaintext {
 impl StatedKind for Unstated {
     const KIND: Option<ValueKind> = None;
     const NULLABLE: bool = true;
+    const REFUSES_EMPTY: bool = false;
 }
 
 impl<T: AsValueKind> StatedKind for T {
     const KIND: Option<ValueKind> = Some(T::KIND);
     const NULLABLE: bool = T::NULLABLE;
+    const REFUSES_EMPTY: bool = T::REFUSES_EMPTY;
 }
 
 /// The plaintext `Self` takes a value whose nullness is `Value`. A
@@ -320,10 +405,122 @@ mod seal {
 // The Rust types of a date, a timestamp and a decimal need two features.
 #[cfg(all(test, feature = "dynamic"))]
 mod tests {
-    use recipher_aead::plaintext::{AsValueKind, ValueKind};
+    use recipher_aead::plaintext::{AsValueKind, Physical, ValueKind};
 
-    use super::StatedPlaintext;
+    use super::{StatedPlaintext, Unstated};
     use crate::value::{Date, Decimal, Timestamp};
+    use crate::NonEmpty;
+
+    mod given_an_empty_value {
+        use super::*;
+
+        /// Whether the plaintext `T` takes an empty text, and empty bytes.
+        fn takes_empty<T>() -> [bool; 2]
+        where
+            T: crate::encrypt::StatedKind,
+        {
+            let stated = StatedPlaintext::of::<T>();
+            [Physical::Text(""), Physical::Bytes(&[])].map(|empty| stated.takes(None, &empty))
+        }
+
+        #[test]
+        fn is_refused_by_a_non_empty_plaintext_only() {
+            assert_eq!(takes_empty::<String>(), [true, false], "text");
+            assert_eq!(takes_empty::<Vec<u8>>(), [false, true], "bytes");
+            assert_eq!(takes_empty::<Unstated>(), [true, true], "any kind");
+            for refused in [
+                takes_empty::<NonEmpty<String>>(),
+                takes_empty::<NonEmpty<Vec<u8>>>(),
+                takes_empty::<Option<NonEmpty<String>>>(),
+                takes_empty::<Option<NonEmpty<Vec<u8>>>>(),
+            ] {
+                assert_eq!(refused, [false, false], "no empty value is taken");
+            }
+        }
+
+        #[test]
+        fn is_not_refused_by_the_plaintext_that_the_data_states() {
+            let in_data = StatedPlaintext::of::<Option<NonEmpty<String>>>().in_data();
+
+            assert_eq!(
+                in_data,
+                StatedPlaintext::of_kind(ValueKind::String, true),
+                "the data states the kind and the null"
+            );
+            assert!(
+                in_data.takes(None, &Physical::Text("")),
+                "the data has no word for a value that is not empty"
+            );
+        }
+    }
+
+    mod given_a_value_that_is_not_empty {
+        use super::*;
+
+        #[test]
+        fn is_taken_when_it_is_of_the_kind() {
+            let text = StatedPlaintext::of::<NonEmpty<String>>();
+            let bytes = StatedPlaintext::of::<NonEmpty<Vec<u8>>>();
+
+            assert!(text.takes(None, &Physical::Text("a")), "text");
+            assert!(bytes.takes(None, &Physical::Bytes(&[0])), "bytes");
+            assert!(!text.takes(None, &Physical::Bytes(&[0])), "another kind");
+        }
+    }
+
+    mod given_an_opened_value {
+        use recipher_aead::{Encrypt, EncryptSink, Plaintext, Unspecified};
+
+        use super::*;
+        use crate::{Error, Node};
+
+        fn opened(value: impl Encrypt) -> Node<Plaintext> {
+            value
+                .visit(EncryptSink::<Unspecified>::new())
+                .expect("the value has a leaf")
+        }
+
+        /// What the plaintext `T` expected in the place of `value`, or `None`
+        /// when it takes `value`.
+        fn expected<T>(value: impl Encrypt) -> Option<&'static str>
+        where
+            T: crate::encrypt::StatedKind,
+        {
+            match StatedPlaintext::of::<T>().opened_not_empty(opened(value)) {
+                Err(Error::OpenedType { expected }) => Some(expected),
+                _ => None,
+            }
+        }
+
+        #[test]
+        fn is_refused_when_it_is_empty_and_the_plaintext_is_not() {
+            let (text, bytes) = (Some("non-empty string"), Some("non-empty bytes"));
+
+            assert_eq!(expected::<NonEmpty<String>>(""), text, "text");
+            assert_eq!(
+                expected::<Option<NonEmpty<String>>>(""),
+                text,
+                "text that can be null"
+            );
+            assert_eq!(
+                expected::<NonEmpty<Vec<u8>>>(Vec::<u8>::new()),
+                bytes,
+                "bytes"
+            );
+        }
+
+        #[test]
+        fn is_taken_when_it_is_not_empty_or_when_the_plaintext_can_be() {
+            assert_eq!(expected::<NonEmpty<String>>("a"), None, "text");
+            assert_eq!(expected::<NonEmpty<Vec<u8>>>(vec![0u8]), None, "bytes");
+            assert_eq!(
+                expected::<Option<NonEmpty<String>>>(None::<String>),
+                None,
+                "a null is not an empty value"
+            );
+            assert_eq!(expected::<String>(""), None, "a `String` can be empty");
+        }
+    }
 
     mod given_each_kind {
         use super::*;

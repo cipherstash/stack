@@ -75,7 +75,9 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// query copies a value given by reference, and wipes the copy. The value
 /// is of the plaintext that the ciphertext states. So a query of
 /// `ciphertext().of::<String>()` takes a `String` or a `&str`, and no
-/// number.
+/// number. A query of `ciphertext().of::<NonEmpty<String>>()` takes a
+/// [`NonEmpty<String>`](crate::NonEmpty) or a borrow of one. Its term is the
+/// term of the same text under `of::<String>()`.
 ///
 /// A query of `op::Between` takes its two bounds as a pair, `(low, high)`,
 /// of one type. Under the key of the index, it writes a sequence of two

@@ -62,6 +62,31 @@ impl<K> PrivateTrait for FromField<K> {}
 /// # let _ = account;
 /// ```
 ///
+/// # The type of the value
+///
+/// The value is an integer, or text or bytes that are not empty. The field
+/// states the same type as the kind. For a text ID, that type is
+/// `NonEmpty<String>`. For bytes, it is `NonEmpty<Vec<u8>>`:
+///
+/// ```
+/// use stack_encrypt::context::{from_field, UniqueId};
+/// use stack_encrypt::encrypt::{ciphertext, passthrough, record};
+/// use stack_encrypt::encrypt::{Declaration as _, RecordDeclaration as _};
+/// use stack_encrypt::{segment, NonEmpty};
+///
+/// let user = record()
+///     .path(segment!("users"))
+///     .bind(from_field::<UniqueId<NonEmpty<String>>>("id"))
+///     .field("id", passthrough().of::<NonEmpty<String>>())
+///     .field("email", ciphertext().of::<String>().path(segment!("email")));
+/// # let _ = user;
+/// ```
+///
+/// A `NonEmpty<String>` is kept in the clear as the same bytes as a `String`.
+/// In a record written by hand, the `id` of the caller's own type can be a
+/// `String`. A row with an empty `id` is refused with the reason `field_type`,
+/// before any key is requested.
+///
 /// # Where the value comes from
 ///
 /// | Step | The value |
@@ -131,7 +156,8 @@ impl<K> PrivateTrait for FromField<K> {}
 ///
 /// - `field_missing` when the record has no field of the name;
 /// - `not_passthrough` when the field is encrypted;
-/// - `field_type` when the value is not of the type of the kind.
+/// - `field_type` when the value is not of the type of the kind, or is
+///   empty.
 ///
 /// The derive checks the name, the passthrough, and the type when the code
 /// compiles. So a stored record that the derive writes never meets these
@@ -147,7 +173,8 @@ impl<K> PrivateTrait for FromField<K> {}
 ///   `passthrough`;
 /// - `not_passthrough` when that node is not a value in the clear, or is
 ///   not the frame of one value;
-/// - `field_type` when the value is not of the type of the kind.
+/// - `field_type` when the value is not of the type of the kind, or is
+///   empty.
 ///
 /// # Only in a record
 ///

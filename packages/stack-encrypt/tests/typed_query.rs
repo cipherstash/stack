@@ -24,7 +24,7 @@ use stack_encrypt::encrypt::{
 use stack_encrypt::index::{EqualityTerm, MatchIndex, MatchTerms, OreTerm, RangeQuery, TermError};
 use stack_encrypt::kms::IdentifiedBy;
 use stack_encrypt::output::{EncryptedQuery, HCons, HList, HNil, Path};
-use stack_encrypt::{op, segment, CipherText, Error, StackCipherText};
+use stack_encrypt::{op, segment, CipherText, Error, NonEmpty, StackCipherText};
 
 const EMAIL: &str = "ada@example.com";
 
@@ -174,6 +174,91 @@ mod given_a_declaration_with_the_equality_index {
             "another tenant should give another term"
         );
     }
+}
+
+/// A `NonEmpty` has the term of the value inside it. So a query of a
+/// declaration of either type finds a row of the other.
+mod given_a_plaintext_that_is_never_empty {
+    use super::*;
+
+    /// The tests for the plaintext `NonEmpty<$inside>`, and the value
+    /// `$value` of the type `$inside`.
+    macro_rules! tests_of_a_plaintext {
+        ($module:ident, $inside:ty, $value:expr) => {
+            mod $module {
+                use super::*;
+
+                /// The declaration of a value with the plaintext `$plaintext`.
+                macro_rules! value {
+                    ($plaintext:ty) => {
+                        ciphertext()
+                            .of::<$plaintext>()
+                            .index(equality())
+                            .path(segment!("value"))
+                    };
+                }
+
+                fn not_empty() -> NonEmpty<$inside> {
+                    NonEmpty::new($value).expect("the value is not empty")
+                }
+
+                #[tokio::test]
+                async fn a_query_has_the_term_of_a_row_of_either_type() {
+                    let cipher = stack_cipher().await;
+                    let keyset = cipher.default_keyset();
+
+                    /// The term of the query of `$given`, when the plaintext
+                    /// is `$plaintext`.
+                    macro_rules! query_of {
+                        ($plaintext:ty, $given:expr) => {
+                            only_term(
+                                value!($plaintext)
+                                    .query::<op::Eq>()
+                                    .encrypt($given, &keyset)
+                                    .typed()
+                                    .await
+                                    .expect("the query should be derived"),
+                            )
+                            .1
+                        };
+                    }
+                    /// The term of a row with `$given`, when the plaintext is
+                    /// `$plaintext`.
+                    macro_rules! row_of {
+                        ($plaintext:ty, $given:expr) => {{
+                            let row = value!($plaintext)
+                                .encrypt($given, &keyset)
+                                .typed()
+                                .await
+                                .expect("the value should be encrypted");
+                            let (_, _, HCons(term, HNil), _) = row.into_parts();
+                            term
+                        }};
+                    }
+
+                    let rows: [EqualityTerm; 2] = [
+                        row_of!($inside, $value),
+                        row_of!(NonEmpty<$inside>, not_empty()),
+                    ];
+                    let queries: [EqualityTerm; 4] = [
+                        query_of!($inside, $value),
+                        query_of!(NonEmpty<$inside>, not_empty()),
+                        query_of!(NonEmpty<$inside>, &not_empty()),
+                        query_of!(Option<NonEmpty<$inside>>, Some(not_empty())),
+                    ];
+
+                    for row in &rows {
+                        for query in &queries {
+                            assert_eq!(query, row, "the query should find the row");
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    tests_of_a_plaintext!(text, String, EMAIL.to_owned());
+    tests_of_a_plaintext!(bytes, Vec<u8>, vec![0u8, 7]);
 }
 
 mod given_a_declaration_with_the_match_index {
