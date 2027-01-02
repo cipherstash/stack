@@ -33,13 +33,13 @@ help: the trait `FromScalar` is not implemented for `Name`
    | ^^^^^^^^^^^
    = help: the following other types implement trait `FromScalar`:
              JsonPlaintext
+             NonEmpty<Vec<u8>>
+             NonEmpty<std::string::String>
              Vec<u8>
              [u8; N]
              bool
              f32
              f64
-             i128
-             i16
            and $N others
    = note: required for `Name` to implement `Decrypt`
    = note: required for `CipherText<SealedValue, PassthroughFrame>` to implement `DecryptSource<Name>`

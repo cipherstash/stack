@@ -10,7 +10,7 @@
 //! type `S`. A `&str` and a `String` are stored as a `String`. So is a
 //! derived newtype over a `String`.
 
-use vitaminc_protected::{Protected, ProtectedRef};
+use vitaminc_protected::{NonEmpty, Protected, ProtectedRef};
 use zeroize::Zeroize;
 
 use super::{Bytes, EncryptRef, Transparent, ValueKind};
@@ -31,11 +31,27 @@ pub enum MaybeNull {}
 /// | `int8` to `int128` | `i8`, `i16`, `i32`, `i64`, and `i128` |
 /// | `uint16` to `uint128` | `u16`, `u32`, `u64`, and `u128` |
 /// | `float32` and `float64` | `f32` and `f64` |
-/// | `string` | `String` |
-/// | `bytes` | `Vec<u8>` |
+/// | `string` | `String`, and `NonEmpty<String>` |
+/// | `bytes` | `Vec<u8>`, and `NonEmpty<Vec<u8>>` |
 /// | `date` and `timestamp`, with the feature `jiff` | `Date` and `Timestamp` |
 /// | `decimal`, with the feature `rust_decimal` | `Decimal` |
 /// | `uuid`, with the feature `uuid` | `Uuid` |
+///
+/// A [`NonEmpty`] says that the text or the bytes are never empty. The kind
+/// is the kind of the value inside. The encrypted form is the same too, so
+/// it does not say that the value is never empty. The value is checked when
+/// a `NonEmpty` is made, and when one is read.
+///
+/// A `NonEmpty` has no [`Zeroize`], with these results:
+///
+/// - A struct that derives `Zeroize` needs `#[zeroize(skip)]` on a
+///   `NonEmpty` field. Then `zeroize()` leaves the value in memory.
+/// - A call that decrypts into a type with `Zeroize` does not take a
+///   `NonEmpty` alone. The decrypt calls of `stack-encrypt` are such calls.
+///   The `NonEmpty` can be a field of a struct.
+///
+/// So for a secret, keep the field of the struct a `String` or a `Vec<u8>`.
+/// For an ID that is in the clear, a `NonEmpty` field is fine.
 ///
 /// An `Option<T>` of each type is of the same kind. A value of an
 /// `Option<T>` can be null.
@@ -58,7 +74,7 @@ pub enum MaybeNull {}
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not the Rust type of a kind",
     label = "a kind is named by the owned type of one scalar, or an `Option` of that type",
-    note = "the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, and `Uuid`",
+    note = "the types are `bool`, an integer other than `u8`, `f32`, `f64`, `String`, `Vec<u8>`, `Date`, `Timestamp`, `Decimal`, `Uuid`, `NonEmpty<String>`, and `NonEmpty<Vec<u8>>`",
     note = "name the type that the value is stored as: `String` for a `&str` or for a newtype over a `String`"
 )]
 pub trait AsValueKind: sealed::Sealed + Sized + 'static {
@@ -66,6 +82,14 @@ pub trait AsValueKind: sealed::Sealed + Sized + 'static {
     const KIND: ValueKind;
     /// Whether a value of this type can be null: `true` for an `Option`.
     const NULLABLE: bool;
+    /// Whether an empty text, or empty bytes, is not a value of this type.
+    /// `true` for a [`NonEmpty`], and for an `Option` of one.
+    ///
+    /// A crate that checks a value before it builds one of this type reads
+    /// it. The check then refuses what
+    /// [`FromScalar`](crate::FromScalar) refuses.
+    #[doc(hidden)]
+    const REFUSES_EMPTY: bool = false;
     /// [`NeverNull`], or [`MaybeNull`] for an `Option`.
     type Null;
     /// This type, without its `Option`.
@@ -125,12 +149,13 @@ pub trait StoredAs<S: AsValueKind<Scalar = S, Null = NeverNull>> {
 }
 
 macro_rules! as_value_kind {
-    ($($ty:ty => $kind:ident),* $(,)?) => {$(
+    ($($ty:ty => $kind:ident $(refuses_empty: $refuses_empty:literal)?),* $(,)?) => {$(
         impl sealed::Sealed for $ty {}
 
         impl AsValueKind for $ty {
             const KIND: ValueKind = ValueKind::$kind;
             const NULLABLE: bool = false;
+            $(const REFUSES_EMPTY: bool = $refuses_empty;)?
             type Null = NeverNull;
             type Scalar = $ty;
         }
@@ -152,6 +177,8 @@ as_value_kind! {
     f32 => Float32, f64 => Float64,
     String => String,
     Vec<u8> => Bytes,
+    NonEmpty<String> => String refuses_empty: true,
+    NonEmpty<Vec<u8>> => Bytes refuses_empty: true,
 }
 #[cfg(feature = "jiff")]
 as_value_kind!(crate::Date => Date, crate::Timestamp => Timestamp);
@@ -165,6 +192,7 @@ impl<T: AsValueKind<Scalar = T, Null = NeverNull>> sealed::Sealed for Option<T> 
 impl<T: AsValueKind<Scalar = T, Null = NeverNull>> AsValueKind for Option<T> {
     const KIND: ValueKind = T::KIND;
     const NULLABLE: bool = true;
+    const REFUSES_EMPTY: bool = T::REFUSES_EMPTY;
     type Null = MaybeNull;
     type Scalar = T;
 }
@@ -257,8 +285,8 @@ mod sealed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plaintext::SealedNull;
-    use crate::{Encrypt, OwnedFrame};
+    use crate::plaintext::{Physical, SealedNull};
+    use crate::{Encrypt, FromScalar, OwnedFrame};
 
     /// The kind of `value` when it is encrypted, and the kind of the type
     /// that it is stored as.
@@ -301,6 +329,8 @@ mod tests {
                 kinds(0.5f64),
                 kinds(String::from("ada")),
                 kinds(vec![1u8, 2, 3]),
+                kinds(NonEmpty::new(String::from("ada")).expect("the text is not empty")),
+                kinds(NonEmpty::new(vec![1u8, 2, 3]).expect("the bytes are not empty")),
             ] {
                 assert_eq!(
                     found,
@@ -371,12 +401,45 @@ mod tests {
                 nulls::<f64>(),
                 nulls::<String>(),
                 nulls::<Vec<u8>>(),
+                nulls::<NonEmpty<String>>(),
+                nulls::<NonEmpty<Vec<u8>>>(),
             ] {
                 assert_eq!(
                     sealed, of_kind,
                     "a `None` should seal the null of the kind of its type"
                 );
             }
+        }
+
+        /// Whether `T` refuses an empty value, and whether it says so.
+        fn refuses_empty<T>(empty: Physical<'_>) -> (bool, bool)
+        where
+            T: AsValueKind + FromScalar,
+        {
+            (T::from_scalar(None, empty).is_none(), T::REFUSES_EMPTY)
+        }
+
+        #[test]
+        fn says_that_it_refuses_an_empty_value_when_it_does() {
+            for (answers, refuses) in [
+                (refuses_empty::<String>(Physical::Text("")), false),
+                (refuses_empty::<Vec<u8>>(Physical::Bytes(&[])), false),
+                (refuses_empty::<NonEmpty<String>>(Physical::Text("")), true),
+                (
+                    refuses_empty::<NonEmpty<Vec<u8>>>(Physical::Bytes(&[])),
+                    true,
+                ),
+            ] {
+                assert_eq!(answers, (refuses, refuses), "the two should agree");
+            }
+            assert_eq!(
+                [
+                    <Option<String>>::REFUSES_EMPTY,
+                    <Option<NonEmpty<String>>>::REFUSES_EMPTY,
+                ],
+                [false, true],
+                "an `Option` has the answer of its scalar"
+            );
         }
 
         #[test]

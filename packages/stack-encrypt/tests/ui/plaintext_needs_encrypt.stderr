@@ -17,7 +17,7 @@ help: the trait `Encrypt` is not implemented for `SerdeOnly`
              &HashMap<K, V>
              &JsonPlaintext
              &Lent<'_, T>
-             &OwnedFrame
+             &NonEmpty<Vec<u8>>
            and $N others
    = note: required for `CipherText<SealedValue, PassthroughFrame>` to implement `EncryptTarget<SerdeOnly>`
    = note: 1 redundant requirement hidden
@@ -37,7 +37,7 @@ error[E0277]: the trait bound `for<'a> &'a SerdeOnly: Encrypt` is not satisfied
              &HashMap<K, V>
              &JsonPlaintext
              &Lent<'_, T>
-             &OwnedFrame
+             &NonEmpty<Vec<u8>>
            and $N others
    = note: required for `SerdeOnly` to implement `EncryptRef`
    = note: required for `CipherText<SealedValue, PassthroughFrame>` to implement `EncryptTarget<SerdeOnly>`
