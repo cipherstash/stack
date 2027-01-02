@@ -1783,7 +1783,7 @@ On the struct:
 
 | Attribute | Effect |
 |---|---|
-| `plaintext = T` | Required, once or more. `T` is a plaintext of the query: the type of the value that the call takes, such as `String`. A range takes a pair, such as `(u32, u32)`. A borrow, such as a `&str`, takes the impl for its owned type. |
+| `plaintext = T` | Required, once or more. `T` is a plaintext of the query: the type of the value that the call takes, such as `String`. A range takes a pair, such as `(u32, u32)`. A borrowed text or byte string, such as a `&str`, takes the impl for its owned type. |
 | `satisfies(OP = Stored, ..)` | Required. The struct is the query struct of `OP` on the stored type `Stored`. List each pair, comma separated, or repeat the attribute. `(OP, OP) = Stored` lists several operators of one stored type. |
 | `crate = "path"` | The path to `stack_encrypt` in the generated code. The default is `::stack_encrypt`. |
 
@@ -1805,6 +1805,16 @@ The plaintext of the query is not always the plaintext of the field. A
 field of an age is a `u32`, and a range of ages takes `(u32, u32)`. A
 value of a plaintext that the struct does not state does not compile,
 even where the query of the field takes it.
+
+The call takes the value of a number, not a borrow of one. So
+`keyset.encrypt_with(EncryptedPerson::AGE.query::<op::Gte>(), &age)`
+does not compile: "the trait bound `&u32: QueryInput` is not satisfied".
+Give `age`. A literal with no suffix, such as `18`, takes the plaintext
+that the struct states.
+
+The query of the field alone,
+`EncryptedPerson::AGE.query::<op::Gte>().encrypt(&age, &keyset)`, takes
+the borrow. That call builds no query struct.
 
 The visitor returns `TranscodeError` from `stack_encrypt::output::stored`.
 It converts the error of each field type.

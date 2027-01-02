@@ -249,7 +249,8 @@ impl<K> KeysetCipher<'_, K> {
     /// query, and the declaration of its query
     /// ([`DeclaredQuery`](crate::query::DeclaredQuery)). The value
     /// given picks the impl. A value of a plaintext that the query struct
-    /// does not state does not compile.
+    /// does not state does not compile. A borrow of a number does not
+    /// compile either: give the number.
     ///
     /// The typed output of a query has a path and the terms of the query.
     /// The output has no sealed value and no label.
