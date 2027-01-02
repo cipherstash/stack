@@ -1112,7 +1112,11 @@ where
 /// reference to one ([`QueryValueOf`]). The query stores the value as a
 /// `T`. The order index answers the query itself, with the term of its
 /// scheme.
-impl<S, T, V> TakesQuery<V> for OrderIndex<S, T>
+///
+/// The ciphertext of the index states `T` or `Option<T>`, or states no
+/// plaintext, as [`IndexPlaintext`] says. So `T` is the type that the
+/// ciphertext states. `PLAINTEXT` adds nothing to check.
+impl<S, T, V, PLAINTEXT> TakesQuery<V, PLAINTEXT> for OrderIndex<S, T>
 where
     S: OrderScheme,
     T: OrderValue,

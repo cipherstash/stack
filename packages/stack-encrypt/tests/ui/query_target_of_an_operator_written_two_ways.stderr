@@ -1,0 +1,5 @@
+error: the operator `Eq` is written two ways: `op::Eq` and `stack_encrypt::op::Eq`. The derive reads only the text of a type. So it cannot tell one operator from two of one name. Write one operator one way. Give two operators two names, with `use .. as ..`
+  --> tests/ui/query_target_of_an_operator_written_two_ways.rs:16:19
+   |
+16 | #[stash(satisfies(stack_encrypt::op::Eq = query_structs::Age))]
+   |                   ^^^^^^^^^^^^^^^^^^^^^

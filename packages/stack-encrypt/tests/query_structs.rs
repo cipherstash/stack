@@ -2,25 +2,28 @@
 //! `keyset.encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), value)`.
 //!
 //! A query struct is the operand of a query, such as the value that SQL
-//! compares a column with. It stores a path and the terms of the query. It
-//! has no sealed value and no label.
+//! compares a column with. It stores the terms of the query, and may store
+//! its path. It has no sealed value and no label.
 //!
-//! The query structs here are written by hand, with the impls that a
-//! derive of a query struct writes:
+//! `#[derive(QueryTarget)]` writes the code of each query struct here:
 //!
 //! - `Satisfies<OP, Self>` for the stored type of each field that it
-//!   queries. The call finds the query struct from that impl, so the `let`
-//!   names no type.
-//! - `DeclaredQuery<FIELD, OP>`: the declaration of the query, from the
-//!   declaration of the field.
+//!   queries, from `#[stash(satisfies(OP = Stored))]`. The call finds the
+//!   query struct from that impl, so the `let` names no type.
+//! - `DeclaredQuery<FIELD, OP, PLAINTEXT>` for each
+//!   `#[stash(plaintext = ..)]`: the declaration of the query of a
+//!   `PLAINTEXT`, from the declaration of the field.
 //! - `Transcode<NoCiphertext, ..>` and its visitor: the struct, built from
 //!   the path and the terms.
 //!
 //! | Query struct | Operator | Its terms |
 //! |---|---|---|
-//! | `EmailQuery` | `op::Eq` | the equality term |
+//! | `TextEqQuery` | `op::Eq`, on an email and on a nickname | the equality term |
+//! | `CityQuery` | `op::Eq`, on a city, with no path field | the equality term |
 //! | `BioQuery` | `op::Matches` | the match terms |
+//! | `AgeQuery` | `op::Lt`, `op::Lte`, `op::Gt`, `op::Gte`, and `op::Eq` | the ORE term |
 //! | `AgeRangeQuery` | `op::Between` | the ORE terms of the low bound and of the high bound |
+//! | `IntegerRange` | `op::Between`, on a count of visits | the ORE terms of the low bound and of the high bound |
 //!
 //! The calls that do not compile are in `tests/ui/query_struct_*.rs`.
 
@@ -30,17 +33,11 @@ use std::sync::atomic::Ordering;
 
 use common::stack_cipher;
 use stack_encrypt::context::TenantId;
-use stack_encrypt::encrypt::{DeclaredOutput, Queries};
-use stack_encrypt::index::{
-    DefaultMatch, EqualityTerm, MatchTerms, OreTerm, RangeQuery, TermError,
-};
+use stack_encrypt::index::{DefaultMatch, EqualityTerm, MatchTerms, OreTerm, TermError};
 use stack_encrypt::kms::IdentifiedBy;
-use stack_encrypt::output::stored::{DeclaredQuery, Satisfies, TranscodeError};
-use stack_encrypt::output::{
-    EncryptedQuery, HList, HNil, Label, NoCiphertext, OutputVisitor, OutputsReader, Path, Term,
-    Transcode, Visitor,
-};
-use stack_encrypt::target::EncryptTarget;
+use stack_encrypt::output::stored::TranscodeError;
+use stack_encrypt::output::Path;
+use stack_encrypt::target::{EncryptTarget, QueryTarget};
 use stack_encrypt::{op, Decrypt, Encrypt, Error, SealedValue};
 use zeroize::Zeroize;
 
@@ -49,8 +46,11 @@ use zeroize::Zeroize;
 struct Person {
     id: u64,
     email: String,
+    nickname: String,
+    city: String,
     bio: String,
     age: i32,
+    visits: u32,
 }
 
 /// Ada, the person 7, who is 36.
@@ -58,8 +58,11 @@ fn ada() -> Person {
     Person {
         id: 7,
         email: "ada@example.com".to_owned(),
+        nickname: "Countess".to_owned(),
+        city: "London".to_owned(),
         bio: "Ada Lovelace wrote the first program".to_owned(),
         age: 36,
+        visits: 12,
     }
 }
 
@@ -67,6 +70,28 @@ fn ada() -> Person {
 #[derive(Debug, Clone, EncryptTarget)]
 #[stash(plaintext = String, error = TranscodeError)]
 struct Email {
+    path: Path,
+    sealed: SealedValue,
+    tenant: TenantId<u64>,
+    hm: EqualityTerm,
+}
+
+/// A nickname as a field of a record stores it, with an equality term.
+/// It is another stored type than `Email`, with the same query struct.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct Nickname {
+    path: Path,
+    sealed: SealedValue,
+    tenant: TenantId<u64>,
+    hm: EqualityTerm,
+}
+
+/// A city as a field of a record stores it, with an equality term. Its
+/// query struct has no path field.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(plaintext = String, error = TranscodeError)]
+struct City {
     path: Path,
     sealed: SealedValue,
     tenant: TenantId<u64>,
@@ -94,6 +119,16 @@ struct Age {
     ore: OreTerm<i32>,
 }
 
+/// A count as a field of a record stores it, with an ORE term.
+#[derive(Debug, Clone, EncryptTarget)]
+#[stash(plaintext = u32, error = TranscodeError)]
+struct IntegerOrd {
+    path: Path,
+    sealed: SealedValue,
+    tenant: TenantId<u64>,
+    ore: OreTerm<u32>,
+}
+
 /// One person as a stored record of `people`. The caller gives the
 /// tenant.
 #[derive(Debug, Clone, EncryptTarget)]
@@ -102,8 +137,11 @@ struct EncryptedPerson {
     #[stash(passthrough)]
     id: u64,
     email: Email,
+    nickname: Nickname,
+    city: City,
     bio: Bio,
     age: Age,
+    visits: IntegerOrd,
 }
 
 /// Ada as a stored record of the tenant 42.
@@ -117,213 +155,72 @@ async fn sealed_ada(
         .expect("the call should seal Ada")
 }
 
-/// What a visitor of a query struct collects: the path, and one term of
-/// the kind `TERM` for the field `field`.
-struct Collected<TERM> {
-    field: &'static str,
-    path: Option<Path>,
-    term: Option<TERM>,
-}
-
-impl<TERM> Collected<TERM> {
-    /// Nothing collected, for the term field `field`.
-    fn for_field(field: &'static str) -> Self {
-        Self {
-            field,
-            path: None,
-            term: None,
-        }
-    }
-
-    /// The path and the term, or the refusal of a missing one.
-    fn into_parts(self) -> Result<(Path, TERM), TranscodeError> {
-        let path = self.path.ok_or(TranscodeError::PathMissing)?;
-        let term = self
-            .term
-            .ok_or(TranscodeError::TermMissing { field: self.field })?;
-        Ok((path, term))
-    }
-}
-
-/// A query struct takes its path and one term of the kind `TERM`. It
-/// refuses a label, a second term, and a term of another kind.
-impl<TERM: Term> OutputVisitor<NoCiphertext> for Collected<TERM> {
-    type Error = TranscodeError;
-
-    fn ciphertext(self, leaf: NoCiphertext) -> Result<Self, TranscodeError> {
-        match leaf {}
-    }
-
-    fn path(mut self, path: Path) -> Result<Self, TranscodeError> {
-        self.path = Some(path);
-        Ok(self)
-    }
-
-    fn label<LABEL: Label>(self, _: &LABEL) -> Result<Self, TranscodeError> {
-        Err(TranscodeError::LabelNotStored { key: LABEL::KEY })
-    }
-
-    fn term<GIVEN: Term>(mut self, term: GIVEN) -> Result<Self, TranscodeError> {
-        match term.downcast::<TERM>() {
-            Ok(term) if self.term.is_none() => {
-                self.term = Some(term);
-                Ok(self)
-            }
-            _ => Err(TranscodeError::TermNotStored {
-                term: std::any::type_name::<GIVEN>(),
-            }),
-        }
-    }
-}
-
-/// The operand of `=` on an email: its path and its equality term.
-#[derive(Debug, PartialEq)]
-struct EmailQuery {
+/// The operand of `=` on an email or a nickname: its path and its
+/// equality term.
+#[derive(Debug, PartialEq, QueryTarget)]
+#[stash(plaintext = String, satisfies(op::Eq = Email, op::Eq = Nickname))]
+struct TextEqQuery {
     i: Path,
     hm: EqualityTerm,
 }
 
-/// An email is compared with `=` through an `EmailQuery`.
-impl Satisfies<op::Eq, EmailQuery> for Email {}
-
-/// The query of the equality index of the field.
-impl<FIELD> DeclaredQuery<FIELD, op::Eq> for EmailQuery
-where
-    FIELD: Queries<op::Eq> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
-{
-    type Declaration = FIELD::Query;
-
-    fn declaration(field: FIELD) -> FIELD::Query {
-        field.query::<op::Eq>()
-    }
-}
-
-/// Builds an `EmailQuery` from its path and its equality term.
-struct EmailQueryVisitor;
-
-impl Visitor<NoCiphertext> for EmailQueryVisitor {
-    type Value = EmailQuery;
-    type Error = TranscodeError;
-
-    fn encrypted<READER: OutputsReader<NoCiphertext>>(
-        self,
-        reader: READER,
-    ) -> Result<EmailQuery, TranscodeError> {
-        let (i, hm) = reader
-            .read_outputs(Collected::<EqualityTerm>::for_field("hm"))?
-            .into_parts()?;
-        Ok(EmailQuery { i, hm })
-    }
-}
-
-impl Transcode<NoCiphertext, EncryptedQuery<HList![EqualityTerm]>> for EmailQuery {
-    type Visitor = EmailQueryVisitor;
-
-    fn visitor() -> EmailQueryVisitor {
-        EmailQueryVisitor
-    }
+/// The operand of `=` on a city: its equality term alone. The query drops
+/// the path.
+///
+/// It derives `EncryptTarget` too, as the query types of EQL do. The older
+/// half of `EncryptTarget` and `QueryTarget` both read `plaintext`. The
+/// older half ignores `satisfies`.
+#[derive(Debug, PartialEq, EncryptTarget, QueryTarget)]
+#[stash(plaintext = String, satisfies(op::Eq = City))]
+struct CityQuery {
+    hm: EqualityTerm,
 }
 
 /// The operand of a match on a bio: its path and its match terms.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, QueryTarget)]
+#[stash(plaintext = String, satisfies(op::Matches = Bio))]
 struct BioQuery {
     i: Path,
     bf: MatchTerms<DefaultMatch>,
 }
 
-/// A bio is matched through a `BioQuery`.
-impl Satisfies<op::Matches, BioQuery> for Bio {}
-
-/// The query of the match index of the field.
-impl<FIELD> DeclaredQuery<FIELD, op::Matches> for BioQuery
-where
-    FIELD: Queries<op::Matches> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
-{
-    type Declaration = FIELD::Query;
-
-    fn declaration(field: FIELD) -> FIELD::Query {
-        field.query::<op::Matches>()
-    }
+/// The operand of `<`, `<=`, `>`, `>=`, and `=` on an age: its version,
+/// its path, and its ORE term.
+#[derive(Debug, PartialEq, QueryTarget)]
+#[stash(plaintext = i32, satisfies((op::Lt, op::Lte, op::Gt, op::Gte, op::Eq) = Age))]
+struct AgeQuery {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    i: Path,
+    ore: OreTerm<i32>,
 }
 
-/// Builds a `BioQuery` from its path and its match terms.
-struct BioQueryVisitor;
-
-impl Visitor<NoCiphertext> for BioQueryVisitor {
-    type Value = BioQuery;
-    type Error = TranscodeError;
-
-    fn encrypted<READER: OutputsReader<NoCiphertext>>(
-        self,
-        reader: READER,
-    ) -> Result<BioQuery, TranscodeError> {
-        let (i, bf) = reader
-            .read_outputs(Collected::<MatchTerms<DefaultMatch>>::for_field("bf"))?
-            .into_parts()?;
-        Ok(BioQuery { i, bf })
-    }
-}
-
-impl Transcode<NoCiphertext, EncryptedQuery<HList![MatchTerms<DefaultMatch>]>> for BioQuery {
-    type Visitor = BioQueryVisitor;
-
-    fn visitor() -> BioQueryVisitor {
-        BioQueryVisitor
-    }
+impl AgeQuery {
+    /// The version of each operand of an age.
+    const VERSION: u8 = 1;
 }
 
 /// The operand of `BETWEEN` on an age: its path, and the ORE terms of the
-/// two bounds.
-#[derive(Debug, PartialEq)]
+/// two bounds. Its query takes a pair of two ages.
+#[derive(Debug, PartialEq, QueryTarget)]
+#[stash(plaintext = (i32, i32), satisfies(op::Between = Age))]
 struct AgeRangeQuery {
     i: Path,
+    #[stash(low)]
     lo: OreTerm<i32>,
+    #[stash(high)]
     hi: OreTerm<i32>,
 }
 
-/// An age is compared with `BETWEEN` through an `AgeRangeQuery`.
-impl Satisfies<op::Between, AgeRangeQuery> for Age {}
-
-/// The query of the order index of the field, of a pair of bounds.
-impl<FIELD> DeclaredQuery<FIELD, op::Between> for AgeRangeQuery
-where
-    FIELD: Queries<op::Between> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
-{
-    type Declaration = FIELD::Query;
-
-    fn declaration(field: FIELD) -> FIELD::Query {
-        field.query::<op::Between>()
-    }
-}
-
-/// Builds an `AgeRangeQuery` from its path and the range of its bounds.
-struct AgeRangeQueryVisitor;
-
-impl Visitor<NoCiphertext> for AgeRangeQueryVisitor {
-    type Value = AgeRangeQuery;
-    type Error = TranscodeError;
-
-    fn encrypted<READER: OutputsReader<NoCiphertext>>(
-        self,
-        reader: READER,
-    ) -> Result<AgeRangeQuery, TranscodeError> {
-        let (i, range) = reader
-            .read_outputs(Collected::<RangeQuery<OreTerm<i32>>>::for_field("lo"))?
-            .into_parts()?;
-        let (lo, hi) = range.into_bounds();
-        Ok(AgeRangeQuery { i, lo, hi })
-    }
-}
-
-impl Transcode<NoCiphertext, EncryptedQuery<HList![RangeQuery<OreTerm<i32>>]>> for AgeRangeQuery {
-    type Visitor = AgeRangeQueryVisitor;
-
-    fn visitor() -> AgeRangeQueryVisitor {
-        AgeRangeQueryVisitor
-    }
+/// The operand of `BETWEEN` on a count: the ORE terms of the two bounds.
+/// Its query takes a pair of two counts.
+#[derive(Debug, PartialEq, QueryTarget)]
+#[stash(plaintext = (u32, u32), satisfies(op::Between = IntegerOrd))]
+struct IntegerRange {
+    #[stash(low)]
+    lo: OreTerm<u32>,
+    #[stash(high)]
+    hi: OreTerm<u32>,
 }
 
 /// Each segment of `path`, as text.
@@ -365,12 +262,35 @@ mod given_an_equality_query_struct {
     }
 
     #[tokio::test]
+    async fn a_string_and_a_borrow_of_one_pick_the_query_of_a_string() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = String::from("ada@example.com");
+
+        let owned = keyset
+            .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), email.clone())
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of a `String` should be derived");
+        let borrowed = keyset
+            .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), &email)
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of a `&String` should be derived");
+
+        assert_eq!(
+            owned, borrowed,
+            "a borrow should give the query struct of the owned value"
+        );
+    }
+
+    #[tokio::test]
     async fn the_term_is_derived_under_the_partition() {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
         let stored = sealed_ada(&keyset).await;
 
-        let other_tenant: EmailQuery = keyset
+        let other_tenant: TextEqQuery = keyset
             .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), "ada@example.com")
             .with_partition(TenantId(43u64))
             .await
@@ -387,7 +307,7 @@ mod given_an_equality_query_struct {
         let cipher = stack_cipher().await;
         let keyset = cipher.default_keyset();
 
-        let operand: EmailQuery = keyset
+        let operand: TextEqQuery = keyset
             .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), "ada@example.com")
             .with_partition(TenantId(42u64))
             .await
@@ -404,6 +324,103 @@ mod given_an_equality_query_struct {
         assert_eq!(
             &operand.hm, term,
             "the query struct should have the term of the typed query of the field"
+        );
+    }
+}
+
+mod given_a_query_struct_of_two_stored_types {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_query_of_a_nickname_is_inferred_as_the_query_struct_of_an_email() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let stored = sealed_ada(&keyset).await;
+
+        let operand = keyset
+            .encrypt_with(EncryptedPerson::NICKNAME.query::<op::Eq>(), "Countess")
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query should be derived");
+        let _: &TextEqQuery = &operand;
+
+        assert_eq!(
+            operand.hm, stored.nickname.hm,
+            "the query should have the term that the record stores for the same nickname"
+        );
+        assert_eq!(
+            texts(&operand.i),
+            ["people", "nickname"],
+            "the path should be the path of the record, then the field"
+        );
+    }
+}
+
+mod given_a_query_struct_with_no_path_field {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_query_struct_has_the_term_that_the_record_stores() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let stored = sealed_ada(&keyset).await;
+
+        let operand = keyset
+            .encrypt_with(EncryptedPerson::CITY.query::<op::Eq>(), "London")
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query should be derived, with its path dropped");
+        let _: &CityQuery = &operand;
+
+        assert_eq!(
+            operand.hm, stored.city.hm,
+            "the query should have the term that the record stores for the same city"
+        );
+    }
+}
+
+mod given_a_query_struct_of_several_operators {
+    use super::*;
+
+    #[tokio::test]
+    async fn each_operator_of_the_order_index_gives_the_query_struct() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let stored = sealed_ada(&keyset).await;
+
+        let below = keyset
+            .encrypt_with(EncryptedPerson::AGE.query::<op::Lt>(), 40)
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of `<` should be derived");
+        let above = keyset
+            .encrypt_with(EncryptedPerson::AGE.query::<op::Gte>(), 30)
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of `>=` should be derived");
+        let equal = keyset
+            .encrypt_with(EncryptedPerson::AGE.query::<op::Eq>(), 36)
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of `=` should be derived");
+        let _: [&AgeQuery; 3] = [&below, &above, &equal];
+
+        assert!(
+            stored.age.ore < below.ore,
+            "the stored age, 36, should be below the operand of `< 40`"
+        );
+        assert!(
+            stored.age.ore > above.ore,
+            "the stored age, 36, should be above the operand of `>= 30`"
+        );
+        assert_eq!(
+            equal.ore, stored.age.ore,
+            "the operand of `= 36` should be the term that the record stores for 36"
+        );
+        assert_eq!(
+            equal.version,
+            AgeQuery::VERSION,
+            "the operand should have the version of its default"
         );
     }
 }
@@ -526,6 +543,40 @@ mod given_a_range_query_struct {
         assert_ne!(
             range.hi, stored.age.ore,
             "the high bound, 37, should not be the term of 36"
+        );
+    }
+}
+
+mod given_a_range_query_struct_of_a_pair_of_counts {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_query_of_a_pair_of_counts_builds_the_range() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let stored = sealed_ada(&keyset).await;
+
+        let range = keyset
+            .encrypt_with(
+                EncryptedPerson::VISITS.query::<op::Between>(),
+                (12u32, 20u32),
+            )
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query should be derived");
+
+        let IntegerRange { lo, hi } = &range;
+        assert_eq!(
+            lo, &stored.visits.ore,
+            "the low bound, 12, should be the term that the record stores for 12"
+        );
+        assert!(
+            hi > lo,
+            "the high bound, 20, should be above the low bound, 12"
+        );
+        assert!(
+            range.hi > stored.visits.ore,
+            "the high bound, 20, should be above the stored count, 12"
         );
     }
 }

@@ -352,11 +352,17 @@ where
 ///
 /// - [`first`](Self::first) takes the first encrypted field. Its labels
 ///   are the labels of the record;
-/// - [`take`](Self::take) takes each later encrypted field. Its labels must
-///   be the labels of the first field.
+/// - [`take`](Self::take) takes each later encrypted field. It drops the
+///   labels of the field, and compares them with nothing.
 ///
 /// Both check that the path of the field begins with the path of the
 /// record, and take that path off.
+///
+/// Each field of a stored record keeps a copy of each label of the record.
+/// The record is opened under the labels of its first field. A later field
+/// sealed under other labels does not open: the AEAD refuses it with
+/// [`Error::Aead`](crate::Error::Aead). That error names no field. The
+/// encryption is the check, so a moved field tells a reader nothing.
 pub struct RecordParts<LABELS> {
     /// The path that the record stores: its segment when it is a label,
     /// and an empty path when it is not.
@@ -395,27 +401,20 @@ impl<LABELS> RecordParts<LABELS> {
     }
 
     /// The output of the encrypted field `field`, without the path and the
-    /// labels of the record.
+    /// labels of the record. The labels of the field are dropped. The record
+    /// has the labels of its first field.
     ///
     /// # Errors
     ///
-    /// - [`TranscodeError::PathOutsideRecord`] when the path of the output
-    ///   does not begin with the path of the record;
-    /// - [`TranscodeError::LabelsDiffer`] when its labels are not the
-    ///   labels of the first field.
+    /// [`TranscodeError::PathOutsideRecord`] when the path of the output
+    /// does not begin with the path of the record.
     pub fn take<CIPHERTEXT, TERMS>(
         &self,
         field: &'static str,
         output: AnyEncrypted<CIPHERTEXT, TERMS, LABELS>,
-    ) -> Result<AnyEncrypted<CIPHERTEXT, TERMS, HNil>, TranscodeError>
-    where
-        LABELS: PartialEq,
-    {
-        let (ciphertext, path, terms, labels) = output.into_parts();
+    ) -> Result<AnyEncrypted<CIPHERTEXT, TERMS, HNil>, TranscodeError> {
+        let (ciphertext, path, terms, _labels) = output.into_parts();
         let own = self.own_path(path, field)?;
-        if labels != self.labels {
-            return Err(TranscodeError::LabelsDiffer { field });
-        }
         Ok(AnyEncrypted::from_parts(ciphertext, own, terms, HNil))
     }
 
@@ -528,15 +527,19 @@ mod tests {
         }
 
         #[test]
-        fn refuses_labels_that_differ_from_those_of_the_first_field() {
+        fn keeps_the_labels_of_the_first_field_and_drops_those_of_a_later_one() {
             let (record, _) =
                 RecordParts::first(users(), "email", output(&["users", "email"], list![1u8]))
                     .expect("the first field gives the labels");
-            let refused = record.take("name", output(&["users", "name"], list![2u8]));
+            record
+                .take("name", output(&["users", "name"], list![2u8]))
+                .expect("the labels of a later field should not be compared");
 
-            assert!(
-                matches!(refused, Err(TranscodeError::LabelsDiffer { field: "name" })),
-                "a field of another tenant should be refused"
+            let whole = record.into_output(HNil);
+            assert_eq!(
+                whole.labels(),
+                &list![1u8],
+                "the record should have the labels of its first field"
             );
         }
     }

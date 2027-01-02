@@ -1,0 +1,57 @@
+error[E0277]: a query of a declaration of `std::string::String` does not take a value of the type `u32`
+  --> tests/ui/equality_query_of_another_type.rs:14:45
+   |
+14 |     let _ = email.query::<op::Eq>().encrypt(42u32, keyset);
+   |                                             ^^^^^ the declaration states `std::string::String` as its plaintext
+   |
+   = help: the trait `TakesQuery<u32, std::string::String>` is not implemented for `stack_encrypt::Equality`
+   = note: give a `std::string::String`, or a borrow of one: a `&str` for a `String`, or a `&[u8]` for a `Vec<u8>`
+   = note: a plaintext that is not an `Option` takes no `Option`
+help: the trait `TakesQuery<V, Unstated>` is implemented for `stack_encrypt::Equality`
+  --> src/encrypt/operations/equality.rs
+   |
+   | / impl<V> TakesQuery<V, Unstated> for Equality
+   | | where
+   | |     V: QueryInput,
+   | |__________________^
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Eq, stack_encrypt::Equality, u32, std::string::String>`
+   = note: required for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>` to implement `Encrypts<u32>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, stack_encrypt::context::PathSegment>` to implement `Encrypts<u32>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`
+
+error[E0277]: a query of a declaration of `std::string::String` does not take a value of the type `Option<&str>`
+  --> tests/ui/equality_query_of_another_type.rs:17:45
+   |
+17 |     let _ = email.query::<op::Eq>().encrypt(Some("ada@example.com"), keyset);
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^ the declaration states `std::string::String` as its plaintext
+   |
+   = help: the trait `TakesQuery<Option<&str>, std::string::String>` is not implemented for `stack_encrypt::Equality`
+   = note: give a `std::string::String`, or a borrow of one: a `&str` for a `String`, or a `&[u8]` for a `Vec<u8>`
+   = note: a plaintext that is not an `Option` takes no `Option`
+help: the trait `TakesQuery<V, Unstated>` is implemented for `stack_encrypt::Equality`
+  --> src/encrypt/operations/equality.rs
+   |
+   | / impl<V> TakesQuery<V, Unstated> for Equality
+   | | where
+   | |     V: QueryInput,
+   | |__________________^
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Eq, stack_encrypt::Equality, Option<&str>, std::string::String>`
+   = note: required for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>` to implement `Encrypts<Option<&str>>`
+   = note: 1 redundant requirement hidden
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, stack_encrypt::context::PathSegment>` to implement `Encrypts<Option<&str>>`
+note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
+  --> src/encrypt/traits/encryption.rs
+   |
+   |     fn encrypt<'a, V, K>(
+   |        ------- required by a bound in this associated function
+...
+   |         Self: Encrypts<V>,
+   |               ^^^^^^^^^^^ required by this bound in `EncryptionDeclaration::encrypt`

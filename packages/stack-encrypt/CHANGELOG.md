@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A field alone takes from the caller each value that its record reads
     from a field, such as the ID of `bind(UniqueId<u64> = field(id))`.
   - `encrypt_with` and `decrypt_with` take any declaration with a typed
-    output, through the trait `output::stored::IntoDeclaration`. The
+    output, through the trait `encrypt::IntoDeclaration`. The
     declaration can encrypt, or decrypt, as for `encrypt` and `decrypt`:
     a ciphertext with no path does not compile.
     `encrypt_stored` and `decrypt_stored` are these calls, with the
@@ -58,24 +58,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     interface.
 - **A query encrypts into a query struct.** A query struct is the operand
   of a query, such as the value that SQL compares a column with. It stores
-  a path and the terms of the query, with no sealed value and no label.
+  the terms of the query, and may store its path. It has no sealed value
+  and no label.
+  - The new module `stack_encrypt::query` contains the query of a field
+    and the traits of a query struct.
   - `keyset.encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), email)`
     encrypts the query of a field into its query struct. The `let` names
     no type. The stored type of the field names the query struct, through
-    the new marker trait `output::stored::Satisfies<OP, OPERAND>`: the
+    the new marker trait `query::Satisfies<OP, OPERAND>`: the
     line `impl Satisfies<op::Eq, EmailQuery> for Email {}`.
-  - `output::stored::DeclaredQuery<FIELD, OP>` gives the declaration of
-    the query struct from the declaration of the field.
-    `output::stored::IntoDeclaration` takes the stored type as a
-    parameter: `IntoDeclaration<STORED>`. A declaration with a typed
-    output and a field reference implement it for any stored type. The
-    query of a field implements it for the query struct of its stored
-    type. `decrypt_with` takes a first argument whose output has a sealed
-    value only.
+  - `query::DeclaredQuery<FIELD, OP, PLAINTEXT>` gives the
+    declaration of the query struct from the declaration of the field. A
+    query struct states the plaintext of its query, with one impl for each
+    plaintext. An email query takes a `String`. A range takes a pair, such
+    as `(i32, i32)`. The value given to `encrypt_with` picks the impl. A
+    borrow picks the impl of its owned type, so a `&str` picks `String`.
+    A value of a plaintext that the query struct does not state does not
+    compile.
+  - `encrypt::IntoDeclaration` takes the stored type and the
+    plaintext as parameters: `IntoDeclaration<STORED, PLAINTEXT>`. A
+    declaration with a typed output and a field reference implement it for
+    any stored type and plaintext. The query of a field implements it for
+    the query struct of its stored type, and each plaintext that the
+    struct states. `decrypt_with` takes a first argument whose output has a
+    sealed value only.
+  - `field_reference::QueryInput` takes a pair of two values, such as the
+    two bounds of a range.
   - `FieldReference` has a second type parameter, the stored type of the
-    field. `FieldReference::query` returns an
-    `output::stored::FieldQuery`. Its `encrypt(value, &keyset)` is the
-    tree route of the query, as before.
+    field. `FieldReference::query` returns a `query::FieldQuery`. Its
+    `encrypt(value, &keyset)` is the tree route of the query, as before.
+    The root `stack_encrypt::FieldQuery` is the field query of the older
+    interface, another type.
   - `IndexQuery` has a typed output. `.typed()` on its call gives an
     `output::EncryptedQuery`: the path of the query, with its one term. The
     term of a pair of bounds, such as the query of `op::Between`, is a
@@ -83,6 +96,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - recipher-aead has the output of a query: `EncryptedQuery`, and the leaf
     type `NoCiphertext` with no value. A query struct implements
     `Transcode<NoCiphertext, EncryptedQuery<..>>`.
+- **The derive writes a query struct.** `#[derive(QueryTarget)]` writes
+  the code of a query struct: the `Satisfies` impls, the `DeclaredQuery`
+  impls, a visitor, and a `Transcode` impl. It writes no way back.
+  `#[stash(plaintext = String)]` states each plaintext of the query, and
+  `#[stash(satisfies(op::Eq = Email))]` names each operator and stored
+  type. `(op::Lt, op::Gt) = Age` names several operators of one stored
+  type. The type of each field says what it stores: the term of the
+  query, or the path. A struct with no path field drops the path. The two
+  bounds of a range are marked `#[stash(low)]` and `#[stash(high)]`. A
+  field for the sealed value or for a label does not compile.
+  - The derive is exported as `stack_encrypt::QueryTarget` and
+    `stack_encrypt::target::QueryTarget`.
+  - A struct states one or more plaintexts. The derive writes one
+    `DeclaredQuery` impl for each operator and each plaintext. It checks
+    each field type for each plaintext. A struct with no `plaintext` is
+    refused, with a message that says what to write.
+  - A struct can derive `EncryptTarget` and `QueryTarget`. Both read
+    `plaintext = T`, so one `plaintext` serves both. `QueryTarget`
+    ignores `context_field`. A derive cannot see the other derives of a
+    struct. `EncryptTarget` ignores `satisfies(..)` on a struct with no
+    `error` and no `record`.
+  - The derive refuses one operator written two ways, such as `op::Eq`
+    and `stack_encrypt::op::Eq`.
+  - A field type of a query struct implements
+    `output::stored::EncryptedFrom<T>` for each plaintext `T` of the
+    query. An order term over `T` implements it for the pair `(T, T)` of
+    a range: `OreTerm`, `OpeTerm`, and `OreBlockTerm`.
 - **The derive writes a stored record.** A struct with
   `#[stash(record = User, path = "users")]` stores the encrypted form of
   one plaintext struct, field by field. The type of each encrypted field
@@ -167,9 +207,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     value read from a field is for the partition or the bind of a record".
     A record inside `sequence().each(..)` takes one.
 - `TranscodeError` has the refusals of a stored record: `NotARecord`,
-  `FieldMissing`, `EntryNotAField`, `EntryRepeated`, `LabelsDiffer`,
+  `FieldMissing`, `EntryNotAField`, `EntryRepeated`,
   `PathOutsideRecord`, and `PassthroughRefused`. Each but `NotARecord`
   names the field or the key.
+- A stored record opens under the labels of its first encrypted field.
+  The labels of a later field are not compared. `TranscodeError` has no
+  variant for them. A later field sealed under other labels, such as
+  a field moved from the row of another tenant, is refused with
+  `Error::Aead`. That error names no field.
 - `passthrough().of::<T>()` states the plaintext of a passthrough, as
   `ciphertext().of::<T>()` does. `T` is a scalar, or an `Option` of one.
   The value is staged as a `T`. The typed output is
@@ -1782,6 +1827,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cipher::aes`. Before, it came from `vitaminc-encrypt`. A leaf is the
   same bytes as before. The cfg that makes a native build use the
   RustCrypto backend is `stack_encrypt_rust_crypto`.
+
+### Fixed
+
+- **Breaking: the query of the equality index takes a value of the stated
+  plaintext.** On `ciphertext().of::<String>().index(equality())`, the
+  call `.query::<op::Eq>().encrypt(42u32, &keyset)` compiled. It derived a
+  term that no row has. The query takes a `String`, a `&str`, or a
+  `&String`. A ciphertext of `Option<T>` takes an `Option` too. A value of
+  another type does not compile. The compiler names the stated type and the
+  given type.
+  - `IndexQuery` has a third parameter: the plaintext that the ciphertext
+    states. A ciphertext with no `of` states `Unstated`. Its query of the
+    equality index takes any value that a field reference's query takes.
+  - A query of an order index or of the match index takes the same values
+    as before. Each refuses a value of another type.
 
 ### Security
 

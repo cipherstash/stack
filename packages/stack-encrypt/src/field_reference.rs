@@ -662,6 +662,14 @@ impl<V: QueryInput> QueryInput for Option<V> {
         self.map(V::into_value)
     }
 }
+/// A pair of two values, such as the two bounds of a range. Each is
+/// moved or copied in as a value alone.
+impl<A: QueryInput, B: QueryInput> QueryInput for (A, B) {
+    type Value = (A::Value, B::Value);
+    fn into_value(self) -> Self::Value {
+        (self.0.into_value(), self.1.into_value())
+    }
+}
 impl QueryInput for &str {
     type Value = String;
     fn into_value(self) -> String {

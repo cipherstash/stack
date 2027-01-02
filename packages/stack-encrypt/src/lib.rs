@@ -750,6 +750,7 @@ mod non_empty;
 pub mod op;
 pub mod output;
 pub mod plan;
+pub mod query;
 pub mod target;
 #[cfg(test)]
 mod tests;
@@ -789,7 +790,7 @@ pub use stack_kms::{diagnostic, ErrorPayload};
 pub use target::{
     DecryptField, DecryptFrom, DecryptSource, Decryptable, Decryption, EncryptInto, EncryptTarget,
     Encrypted, Encryption, Equality, Index, IndexSpec, Indexes, Json, Match, Ope, Ore, OreBlock,
-    TermSet,
+    QueryTarget, TermSet,
 };
 
 // Re-export the vitaminc AEAD surface callers need to drive the cipher, so they

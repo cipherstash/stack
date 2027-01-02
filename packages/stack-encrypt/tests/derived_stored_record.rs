@@ -332,29 +332,52 @@ mod given_a_given_partition_that_is_a_label {
     }
 
     #[tokio::test]
-    async fn refuses_a_field_whose_labels_differ_before_any_key_request() {
+    async fn refuses_a_first_field_of_another_tenant_before_any_key_request() {
         let (cipher, sent) = recording_cipher().await;
         let mut stored = sealed(&cipher).await;
-        stored.age.labels = tenant(43);
+        stored.email.labels = tenant(43);
         take_descriptors(&sent);
 
         let refused: Result<User, Error> =
             cipher.decrypt_stored(stored).expect(TenantId(42u64)).await;
 
-        let Err(Error::Other(error)) = refused else {
-            panic!("a record whose fields store two tenants should be refused, got {refused:?}");
-        };
         assert!(
-            matches!(
-                error.downcast_ref::<TranscodeError>(),
-                Some(TranscodeError::LabelsDiffer { field: "age" })
-            ),
-            "the refusal should name the field whose labels differ, got {error:?}"
+            matches!(refused, Err(Error::ContextMismatch { .. })),
+            "the labels of the first field are the labels of the record, so the tenant 43 \
+             should not match the tenant 42, got {refused:?}"
         );
         assert_eq!(
             key_requests(&sent),
             (0, 0),
-            "labels that differ should be refused before any key request"
+            "a first field of another tenant should be refused before any key request"
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_a_later_field_moved_from_another_tenant_at_the_aead() {
+        let (cipher, sent) = recording_cipher().await;
+        let mut stored = sealed(&cipher).await;
+        let other: EncryptedUser = cipher
+            .default_keyset()
+            .encrypt_stored(ada())
+            .with_partition(TenantId(43u64))
+            .await
+            .expect("the call should seal the record of the tenant 43");
+        stored.age = other.age;
+        take_descriptors(&sent);
+
+        let refused: Result<User, Error> =
+            cipher.decrypt_stored(stored).expect(TenantId(42u64)).await;
+
+        assert!(
+            matches!(refused, Err(Error::Aead)),
+            "a field moved from the row of the tenant 43 should not open under the tenant 42, \
+             got {refused:?}"
+        );
+        assert_eq!(
+            key_requests(&sent),
+            (0, 1),
+            "the labels of a later field are not compared, so the keys should be requested"
         );
     }
 

@@ -182,7 +182,7 @@ pub use operations::{
 };
 pub(crate) use source::Held;
 pub use source::{Borrowed, ConsumeSource, Owned, Source, SourceMode, WipeSource};
-pub use stack_encrypt_derive::{DecryptSource, EncryptTarget};
+pub use stack_encrypt_derive::{DecryptSource, EncryptTarget, QueryTarget};
 /// The cleanup trait that every owned plaintext must implement. It is
 /// re-exported here so that the derives can name it, even when the caller's
 /// crate does not depend on `zeroize`.

@@ -13,10 +13,10 @@ use crate::decrypt::{
     DecryptionDeclaration, Decrypts, Expectation, ExpectedOf, NothingToExpect, TypedDecryptCall,
     Without,
 };
-use crate::encrypt::DecryptOutputFold;
+use crate::encrypt::{DecryptOutputFold, IntoDeclaration};
 use crate::output::stored::{
-    Declared, DeclaredOutputOf, DecryptBindsOf, DecryptPartitionsOf, IntoDeclaration,
-    IntoOutputErrorOf, StoredDeclarationOf, StoredExpectedOf, TypedOutputOf,
+    Declared, DeclaredOutputOf, DecryptBindsOf, DecryptPartitionsOf, IntoOutputErrorOf,
+    StoredDeclarationOf, StoredExpectedOf, TypedOutputOf,
 };
 use crate::output::IntoOutput;
 use crate::{KeysetCipher, Pending, SealedValue, StackCipher};
@@ -117,9 +117,14 @@ impl<K> StackCipher<K> {
     /// output is [`Error::Other`](crate::Error::Other). Its box contains the
     /// error of the struct: downcast the box to the type in
     /// `#[stash(error = ..)]`. The error of a stored record is always
-    /// `TranscodeError`, such as `TranscodeError::LabelsDiffer` for a field
-    /// with other labels. That error is not the `source()` of
+    /// `TranscodeError`, such as `TranscodeError::PathOutsideRecord` for a
+    /// field of another record. That error is not the `source()` of
     /// `Error::Other`. No key is requested for either error.
+    ///
+    /// The record opens under the labels of its first encrypted field. A
+    /// later field sealed under other labels is refused with
+    /// [`Error::Aead`](crate::Error::Aead), after the key request. That
+    /// error names no field.
     pub fn decrypt_stored<STORED, PLAINTEXT>(
         &self,
         stored: STORED,
@@ -253,7 +258,7 @@ impl<K> StackCipher<K> {
         (),
     >
     where
-        INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
+        INTO: IntoDeclaration<STORED, PLAINTEXT, Leaf = SealedValue>,
         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
         IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
@@ -307,7 +312,7 @@ impl<'k, K> KeysetCipher<'k, K> {
         (),
     >
     where
-        INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
+        INTO: IntoDeclaration<STORED, PLAINTEXT, Leaf = SealedValue>,
         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
         IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:

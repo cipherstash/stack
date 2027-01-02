@@ -43,11 +43,11 @@ help: the trait `QueryValueOf<std::string::String>` is implemented for `&str`
    |
    | impl QueryValueOf<String> for &str {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `TakesQuery<(u32, u32)>`
-   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Lt, OrderIndex<stack_encrypt::Ore, u32>, (u32, u32)>`
-   = note: required for `IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>` to implement `Encrypts<(u32, u32)>`
+   = note: required for `OrderIndex<stack_encrypt::Ore, u32>` to implement `TakesQuery<(u32, u32), u32>`
+   = note: required for `stack_encrypt::op::One` to implement `StagesQuery<stack_encrypt::op::Lt, OrderIndex<stack_encrypt::Ore, u32>, (u32, u32), u32>`
+   = note: required for `IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt, u32>` to implement `Encrypts<(u32, u32)>`
    = note: 1 redundant requirement hidden
-   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt>, stack_encrypt::context::PathSegment>` to implement `Encrypts<(u32, u32)>`
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<OrderIndex<stack_encrypt::Ore, u32>, stack_encrypt::op::Lt, u32>, stack_encrypt::context::PathSegment>` to implement `Encrypts<(u32, u32)>`
 note: required by a bound in `stack_encrypt::encrypt::EncryptionDeclaration::encrypt`
   --> src/encrypt/traits/encryption.rs
    |

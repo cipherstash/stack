@@ -1,0 +1,40 @@
+error[E0277]: a query struct stores the term of its query, and may store the path
+  --> tests/ui/query_target_with_two_terms.rs:13:10
+   |
+13 | #[derive(QueryTarget)]
+   |          ^^^^^^^^^^^ the fields of this struct do not store one term
+   |
+   = help: the trait `QueryTermList<()>` is not implemented for `ComponentsSoFar<Missing, stack_encrypt::output::Path, HCons<OreTerm<u32>, HCons<OreTerm<u32>, HNil>>, Listed<HNil>>`
+   = note: the type of each field says what it stores: a term such as `EqualityTerm` the term, and `Path` the path
+   = note: a query of one operator derives one term. A range query marks its two term fields `#[stash(low)]` and `#[stash(high)]`, and no other field stores a term
+help: the following other types implement trait `QueryTermList<RANGE>`
+  --> src/query/field_types.rs
+   |
+   | / impl<CIPHERTEXT, PATH, TERM, LABELS> QueryTermList<()>
+   | |     for ComponentsSoFar<CIPHERTEXT, PATH, HCons<TERM, HNil>, LABELS>
+   | |____________________________________________________________________^ `ComponentsSoFar<CIPHERTEXT, PATH, HCons<TERM, HNil>, LABELS>` implements `QueryTermList<()>`
+...
+   | / impl<CIPHERTEXT, PATH, TERM, LABELS> QueryTermList<RangeQuery<TERM>>
+   | |     for ComponentsSoFar<CIPHERTEXT, PATH, HNil, LABELS>
+   | |_______________________________________________________^ `ComponentsSoFar<CIPHERTEXT, PATH, HNil, LABELS>` implements `QueryTermList<RangeQuery<TERM>>`
+   = note: this error originates in the derive macro `QueryTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a query struct stores the term of its query, and may store the path
+  --> tests/ui/query_target_with_two_terms.rs:15:12
+   |
+15 | pub struct AgeRange {
+   |            ^^^^^^^^ the fields of this struct do not store one term
+   |
+   = help: the trait `QueryTermList<()>` is not implemented for `ComponentsSoFar<Missing, stack_encrypt::output::Path, HCons<OreTerm<u32>, HCons<OreTerm<u32>, HNil>>, Listed<HNil>>`
+   = note: the type of each field says what it stores: a term such as `EqualityTerm` the term, and `Path` the path
+   = note: a query of one operator derives one term. A range query marks its two term fields `#[stash(low)]` and `#[stash(high)]`, and no other field stores a term
+help: the following other types implement trait `QueryTermList<RANGE>`
+  --> src/query/field_types.rs
+   |
+   | / impl<CIPHERTEXT, PATH, TERM, LABELS> QueryTermList<()>
+   | |     for ComponentsSoFar<CIPHERTEXT, PATH, HCons<TERM, HNil>, LABELS>
+   | |____________________________________________________________________^ `ComponentsSoFar<CIPHERTEXT, PATH, HCons<TERM, HNil>, LABELS>` implements `QueryTermList<()>`
+...
+   | / impl<CIPHERTEXT, PATH, TERM, LABELS> QueryTermList<RangeQuery<TERM>>
+   | |     for ComponentsSoFar<CIPHERTEXT, PATH, HNil, LABELS>
+   | |_______________________________________________________^ `ComponentsSoFar<CIPHERTEXT, PATH, HNil, LABELS>` implements `QueryTermList<RangeQuery<TERM>>`

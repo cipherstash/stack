@@ -9,8 +9,8 @@ help: the trait `Transcode<NoCiphertext, EncryptedQuery<HCons<OreTerm<u32>, HNil
       but trait `Transcode<NoCiphertext, EncryptedQuery<HCons<EqualityTerm, HNil>>>` is implemented for it
   --> tests/ui/support/query_structs.rs
    |
-   | impl Transcode<NoCiphertext, EncryptedQuery<HList![EqualityTerm]>> for AgeQuery {
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   | pub struct AgeQuery {
+   |            ^^^^^^^^
    = help: for that trait implementation, expected `EqualityTerm`, found `OreTerm<u32>`
 note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
   --> src/encrypt/stored_call.rs

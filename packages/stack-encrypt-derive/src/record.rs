@@ -42,8 +42,8 @@
 //! - a visitor, and a `Transcode` impl. The visitor reads the entry of
 //!   each field with the visitor of its type;
 //! - an `IntoOutput` impl. The impl gives the output of each field back.
-//!   It takes the path and the labels of the record off each field, and
-//!   refuses a field whose labels differ.
+//!   It takes the path and the labels of the record off each field. The
+//!   record has the labels of its first encrypted field.
 //!
 //! The record stores its path and its labels once, around its map. The
 //! reader of the map gives them to the visitor of each field, so the type

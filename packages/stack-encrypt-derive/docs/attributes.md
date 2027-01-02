@@ -1,7 +1,8 @@
 # Attributes
 
 All attributes are written inside `#[stash(...)]`. The two derives,
-`EncryptTarget` and `DecryptSource`, read the same attributes.
+`EncryptTarget` and `DecryptSource`, read the same attributes. The derive
+`QueryTarget` reads the attributes of [Query structs](#query-structs).
 
 Encryption takes the plaintext by value. The call
 `user.encrypt_into(&keyset)` moves `user` into the encryption, so the
@@ -1413,9 +1414,12 @@ segment of the parent.
 
 A record stores its labels once, around its map. The reader gives them
 to the visitor of each field, so a stored struct with a field of a label
-stores them. On the way back, the first encrypted field gives the labels
-of the record. A later field whose labels differ is refused with
-`TranscodeError::LabelsDiffer`, before any key request.
+stores them. So each field keeps a copy of each label of the record.
+
+On the way back, the first encrypted field gives the labels of the
+record. The labels of a later field are dropped. A later field sealed
+under other labels does not open: the AEAD refuses it with
+`Error::Aead`, and the error names no field.
 
 In a record with a labelled partition or bind, the type of each field
 stores the labels. The derive never drops a label.
@@ -1723,12 +1727,14 @@ When the code runs, before any key request:
 
 - a label that differs from the value in `expect`;
 - a label of a bind read from a field that differs from the field;
-- a field whose labels differ from the labels of the first encrypted
-  field;
 - a field in the place of another, when its stored struct stores the
   path: the stored path is not the path of the place;
 - a field whose stored path does not begin with the path of the record:
   `TranscodeError::PathOutsideRecord`.
+
+When the key is requested, the AEAD refuses a field sealed under other
+labels than the first encrypted field, with `Error::Aead`. The error
+names no field.
 
 A passthrough field is not authenticated. A record opens to the value in
 its passthrough field.
@@ -1753,3 +1759,163 @@ The derive refuses these, with a message that says what to write:
   that is a list or is not a string;
 - `#[derive(DecryptSource)]`: `EncryptTarget` writes both ways of a
   stored record.
+
+## Query structs
+
+A struct that derives `QueryTarget` is a query struct: the operand of a
+query, such as the value that SQL compares a column with. It stores the
+terms of the query, and may store its path. It has no sealed value and no
+label, because a query is never decrypted.
+
+`#[derive(QueryTarget)]` writes these, and no way back:
+
+- one `Satisfies<OP, Self>` impl for each pair of an operator `OP` and a
+  stored type. `keyset.encrypt_with(EncryptedUser::EMAIL.query::<OP>(),
+  value)` finds the query struct from it, so the `let` names no type;
+- one `DeclaredQuery<FIELD, OP, T>` impl for each operator and each
+  plaintext `T`. The query struct takes the query of the field for `OP`.
+  The value given to the call picks the impl;
+- the visitor `NameVisitor`, with the visibility of the struct, and one
+  `Transcode<NoCiphertext, EncryptedQuery<..>>` impl. The output of the
+  query is the same for each operator, so the struct has one visitor.
+
+On the struct:
+
+| Attribute | Effect |
+|---|---|
+| `plaintext = T` | Required, once or more. `T` is a plaintext of the query: the type of the value that the call takes, such as `String`. A range takes a pair, such as `(u32, u32)`. A borrow, such as a `&str`, takes the impl for its owned type. |
+| `satisfies(OP = Stored, ..)` | Required. The struct is the query struct of `OP` on the stored type `Stored`. List each pair, comma separated, or repeat the attribute. `(OP, OP) = Stored` lists several operators of one stored type. |
+| `crate = "path"` | The path to `stack_encrypt` in the generated code. The default is `::stack_encrypt`. |
+
+On a field:
+
+| Attribute | Effect |
+|---|---|
+| no attribute | The field stores the component that its type names: the term of the query, or the path. |
+| `default` or `default = expr` | No component. The field is built with `Default::default()` or `expr`. |
+| `low`, `high` | The field stores the term of the low bound, or of the high bound, of a range. |
+
+The type of a field implements `EncryptedFrom<T>` from
+`stack_encrypt::output::stored`, for each plaintext `T`. The derive
+checks each field for each plaintext. `Path` and `EqualityTerm` implement
+it for every `T`. An order term over `T` implements it for `T`, and for
+the pair `(T, T)` of a range. The match terms implement it for `String`.
+
+The plaintext of the query is not always the plaintext of the field. A
+field of an age is a `u32`, and a range of ages takes `(u32, u32)`. A
+value of a plaintext that the struct does not state does not compile,
+even where the query of the field takes it.
+
+The visitor returns `TranscodeError` from `stack_encrypt::output::stored`.
+It converts the error of each field type.
+
+A query of one operator derives one term. So a query struct has one field
+for the term. It may have one field for the path. A struct with no path
+field drops the path of the query.
+
+A query of `op::Between` derives
+the terms of two bounds. The type of a field cannot say which bound it
+stores, so the two fields are marked `low` and `high`. They have one type.
+
+```
+use stack_encrypt::index::OreTerm;
+use stack_encrypt::output::Path;
+use stack_encrypt::target::QueryTarget;
+use stack_encrypt::op;
+# use stack_encrypt::context::TenantId;
+# use stack_encrypt::output::stored::TranscodeError;
+# use stack_encrypt::target::EncryptTarget;
+# use stack_encrypt::SealedValue;
+#
+# #[derive(EncryptTarget)]
+# #[stash(plaintext = u32, error = TranscodeError)]
+# struct Age {
+#     path: Path,
+#     sealed: SealedValue,
+#     tenant: TenantId<u64>,
+#     ore: OreTerm<u32>,
+# }
+
+/// The operand of `<`, `<=`, `>`, and `>=` on an age.
+#[derive(QueryTarget)]
+#[stash(plaintext = u32, satisfies((op::Lt, op::Lte, op::Gt, op::Gte) = Age))]
+struct AgeQuery {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    path: Path,
+    ore: OreTerm<u32>,
+}
+
+impl AgeQuery {
+    /// The version of each operand of an age.
+    const VERSION: u8 = 1;
+}
+
+/// The operand of `BETWEEN` on an age: the terms of its two bounds.
+#[derive(QueryTarget)]
+#[stash(plaintext = (u32, u32), satisfies(op::Between = Age))]
+struct AgeRange {
+    #[stash(default = Self::VERSION)]
+    version: u8,
+    path: Path,
+    #[stash(low)]
+    low: OreTerm<u32>,
+    #[stash(high)]
+    high: OreTerm<u32>,
+}
+
+impl AgeRange {
+    /// The version of each range of ages.
+    const VERSION: u8 = 1;
+}
+```
+
+These do not compile:
+
+- a field for the sealed value or for a label. The error points at the
+  field: "a query struct stores no sealed value and no label";
+- a struct with no term field, with two term fields, or with two path
+  fields. The first two say "a query struct stores the term of its query,
+  and may store the path";
+- a query whose term is not the type of the term field. An equality term
+  field does not take the query of `op::Lt`: "`AgeQuery` is not built from
+  the output `EncryptedQuery<..>`".
+
+The derive refuses these, with a message that says what to write:
+
+- a struct with no `plaintext`, and a plaintext listed twice;
+- a struct with no `satisfies`, and a pair listed twice;
+- one operator written two ways, such as `op::Eq` and
+  `stack_encrypt::op::Eq`. A derive reads the text of a type, not the
+  type. So it cannot tell one operator written two ways from two operators
+  of one name;
+- one bound alone, two fields of one bound, and bounds of two types. The
+  derive compares the types of the two bounds by the last segment of each
+  path in them. So `OreTerm<u32>` and
+  `stack_encrypt::index::OreTerm<core::primitive::u32>` are one type to
+  the derive, and the compiler checks that they are. A type alias is not
+  the type that it names: `Ore` beside `OreTerm<u32>` is refused;
+- `partition(..)` or `bind(..)`: a query struct stores no label. The query
+  takes the partition of the field;
+- a struct with generic parameters, or with a field that has no name;
+- any other attribute, on the struct or on a field, except the key
+  below.
+
+A struct can derive both the older `EncryptTarget` and `QueryTarget`, as
+the query types of EQL do. Both read `plaintext = T` on the struct. So
+one `plaintext` serves both. `QueryTarget` ignores `context_field` on a
+field, a key of the older `EncryptTarget`.
+
+A derive cannot see the other derives of the struct. So `QueryTarget`
+cannot refuse `context_field` on a struct that derives it alone. There it
+does nothing. `EncryptTarget` ignores `satisfies(..)` in the same way on
+a struct with no `error` and no `record`. A stored struct or a stored
+record refuses `satisfies(..)`.
+
+The derive does not see the indexes of a stored type. So a pair whose
+stored type has no index for the operator compiles. The query of that
+operator on a field of the stored type does not.
+
+A program that needs the terms alone, with no query struct, writes
+`EncryptedUser::EMAIL.query::<op::Eq>().encrypt(value, &keyset).typed()`.
+That call returns the `EncryptedQuery` of the query.

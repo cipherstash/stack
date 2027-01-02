@@ -42,7 +42,7 @@ error[E0277]: `&str` does not encrypt a `_`
    = help: the following other types implement trait `Encrypts<V>`:
              DynamicCiphertext
              DynamicDeclaration
-             IndexQuery<I, Op>
+             IndexQuery<I, Op, T>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
@@ -68,7 +68,7 @@ error[E0277]: the trait bound `&str: EncryptFold` is not satisfied
              DynamicCiphertext
              DynamicDeclaration
              Each<D>
-             IndexQuery<I, Op>
+             IndexQuery<I, Op, T>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>
@@ -126,7 +126,7 @@ error[E0277]: the trait bound `&str: EncryptFold` is not satisfied
              DynamicCiphertext
              DynamicDeclaration
              Each<D>
-             IndexQuery<I, Op>
+             IndexQuery<I, Op, T>
              Indexed<A, I>
              JsonTree
              JsonTreeQuery<Op>

@@ -1125,7 +1125,7 @@ impl<CIPHERTEXT, PATH, TERMS, LABELS> ComponentsSoFar<CIPHERTEXT, PATH, TERMS, L
 #[diagnostic::on_unimplemented(
     message = "a field stores `{COMPONENT}`, and the fields before it leave no place for it",
     label = "this field does not fit beside the fields before it",
-    note = "a stored struct has one field for the sealed value, at most one field for the path, and either one field for every label or one field for each label"
+    note = "a struct has at most one field for the path. A stored struct has one field for the sealed value, and either one field for every label or one field for each label. A query struct has no field for the sealed value and no field for a label"
 )]
 pub trait AddComponent<COMPONENT, COMPONENTS>: PrivateTrait<FromStored> {
     /// The components with `COMPONENT` added.

@@ -14,6 +14,8 @@ use crate::encrypt::{
     outputs, Declaration, DeclaredOutput, EnclosingContext, EncryptFold, EncryptOutputFold,
     Encrypts, PartitionDeclaration, Path, PathDeclaration, PathLabelling,
 };
+#[cfg(doc)]
+use crate::encrypt::{Unstated, ValueOf};
 use crate::error::refusal;
 #[cfg(doc)]
 use crate::field_reference::QueryInput;
@@ -70,7 +72,10 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 ///
 /// The query takes a value as a field reference's query does
 /// ([`QueryInput`]): an owned scalar, or text or bytes by reference. The
-/// query copies a value given by reference, and wipes the copy.
+/// query copies a value given by reference, and wipes the copy. The value
+/// is of the plaintext that the ciphertext states. So a query of
+/// `ciphertext().of::<String>()` takes a `String` or a `&str`, and no
+/// number.
 ///
 /// A query of `op::Between` takes its two bounds as a pair, `(low, high)`,
 /// of one type. Under the key of the index, it writes a sequence of two
@@ -127,13 +132,19 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// other declaration. A query is not the declaration of each element of a
 /// sequence ([`ElementDeclaration`](crate::encrypt::ElementDeclaration)), a
 /// field of a record, or an index.
+///
+/// `T` is the plaintext that the ciphertext of the index states, such as
+/// `String` for `ciphertext().of::<String>()`. A query takes a value of
+/// `T`, or a borrow of one ([`TakesQuery`]). A ciphertext can state no
+/// plaintext ([`Unstated`]). Its query takes a value of any type that its
+/// index takes.
 #[derive(Clone, Copy)]
-pub struct IndexQuery<I, Op> {
+pub struct IndexQuery<I, Op, T> {
     index: I,
-    operator: PhantomData<fn() -> Op>,
+    operator: PhantomData<fn() -> (Op, T)>,
 }
 
-impl<I, Op> IndexQuery<I, Op> {
+impl<I, Op, T> IndexQuery<I, Op, T> {
     /// The query of `Op` through `index`.
     pub(crate) fn new(index: I) -> Self {
         Self {
@@ -143,11 +154,11 @@ impl<I, Op> IndexQuery<I, Op> {
     }
 }
 
-impl<I, Op> PrivateTrait for IndexQuery<I, Op> {}
+impl<I, Op, T> PrivateTrait for IndexQuery<I, Op, T> {}
 
 /// A query takes no value from the caller but the values of its
 /// partitions. The adapters around the query declare them.
-impl<I, Op> Declaration for IndexQuery<I, Op>
+impl<I, Op, T> Declaration for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -157,7 +168,7 @@ where
 }
 
 /// A query takes the paths of the declaration that it was made from.
-impl<I, Op> PathDeclaration for IndexQuery<I, Op>
+impl<I, Op, T> PathDeclaration for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -165,7 +176,7 @@ where
 }
 
 /// The first segment of a path can be a label, or not.
-impl<I, Op, Segment> PathLabelling<Segment> for IndexQuery<I, Op>
+impl<I, Op, T, Segment> PathLabelling<Segment> for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -174,7 +185,7 @@ where
 
 /// A query takes the partition of the declaration that it was made from.
 /// A query takes no bind: a term is never derived under a bind.
-impl<I, Op, P> PartitionDeclaration for Path<IndexQuery<I, Op>, P>
+impl<I, Op, T, P> PartitionDeclaration for Path<IndexQuery<I, Op, T>, P>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -368,7 +379,7 @@ where
     }
 }
 
-impl<I, Op> EncryptFold for IndexQuery<I, Op>
+impl<I, Op, T> EncryptFold for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -415,7 +426,7 @@ where
 /// The output of a query: the labelled path, and the term that the
 /// operator derives. A query has no label and no ciphertext.
 #[diagnostic::do_not_recommend]
-impl<I, Op, PATH, LABELS> DeclaredOutput<PATH, LABELS> for IndexQuery<I, Op>
+impl<I, Op, T, PATH, LABELS> DeclaredOutput<PATH, LABELS> for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -429,7 +440,7 @@ where
 /// context goes into the context of the term, and none into the output.
 /// Every refusal comes before any key is requested.
 #[diagnostic::do_not_recommend]
-impl<I, Op, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for IndexQuery<I, Op>
+impl<I, Op, T, PATH, LABELS> EncryptOutputFold<PATH, LABELS, ((), ())> for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
@@ -460,42 +471,53 @@ where
 }
 
 /// A query takes the value that its operator takes, of a type that the
-/// index takes for a query ([`TakesQuery`]). The arity of the operator
-/// says the form of the value ([`StagesQuery`]): one value, or a pair of
-/// two bounds.
+/// index takes for a query of the plaintext `T` ([`TakesQuery`]). The
+/// arity of the operator says the form of the value ([`StagesQuery`]): one
+/// value, or a pair of two bounds.
 ///
-/// The compiler finds the arity from the operator. The index then fixes
-/// the type of the value. So an integer literal given to a query of an
-/// order index takes the type that the index is declared over.
-impl<I, Op, V> Encrypts<V> for IndexQuery<I, Op>
+/// The compiler finds the arity from the operator. The plaintext that the
+/// ciphertext states then fixes the type of the value. So an integer
+/// literal given to a query of a `u32` takes the type `u32`.
+impl<I, Op, T, V> Encrypts<V> for IndexQuery<I, Op, T>
 where
     I: IndexDeclaration,
     Op: Operator,
-    Op::Arity: StagesQuery<Op, I, V>,
+    Op::Arity: StagesQuery<Op, I, V, T>,
 {
     fn stage(
         &self,
         value: V,
     ) -> Result<QueryStaged<<Op::Arity as QueryArity>::Staged<I::StagedPlaintext>>, StageError>
     {
-        <Op::Arity as StagesQuery<Op, I, V>>::stage_query(&self.index, value)
+        <Op::Arity as StagesQuery<Op, I, V, T>>::stage_query(&self.index, value)
     }
 }
 
-/// An index that a query takes `V` for: the value of a query of one value,
-/// or each bound of a pair. The index names the type of the value that the
-/// query stores. It also names the index that says what a query of a pair
-/// refuses ([`Supports`]).
+/// An index that a query takes `V` for: the value of a query of one
+/// value, or each bound of a pair. The ciphertext of the index states the
+/// plaintext `T`. The index names the type of the value that the query stores. It
+/// also names the index that says what a query of a pair refuses
+/// ([`Supports`]).
 ///
 /// | Index | What a query takes | [`Via`](Self::Via) |
 /// |---|---|---|
-/// | [`equality()`](crate::encrypt::equality()) | What a field reference's query takes ([`QueryInput`]) | The equality index |
-/// | An order index over `T` | A `T`, or a reference to one ([`QueryValueOf`](crate::encrypt::operations::QueryValueOf)) | The order index, with the term of its scheme: [`Ore`](crate::Ore), [`Ope`](crate::Ope), or [`OreBlock`](crate::OreBlock) |
+/// | [`equality()`](crate::encrypt::equality()) | A value of `T`, or a borrow of one, that a field reference's query takes ([`QueryInput`] and [`ValueOf`]). With no stated plaintext, any value that a field reference's query takes | The equality index |
+/// | An order index over `U` | A `U`, or a reference to one ([`QueryValueOf`](crate::encrypt::operations::QueryValueOf)) | The order index, with the term of its scheme: [`Ore`](crate::Ore), [`Ope`](crate::Ope), or [`OreBlock`](crate::OreBlock) |
 /// | [`matching()`](crate::encrypt::matching()) | Text ([`MatchText`](crate::encrypt::operations::MatchText)) | The match index |
+///
+/// An order index is over the type that the ciphertext states, or the
+/// type in its `Option`. The match index is on text. So those two check
+/// the value against `T` with their own type.
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
-pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
+#[diagnostic::on_unimplemented(
+    message = "a query of a declaration of `{T}` does not take a value of the type `{V}`",
+    label = "the declaration states `{T}` as its plaintext",
+    note = "give a `{T}`, or a borrow of one: a `&str` for a `String`, or a `&[u8]` for a `Vec<u8>`",
+    note = "a plaintext that is not an `Option` takes no `Option`"
+)]
+pub trait TakesQuery<V, T>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
     /// The value that the query stores: the value it was given, owned. The
     /// query wipes it when it is derived, refused, or dropped.
     type Value: Zeroize + 'static;
@@ -512,15 +534,16 @@ pub trait TakesQuery<V>: IndexDeclaration + PrivateTrait<QueryOf<V>> {
 }
 
 /// What a query of `Op` through the index `I` stages from `V`, for the
-/// arity of `Op`. [`One`] stages one value. [`Pair`] stages the two
-/// bounds of a pair, `(low, high)`.
+/// arity of `Op`, on a ciphertext that states the plaintext `T`. [`One`]
+/// stages one value. [`Pair`] stages the two bounds of a pair,
+/// `(low, high)`.
 ///
 /// The index prepares the query before any value is walked. So a refused
 /// query requests no key.
 ///
 /// Only this crate implements this trait.
 #[doc(hidden)]
-pub trait StagesQuery<Op, I, V>: QueryArity + PrivateTrait<QueryOf<(Op, I, V)>>
+pub trait StagesQuery<Op, I, V, T>: QueryArity + PrivateTrait<QueryOf<(Op, I, V, T)>>
 where
     I: IndexDeclaration,
 {
@@ -539,17 +562,17 @@ where
 /// parameter, that impl gives a type nothing that another trait takes.
 pub struct QueryOf<P>(PhantomData<fn() -> P>);
 
-impl<Op, I, V> PrivateTrait<QueryOf<(Op, I, V)>> for One where I: TakesQuery<V> {}
+impl<Op, I, V, T> PrivateTrait<QueryOf<(Op, I, V, T)>> for One where I: TakesQuery<V, T> {}
 
-impl<Op, I, Q> PrivateTrait<QueryOf<(Op, I, (Q, Q))>> for Pair where I: TakesQuery<Q> {}
+impl<Op, I, Q, T> PrivateTrait<QueryOf<(Op, I, (Q, Q), T)>> for Pair where I: TakesQuery<Q, T> {}
 
 /// A query of one value. The value is one that the index takes for a
 /// query ([`TakesQuery`]). The index prepares the query of `Op` from that
 /// value ([`PreparesQuery`]).
-impl<Op, I, V> StagesQuery<Op, I, V> for One
+impl<Op, I, V, T> StagesQuery<Op, I, V, T> for One
 where
     Op: Operator<Arity = One>,
-    I: TakesQuery<V> + PreparesQuery<Op, <I as TakesQuery<V>>::Value>,
+    I: TakesQuery<V, T> + PreparesQuery<Op, <I as TakesQuery<V, T>>::Value>,
 {
     fn stage_query(index: &I, value: V) -> Result<QueryStaged<I::StagedPlaintext>, StageError> {
         index.prepare_query(I::into_value(value))
@@ -623,16 +646,19 @@ where
 /// its terms, with nothing to verify. The query sends the term of each
 /// bound, in the order of the `RangeQuery`: low, then high. The query does
 /// not compare the bounds, as the older query does not.
-impl<Op, I, Q> StagesQuery<Op, I, (Q, Q)> for Pair
+impl<Op, I, Q, T> StagesQuery<Op, I, (Q, Q), T> for Pair
 where
     Op: Operator<Arity = Pair>,
-    I: TakesQuery<Q> + Encrypts<<I as TakesQuery<Q>>::Value>,
-    I::Via: Index<<I as TakesQuery<Q>>::Value>
+    I: TakesQuery<Q, T> + Encrypts<<I as TakesQuery<Q, T>>::Value>,
+    I::Via: Index<<I as TakesQuery<Q, T>>::Value>
         + Supports<
             Op,
-            (<I as TakesQuery<Q>>::Value, <I as TakesQuery<Q>>::Value),
+            (
+                <I as TakesQuery<Q, T>>::Value,
+                <I as TakesQuery<Q, T>>::Value,
+            ),
             Verifier = (),
-            Query = RangeQuery<<I::Via as Index<<I as TakesQuery<Q>>::Value>>::Term>,
+            Query = RangeQuery<<I::Via as Index<<I as TakesQuery<Q, T>>::Value>>::Term>,
         >,
 {
     fn stage_query(

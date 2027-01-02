@@ -1,0 +1,48 @@
+error[E0277]: a field stores `stack_encrypt::output::Path`, and the fields before it leave no place for it
+  --> tests/ui/query_target_with_two_paths.rs:12:10
+   |
+12 | #[derive(QueryTarget)]
+   |          ^^^^^^^^^^^ this field does not fit beside the fields before it
+   |
+   = note: a struct has at most one field for the path. A stored struct has one field for the sealed value, and either one field for every label or one field for each label. A query struct has no field for the sealed value and no field for a label
+help: the trait `AddComponent<stack_encrypt::output::Path, ComponentsSoFar<Missing, stack_encrypt::output::Path, HNil, Listed<HNil>>>` is not implemented for `PathKind`
+      but trait `AddComponent<stack_encrypt::output::Path, ComponentsSoFar<Missing, Missing, _, _>>` is implemented for it
+  --> src/output/stored/components.rs
+   |
+   | / impl<CIPHERTEXT, TERMS, LABELS>
+   | |     AddComponent<Path, ComponentsSoFar<CIPHERTEXT, Missing, TERMS, LABELS>> for PathKind
+   | |________________________________________________________________________________________^
+   = help: for that trait implementation, expected `Missing`, found `stack_encrypt::output::Path`
+   = note: this error originates in the derive macro `QueryTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: a field stores `stack_encrypt::output::Path`, and the fields before it leave no place for it
+  --> tests/ui/query_target_with_two_paths.rs:14:12
+   |
+14 | pub struct EmailQuery {
+   |            ^^^^^^^^^^ this field does not fit beside the fields before it
+   |
+   = note: a struct has at most one field for the path. A stored struct has one field for the sealed value, and either one field for every label or one field for each label. A query struct has no field for the sealed value and no field for a label
+help: the trait `AddComponent<stack_encrypt::output::Path, ComponentsSoFar<Missing, stack_encrypt::output::Path, HNil, Listed<HNil>>>` is not implemented for `PathKind`
+      but trait `AddComponent<stack_encrypt::output::Path, ComponentsSoFar<Missing, Missing, _, _>>` is implemented for it
+  --> src/output/stored/components.rs
+   |
+   | / impl<CIPHERTEXT, TERMS, LABELS>
+   | |     AddComponent<Path, ComponentsSoFar<CIPHERTEXT, Missing, TERMS, LABELS>> for PathKind
+   | |________________________________________________________________________________________^
+   = help: for that trait implementation, expected `Missing`, found `stack_encrypt::output::Path`
+
+error[E0277]: a field stores `stack_encrypt::output::Path`, and the fields before it leave no place for it
+  --> tests/ui/query_target_with_two_paths.rs:16:16
+   |
+16 |     pub again: Path,
+   |                ^^^^ this field does not fit beside the fields before it
+   |
+   = note: a struct has at most one field for the path. A stored struct has one field for the sealed value, and either one field for every label or one field for each label. A query struct has no field for the sealed value and no field for a label
+help: the trait `AddComponent<stack_encrypt::output::Path, ComponentsSoFar<Missing, stack_encrypt::output::Path, HNil, Listed<HNil>>>` is not implemented for `PathKind`
+      but trait `AddComponent<stack_encrypt::output::Path, ComponentsSoFar<Missing, Missing, _, _>>` is implemented for it
+  --> src/output/stored/components.rs
+   |
+   | / impl<CIPHERTEXT, TERMS, LABELS>
+   | |     AddComponent<Path, ComponentsSoFar<CIPHERTEXT, Missing, TERMS, LABELS>> for PathKind
+   | |________________________________________________________________________________________^
+   = help: for that trait implementation, expected `Missing`, found `stack_encrypt::output::Path`

@@ -178,7 +178,7 @@ pub mod record;
 use core::convert::Infallible;
 
 pub use error::TranscodeError;
-pub use field_reference::{FieldQuery, FieldReference, IntoDeclaration};
+pub use field_reference::FieldReference;
 
 #[doc(hidden)]
 pub use components::{
@@ -401,41 +401,6 @@ pub trait Declared<PLAINTEXT>: Sized {
 
     /// The declaration of this struct, for the plaintext `PLAINTEXT`.
     fn declaration() -> Self::Declaration;
-}
-
-/// A stored type with `OPERAND` as the query struct of the operator `OP`.
-///
-/// The impl states a pair and nothing else, as `PartialEq<str> for String`
-/// does. A column of EQL's `TextEq` is compared with `=` through a
-/// `TextEqQuery`. So `TextEq` has `Satisfies<op::Eq, TextEqQuery>`. How the
-/// query struct is built is its own [`DeclaredQuery`] impl.
-///
-/// A call of [`encrypt_with`](crate::KeysetCipher::encrypt_with) with the
-/// query of a field reads the stored type of the field. The compiler then
-/// finds the query struct from the one impl of this trait for that type
-/// and operator. So the call needs no type on the `let`. A stored type
-/// with two query structs for one operator needs the type on each `let`.
-pub trait Satisfies<OP, OPERAND> {}
-
-/// The declaration of the query that builds this query struct, from the
-/// declaration `FIELD` of a field, for the operator `OP`.
-///
-/// A stored struct states its declaration with [`Declared`]. A query struct
-/// has no path of its own, so it takes the declaration of the field that
-/// it queries. The query has the path and the partition of the field.
-///
-/// The declaration chooses the terms that the query derives. A query
-/// struct with one term field takes the query of the field for `OP`:
-/// `field.query::<OP>()`. The output of the declaration is an
-/// [`EncryptedQuery`](crate::output::EncryptedQuery). The struct is built
-/// from that output with its [`Transcode`] impl, with the leaf
-/// [`NoCiphertext`](crate::output::NoCiphertext).
-pub trait DeclaredQuery<FIELD, OP>: Sized {
-    /// The declaration of the query that builds this struct.
-    type Declaration: Declaration + DeclaredOutput<HNil, HNil>;
-
-    /// The declaration of the query of `field` that builds this struct.
-    fn declaration(field: FIELD) -> Self::Declaration;
 }
 
 // The type aliases of the stored calls. Each name has one meaning.

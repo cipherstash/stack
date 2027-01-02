@@ -15,7 +15,7 @@ struct Mine;
 impl OrderValueOf<Mine> for u32 {}
 
 // A query of an order index over `u32` that takes a `Mine`.
-impl TakesQuery<Mine> for OrderIndex<Ore, u32> {
+impl TakesQuery<Mine, u32> for OrderIndex<Ore, u32> {
     type Value = u32;
     type Via = Ore;
 
