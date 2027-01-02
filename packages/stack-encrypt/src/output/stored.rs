@@ -178,7 +178,7 @@ pub mod record;
 use core::convert::Infallible;
 
 pub use error::TranscodeError;
-pub use field_reference::{FieldQueryNew, FieldReference, IntoDeclaration};
+pub use field_reference::{FieldQuery, FieldReference, IntoDeclaration};
 
 #[doc(hidden)]
 pub use components::{

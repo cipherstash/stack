@@ -1,5 +1,5 @@
 //! [`FieldReference`], one field of a stored record, and its query,
-//! [`FieldQueryNew`]. [`IntoDeclaration`], the first argument of
+//! [`FieldQuery`]. [`IntoDeclaration`], the first argument of
 //! [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
 //! [`decrypt_with`](crate::StackCipher::decrypt_with).
 
@@ -27,7 +27,7 @@ use crate::{KeysetCipher, SealedValue};
 /// |---|---|---|
 /// | A declaration with a typed output | Itself, for every stored type | [`SealedValue`] |
 /// | A [`FieldReference`] | The declaration of its field alone, for every stored type | [`SealedValue`] |
-/// | The query of a field reference, [`FieldQueryNew`] | The declaration that the query struct `STORED` states ([`DeclaredQuery`]) | [`NoCiphertext`] |
+/// | The query of a field reference, [`FieldQuery`] | The declaration that the query struct `STORED` states ([`DeclaredQuery`]) | [`NoCiphertext`] |
 ///
 /// For a query, the stored type of the field names the query struct of
 /// the operator ([`Satisfies`]). So the compiler finds `STORED` from the
@@ -81,7 +81,7 @@ where
 /// [`encrypt_with`](crate::KeysetCipher::encrypt_with) and
 /// [`decrypt_with`](crate::StackCipher::decrypt_with).
 /// [`query`](Self::query) gives the query of the field, a
-/// [`FieldQueryNew`]. The query is a first argument of `encrypt_with` too.
+/// [`FieldQuery`]. The query is a first argument of `encrypt_with` too.
 /// The call then encrypts into the query struct that `STORED` satisfies
 /// for the operator ([`Satisfies`]).
 ///
@@ -198,15 +198,15 @@ impl<DECLARATION, STORED> FieldReference<DECLARATION, STORED> {
     ///
     /// [`encrypt_with`](crate::KeysetCipher::encrypt_with) encrypts a value
     /// into the query struct that the stored type of the field satisfies
-    /// for `Op` ([`Satisfies`]). [`FieldQueryNew::encrypt`] encrypts it into
+    /// for `Op` ([`Satisfies`]). [`FieldQuery::encrypt`] encrypts it into
     /// a [`StackCipherText`](crate::StackCipherText). A field with no index
     /// that answers `Op` does not compile.
-    pub fn query<Op>(self) -> FieldQueryNew<DECLARATION, STORED, Op>
+    pub fn query<Op>(self) -> FieldQuery<DECLARATION, STORED, Op>
     where
         Op: Operator,
         DECLARATION: Queries<Op>,
     {
-        FieldQueryNew {
+        FieldQuery {
             field: (self.declaration)(),
             operator: PhantomData,
         }
@@ -258,18 +258,18 @@ where
 ///
 /// A query is not a declaration. So it goes into no call but these two.
 ///
-/// The older field query has the name
-/// [`FieldQuery`](crate::field_reference::FieldQuery).
-pub struct FieldQueryNew<DECLARATION, STORED, OP> {
+/// [`stack_encrypt::field_reference::FieldQuery`](crate::field_reference::FieldQuery)
+/// is another type. It is the field query of the older interface.
+pub struct FieldQuery<DECLARATION, STORED, OP> {
     /// The declaration of the field alone.
     field: DECLARATION,
     /// The stored type of the field, and the operator.
     operator: PhantomData<fn() -> (STORED, OP)>,
 }
 
-impl<DECLARATION, STORED, OP> PrivateTrait for FieldQueryNew<DECLARATION, STORED, OP> {}
+impl<DECLARATION, STORED, OP> PrivateTrait for FieldQuery<DECLARATION, STORED, OP> {}
 
-impl<DECLARATION, STORED, OP> FieldQueryNew<DECLARATION, STORED, OP>
+impl<DECLARATION, STORED, OP> FieldQuery<DECLARATION, STORED, OP>
 where
     OP: Operator,
     DECLARATION: Queries<OP>,
@@ -297,7 +297,7 @@ where
 /// A query encrypts into the query struct `OUT` that the stored type of
 /// the field satisfies for `OP`. The query struct states the declaration
 /// of its query from the declaration of the field.
-impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQueryNew<DECLARATION, STORED, OP>
+impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQuery<DECLARATION, STORED, OP>
 where
     OP: Operator,
     DECLARATION: Queries<OP>,

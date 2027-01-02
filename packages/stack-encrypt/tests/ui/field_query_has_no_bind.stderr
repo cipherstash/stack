@@ -1,4 +1,4 @@
-error[E0599]: no method named `bind` found for struct `FieldQuery<T, Op, In, S>` in the current scope
+error[E0599]: no method named `bind` found for struct `stack_encrypt::FieldQuery<T, Op, In, S>` in the current scope
   --> tests/ui/field_query_has_no_bind.rs:25:10
    |
 22 |       let _ = EncryptedUser::EMAIL
@@ -6,7 +6,7 @@ error[E0599]: no method named `bind` found for struct `FieldQuery<T, Op, In, S>`
 23 | |         .eq("ada@example.com")
 24 | |         .scope(Scope::new(42u64))
 25 | |         .bind(9u128);
-   | |         -^^^^ method not found in `FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String>`
+   | |         -^^^^ method not found in `stack_encrypt::FieldQuery<Encrypted<EqualityTerm>, stack_encrypt::op::Eq, std::string::String>`
    | |_________|
    |
 
