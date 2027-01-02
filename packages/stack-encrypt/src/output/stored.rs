@@ -191,7 +191,7 @@ pub use components::{
 
 use crate::__private::PrivateTrait;
 use crate::decrypt::{DecryptFold, ExpectedOf};
-use crate::encrypt::{sequence, Declaration, DeclaredOutput, Each, ElementDeclaration};
+use crate::encrypt::{sequence, Declaration, DeclaredOutput, Each, ElementDeclaration, Encrypts};
 #[cfg(doc)]
 use crate::output::Path;
 use crate::output::{
@@ -415,24 +415,39 @@ pub trait Declared<PLAINTEXT>: Sized {
 /// finds the query struct from the one impl of this trait for that type
 /// and operator. So the call needs no type on the `let`. A stored type
 /// with two query structs for one operator needs the type on each `let`.
+///
+/// The query struct states the plaintext of its query ([`DeclaredQuery`]).
+/// The value given to the call picks that impl.
 pub trait Satisfies<OP, OPERAND> {}
 
-/// The declaration of the query that builds this query struct, from the
-/// declaration `FIELD` of a field, for the operator `OP`.
+/// The declaration of the query that builds this query struct from a
+/// `PLAINTEXT`, with the declaration `FIELD` of a field, for the operator
+/// `OP`.
 ///
 /// A stored struct states its declaration with [`Declared`]. A query struct
 /// has no path of its own, so it takes the declaration of the field that
 /// it queries. The query has the path and the partition of the field.
 ///
-/// The declaration chooses the terms that the query derives. A query
-/// struct with one term field takes the query of the field for `OP`:
-/// `field.query::<OP>()`. The output of the declaration is an
-/// [`EncryptedQuery`](crate::output::EncryptedQuery). The struct is built
-/// from that output with its [`Transcode`] impl, with the leaf
-/// [`NoCiphertext`](crate::output::NoCiphertext).
-pub trait DeclaredQuery<FIELD, OP>: Sized {
+/// `PLAINTEXT` is the plaintext of the query, and not of the field. A
+/// query of an email takes a `String`. A query of `op::Between` on an age
+/// takes a pair of two bounds, `(u32, u32)`. The query struct has one impl
+/// for each plaintext that it is encrypted from.
+///
+/// [`encrypt_with`](crate::KeysetCipher::encrypt_with) picks the impl
+/// from the value that it is given. A borrow picks the impl of its owned
+/// type, as a field reference's query takes it
+/// ([`QueryInput`](crate::field_reference::QueryInput)). So a `&str`
+/// picks the impl for a `String`.
+///
+/// The declaration chooses the terms that the query derives. It encrypts
+/// a `PLAINTEXT`. A query struct with one term field takes the query of
+/// the field for `OP`: `field.query::<OP>()`. The output of the
+/// declaration is an [`EncryptedQuery`](crate::output::EncryptedQuery).
+/// The struct is built from that output with its [`Transcode`] impl, with
+/// the leaf [`NoCiphertext`](crate::output::NoCiphertext).
+pub trait DeclaredQuery<FIELD, OP, PLAINTEXT>: Sized {
     /// The declaration of the query that builds this struct.
-    type Declaration: Declaration + DeclaredOutput<HNil, HNil>;
+    type Declaration: Declaration + DeclaredOutput<HNil, HNil> + Encrypts<PLAINTEXT>;
 
     /// The declaration of the query of `field` that builds this struct.
     fn declaration(field: FIELD) -> Self::Declaration;

@@ -253,7 +253,7 @@ impl<K> StackCipher<K> {
         (),
     >
     where
-        INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
+        INTO: IntoDeclaration<STORED, PLAINTEXT, Leaf = SealedValue>,
         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
         IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:
@@ -307,7 +307,7 @@ impl<'k, K> KeysetCipher<'k, K> {
         (),
     >
     where
-        INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
+        INTO: IntoDeclaration<STORED, PLAINTEXT, Leaf = SealedValue>,
         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
         STORED: IntoOutput<TypedOutputOf<INTO::Declaration>>,
         IntoOutputErrorOf<STORED, TypedOutputOf<INTO::Declaration>>:

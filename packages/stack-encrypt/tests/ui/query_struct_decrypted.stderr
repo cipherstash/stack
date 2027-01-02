@@ -1,4 +1,4 @@
-error[E0271]: type mismatch resolving `<FieldQuery<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<Indexed<Ciphertext<String>, Equality>, Labelled<PathSegment>>>, Email, Eq> as IntoDeclaration<EmailQuery>>::Leaf == SealedValue`
+error[E0271]: type mismatch resolving `<FieldQuery<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<Indexed<Ciphertext<String>, Equality>, Labelled<PathSegment>>>, Email, Eq> as IntoDeclaration<EmailQuery, _>>::Leaf == SealedValue`
   --> tests/ui/query_struct_decrypted.rs:18:23
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
@@ -19,8 +19,8 @@ note: required by a bound in `stack_encrypt::decrypt::stored_call::<impl StackCi
    |     pub fn decrypt_with<INTO, STORED, PLAINTEXT>(
    |            ------------ required by a bound in this associated function
 ...
-   |         INTO: IntoDeclaration<STORED, Leaf = SealedValue>,
-   |                                       ^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
+   |         INTO: IntoDeclaration<STORED, PLAINTEXT, Leaf = SealedValue>,
+   |                                                  ^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
 
 error[E0277]: `EmailQuery` does not give back the output `EncryptedQuery<HCons<EqualityTerm, HNil>>`
   --> tests/ui/query_struct_decrypted.rs:18:65

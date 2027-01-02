@@ -313,8 +313,12 @@ its query struct for an operator with `Satisfies<OP, OPERAND>`. So
 `encrypt_with(EncryptedUser::EMAIL.query::<op::Eq>(), value)` needs no
 type on the `let`.
 
-The query struct states the declaration of its query with
-`DeclaredQuery`. A query struct is optional. Most programs take the
+The query struct states the plaintext of its query, and the declaration
+of its query, with `DeclaredQuery`. The plaintext of the query is not
+always the plaintext of the field. A range of ages takes a pair of two
+ages.
+
+A query struct is optional. Most programs take the
 `EncryptedQuery` that `.typed()` returns.
 _Avoid_: query term (that is one term of a query struct), operand type
 

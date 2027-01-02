@@ -10,7 +10,7 @@
 #![allow(dead_code)]
 
 use stack_encrypt::context::TenantId;
-use stack_encrypt::encrypt::{DeclaredOutput, Queries};
+use stack_encrypt::encrypt::{DeclaredOutput, Encrypts, Queries};
 use stack_encrypt::index::{EqualityTerm, OreTerm};
 use stack_encrypt::output::stored::{DeclaredQuery, Satisfies, TranscodeError};
 use stack_encrypt::output::{
@@ -106,10 +106,10 @@ pub struct EmailQuery {
 
 impl Satisfies<op::Eq, EmailQuery> for Email {}
 
-impl<FIELD> DeclaredQuery<FIELD, op::Eq> for EmailQuery
+impl<FIELD> DeclaredQuery<FIELD, op::Eq, String> for EmailQuery
 where
     FIELD: Queries<op::Eq> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
+    FIELD::Query: DeclaredOutput<HNil, HNil> + Encrypts<String>,
 {
     type Declaration = FIELD::Query;
 
@@ -151,10 +151,10 @@ pub struct AgeQuery {
 
 impl Satisfies<op::Lt, AgeQuery> for Age {}
 
-impl<FIELD> DeclaredQuery<FIELD, op::Lt> for AgeQuery
+impl<FIELD> DeclaredQuery<FIELD, op::Lt, u32> for AgeQuery
 where
     FIELD: Queries<op::Lt> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
+    FIELD::Query: DeclaredOutput<HNil, HNil> + Encrypts<u32>,
 {
     type Declaration = FIELD::Query;
 

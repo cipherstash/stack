@@ -245,8 +245,11 @@ impl<K> KeysetCipher<'_, K> {
     /// For the query of a field, the stored type is a query struct. The
     /// stored type of the field names it, with its impl of
     /// [`Satisfies`](crate::output::stored::Satisfies) for the operator. So
-    /// the `let` needs no type. The query struct states the declaration of
-    /// its query ([`DeclaredQuery`](crate::output::stored::DeclaredQuery)).
+    /// the `let` needs no type. The query struct states the plaintext of its
+    /// query, and the declaration of its query
+    /// ([`DeclaredQuery`](crate::output::stored::DeclaredQuery)). The value
+    /// given picks the impl. A value of a plaintext that the query struct
+    /// does not state does not compile.
     ///
     /// The typed output of a query has a path and the terms of the query.
     /// The output has no sealed value and no label.
@@ -351,7 +354,7 @@ impl<K> KeysetCipher<'_, K> {
         plaintext: PLAINTEXT,
     ) -> StoredEncryptCall<'_, INTO::Declaration, STORED, K, (), ()>
     where
-        INTO: IntoDeclaration<STORED>,
+        INTO: IntoDeclaration<STORED, PLAINTEXT>,
         INTO::Declaration: EncryptionDeclaration + Encrypts<PLAINTEXT>,
         STORED: Transcode<INTO::Leaf, TypedOutputOf<INTO::Declaration>>,
         TypedOutputOf<INTO::Declaration>: Reader<INTO::Leaf>,

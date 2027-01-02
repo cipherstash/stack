@@ -1,27 +1,30 @@
-error[E0277]: the trait bound `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>: IntoDeclaration<_>` is not satisfied
+error[E0277]: the first argument of this call has no declaration for the plaintext of this call
   --> tests/ui/query_struct_with_no_satisfies.rs:21:23
    |
 21 |         .encrypt_with(EncryptedPerson::AGE.query::<op::Eq>(), 36u32)
-   |          ------------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |          ------------ ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a declaration with a typed output, a field reference, or the query of a field reference
    |          |
    |          required by a bound introduced by this call
    |
-   = help: the trait `IntoDeclaration<_>` is not implemented for `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>`
-help: the trait `IntoDeclaration<OUT>` is implemented for `stack_encrypt::output::stored::FieldQuery<DECLARATION, STORED, OP>`
+   = help: the trait `IntoDeclaration<_, _>` is not implemented for `stack_encrypt::output::stored::FieldQuery<OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<Indexed<stack_encrypt::encrypt::Ciphertext<u32>, OrderIndex<stack_encrypt::Ore, u32>>, Labelled<stack_encrypt::context::PathSegment>>>, Age, stack_encrypt::op::Eq>`
+   = note: the stored type of a field names the query struct of an operator, with an impl of `Satisfies`
+   = note: a query struct states each plaintext of its query, with an impl of `DeclaredQuery`: a borrow, such as a `&str`, takes the impl of its owned type
+help: the trait `IntoDeclaration<OUT, V>` is implemented for `stack_encrypt::output::stored::FieldQuery<DECLARATION, STORED, OP>`
   --> src/output/stored/field_reference.rs
    |
-   | / impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQuery<DECLARATION, STORED, OP>
+   | / impl<DECLARATION, STORED, OP, OUT, V> IntoDeclaration<OUT, V>
+   | |     for FieldQuery<DECLARATION, STORED, OP>
    | | where
    | |     OP: Operator,
-   | |     DECLARATION: Queries<OP>,
+...  |
    | |     STORED: Satisfies<OP, OUT>,
-   | |     OUT: DeclaredQuery<DECLARATION, OP>,
-   | |________________________________________^
+   | |     OUT: DeclaredQuery<DECLARATION, OP, V::Value>,
+   | |__________________________________________________^
 note: required by a bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
   --> src/encrypt/stored_call.rs
    |
    |     pub fn encrypt_with<INTO, STORED, PLAINTEXT>(
    |            ------------ required by a bound in this associated function
 ...
-   |         INTO: IntoDeclaration<STORED>,
-   |               ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`
+   |         INTO: IntoDeclaration<STORED, PLAINTEXT>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::encrypt::stored_call::<impl KeysetCipher<'_, K>>::encrypt_with`

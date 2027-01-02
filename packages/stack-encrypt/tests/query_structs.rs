@@ -11,8 +11,10 @@
 //! - `Satisfies<OP, Self>` for the stored type of each field that it
 //!   queries. The call finds the query struct from that impl, so the `let`
 //!   names no type.
-//! - `DeclaredQuery<FIELD, OP>`: the declaration of the query, from the
-//!   declaration of the field.
+//! - `DeclaredQuery<FIELD, OP, PLAINTEXT>`: the declaration of the query
+//!   of a `PLAINTEXT`, from the declaration of the field. The query of an
+//!   email or a bio takes a `String`. The query of a range of ages takes a
+//!   pair of two `i32` bounds.
 //! - `Transcode<NoCiphertext, ..>` and its visitor: the struct, built from
 //!   the path and the terms.
 //!
@@ -30,7 +32,7 @@ use std::sync::atomic::Ordering;
 
 use common::stack_cipher;
 use stack_encrypt::context::TenantId;
-use stack_encrypt::encrypt::{DeclaredOutput, Queries};
+use stack_encrypt::encrypt::{DeclaredOutput, Encrypts, Queries};
 use stack_encrypt::index::{
     DefaultMatch, EqualityTerm, MatchTerms, OreTerm, RangeQuery, TermError,
 };
@@ -186,11 +188,12 @@ struct EmailQuery {
 /// An email is compared with `=` through an `EmailQuery`.
 impl Satisfies<op::Eq, EmailQuery> for Email {}
 
-/// The query of the equality index of the field.
-impl<FIELD> DeclaredQuery<FIELD, op::Eq> for EmailQuery
+/// The query of the equality index of the field, of a `String`. A `&str`
+/// picks this impl too.
+impl<FIELD> DeclaredQuery<FIELD, op::Eq, String> for EmailQuery
 where
     FIELD: Queries<op::Eq> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
+    FIELD::Query: DeclaredOutput<HNil, HNil> + Encrypts<String>,
 {
     type Declaration = FIELD::Query;
 
@@ -235,11 +238,11 @@ struct BioQuery {
 /// A bio is matched through a `BioQuery`.
 impl Satisfies<op::Matches, BioQuery> for Bio {}
 
-/// The query of the match index of the field.
-impl<FIELD> DeclaredQuery<FIELD, op::Matches> for BioQuery
+/// The query of the match index of the field, of a `String`.
+impl<FIELD> DeclaredQuery<FIELD, op::Matches, String> for BioQuery
 where
     FIELD: Queries<op::Matches> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
+    FIELD::Query: DeclaredOutput<HNil, HNil> + Encrypts<String>,
 {
     type Declaration = FIELD::Query;
 
@@ -286,11 +289,12 @@ struct AgeRangeQuery {
 /// An age is compared with `BETWEEN` through an `AgeRangeQuery`.
 impl Satisfies<op::Between, AgeRangeQuery> for Age {}
 
-/// The query of the order index of the field, of a pair of bounds.
-impl<FIELD> DeclaredQuery<FIELD, op::Between> for AgeRangeQuery
+/// The query of the order index of the field, of a pair of two `i32`
+/// bounds.
+impl<FIELD> DeclaredQuery<FIELD, op::Between, (i32, i32)> for AgeRangeQuery
 where
     FIELD: Queries<op::Between> + Clone,
-    FIELD::Query: DeclaredOutput<HNil, HNil>,
+    FIELD::Query: DeclaredOutput<HNil, HNil> + Encrypts<(i32, i32)>,
 {
     type Declaration = FIELD::Query;
 
@@ -361,6 +365,29 @@ mod given_an_equality_query_struct {
             texts(&operand.i),
             ["people", "email"],
             "the path should be the path of the record, then the field"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_string_and_a_borrow_of_one_pick_the_query_of_a_string() {
+        let cipher = stack_cipher().await;
+        let keyset = cipher.default_keyset();
+        let email = String::from("ada@example.com");
+
+        let owned = keyset
+            .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), email.clone())
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of a `String` should be derived");
+        let borrowed = keyset
+            .encrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), &email)
+            .with_partition(TenantId(42u64))
+            .await
+            .expect("the query of a `&String` should be derived");
+
+        assert_eq!(
+            owned, borrowed,
+            "a borrow should give the query struct of the owned value"
         );
     }
 

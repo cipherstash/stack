@@ -64,14 +64,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     no type. The stored type of the field names the query struct, through
     the new marker trait `output::stored::Satisfies<OP, OPERAND>`: the
     line `impl Satisfies<op::Eq, EmailQuery> for Email {}`.
-  - `output::stored::DeclaredQuery<FIELD, OP>` gives the declaration of
-    the query struct from the declaration of the field.
-    `output::stored::IntoDeclaration` takes the stored type as a
-    parameter: `IntoDeclaration<STORED>`. A declaration with a typed
-    output and a field reference implement it for any stored type. The
-    query of a field implements it for the query struct of its stored
-    type. `decrypt_with` takes a first argument whose output has a sealed
-    value only.
+  - `output::stored::DeclaredQuery<FIELD, OP, PLAINTEXT>` gives the
+    declaration of the query struct from the declaration of the field. A
+    query struct states the plaintext of its query, with one impl for each
+    plaintext. An email query takes a `String`. A range takes a pair, such
+    as `(i32, i32)`. The value given to `encrypt_with` picks the impl. A
+    borrow picks the impl of its owned type, so a `&str` picks `String`.
+    A value of a plaintext that the query struct does not state does not
+    compile.
+  - `output::stored::IntoDeclaration` takes the stored type and the
+    plaintext as parameters: `IntoDeclaration<STORED, PLAINTEXT>`. A
+    declaration with a typed output and a field reference implement it for
+    any stored type and plaintext. The query of a field implements it for
+    the query struct of its stored type, and each plaintext that the
+    struct states. `decrypt_with` takes a first argument whose output has a
+    sealed value only.
+  - `field_reference::QueryInput` takes a pair of two values, such as the
+    two bounds of a range.
   - `FieldReference` has a second type parameter, the stored type of the
     field. `FieldReference::query` returns an
     `output::stored::FieldQuery`. Its `encrypt(value, &keyset)` is the

@@ -9,6 +9,7 @@ use crate::__private::PrivateTrait;
 use crate::encrypt::{
     Declaration, DeclaredOutput, EncryptCall, EncryptionDeclaration, Encrypts, Queries,
 };
+use crate::field_reference::QueryInput;
 use crate::op::Operator;
 use crate::output::stored::{DeclaredQuery, Satisfies};
 use crate::output::{HNil, NoCiphertext};
@@ -16,18 +17,21 @@ use crate::{KeysetCipher, SealedValue};
 
 /// The first argument of [`encrypt_with`](crate::KeysetCipher::encrypt_with)
 /// and [`decrypt_with`](crate::StackCipher::decrypt_with), for the stored
-/// type `STORED`: the declaration that the call folds, and the leaf of its
-/// output.
+/// type `STORED` and the plaintext `PLAINTEXT`: the declaration that the
+/// call folds, and the leaf of its output.
 ///
 /// A value and a query build their stored type in different ways. So the
 /// declaration can depend on the stored type, and this trait takes it as a
-/// parameter.
+/// parameter. A query struct has one declaration for each plaintext of its
+/// query. So the declaration can depend on the plaintext too.
+/// `PLAINTEXT` is the value that `encrypt_with` takes, or the plaintext
+/// that `decrypt_with` gives.
 ///
 /// | First argument | Declaration | Leaf |
 /// |---|---|---|
-/// | A declaration with a typed output | Itself, for every stored type | [`SealedValue`] |
-/// | A [`FieldReference`] | The declaration of its field alone, for every stored type | [`SealedValue`] |
-/// | The query of a field reference, [`FieldQuery`] | The declaration that the query struct `STORED` states ([`DeclaredQuery`]) | [`NoCiphertext`] |
+/// | A declaration with a typed output | Itself, for every stored type and plaintext | [`SealedValue`] |
+/// | A [`FieldReference`] | The declaration of its field alone, for every stored type and plaintext | [`SealedValue`] |
+/// | The query of a field reference, [`FieldQuery`] | The declaration that the query struct `STORED` states for the owned type of `PLAINTEXT` ([`DeclaredQuery`]) | [`NoCiphertext`] |
 ///
 /// For a query, the stored type of the field names the query struct of
 /// the operator ([`Satisfies`]). So the compiler finds `STORED` from the
@@ -35,7 +39,13 @@ use crate::{KeysetCipher, SealedValue};
 /// takes a first argument with the leaf [`SealedValue`] only.
 ///
 /// Only this crate implements the trait.
-pub trait IntoDeclaration<STORED>: PrivateTrait {
+#[diagnostic::on_unimplemented(
+    message = "the first argument of this call has no declaration for the plaintext of this call",
+    label = "a declaration with a typed output, a field reference, or the query of a field reference",
+    note = "the stored type of a field names the query struct of an operator, with an impl of `Satisfies`",
+    note = "a query struct states each plaintext of its query, with an impl of `DeclaredQuery`: a borrow, such as a `&str`, takes the impl of its owned type"
+)]
+pub trait IntoDeclaration<STORED, PLAINTEXT>: PrivateTrait {
     /// The leaf of the typed output: the sealed value, or no ciphertext.
     type Leaf;
 
@@ -48,7 +58,7 @@ pub trait IntoDeclaration<STORED>: PrivateTrait {
 
 /// A declaration with a typed output gives itself, for any stored type
 /// that its output builds. Its output has a sealed value.
-impl<DECLARATION, STORED> IntoDeclaration<STORED> for DECLARATION
+impl<DECLARATION, STORED, PLAINTEXT> IntoDeclaration<STORED, PLAINTEXT> for DECLARATION
 where
     DECLARATION: Declaration + DeclaredOutput<HNil, HNil>,
 {
@@ -227,7 +237,8 @@ impl<DECLARATION, STORED> PrivateTrait for FieldReference<DECLARATION, STORED> {
 
 /// A field reference gives the declaration of its field alone, for any
 /// stored type that its output builds. Its output has a sealed value.
-impl<DECLARATION, S, STORED> IntoDeclaration<STORED> for FieldReference<DECLARATION, S>
+impl<DECLARATION, S, STORED, PLAINTEXT> IntoDeclaration<STORED, PLAINTEXT>
+    for FieldReference<DECLARATION, S>
 where
     DECLARATION: Declaration + DeclaredOutput<HNil, HNil>,
 {
@@ -250,8 +261,9 @@ where
 ///
 /// - [`encrypt_with`](crate::KeysetCipher::encrypt_with) encrypts it into
 ///   the query struct that `STORED` satisfies for `OP` ([`Satisfies`]).
-///   The query struct states which terms the query derives
-///   ([`DeclaredQuery`]).
+///   The query struct states the plaintext of its query, and which terms
+///   the query derives ([`DeclaredQuery`]). A value of a plaintext that
+///   the query struct does not state does not compile.
 /// - [`encrypt`](Self::encrypt) encrypts it into a
 ///   [`StackCipherText`](crate::StackCipherText), with the term of the
 ///   index that answers `OP`.
@@ -294,20 +306,24 @@ where
     }
 }
 
-/// A query encrypts into the query struct `OUT` that the stored type of
-/// the field satisfies for `OP`. The query struct states the declaration
-/// of its query from the declaration of the field.
-impl<DECLARATION, STORED, OP, OUT> IntoDeclaration<OUT> for FieldQuery<DECLARATION, STORED, OP>
+/// A query encrypts a `V` into the query struct `OUT` that the stored type
+/// of the field satisfies for `OP`. The query struct states the
+/// declaration of its query for the owned type of `V`, from the
+/// declaration of the field. So `OUT` states the plaintext of the query,
+/// and `V` picks the impl.
+impl<DECLARATION, STORED, OP, OUT, V> IntoDeclaration<OUT, V>
+    for FieldQuery<DECLARATION, STORED, OP>
 where
     OP: Operator,
     DECLARATION: Queries<OP>,
+    V: QueryInput,
     STORED: Satisfies<OP, OUT>,
-    OUT: DeclaredQuery<DECLARATION, OP>,
+    OUT: DeclaredQuery<DECLARATION, OP, V::Value>,
 {
     type Leaf = NoCiphertext;
-    type Declaration = OUT::Declaration;
+    type Declaration = <OUT as DeclaredQuery<DECLARATION, OP, V::Value>>::Declaration;
 
     fn into_declaration(self) -> OUT::Declaration {
-        OUT::declaration(self.field)
+        <OUT as DeclaredQuery<DECLARATION, OP, V::Value>>::declaration(self.field)
     }
 }
