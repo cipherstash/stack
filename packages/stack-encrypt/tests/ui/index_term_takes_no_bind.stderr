@@ -51,13 +51,13 @@ note: required by a bound in `stack_encrypt::encrypt::Declaration::bind`
    |         Self: BindDeclaration,
    |               ^^^^^^^^^^^^^^^ required by this bound in `Declaration::bind`
 
-error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>` does not take a bind
+error[E0277]: `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, Unstated>, stack_encrypt::context::PathSegment>` does not take a bind
   --> tests/ui/index_term_takes_no_bind.rs:22:10
    |
 22 |         .bind(UniqueId(1u128));
    |          ^^^^ unsatisfied trait bound
    |
-   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, stack_encrypt::context::PathSegment>`
+   = help: the trait `BindDeclaration` is not implemented for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, Unstated>, stack_encrypt::context::PathSegment>`
    = note: a bind goes after a path, and after the partition if there is one: `ciphertext().path(..).bind(..)`
    = note: a declaration takes one bind, and a value in the clear takes none
    = note: a record takes its bind after its paths and its partition, and before its fields

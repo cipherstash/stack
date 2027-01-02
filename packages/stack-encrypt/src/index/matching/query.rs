@@ -26,7 +26,10 @@ where
 
 /// A query of the match index takes text ([`MatchText`]). The query stores
 /// the text as a `String`. The index answers the query itself.
-impl<TOKENIZER, FILTER, BLOOM, EXPECTED, V> TakesQuery<V>
+///
+/// The ciphertext of the match index states `String` or `Option<String>`,
+/// or states no plaintext. So `PLAINTEXT` adds nothing to check.
+impl<TOKENIZER, FILTER, BLOOM, EXPECTED, V, PLAINTEXT> TakesQuery<V, PLAINTEXT>
     for MatchIndex<TOKENIZER, FILTER, BLOOM, EXPECTED>
 where
     V: MatchText,
@@ -65,7 +68,7 @@ impl<C, V: MatchText> PrivateTrait<QueryOf<V>> for MatchIndexUnder<C> {}
 
 /// A query of its `MatchIndex`, with the options and the prior of
 /// `C`.
-impl<C, V> TakesQuery<V> for MatchIndexUnder<C>
+impl<C, V, PLAINTEXT> TakesQuery<V, PLAINTEXT> for MatchIndexUnder<C>
 where
     C: MatchConfig,
     V: MatchText,

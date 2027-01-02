@@ -64,7 +64,7 @@ note: required by a bound in `stack_encrypt::decrypt::stored_call::<impl StackCi
    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
    = note: this error originates in the derive macro `EncryptTarget` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0271]: type mismatch resolving `<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<IndexQuery<Equality, Eq>, Labelled<PathSegment>>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
+error[E0271]: type mismatch resolving `<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<IndexQuery<Equality, Eq, String>, Labelled<PathSegment>>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
   --> tests/ui/query_struct_decrypted.rs:18:10
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
@@ -72,9 +72,9 @@ error[E0271]: type mismatch resolving `<OnlyField<Partition<Path<Record, Labelle
    |
    = note: expected struct `recipher_aead::output::Encrypted<_, _, _>`
               found struct `EncryptedQuery<HCons<EqualityTerm, HNil>>`
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
 
-error[E0271]: type mismatch resolving `<Path<IndexQuery<Equality, Eq>, Labelled<PathSegment>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
+error[E0271]: type mismatch resolving `<Path<IndexQuery<Equality, Eq, String>, Labelled<PathSegment>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
   --> tests/ui/query_struct_decrypted.rs:18:10
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
@@ -82,15 +82,15 @@ error[E0271]: type mismatch resolving `<Path<IndexQuery<Equality, Eq>, Labelled<
    |
    = note: expected struct `recipher_aead::output::Encrypted<_, _, _>`
               found struct `EncryptedQuery<HCons<EqualityTerm, HNil>>`
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
 
-error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>: DecryptOutputFold<HCons<stack_encrypt::context::PathSegment, HNil>, HNil>` is not satisfied
+error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>: DecryptOutputFold<HCons<stack_encrypt::context::PathSegment, HNil>, HNil>` is not satisfied
   --> tests/ui/query_struct_decrypted.rs:18:10
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
    |          ^^^^^^^^^^^^ unsatisfied trait bound
    |
-   = help: the trait `DecryptOutputFold<HCons<stack_encrypt::context::PathSegment, HNil>, HNil>` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
+   = help: the trait `DecryptOutputFold<HCons<stack_encrypt::context::PathSegment, HNil>, HNil>` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>`
    = help: the following other types implement trait `DecryptOutputFold<PATH, LABELS>`:
              `DynamicDeclaration` implements `DecryptOutputFold<HNil, HNil>`
              `Each<ELEMENT>` implements `DecryptOutputFold<HNil, HNil>`
@@ -101,11 +101,11 @@ error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt
              `stack_encrypt::encrypt::Bind<INNER, BIND>` implements `DecryptOutputFold<PATH, LABELS>`
              `stack_encrypt::encrypt::Passthrough<T>` implements `DecryptOutputFold<HNil, HNil>`
              `stack_encrypt::encrypt::Path<INNER, SEGMENT>` implements `DecryptOutputFold<PATH, LABELS>`
-   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>` to implement `DecryptOutputFold<HNil, HNil>`
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>` to implement `DecryptOutputFold<HNil, HNil>`
    = note: 1 redundant requirement hidden
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
 
-error[E0271]: type mismatch resolving `<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<IndexQuery<Equality, Eq>, Labelled<PathSegment>>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
+error[E0271]: type mismatch resolving `<OnlyField<Partition<Path<Record, Labelled<PathSegment>>, Labelled<Given<TenantId<u64>>>>, Path<IndexQuery<Equality, Eq, String>, Labelled<PathSegment>>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
   --> tests/ui/query_struct_decrypted.rs:18:23
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
@@ -115,7 +115,7 @@ error[E0271]: type mismatch resolving `<OnlyField<Partition<Path<Record, Labelle
    |
    = note: expected struct `recipher_aead::output::Encrypted<_, _, _>`
               found struct `EncryptedQuery<HCons<EqualityTerm, HNil>>`
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
 note: required by a bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
   --> src/decrypt/stored_call.rs
    |
@@ -125,7 +125,7 @@ note: required by a bound in `stack_encrypt::decrypt::stored_call::<impl StackCi
    |         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
    |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
 
-error[E0271]: type mismatch resolving `<Path<IndexQuery<Equality, Eq>, Labelled<PathSegment>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
+error[E0271]: type mismatch resolving `<Path<IndexQuery<Equality, Eq, String>, Labelled<PathSegment>> as DeclaredOutput<HNil, HNil>>::Output == Encrypted<_, _, _>`
   --> tests/ui/query_struct_decrypted.rs:18:23
    |
 18 |         .decrypt_with(EncryptedPerson::EMAIL.query::<op::Eq>(), operand)
@@ -135,7 +135,7 @@ error[E0271]: type mismatch resolving `<Path<IndexQuery<Equality, Eq>, Labelled<
    |
    = note: expected struct `recipher_aead::output::Encrypted<_, _, _>`
               found struct `EncryptedQuery<HCons<EqualityTerm, HNil>>`
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptOutputFold<HNil, HNil>`
 note: required by a bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
   --> src/decrypt/stored_call.rs
    |
@@ -145,11 +145,11 @@ note: required by a bound in `stack_encrypt::decrypt::stored_call::<impl StackCi
    |         INTO::Declaration: DecryptionDeclaration + DecryptOutputFold<HNil, HNil>,
    |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `stack_encrypt::decrypt::stored_call::<impl StackCipher<K>>::decrypt_with`
 
-error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>: DecryptFold` is not satisfied
+error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>: DecryptFold` is not satisfied
   --> tests/ui/query_struct_decrypted.rs:19:10
    |
 19 |         .expect(TenantId(42u64))
-   |          ^^^^^^ the trait `DecryptFold` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>`
+   |          ^^^^^^ the trait `DecryptFold` is not implemented for `IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>`
    |
    = help: the following other types implement trait `DecryptFold`:
              DynamicCiphertext
@@ -161,19 +161,19 @@ error[E0277]: the trait bound `IndexQuery<stack_encrypt::Equality, stack_encrypt
              Partition<A, P>
              WithField<A, D>
            and $N others
-   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>` to implement `DecryptFold`
+   = note: required for `stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>` to implement `DecryptFold`
    = note: 1 redundant requirement hidden
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptFold`
-   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `ExpectsPartition<TenantId<u64>>`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `DecryptFold`
+   = note: required for `OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>` to implement `ExpectsPartition<TenantId<u64>>`
 
-error[E0277]: `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()>` is not a future
+error[E0277]: `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()>` is not a future
   --> tests/ui/query_struct_decrypted.rs:20:10
    |
 20 |         .await?;
-   |          ^^^^^ `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()>` is not a future
+   |          ^^^^^ `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()>` is not a future
    |
-   = help: the trait `IntoFuture` is not implemented for `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()>`
-   = note: StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()> must be a future or must implement `IntoFuture` to be awaited
+   = help: the trait `IntoFuture` is not implemented for `StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()>`
+   = note: StoredDecryptCall<'_, OnlyField<Partition<stack_encrypt::encrypt::Path<stack_encrypt::encrypt::Record, Labelled<stack_encrypt::context::PathSegment>>, Labelled<Given<TenantId<u64>>>>, stack_encrypt::encrypt::Path<IndexQuery<stack_encrypt::Equality, stack_encrypt::op::Eq, std::string::String>, Labelled<stack_encrypt::context::PathSegment>>>, EmailQuery, _, FakeDataKeySource, _, (), ()> must be a future or must implement `IntoFuture` to be awaited
 help: the trait `IntoFuture` is implemented for `StoredDecryptCall<'_, DECLARATION, STORED, PLAINTEXT, K, EXPECTED, PARTITIONS, BINDS>`
   --> src/decrypt/stored_call.rs
    |

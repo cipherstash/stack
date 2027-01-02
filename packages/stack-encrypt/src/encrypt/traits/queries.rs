@@ -56,7 +56,7 @@ where
     D::Found: FoundIndex<Op>,
     <D::Found as FoundIndex<Op>>::Index: IndexDeclaration,
 {
-    type Query = IndexQuery<<D::Found as FoundIndex<Op>>::Index, Op>;
+    type Query = IndexQuery<<D::Found as FoundIndex<Op>>::Index, Op, D::Plaintext>;
 
     fn into_query(self) -> Self::Query {
         IndexQuery::new(self.found().index())

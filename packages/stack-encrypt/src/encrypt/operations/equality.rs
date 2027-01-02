@@ -1,7 +1,8 @@
 //! The [`equality()`] operation: the equality index, as a declaration.
 
 use recipher_aead::plaintext::{
-    Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull, TakesScalar,
+    AsValueKind, Checked, FixedType, Logical, Physical, ScalarOrNullOnly, Sink, TakesNull,
+    TakesScalar,
 };
 use recipher_aead::ScalarOrNull;
 use recipher_normalize::{NormalizeError, Normalized};
@@ -17,7 +18,7 @@ use crate::encrypt::operations::query::{QueryOf, TakesQuery};
 use crate::encrypt::traits::StageError;
 use crate::encrypt::{
     outputs, Declaration, EncryptFold, Encrypts, PartitionDeclaration, Path, PathDeclaration,
-    PathLabelling, StatedKind, WalkError,
+    PathLabelling, StatedKind, Unstated, ValueOf, WalkError,
 };
 use crate::field_reference::QueryInput;
 use crate::index::{equality_of_normalized, EqualityTerm, TermError};
@@ -203,12 +204,40 @@ where
 
 impl<V> PrivateTrait<QueryOf<V>> for Equality where V: QueryInput {}
 
-/// A query of the equality index takes what a field reference's query
-/// takes ([`QueryInput`]). The query stores the value owned. The index
-/// answers the query itself.
-impl<V> TakesQuery<V> for Equality
+/// A query of the equality index on a ciphertext that states no
+/// plaintext takes what a field reference's query takes ([`QueryInput`]).
+/// The query stores the value owned. The index answers the query itself.
+impl<V> TakesQuery<V, Unstated> for Equality
 where
     V: QueryInput,
+{
+    type Value = V::Value;
+    type Via = Equality;
+
+    fn via(&self) -> &Equality {
+        self
+    }
+
+    fn into_value(value: V) -> V::Value {
+        value.into_value()
+    }
+}
+
+/// A query of the equality index on a ciphertext that states `T` takes a
+/// value of `T`, or a borrow of one ([`ValueOf`]). The value is one that a
+/// field reference's query takes ([`QueryInput`]). So a query of a
+/// `String` takes a `String` or a `&str`, and no number. A query of an
+/// `Option<String>` takes an `Option` too.
+///
+/// The term of a value of another type would be a term that no row of
+/// this ciphertext has.
+// The compiler reports the bound of the trait, with its text, and does
+// not go on to the bounds of this impl.
+#[diagnostic::do_not_recommend]
+impl<V, T> TakesQuery<V, T> for Equality
+where
+    T: AsValueKind,
+    V: QueryInput + ValueOf<T>,
 {
     type Value = V::Value;
     type Via = Equality;

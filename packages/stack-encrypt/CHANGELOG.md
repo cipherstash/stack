@@ -1783,6 +1783,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same bytes as before. The cfg that makes a native build use the
   RustCrypto backend is `stack_encrypt_rust_crypto`.
 
+### Fixed
+
+- **Breaking: the query of the equality index takes a value of the stated
+  plaintext.** On `ciphertext().of::<String>().index(equality())`, the
+  call `.query::<op::Eq>().encrypt(42u32, &keyset)` compiled. It derived a
+  term that no row has. The query takes a `String`, a `&str`, or a
+  `&String`. A ciphertext of `Option<T>` takes an `Option` too. A value of
+  another type does not compile. The compiler names the stated type and the
+  given type.
+  - `IndexQuery` has a third parameter: the plaintext that the ciphertext
+    states. A ciphertext with no `of` states `Unstated`. Its query of the
+    equality index takes any value that a field reference's query takes.
+  - A query of an order index or of the match index takes the same values
+    as before. Each refuses a value of another type.
+
 ### Security
 
 - The AES seal on aws-lc-rs no longer frees a copy of the plaintext
