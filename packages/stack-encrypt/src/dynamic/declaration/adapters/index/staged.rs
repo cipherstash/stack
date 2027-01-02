@@ -250,7 +250,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::dynamic::declaration::index::DynamicIndexes;
+    use crate::dynamic::declaration::adapters::index::DynamicIndexes;
     use crate::dynamic::OrderTerms;
     use crate::encrypt::{equality, ore, StatedKind, StatedPlaintext};
     use crate::tests::{cipher, with_paths};

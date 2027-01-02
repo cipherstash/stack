@@ -10,14 +10,14 @@ use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
-use super::maybe_labelled::{FromFirstKey, MaybeLabelled};
-use super::{DynamicDeclaration, DynamicValue};
+use super::label::{FromFirstKey, MaybeLabelled};
 use crate::__private::PrivateTrait;
 use crate::context::{
     given, named, GivenValues, IntoBind, IntoPartition, Label, Labelled, NotReadFromAField,
     OuterContext, TenantId, UniqueId,
 };
 use crate::decrypt::{DecryptCall, ExpectsBind, ExpectsPartition, TypedDecryptCall};
+use crate::dynamic::declaration::{DynamicDeclaration, DynamicValue};
 use crate::dynamic::serde::{not_null, StrictMap};
 use crate::encrypt::{self as adapters, EncryptCall, TypedEncryptCall};
 use crate::{ContextPiece, Error};
@@ -37,7 +37,7 @@ const GIVEN: &str = "given";
 /// kind, so a partition that names the kind of a bind is refused when the
 /// data is read.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
-pub(super) enum MaybeGiven<P> {
+pub(in crate::dynamic::declaration) enum MaybeGiven<P> {
     /// The data has the value.
     Stated(#[non_sensitive] P),
     /// The caller gives the value.
@@ -50,7 +50,7 @@ where
 {
     /// A component of the kind `name` that the caller gives, or `None` when
     /// `P` is another kind.
-    pub(super) fn of_kind(name: &str) -> Option<Self> {
+    pub(in crate::dynamic::declaration) fn of_kind(name: &str) -> Option<Self> {
         (name == <Labelled<P> as Label>::KEY).then_some(Self::Given)
     }
 }
@@ -102,13 +102,13 @@ where
     Labelled<MaybeGiven<P>>: Label,
 {
     /// The key of this component when it is a label that the caller gives.
-    pub(super) fn given_label(&self) -> Option<&'static str> {
+    pub(in crate::dynamic::declaration) fn given_label(&self) -> Option<&'static str> {
         matches!(self, Self::Label(Labelled(MaybeGiven::Given)))
             .then_some(<Labelled<MaybeGiven<P>> as Label>::KEY)
     }
 
     /// Whether the caller gives the value of this component.
-    pub(super) fn is_given(&self) -> bool {
+    pub(in crate::dynamic::declaration) fn is_given(&self) -> bool {
         matches!(
             self,
             Self::Plain(MaybeGiven::Given) | Self::Label(Labelled(MaybeGiven::Given))
@@ -117,13 +117,17 @@ where
 }
 
 /// The partition of a dynamic declaration.
-pub(super) type Partition = MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>;
+pub(in crate::dynamic::declaration) type Partition =
+    MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>;
 
 /// The bind of a dynamic declaration.
-pub(super) type Bind = MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>;
+pub(in crate::dynamic::declaration) type Bind = MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>;
 
 /// `outer` with `partition`, added by the adapter of a static declaration.
-pub(super) fn with_partition(outer: OuterContext, partition: Option<Partition>) -> OuterContext {
+pub(in crate::dynamic::declaration) fn with_partition(
+    outer: OuterContext,
+    partition: Option<Partition>,
+) -> OuterContext {
     match partition {
         Some(partition) => adapters::Partition((), partition).inside(outer).1,
         None => outer,
@@ -131,7 +135,10 @@ pub(super) fn with_partition(outer: OuterContext, partition: Option<Partition>) 
 }
 
 /// `outer` with `bind`, added by the adapter of a static declaration.
-pub(super) fn with_bind(outer: OuterContext, bind: Option<Bind>) -> OuterContext {
+pub(in crate::dynamic::declaration) fn with_bind(
+    outer: OuterContext,
+    bind: Option<Bind>,
+) -> OuterContext {
     match bind {
         Some(bind) => adapters::Bind((), bind).inside(outer).1,
         None => outer,
@@ -151,7 +158,7 @@ pub(super) fn with_bind(outer: OuterContext, bind: Option<Bind>) -> OuterContext
 /// - [`GivenError::NoValue`] when a component took no value;
 /// - [`GivenError::ExtraValue`] when a value is left over, or when the call
 ///   expects a label that neither the declaration nor its record has.
-pub(super) fn with_components(
+pub(in crate::dynamic::declaration) fn with_components(
     outer: OuterContext,
     partition: Option<Partition>,
     bind: Option<Bind>,
@@ -171,7 +178,9 @@ pub(super) fn with_components(
 ///
 /// [`GivenError::ExtraValue`] when the call gives a value, or expects a
 /// label that the record of the value does not have.
-pub(super) fn with_no_component(outer: OuterContext) -> Result<OuterContext, GivenError> {
+pub(in crate::dynamic::declaration) fn with_no_component(
+    outer: OuterContext,
+) -> Result<OuterContext, GivenError> {
     with_components(outer, None, None)
 }
 
@@ -297,14 +306,14 @@ where
 /// `with_given` takes the values. Each call of a
 /// [`DynamicDeclaration`] has the method: the
 /// calls of `encrypt` and `decrypt`, and their typed calls. A
-/// [`DynamicSequence`](super::DynamicSequence) in the data takes the values
+/// [`DynamicSequence`](crate::dynamic::DynamicSequence) in the data takes the values
 /// too. The caller gives them once, and every element has them. An empty
 /// sequence is refused when a value is missing, as a sequence with an
-/// element is. A [`DynamicRecord`](super::DynamicRecord) takes the values for
+/// element is. A [`DynamicRecord`](crate::dynamic::DynamicRecord) takes the values for
 /// every field. A field of a record has no `given` component of its own.
 ///
 /// Two calls have no `with_given`: a call of a
-/// [`DynamicCiphertext`](super::DynamicCiphertext) alone, and a call of a
+/// [`DynamicCiphertext`](crate::dynamic::DynamicCiphertext) alone, and a call of a
 /// static `sequence().each(..)` over a `DynamicDeclaration`. The ciphertext
 /// refuses data that has a `given` component, with [`GivenError::NoValue`].
 /// The static sequence refuses each element so. Use a sequence in the data
@@ -500,11 +509,11 @@ pub enum GivenError {
     /// refused so when the call has no
     /// [`expect`](crate::decrypt::TypedDecryptCall::expect) for it.
     ///
-    /// A [`DynamicSequence`](super::DynamicSequence) in the data is refused
+    /// A [`DynamicSequence`](crate::dynamic::DynamicSequence) in the data is refused
     /// so when it has no element too.
     ///
     /// Two calls have no `with_given`. A call of a
-    /// [`DynamicCiphertext`](super::DynamicCiphertext) alone returns this
+    /// [`DynamicCiphertext`](crate::dynamic::DynamicCiphertext) alone returns this
     /// error when its data has a `given` component. A call of a static
     /// `sequence().each(..)` over a [`DynamicDeclaration`] returns it for the
     /// first element. With no element, that call is not refused.

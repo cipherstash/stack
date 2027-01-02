@@ -9,11 +9,11 @@ use serde::de::{DeserializeSeed, IntoDeserializer as _, MapAccess, SeqAccess, Vi
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 
-use super::path::Paths;
 use crate::__private::PrivateTrait;
 use crate::context::{
     named, IntoBind, IntoPartition, IntoPath, Labelled, NotReadFromAField, OuterContext, LABEL,
 };
+use crate::dynamic::declaration::adapters::path::Paths;
 use crate::ContextPiece;
 
 /// A value of a context as data: the value alone, or the value as a
@@ -32,7 +32,7 @@ use crate::ContextPiece;
 /// partition, a bind or a path of this type runs the code of the one
 /// that the data chose.
 #[derive(Clone, PartialEq, Eq, OpaqueDebug)]
-pub(super) enum MaybeLabelled<P> {
+pub(in crate::dynamic::declaration) enum MaybeLabelled<P> {
     /// The value alone. The encrypted value does not have it.
     Plain(#[non_sensitive] P),
     /// The value as a label. The encrypted value has it too.
@@ -41,7 +41,7 @@ pub(super) enum MaybeLabelled<P> {
 
 impl<P> MaybeLabelled<P> {
     /// `value` as a label when `labelled`, and the value alone when not.
-    pub(super) fn new(value: P, labelled: bool) -> Self {
+    pub(in crate::dynamic::declaration) fn new(value: P, labelled: bool) -> Self {
         if labelled {
             Self::Label(Labelled(value))
         } else {
@@ -50,7 +50,7 @@ impl<P> MaybeLabelled<P> {
     }
 
     /// Whether the value is a label.
-    pub(super) fn is_a_label(&self) -> bool {
+    pub(in crate::dynamic::declaration) fn is_a_label(&self) -> bool {
         matches!(self, Self::Label(_))
     }
 }

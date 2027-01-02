@@ -1,36 +1,33 @@
 //! A declaration that is read from data: [`DynamicDeclaration`].
 //!
+//! The folders mirror `src/encrypt/` and `src/context/`.
+//!
 //! | File | What it has |
 //! |---|---|
-//! | `ciphertext` | A ciphertext and its context, as data |
-//! | `index` | The indexes of a ciphertext |
-//! | `passthrough` | A value in the clear, as data |
-//! | `sequence` | A sequence, and the declaration of each element, as data |
+//! | `operations/ciphertext` | A ciphertext and its context, as data |
+//! | `operations/passthrough` | A value in the clear, as data |
+//! | `operations/sequence` | A sequence, and the declaration of each element, as data |
 //! | `record` | A record, and the declaration of each field, as data |
-//! | `components` | The path, the partition and the bind of a ciphertext or a record |
-//! | `field_rules` | Which fields a record takes |
-//! | `sinks` | The sinks of a sequence and a record |
-//! | `given` | A `given` partition or bind, and the values of one call |
-//! | `path` | The paths, as a list of segments |
-//! | `maybe_labelled` | A path, a partition or a bind, with or without a label |
-//! | `value` | The value of a partition or a bind, as data |
+//! | `record/field_declaration` | Which fields a record takes |
+//! | `adapters` | The path, the partition and the bind of a ciphertext or a record |
+//! | `adapters/path` | The paths, as a list of segments |
+//! | `adapters/index` | The indexes of a ciphertext |
+//! | `context/given` | A `given` partition or bind, and the values of one call |
+//! | `context/label` | A path, a partition or a bind, with or without a label |
+//! | `context/value` | The value of a partition or a bind, as data |
+//! | `child_sink` | The sinks of a sequence and a record |
+//! | `stated_plaintext` | The plaintext that a ciphertext states, as data |
+//! | `typed` | The typed route of a declaration |
 //! | `serialize` | A static declaration, written as a dynamic declaration |
 
-mod ciphertext;
-mod components;
-mod field_rules;
-mod given;
-mod index;
-mod maybe_labelled;
-mod passthrough;
-mod path;
-mod plaintext;
+mod adapters;
+mod child_sink;
+mod context;
+mod operations;
 mod record;
-mod sequence;
 mod serialize;
-mod sinks;
+mod stated_plaintext;
 mod typed;
-mod value;
 
 use std::fmt;
 
@@ -44,22 +41,22 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use vitaminc_protected::OpaqueDebug;
 use zeroize::Zeroize;
 
-pub use ciphertext::DynamicCiphertext;
-use components::Components;
-use field_rules::FieldError;
-pub use given::{DynamicGivenValues, GivenError};
-pub(crate) use index::DynamicIndex;
-pub use passthrough::DynamicPassthrough;
-use passthrough::PassthroughData;
-pub use path::PathError;
+pub(crate) use adapters::index::DynamicIndex;
+pub use adapters::path::PathError;
+use adapters::Components;
+use child_sink::{DynamicSequenceSink, StagedRecord, StagedSequence};
+pub use context::given::{DynamicGivenValues, GivenError};
+pub use context::value::DynamicValue;
+#[doc(hidden)]
+pub use context::value::LabelForm;
+pub use operations::ciphertext::DynamicCiphertext;
+pub use operations::passthrough::DynamicPassthrough;
+use operations::passthrough::PassthroughData;
+pub use operations::sequence::DynamicSequence;
+use record::field_declaration::FieldError;
 use record::no_tree_route;
 pub use record::DynamicRecord;
-pub use sequence::DynamicSequence;
 pub use serialize::NotDynamic;
-use sinks::{DynamicSequenceSink, StagedRecord, StagedSequence};
-pub use value::DynamicValue;
-#[doc(hidden)]
-pub use value::LabelForm;
 
 use crate::__private::PrivateTrait;
 use crate::cipher::CipherRef;
@@ -424,7 +421,7 @@ impl DynamicDeclaration {
     fn check_call(&self, outer: &OuterContext, call: Call) -> Result<(), Error> {
         match self {
             Self::Ciphertext(data) => data.check_call(outer, call),
-            Self::Passthrough(_) => given::with_no_component(outer.clone())
+            Self::Passthrough(_) => context::given::with_no_component(outer.clone())
                 .map(drop)
                 .map_err(Error::from),
             Self::Sequence(data) => data.check_call(outer, call),
