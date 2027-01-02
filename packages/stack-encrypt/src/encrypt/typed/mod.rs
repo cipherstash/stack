@@ -26,6 +26,12 @@ pub use record::{
     RecordEncryptOutputFold, RecordExpected, RecordOutput, RecordPathLabels,
 };
 
+#[cfg(feature = "dynamic")]
+pub(crate) use record::{
+    fold_decrypt_record_output, fold_encrypt_record_output, no_field_under, EnclosingOrRefusal,
+    ForAField,
+};
+
 use recipher_aead::output::{Concat, HNil};
 use recipher_aead::{Node, Plaintext};
 

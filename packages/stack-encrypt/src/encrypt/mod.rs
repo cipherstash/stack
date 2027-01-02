@@ -752,6 +752,7 @@
 //!   refuses a value that is not a scalar or a null, when the code runs. A
 //!   passthrough in the data takes every shape, or the scalar that it
 //!   states. A sequence in the data refuses a value that is not a sequence.
+//!   A record in the data refuses a value that is not a map.
 //! - The type that a [`passthrough()`], or a dynamic declaration, decrypts
 //!   into. The decrypt checks the value against that type when
 //!   the code runs.
@@ -892,6 +893,11 @@ pub use stated_plaintext::{OpensInto, StatedKind, TakesNullness, ValueOf};
 pub use stored_call::StoredEncryptCall;
 pub use traits::{
     Declaration, EncryptFold, EncryptionDeclaration, Encrypts, IntoDeclaration, Queries, WalkError,
+};
+#[cfg(feature = "dynamic")]
+pub(crate) use typed::{
+    fold_decrypt_record_output, fold_encrypt_record_output, no_field_under, EnclosingOrRefusal,
+    ForAField,
 };
 #[doc(hidden)]
 pub use typed::{

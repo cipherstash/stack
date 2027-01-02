@@ -1,0 +1,1 @@
+0{"record":{"bind":{"label":{"given":"unique_id"}},"fields":[{"declaration":{"ciphertext":{"path":{"label":["email"]}}},"name":"email"}],"partition":{"label":{"given":"tenant_id"}},"path":{"label":["app","users"]}}}

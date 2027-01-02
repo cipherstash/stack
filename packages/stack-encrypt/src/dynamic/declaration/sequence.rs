@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use vitaminc_protected::OpaqueDebug;
 
 use super::sinks::{DynamicSequenceSink, StagedSequence};
-use super::{DynamicCiphertext, DynamicDeclaration};
+use super::{Call, DynamicDeclaration};
 use crate::cipher::CipherRef;
 use crate::context::OuterContext;
 use crate::decrypt::DecryptFold as _;
@@ -32,7 +32,8 @@ use crate::{Error, KeysetCipher, Pending, StackCipherText};
 /// | `each` | Yes | The declaration of each element: a [`DynamicDeclaration`] |
 ///
 /// It is the data of [`sequence().each(..)`](crate::encrypt::sequence()), and
-/// runs the code of it. The declaration of an element can be a sequence too.
+/// runs the code of it. The declaration of an element can be a sequence or a
+/// record too.
 ///
 /// Each element is encrypted alone, as a single value. Nothing ties an
 /// element to its position, or to the other elements. Anyone who can write
@@ -97,9 +98,6 @@ impl From<StrictMap<SequenceData>> for DynamicSequence {
     }
 }
 
-/// A check of the values of a call against a ciphertext in the data.
-pub(super) type CheckCall = fn(&DynamicCiphertext, &OuterContext) -> Result<(), Error>;
-
 impl DynamicSequence {
     /// The data of a sequence whose elements are declared by `each`.
     pub(crate) fn of(each: DynamicDeclaration) -> Self {
@@ -113,30 +111,31 @@ impl DynamicSequence {
         DynamicSequenceSink::over(&self.each)
     }
 
-    /// The static sequence, when `check` takes the values in `outer`.
+    /// The static sequence, when the values in `outer` fit the data.
     ///
     /// The fold of each element checks the values too, and an empty sequence
     /// has no element. So this check runs once for the sequence.
     ///
     /// # Errors
     ///
-    /// The refusal of `check`.
-    fn checked(
-        self,
-        outer: &OuterContext,
-        check: CheckCall,
-    ) -> Result<Each<DynamicDeclaration>, Error> {
-        self.check_call(outer, check)?;
+    /// The errors of [`check_call`](Self::check_call).
+    fn checked(self, outer: &OuterContext, call: Call) -> Result<Each<DynamicDeclaration>, Error> {
+        self.check_call(outer, call)?;
         Ok(Each(*self.each))
     }
 
-    /// Runs `check` for the declaration of an element.
+    /// Checks the values of a call against the declaration of an element.
     ///
     /// # Errors
     ///
-    /// The refusal of `check`.
-    pub(super) fn check_call(&self, outer: &OuterContext, check: CheckCall) -> Result<(), Error> {
-        self.each.check_call(outer, check)
+    /// The errors of [`DynamicDeclaration::check_call`].
+    pub(super) fn check_call(&self, outer: &OuterContext, call: Call) -> Result<(), Error> {
+        self.each.check_call(outer, call)
+    }
+
+    /// The declaration of each element.
+    pub(super) fn each(&self) -> &DynamicDeclaration {
+        &self.each
     }
 
     /// Seals every element, as the static sequence does.
@@ -149,7 +148,7 @@ impl DynamicSequence {
     where
         K: 'static,
     {
-        match self.checked(&outer, DynamicCiphertext::check_values) {
+        match self.checked(&outer, Call::Tree) {
             Ok(each) => each.fold_encrypt(staged, cipher, outer),
             Err(refused) => Pending::failed(cipher, refused),
         }
@@ -165,7 +164,7 @@ impl DynamicSequence {
     where
         K: 'a,
     {
-        match self.checked(&outer, DynamicCiphertext::check_values) {
+        match self.checked(&outer, Call::Tree) {
             Ok(each) => each.fold_decrypt(encrypted, cipher, outer),
             Err(refused) => Pending::failed(cipher, refused),
         }
@@ -182,10 +181,7 @@ impl DynamicSequence {
         K: 'static,
         DynamicOutput: MaybeSend + 'a,
     {
-        match self.checked(
-            &enclosing.context,
-            DynamicCiphertext::check_typed_encryption,
-        ) {
+        match self.checked(&enclosing.context, Call::TypedEncryption) {
             Ok(each) => each.fold_encrypt_output(staged, cipher, enclosing),
             Err(refused) => Pending::failed(cipher, refused),
         }
@@ -201,7 +197,7 @@ impl DynamicSequence {
     where
         K: 'a,
     {
-        match self.checked(&outer, DynamicCiphertext::check_typed_decryption) {
+        match self.checked(&outer, Call::TypedDecryption) {
             Ok(each) => each.fold_decrypt_output(stored, cipher, outer),
             Err(refused) => Pending::failed(cipher, refused),
         }

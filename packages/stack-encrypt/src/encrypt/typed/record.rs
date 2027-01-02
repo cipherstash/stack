@@ -39,12 +39,13 @@ use crate::{Error, KeysetCipher, Pending};
 /// The enclosing context of each field of a record: the context of the
 /// record, and nothing for the field to store. `REST` is the pair of the
 /// lists of the given values that the adapters of the record did not take.
-type ForAField<REST> = EnclosingContext<HNil, HNil, REST>;
+pub(crate) type ForAField<REST> = EnclosingContext<HNil, HNil, REST>;
 
 /// What a record gives its fields, or the refusal of a value that the
 /// record reads from a field. A record gives the labelled path segments,
 /// the labels that it stores, and the enclosing context of each field.
-type EnclosingOrRefusal<PATH, LABELS, REST> = Result<(PATH, LABELS, ForAField<REST>), Error>;
+pub(crate) type EnclosingOrRefusal<PATH, LABELS, REST> =
+    Result<(PATH, LABELS, ForAField<REST>), Error>;
 
 /// The entries of a record, folded, or the refusal of a value that the
 /// record reads from a field.
@@ -371,7 +372,7 @@ where
 {
     /// The entries `entries` and no folded field, under what the record
     /// states.
-    fn starting_with(
+    pub(crate) fn starting_with(
         (path, labels, enclosing): (PATH, LABELS, ForAField<((), ())>),
         entries: ENTRIES,
         cipher: &'a KeysetCipher<'_, SOURCE>,
@@ -391,7 +392,7 @@ where
     /// after them. The field is encrypted as `field` says, under the
     /// enclosing context of each field. Its key requests merge with the
     /// requests of the others.
-    fn encrypt_field<FIELD, WITH>(
+    pub(crate) fn encrypt_field<FIELD, WITH>(
         self,
         field: FIELD,
         staged: FIELD::StagedPlaintext,
@@ -447,7 +448,7 @@ where
 /// The output of `record`: the map that `map_of` makes of its entries,
 /// under what the record states. The fields are checked first. It fails as
 /// the `fold_encrypt_output` of [`WithField`] does.
-fn fold_encrypt_record_output<'a, RECORD, GIVEN, MAP, SOURCE>(
+pub(crate) fn fold_encrypt_record_output<'a, RECORD, GIVEN, MAP, SOURCE>(
     record: RECORD,
     staged: RECORD::Staged,
     cipher: &'a KeysetCipher<'_, SOURCE>,
@@ -479,7 +480,7 @@ where
 /// - The refusal of a value read from a field;
 /// - the refusal of a stored label or a stored path, as
 ///   [`RecordDecryptOutputFold::fold_decrypt_entries`] lists them.
-fn no_field_under<'a, RECORD, SOURCE>(
+pub(crate) fn no_field_under<'a, RECORD, SOURCE>(
     record: RECORD,
     outer: OuterContext,
     fields: &FieldValues<'_>,
@@ -495,7 +496,7 @@ where
 /// The opened record of `record`, from its entries. `path` and `labels` are
 /// stored around the record. The fields are checked first. It fails as the
 /// `fold_decrypt_output` of [`WithField`] does.
-fn fold_decrypt_record_output<'a, RECORD, LABELS, SOURCE>(
+pub(crate) fn fold_decrypt_record_output<'a, RECORD, LABELS, SOURCE>(
     record: RECORD,
     (path, labels, entries): (StoredPath, LABELS, RECORD::Entries),
     cipher: CipherRef<'a, SOURCE>,

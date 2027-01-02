@@ -106,13 +106,37 @@ where
         matches!(self, Self::Label(Labelled(MaybeGiven::Given)))
             .then_some(<Labelled<MaybeGiven<P>> as Label>::KEY)
     }
+
+    /// Whether the caller gives the value of this component.
+    pub(super) fn is_given(&self) -> bool {
+        matches!(
+            self,
+            Self::Plain(MaybeGiven::Given) | Self::Label(Labelled(MaybeGiven::Given))
+        )
+    }
 }
 
 /// The partition of a dynamic declaration.
-type Partition = MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>;
+pub(super) type Partition = MaybeLabelled<MaybeGiven<TenantId<DynamicValue>>>;
 
 /// The bind of a dynamic declaration.
-type Bind = MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>;
+pub(super) type Bind = MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>;
+
+/// `outer` with `partition`, added by the adapter of a static declaration.
+pub(super) fn with_partition(outer: OuterContext, partition: Option<Partition>) -> OuterContext {
+    match partition {
+        Some(partition) => adapters::Partition((), partition).inside(outer).1,
+        None => outer,
+    }
+}
+
+/// `outer` with `bind`, added by the adapter of a static declaration.
+pub(super) fn with_bind(outer: OuterContext, bind: Option<Bind>) -> OuterContext {
+    match bind {
+        Some(bind) => adapters::Bind((), bind).inside(outer).1,
+        None => outer,
+    }
+}
 
 /// `outer` with `partition` and `bind`, each added by the adapter of a
 /// static declaration. A `given` component takes its value from `outer`, as
@@ -126,27 +150,19 @@ type Bind = MaybeLabelled<MaybeGiven<UniqueId<DynamicValue>>>;
 ///
 /// - [`GivenError::NoValue`] when a component took no value;
 /// - [`GivenError::ExtraValue`] when a value is left over, or when the call
-///   expects a label that the declaration does not have.
+///   expects a label that neither the declaration nor its record has.
 pub(super) fn with_components(
     outer: OuterContext,
     partition: Option<Partition>,
     bind: Option<Bind>,
 ) -> Result<OuterContext, GivenError> {
-    let labelled = bind.as_ref().and_then(IntoBind::label).is_some();
-    let outer = match bind {
-        Some(bind) => adapters::Bind((), bind).inside(outer).1,
-        None => outer,
-    };
+    let outer = with_bind(outer, bind);
     let left_over = outer.has_a_given_bind_left();
-    let outer = checked::<UniqueId<DynamicValue>>(outer, labelled, left_over)?;
+    let outer = checked::<UniqueId<DynamicValue>>(outer, left_over)?;
 
-    let labelled = partition.as_ref().and_then(IntoPartition::label).is_some();
-    let outer = match partition {
-        Some(partition) => adapters::Partition((), partition).inside(outer).1,
-        None => outer,
-    };
+    let outer = with_partition(outer, partition);
     let left_over = outer.has_a_given_partition_left();
-    checked::<TenantId<DynamicValue>>(outer, labelled, left_over)
+    checked::<TenantId<DynamicValue>>(outer, left_over)
 }
 
 /// `outer` for a value in the clear. Such a value has no context.
@@ -154,26 +170,25 @@ pub(super) fn with_components(
 /// # Errors
 ///
 /// [`GivenError::ExtraValue`] when the call gives a value, or expects a
-/// label.
+/// label that the record of the value does not have.
 pub(super) fn with_no_component(outer: OuterContext) -> Result<OuterContext, GivenError> {
     with_components(outer, None, None)
 }
 
 /// `outer`, after the component of the kind `P` has taken its value.
-/// `labelled` says that the component is a label. `left_over` says that
-/// `outer` has a value of this kind that no component took.
-fn checked<P>(
-    outer: OuterContext,
-    labelled: bool,
-    left_over: bool,
-) -> Result<OuterContext, GivenError>
+/// `left_over` says that `outer` has a value of this kind that no component
+/// took.
+///
+/// The call can expect a label that `outer` has. That label can be of the
+/// record that the declaration is a field of.
+fn checked<P>(outer: OuterContext, left_over: bool) -> Result<OuterContext, GivenError>
 where
     Labelled<P>: Label,
 {
     let key = <Labelled<P> as Label>::KEY;
     if outer.lacks_a_given_value() {
         Err(GivenError::NoValue(key))
-    } else if left_over || (outer.expects(key) && !labelled) {
+    } else if left_over || (outer.expects(key) && !outer.has_a_label(key)) {
         Err(GivenError::ExtraValue(key))
     } else {
         Ok(outer)
@@ -285,7 +300,8 @@ where
 /// [`DynamicSequence`](super::DynamicSequence) in the data takes the values
 /// too. The caller gives them once, and every element has them. An empty
 /// sequence is refused when a value is missing, as a sequence with an
-/// element is.
+/// element is. A [`DynamicRecord`](super::DynamicRecord) takes the values for
+/// every field. A field of a record has no `given` component of its own.
 ///
 /// Two calls have no `with_given`: a call of a
 /// [`DynamicCiphertext`](super::DynamicCiphertext) alone, and a call of a
@@ -862,8 +878,70 @@ mod tests {
         }
     }
 
+    mod given_a_field_of_a_record_with_a_label {
+        use super::*;
+        use crate::tests::{pair, text};
+
+        /// The outer context that a record with a labelled bind gives a
+        /// field, in a call that expects the unique ID 9.
+        fn outer() -> OuterContext {
+            let outer = OuterContext::empty()
+                .at_decryption()
+                .expecting(pair(text("unique_id"), ContextPiece::U64(9)));
+            let bind = MaybeLabelled::new(MaybeGiven::Given, true);
+            with_components(outer, None, Some(bind)).expect("the record has the label")
+        }
+
+        #[test]
+        fn takes_what_the_call_expects_of_the_record() {
+            assert!(
+                with_no_component(outer()).is_ok(),
+                "a field in the clear should not refuse the label of its record"
+            );
+            assert!(
+                with_components(
+                    outer(),
+                    Some(MaybeLabelled::new(MaybeGiven::Stated(tenant()), false)),
+                    None,
+                )
+                .is_ok(),
+                "a field with a partition should not refuse it either"
+            );
+        }
+
+        #[test]
+        fn refuses_what_neither_the_field_nor_the_record_has() {
+            let outer = outer().expecting(pair(text("tenant_id"), ContextPiece::U64(42)));
+
+            assert_eq!(
+                with_no_component(outer).err(),
+                Some(GivenError::ExtraValue("tenant_id")),
+                "only a label should have a value that the call expects"
+            );
+        }
+    }
+
     mod given_a_component_with_or_without_a_label {
         use super::*;
+
+        #[test]
+        fn is_given_with_or_without_a_label() {
+            let is_given = |component: MaybeGiven<_>, labelled| {
+                let component: super::super::Partition = MaybeLabelled::new(component, labelled);
+                component.is_given()
+            };
+
+            assert_eq!(
+                [
+                    is_given(MaybeGiven::Given, true),
+                    is_given(MaybeGiven::Given, false),
+                    is_given(MaybeGiven::Stated(tenant()), true),
+                    is_given(MaybeGiven::Stated(tenant()), false),
+                ],
+                [true, true, false, false],
+                "only a value of the caller is given"
+            );
+        }
 
         #[test]
         fn has_a_given_label_only_when_it_is_both() {

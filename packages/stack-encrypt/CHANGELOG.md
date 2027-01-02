@@ -1156,6 +1156,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     the plaintext of `Ciphertext::try_from_leaf` with no `dynamic`
     feature.
 
+- **A record as data (#2247).** With the `dynamic` feature,
+  `dynamic::DynamicDeclaration` reads a record:
+
+  ```json
+  { "record": {
+      "path": ["users"],
+      "partition": { "label": { "given": "tenant_id" } },
+      "fields": [
+        { "name": "id", "declaration": { "passthrough": { "plaintext": { "kind": "uint64" } } } },
+        { "name": "email", "declaration": { "ciphertext": { "path": ["email"], "plaintext": { "kind": "string" } } } }
+      ]
+  } }
+  ```
+
+  - It is the data of `record()`. It gives each field the same context, the
+    same outputs, and the same errors. The declaration of an element of a
+    sequence can be a record.
+  - It has the typed route only: `encrypt(..).typed()` and `decrypt_typed`.
+    `encrypt` with no `typed()`, and `decrypt`, are refused with
+    `Reason::Refused`, before any key request. So is such a call for a
+    sequence of records.
+  - serde refuses data that breaks a rule of a static record:
+    - a record has a field;
+    - a field is not a record;
+    - two fields do not have one name, or one context;
+    - a field has no partition and no bind when its record has a partition;
+    - a field has no bind when its record has a bind;
+    - a field has no `given` partition or bind;
+    - the path of a field is a label when the path of the record is one,
+      and only then.
+  - `with_given` on the call gives the partition and the bind once, for
+    every field.
+  - The typed output is an `output::Tree::UnderContext` over an
+    `output::Tree::Map`. A passthrough field is a `Tree::Passthrough` in the
+    map. A typed call is refused with `Reason::NoPlaintext` when a field
+    states no plaintext, a passthrough field included.
+  - `decrypt_typed` takes the entries of the map in any order. It refuses a
+    map that lacks a field, has an unknown entry, or has a name twice. The
+    error is `Error::OpenedType`, before any key request.
+  - `DynamicDeclaration::from_declaration` and serde write a static record.
+    A record with a `from_field` partition or bind has no form as data.
+    Neither has a record with a `json_tree()` field. serde does not write a
+    record with two fields of one name or of one context.
+  - **Breaking:** `DynamicDeclaration` has a new variant, `Record`, with a
+    `dynamic::DynamicRecord` in it. A `match` with an arm for each variant
+    needs an arm for it.
+  - **Breaking:** `DynamicDeclaration::from_declaration` of a static record
+    returns the data. Before, it returned `NotDynamic::Kind`.
+
 - **A sequence, and the kind of a passthrough, as data (#2264).** These
   items are in the `dynamic` feature.
   - `dynamic::DynamicDeclaration` reads a sequence:

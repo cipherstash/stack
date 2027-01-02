@@ -52,6 +52,18 @@ where
 {
     type GivenPartitions = A::GivenPartitions;
     type GivenBinds = A::GivenBinds;
+
+    /// The context of the record goes to the record before the field. The
+    /// data of the field has only the components of its own.
+    #[cfg(feature = "dynamic")]
+    fn to_dynamic(
+        self,
+        outer: OuterContext,
+    ) -> Result<crate::dynamic::DynamicDeclaration, crate::dynamic::NotDynamic> {
+        let WithField(record, name, field) = self;
+        let field = field.to_dynamic(OuterContext::empty())?;
+        record.to_dynamic(outer)?.with_field(name, field)
+    }
 }
 
 /// A record with a field takes no path. So only

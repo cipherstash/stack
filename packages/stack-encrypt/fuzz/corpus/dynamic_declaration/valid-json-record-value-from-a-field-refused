@@ -1,0 +1,1 @@
+0{"record":{"bind":{"field":"id"},"fields":[{"declaration":"passthrough","name":"id"},{"declaration":{"ciphertext":{"path":["email"]}},"name":"email"}],"path":["users"]}}

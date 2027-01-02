@@ -1,0 +1,1 @@
+0{"record":{"fields":[{"declaration":{"ciphertext":{"bind":{"unique_id":1},"path":["x"]}},"name":"a"},{"declaration":{"ciphertext":{"bind":{"unique_id":2},"path":["x"]}},"name":"b"}],"path":["users"]}}

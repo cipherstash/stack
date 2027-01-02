@@ -363,6 +363,22 @@ where
     }
 }
 
+impl<S, LOCATION> ChildSink<S, LOCATION>
+where
+    LOCATION: ChildLocation,
+    S: MapSink<Error = WalkError>,
+{
+    /// The sink of the entry `key` of the map that the child opened, and the
+    /// location of the child.
+    pub(crate) fn child_under(
+        &mut self,
+        key: &str,
+    ) -> Result<(&LOCATION, S::Entry<'_>), WalkError> {
+        let Self { location, sink } = self;
+        ChildSink::<S, LOCATION>::placed(*location, sink.entry(key)).map(|sink| (&*location, sink))
+    }
+}
+
 /// The elements of a sequence that the child opened. A refusal of an
 /// element, or of the sequence's end, comes back under the location of the
 /// child.
@@ -403,9 +419,8 @@ where
         Self: 'e;
 
     fn entry(&mut self, key: &str) -> Result<Self::Entry<'_>, WalkError> {
-        let location = self.location;
-        ChildSink::<S, LOCATION>::placed(location, self.sink.entry(key))
-            .map(|sink| ChildSink { location, sink })
+        self.child_under(key)
+            .map(|(&location, sink)| ChildSink { location, sink })
     }
 
     fn end(self) -> Result<S::Ok, WalkError> {

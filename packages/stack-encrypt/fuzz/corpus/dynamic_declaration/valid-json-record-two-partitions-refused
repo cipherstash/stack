@@ -1,0 +1,1 @@
+0{"record":{"fields":[{"declaration":{"ciphertext":{"partition":{"tenant_id":1},"path":["a"]}},"name":"a"}],"partition":{"tenant_id":1},"path":["users"]}}
